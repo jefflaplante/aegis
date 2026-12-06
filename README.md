@@ -104,6 +104,25 @@ a `slot`. A template this build does not know is drawn as a plain stack, so
 a scene never depends on one. The catalog is `SceneTemplate.catalog` in
 `AegisCore/SceneLayout.swift`.
 
+### Formatted text
+
+A `markdown` node is typeset natively: headings, paragraphs, bullet and
+numbered lists (nested), fenced code, block quotes, rules and pipe tables,
+with bold, italic, inline code and links inside them. Replies in the
+conversation are typeset the same way. Images are never loaded, and only
+`http` and `https` links open. A fixed `height` makes a long report scroll
+inside its own frame.
+
+A `text` node takes `size` (`xs` `s` `m` `l` `xl`), `weight` (`regular`
+`medium` `bold`), `italic` and `align` (`start` `center` `end`) on top of
+its `style`.
+
+The gateway tells the agent each turn, in a `## Display` prompt section,
+whether a canvas and the home screen are attached to that conversation.
+When the section is absent no display is watching, so a rule such as "put
+answers longer than a few sentences on the canvas" can be made conditional
+on it.
+
 ## The watch app
 
 Tap the avatar, speak, tap again. The watch shows the reply and speaks it.
@@ -416,7 +435,7 @@ to the iPhone, how long iOS lets the relay run in the background, and speech
 output.
 
 Known gaps: no voice interruption while the assistant speaks, no image attachments, no
-session picker (one conversation per device), no Markdown rendering in
-replies, the scene `graph` uses a fixed ring layout, vertical `grow` is ignored (the canvas scrolls, so there is no spare height
+session picker (one conversation per device), Markdown images are not
+loaded, the scene `graph` uses a fixed ring layout, vertical `grow` is ignored (the canvas scrolls, so there is no spare height
 to share), and charts have a height ceiling a larger `height` will not
 exceed.
