@@ -305,6 +305,18 @@ conversation on a narrow layout.
 The macOS app is sandboxed with network client, network server (the tailnet
 node's loopback listener) and microphone entitlements.
 
+### Version and icon
+
+The version comes from `MARKETING_VERSION` (the Release workflow sets it from
+its input) and the build number from `CURRENT_PROJECT_VERSION`. Both show in
+the Mac's About Aegis panel and at the bottom of Config on every platform,
+and the version is reported to the gateway.
+
+The app icons are the avatar itself. `scripts/make-app-icons.py` builds them
+from `design/avatar-source.png`, a render from the app's own avatar code
+(`AvatarSnapshotTests`), into each app's `Assets.xcassets`. To change the
+icon, replace the source render and run the script (needs Pillow).
+
 ### CI and releases
 
 GitHub Actions, all on a macOS runner:

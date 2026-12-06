@@ -45,6 +45,13 @@ jobs:
         run: |
           APP=build/Build/Products/Release/Aegis.app
           lipo -archs "$APP/Contents/MacOS/Aegis"
+          # About Aegis must show the released version, and the app must
+          # carry its icon. Fail the release if either is missing.
+          SHOWN=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$APP/Contents/Info.plist")
+          echo "version in Info.plist: $SHOWN (build $(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$APP/Contents/Info.plist"))"
+          test "$SHOWN" = "$VERSION"
+          ICON=$(/usr/libexec/PlistBuddy -c "Print :CFBundleIconFile" "$APP/Contents/Info.plist")
+          ls -l "$APP/Contents/Resources/$ICON.icns"
           codesign --verify --deep --strict --verbose=2 "$APP"
           codesign -d --entitlements - "$APP" 2>/dev/null | head -n 30 || true
           /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$APP/Contents/Info.plist"

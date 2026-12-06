@@ -22,6 +22,8 @@ settings:
     # own devices, change it to something unique to you (for example
     # com.yourname.aegis), then run `xcodegen generate` again.
     AEGIS_BUNDLE_PREFIX: dev.aegis
+    # Each app folder has Assets.xcassets/AppIcon (scripts/make-app-icons.py).
+    ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
     CODE_SIGN_STYLE: Automatic
 targets:
   AegisMac:
@@ -36,6 +38,10 @@ targets:
       path: Apps/macOS/Info.plist
       properties:
         CFBundleDisplayName: Aegis
+        # The version shown in About and sent to the gateway. XcodeGen
+        # writes a fixed 1.0 unless these point at the build settings.
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         LSApplicationCategoryType: public.app-category.developer-tools
         NSMicrophoneUsageDescription: Aegis listens when you press the microphone control.
         NSSpeechRecognitionUsageDescription: Aegis turns what you say into text on this Mac.
@@ -74,6 +80,10 @@ targets:
       path: Apps/iOS/Info.plist
       properties:
         CFBundleDisplayName: Aegis
+        # The version shown in About and sent to the gateway. XcodeGen
+        # writes a fixed 1.0 unless these point at the build settings.
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UILaunchScreen: {}
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
@@ -105,6 +115,10 @@ targets:
       path: Apps/watchOS/Info.plist
       properties:
         CFBundleDisplayName: Aegis
+        # The version shown in About and sent to the gateway. XcodeGen
+        # writes a fixed 1.0 unless these point at the build settings.
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         WKApplication: true
         WKCompanionAppBundleIdentifier: $(AEGIS_BUNDLE_PREFIX).ios
         NSMicrophoneUsageDescription: Aegis records your question when you tap the avatar.

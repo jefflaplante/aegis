@@ -115,6 +115,7 @@ struct SettingsView: View {
                     }
 
                     HStack {
+                        HUDLabel(text: "Aegis \(AppModel.versionDescription)", color: Theme.faint, size: 9)
                         Spacer()
                         HUDButton(title: "Save and connect", prominent: true) {
                             model.applySettings(

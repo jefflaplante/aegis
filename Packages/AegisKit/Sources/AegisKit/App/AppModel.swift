@@ -374,6 +374,13 @@ public final class AppModel: ObservableObject {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev"
     }
 
+    /// "0.5.1 (87)": the release and the build that produced it.
+    public static var versionDescription: String {
+        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String
+        guard let build, !build.isEmpty else { return clientVersion }
+        return "\(clientVersion) (\(build))"
+    }
+
     private func handle(_ event: ConnectionEvent, endpoint: Endpoint, token: String) {
         switch event {
         case .state(let state):
