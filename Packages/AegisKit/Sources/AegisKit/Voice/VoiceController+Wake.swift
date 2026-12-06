@@ -1,0 +1,212 @@
+import AVFoundation
+import AegisCore
+import Foundation
+import Speech
+
+// Wake word: the microphone stays open and the recognizer runs on this
+// device, looking for the wake phrase. What follows the phrase is the
+// request; it ends after a short silence.
+//
+// Audio never leaves the device for this: recognition is required to be
+// on-device, and wake listening does not start if the system cannot do
+// that. Listening pauses while the assistant is speaking, so it does not
+// answer its own voice.
+
+extension VoiceController {
+    /// Silence after the last word that ends a request.
+    static let wakeEndSilence: TimeInterval = 1.6
+    /// How long to wait for a request after the bare wake phrase.
+    static let wakeLeadIn: TimeInterval = 6
+    /// Longest request.
+    static let wakeMaxRequest: TimeInterval = 30
+    /// The recognizer is restarted this often while idle, which keeps its
+    /// transcript short and its session fresh.
+    static let wakeSessionLength: TimeInterval = 45
+
+    /// Starts (or retargets) wake listening. An empty list switches it off.
+    public func armWake(phrases: [String]) {
+        guard !phrases.isEmpty else {
+            disarmWake()
+            return
+        }
+        let changed = phrases != wakePhrases
+        wakePhrases = phrases
+        if wakeArmed {
+            // Pick the new phrases up on a fresh session, unless a request
+            // is being spoken right now.
+            if changed, wakeRunning, !wakeCapturing { stopWakeSession() }
+            return
+        }
+        wakeArmed = true
+        wakeProblem = nil
+        wakeFailures = 0
+        wakeRetryAt = .distantPast
+        wakeTicker = Task { [weak self] in
+            while !Task.isCancelled {
+                await self?.wakeTick()
+                try? await Task.sleep(nanoseconds: 250_000_000)
+            }
+        }
+    }
+
+    /// Shows the armed state without opening the microphone (demo captures).
+    public func previewWake() { wakeArmed = true }
+
+    public func disarmWake() {
+        wakeTicker?.cancel()
+        wakeTicker = nil
+        stopWakeSession()
+        wakeArmed = false
+        wakeProblem = nil
+        wakePhrases = []
+    }
+
+    /// Runs four times a second while armed: starts a session when the
+    /// microphone is free, ends a request after a silence, and recycles an
+    /// idle session.
+    private func wakeTick() async {
+        guard wakeArmed else { return }
+        let now = Date()
+
+        if wakeRunning {
+            if isSpeaking {
+                stopWakeSession()
+                return
+            }
+            if wakeCapturing {
+                let heard = partialTranscript
+                let quiet = now.timeIntervalSince(wakeLastChange)
+                let total = now.timeIntervalSince(wakeCaptureStart)
+                if (!heard.isEmpty && quiet > Self.wakeEndSilence) || total > Self.wakeMaxRequest {
+                    finishWakeCapture(deliver: true)
+                } else if heard.isEmpty, total > Self.wakeLeadIn {
+                    finishWakeCapture(deliver: false)
+                }
+            } else if now.timeIntervalSince(wakeSessionStart) > Self.wakeSessionLength {
+                stopWakeSession()
+            }
+            return
+        }
+
+        guard !isListening, !isSpeaking, now >= wakeRetryAt else { return }
+        do {
+            try await startWakeSession()
+            wakeFailures = 0
+            wakeProblem = nil
+        } catch {
+            // Say why, and try again later with growing gaps (a revoked
+            // permission or a missing microphone will not fix itself fast).
+            wakeFailures += 1
+            wakeProblem = error.localizedDescription
+            wakeRetryAt = now.addingTimeInterval(min(60, pow(2, Double(wakeFailures))))
+        }
+    }
+
+    private func startWakeSession() async throws {
+        try await ensurePermissions(for: .onDevice)
+        // Things may have changed while the permission prompt was up.
+        guard wakeArmed, !wakeRunning, !isListening, !isSpeaking else { return }
+
+        guard let recognizer = SFSpeechRecognizer(), recognizer.isAvailable else {
+            throw VoiceError.recognizerUnavailable
+        }
+        guard recognizer.supportsOnDeviceRecognition else { throw VoiceError.onDeviceUnavailable }
+
+        #if os(iOS)
+        let audioSession = AVAudioSession.sharedInstance()
+        try audioSession.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetooth])
+        try audioSession.setActive(true, options: .notifyOthersOnDeactivation)
+        #endif
+
+        let input = engine.inputNode
+        let format = input.outputFormat(forBus: 0)
+        guard format.sampleRate > 0, format.channelCount > 0 else { throw VoiceError.noMicrophone }
+
+        let request = SFSpeechAudioBufferRecognitionRequest()
+        request.shouldReportPartialResults = true
+        request.requiresOnDeviceRecognition = true
+        // Tell the recognizer which unusual words to expect (the name).
+        request.contextualStrings = wakePhrases + wakePhrases.flatMap { $0.split(separator: " ").map(String.init) }
+        recognitionRequest = request
+
+        wakeGeneration += 1
+        let generation = wakeGeneration
+        recognitionTask = recognizer.recognitionTask(with: request) { [weak self] result, error in
+            let text = result?.bestTranscription.formattedString
+            let finished = (result?.isFinal ?? false) || error != nil
+            Task { @MainActor [weak self] in
+                self?.wakeHeard(text, finished: finished, generation: generation)
+            }
+        }
+
+        input.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, _ in
+            request.append(buffer)
+            let energy = VoiceController.energy(of: buffer)
+            Task { @MainActor [weak self] in
+                // The meter only moves once a request is being spoken.
+                guard let self, self.wakeCapturing else { return }
+                self.level = energy
+            }
+        }
+        engine.prepare()
+        do {
+            try engine.start()
+        } catch {
+            input.removeTap(onBus: 0)
+            cleanupListening()
+            throw error
+        }
+        wakeRunning = true
+        wakeCapturing = false
+        wakeSessionStart = Date()
+    }
+
+    private func wakeHeard(_ text: String?, finished: Bool, generation: Int) {
+        // A callback from a session that has since been replaced.
+        guard wakeRunning, generation == wakeGeneration else { return }
+        if let text, let command = WakeWord.command(in: text, phrases: wakePhrases) {
+            let now = Date()
+            if !wakeCapturing {
+                wakeCapturing = true
+                isListening = true
+                partialTranscript = ""
+                wakeCaptureStart = now
+                wakeLastChange = now
+            }
+            if command != partialTranscript {
+                partialTranscript = command
+                wakeLastChange = now
+            }
+        }
+        if finished {
+            if wakeCapturing {
+                finishWakeCapture(deliver: true)
+            } else {
+                stopWakeSession()
+            }
+        }
+    }
+
+    func finishWakeCapture(deliver: Bool) {
+        let text = partialTranscript.trimmingCharacters(in: .whitespacesAndNewlines)
+        stopWakeSession()
+        partialTranscript = ""
+        if deliver, !text.isEmpty { onWakeCommand?(text) }
+    }
+
+    func stopWakeSession() {
+        if wakeRunning {
+            engine.inputNode.removeTap(onBus: 0)
+            engine.stop()
+            recognitionRequest?.endAudio()
+            cleanupListening()
+        }
+        wakeRunning = false
+        wakeGeneration += 1
+        if wakeCapturing {
+            wakeCapturing = false
+            isListening = false
+            level = 0
+        }
+    }
+}

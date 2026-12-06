@@ -49,6 +49,7 @@ public struct RootView: View {
         }
         .animation(.easeInOut(duration: 0.2), value: model.showSettings)
         .preferredColorScheme(.dark)
+        .modifier(KioskChrome(active: model.kiosk))
         .onAppear {
             let arguments = ProcessInfo.processInfo.arguments
             if arguments.contains("--demo") {
@@ -62,6 +63,7 @@ public struct RootView: View {
                    let scale = Double(arguments[index + 1]) {
                     model.previewTextScale(scale)
                 }
+                if arguments.contains("--demo-wake") { voice.previewWake() }
                 if arguments.contains("--demo-chat") { pane = .chat }
                 if arguments.contains("--demo-canvas") {
                     model.canvasPresented = true
@@ -112,7 +114,7 @@ public struct RootView: View {
             VStack(spacing: 14) {
                 presence(coreSize: 190)
                 HUDPanel(title: "Conversation", trailing: model.busy ? "working" : nil) {
-                    ChatView(model: model)
+                    ChatView(model: model, readOnly: model.kiosk)
                 }
             }
             .frame(width: 380)
@@ -140,19 +142,29 @@ public struct RootView: View {
                         statusPills
                     }
                     Spacer()
-                    HUDButton(title: "Config", tint: Theme.dim) { model.showSettings = true }
+                    if !model.kiosk {
+                        HUDButton(title: "Config", tint: Theme.dim) { model.showSettings = true }
+                    }
                 }
-                HUDSegments(
-                    options: [
-                        (Pane.home, "Home"),
-                        (Pane.chat, "Chat"),
-                    ],
-                    selection: $pane)
-                switch pane {
-                case .home:
+                .contentShape(Rectangle())
+                .onLongPressGesture(minimumDuration: 1.5) { leaveKioskForConfig() }
+                if let hint = wakeHint { hint }
+                if model.kiosk {
+                    // A wall display shows the home screen; requests are spoken.
                     HomeView(model: model)
-                case .chat:
-                    ChatView(model: model)
+                } else {
+                    HUDSegments(
+                        options: [
+                            (Pane.home, "Home"),
+                            (Pane.chat, "Chat"),
+                        ],
+                        selection: $pane)
+                    switch pane {
+                    case .home:
+                        HomeView(model: model)
+                    case .chat:
+                        ChatView(model: model)
+                    }
                 }
             }
             .padding(14)
@@ -170,11 +182,34 @@ public struct RootView: View {
         VStack(spacing: 10) {
             CoreView(phase: phase, level: voice.level)
                 .frame(width: coreSize, height: coreSize)
+                .contentShape(Rectangle())
+                .onLongPressGesture(minimumDuration: 1.5) { leaveKioskForConfig() }
             HUDLabel(text: model.assistantName, color: Theme.text, size: 14)
             statusPills
-            HUDButton(title: "Config", tint: Theme.dim) { model.showSettings = true }
+            if let hint = wakeHint { hint }
+            if !model.kiosk {
+                HUDButton(title: "Config", tint: Theme.dim) { model.showSettings = true }
+            }
         }
         .frame(maxWidth: .infinity)
+    }
+
+    /// In kiosk mode there is no Config button. Holding the avatar for a
+    /// moment leaves kiosk mode and opens Config (touch or mouse).
+    private func leaveKioskForConfig() {
+        guard model.kiosk else { return }
+        model.setKiosk(false)
+        model.showSettings = true
+    }
+
+    /// What to say to be heard, or why wake listening is not working.
+    private var wakeHint: Text? {
+        guard voice.wakeArmed else { return nil }
+        if let problem = voice.wakeProblem {
+            return Text(problem).font(Theme.body(11)).foregroundColor(Theme.warn)
+        }
+        guard let phrase = model.wakePhrase else { return nil }
+        return Text("Say \u{201C}\(phrase)\u{201D}").font(Theme.body(12)).foregroundColor(Theme.dim)
     }
 
     private var statusPills: some View {

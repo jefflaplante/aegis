@@ -77,13 +77,16 @@ private struct GlyphButton<Glyph: Shape>: View {
 struct ChatView: View {
     @ObservedObject var model: AppModel
     @ObservedObject var voice: VoiceController
+    /// Kiosk mode: the transcript without the composer.
+    var readOnly = false
 
     @State private var draft = ""
     @FocusState private var composing: Bool
 
-    init(model: AppModel) {
+    init(model: AppModel, readOnly: Bool = false) {
         self.model = model
         self.voice = model.voice
+        self.readOnly = readOnly
     }
 
     var body: some View {
@@ -91,7 +94,7 @@ struct ChatView: View {
             transcript
             if !model.activity.isEmpty { activityStrip }
             if voice.isListening { listeningReadout }
-            composer
+            if !readOnly { composer }
         }
         // The view is rebuilt when the text size changes; keep what was
         // being typed.

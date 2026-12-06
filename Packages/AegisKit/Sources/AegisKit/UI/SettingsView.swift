@@ -71,6 +71,26 @@ struct SettingsView: View {
                             .fixedSize(horizontal: false, vertical: true)
                     }
 
+                    HUDPanel(title: "Wake word") {
+                        HUDSwitch(title: "Listen for the wake phrase", isOn: $draft.voice.wakeWordEnabled)
+                        if draft.voice.wakeWordEnabled {
+                            HUDField(
+                                label: "Phrase",
+                                placeholder: "Hey \(model.assistantName)",
+                                text: $draft.voice.wakePhrase)
+                            Text("Leave empty to use \u{201C}Hey\u{201D} plus the assistant\u{2019}s name from the gateway. Separate alternates with commas if the name is often misheard. The microphone stays on while the app is open; the phrase is recognized on this device and nothing is sent until it is heard.")
+                                .font(Theme.body(11)).foregroundStyle(Theme.dim)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+
+                    HUDPanel(title: "Kiosk") {
+                        HUDSwitch(title: "Wall display: full screen, no controls", isOn: $draft.kiosk)
+                        Text("Hides the window frame, buttons and the message box and keeps the screen awake, for a display with no keyboard or mouse. Turn the wake phrase on to talk to it. To get back here, hold the avatar for two seconds.")
+                            .font(Theme.body(11)).foregroundStyle(Theme.dim)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+
                     HStack {
                         Spacer()
                         HUDButton(title: "Save and connect", prominent: true) {

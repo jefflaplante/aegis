@@ -69,7 +69,9 @@ struct CanvasOverlay: View {
                 HUDLabel(text: model.surface.canvas?.title ?? "Canvas", color: Theme.accent, size: 12)
                 Spacer(minLength: 8)
                 HUDLabel(text: "rev \(model.surface.rev)", color: Theme.faint, size: 9)
-                HUDButton(title: "Close", tint: Theme.dim) { close() }
+                if !model.kiosk {
+                    HUDButton(title: "Close", tint: Theme.dim) { close() }
+                }
             }
             if let root = SceneNode(model.surface.canvas?.root) {
                 GeometryReader { geometry in

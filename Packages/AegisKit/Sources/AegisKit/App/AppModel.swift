@@ -71,6 +71,9 @@ public final class AppModel: ObservableObject {
     /// Text size as a multiple of the designed size, one of
     /// `TextScale.steps`. Saved on this device.
     @Published public private(set) var textScale: Double = TextScale.standard
+    /// Wall-display mode: full screen, no controls, voice only. On when the
+    /// setting is on or the app was launched with `--kiosk`.
+    @Published public private(set) var kiosk = false
     /// What is typed but not sent, kept here so it survives the interface
     /// being rebuilt. Not published: only the composer reads it.
     public var unsentDraft = ""
@@ -96,6 +99,12 @@ public final class AppModel: ObservableObject {
     private var spokenRequests: Set<String> = []
     private var lastSyncRequest = Date.distantPast
     private var lastHomeSyncRequest = Date.distantPast
+    private var canvasAutoClose: Task<Void, Never>?
+    private var demoMode = false
+
+    /// In kiosk mode nobody is there to close the canvas window, so it
+    /// closes by itself this long after the agent last drew on it.
+    public static let kioskCanvasLinger: TimeInterval = 300
 
     private static let sessionDefaultsKey = "aegis.session.v1"
     private static let homeCacheKey = "aegis.home.cache.v1"
@@ -117,9 +126,56 @@ public final class AppModel: ObservableObject {
            let widgets = try? JSONDecoder().decode([SurfaceWidget].self, from: data), !widgets.isEmpty {
             home.apply(SurfaceOp(scope: HomeBoard.slot, op: "snapshot", rev: 0, widgets: widgets))
         }
+        self.kiosk = settings.kiosk || ProcessInfo.processInfo.arguments.contains("--kiosk")
+        voice.onWakeCommand = { [weak self] text in self?.heardWakeRequest(text) }
         #if os(iOS)
         WatchRelay.shared.attach(self)
         #endif
+    }
+
+    // MARK: Wake word and kiosk
+
+    /// The phrase the app is listening for, when wake listening is on.
+    public var wakePhrase: String? {
+        guard settings.voice.wakeWordEnabled else { return nil }
+        return WakeWord.display(custom: settings.voice.wakePhrase, assistantName: assistantName)
+    }
+
+    /// Brings wake listening in line with the settings and the assistant's
+    /// current name. Called at launch, when settings change and when the
+    /// gateway reports its name.
+    public func refreshWake() {
+        guard settings.voice.wakeWordEnabled, !demoMode else {
+            voice.disarmWake()
+            return
+        }
+        voice.armWake(phrases: WakeWord.phrases(custom: settings.voice.wakePhrase, assistantName: assistantName))
+    }
+
+    private func heardWakeRequest(_ text: String) {
+        // `send` reports in the transcript when the gateway is unreachable.
+        send(text, spoken: true)
+    }
+
+    public func setKiosk(_ on: Bool) {
+        kiosk = on
+        if settings.kiosk != on {
+            settings.kiosk = on
+            store.save(settings)
+        }
+        if on { showSettings = false }
+        scheduleCanvasAutoClose()
+    }
+
+    private func scheduleCanvasAutoClose() {
+        canvasAutoClose?.cancel()
+        canvasAutoClose = nil
+        guard kiosk, canvasPresented else { return }
+        canvasAutoClose = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(Self.kioskCanvasLinger * 1_000_000_000))
+            guard !Task.isCancelled else { return }
+            self?.canvasPresented = false
+        }
     }
 
     public var isConfigured: Bool {
@@ -159,6 +215,8 @@ public final class AppModel: ObservableObject {
         }
         settings = next
         store.save(next)
+        kiosk = next.kiosk || ProcessInfo.processInfo.arguments.contains("--kiosk")
+        refreshWake()
         if let token {
             Keychain.write(.gatewayToken, token.trimmingCharacters(in: .whitespacesAndNewlines))
             hasToken = !(Keychain.read(.gatewayToken) ?? "").isEmpty
@@ -175,6 +233,8 @@ public final class AppModel: ObservableObject {
     /// for looking at the interface without a gateway (`--demo` launch
     /// argument). Everything shown is invented.
     public func loadDemo() {
+        demoMode = true
+        voice.disarmWake()
         disconnect()
         connection = .online
         tailnet = .running(address: nil)
@@ -193,6 +253,7 @@ public final class AppModel: ObservableObject {
 
     public func connect() {
         disconnect()
+        refreshWake()
         let endpoint = settings.endpoint
         guard let url = endpoint.webSocketURL else {
             connection = .failed(reason: "Set the gateway address in Settings.")
@@ -287,7 +348,10 @@ public final class AppModel: ObservableObject {
     private func handle(_ frame: Inbound) {
         switch frame {
         case .gatewayInfo(let info):
-            if !info.assistantName.isEmpty { assistantName = info.assistantName }
+            if !info.assistantName.isEmpty, info.assistantName != assistantName {
+                assistantName = info.assistantName
+                refreshWake() // the default wake phrase follows the name
+            }
 
         case .streamStart(let start):
             adopt(sessionKey: start.sessionKey)
@@ -427,6 +491,7 @@ public final class AppModel: ObservableObject {
         default:
             break
         }
+        if op.op.hasPrefix("canvas.") || op.op == "snapshot" { scheduleCanvasAutoClose() }
     }
 
     private func requestSurfaceSync(force: Bool) {

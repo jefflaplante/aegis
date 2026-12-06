@@ -60,8 +60,25 @@ public struct VoiceSettings: Codable, Equatable, Sendable {
     public var output: SpeechOutputMode = .onDevice
     /// Speak replies only when the question was spoken.
     public var speakOnlyVoiceTurns: Bool = true
+    /// Listen all the time for the wake phrase and take what follows as a
+    /// request. Always recognized on this device.
+    public var wakeWordEnabled: Bool = false
+    /// The wake phrase, or several separated by commas. Empty means "Hey"
+    /// plus the assistant's name as the gateway reports it.
+    public var wakePhrase: String = ""
 
     public init() {}
+
+    // Settings saved by an earlier build lack the newer keys. Decoding must
+    // not fail on that, or every saved setting would be reset.
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        input = try values.decodeIfPresent(SpeechInputMode.self, forKey: .input) ?? .onDevice
+        output = try values.decodeIfPresent(SpeechOutputMode.self, forKey: .output) ?? .onDevice
+        speakOnlyVoiceTurns = try values.decodeIfPresent(Bool.self, forKey: .speakOnlyVoiceTurns) ?? true
+        wakeWordEnabled = try values.decodeIfPresent(Bool.self, forKey: .wakeWordEnabled) ?? false
+        wakePhrase = try values.decodeIfPresent(String.self, forKey: .wakePhrase) ?? ""
+    }
 }
 
 public struct TailnetSettings: Codable, Equatable, Sendable {
@@ -77,8 +94,18 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var endpoint = Endpoint()
     public var voice = VoiceSettings()
     public var tailnet = TailnetSettings()
+    /// Wall-display mode: full screen, no controls, voice only.
+    public var kiosk: Bool = false
 
     public init() {}
+
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        endpoint = try values.decodeIfPresent(Endpoint.self, forKey: .endpoint) ?? Endpoint()
+        voice = try values.decodeIfPresent(VoiceSettings.self, forKey: .voice) ?? VoiceSettings()
+        tailnet = try values.decodeIfPresent(TailnetSettings.self, forKey: .tailnet) ?? TailnetSettings()
+        kiosk = try values.decodeIfPresent(Bool.self, forKey: .kiosk) ?? false
+    }
 }
 
 /// Non-secret settings live in UserDefaults; secrets live in the Keychain.

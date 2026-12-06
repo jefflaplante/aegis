@@ -37,15 +37,15 @@ public enum Utterance: Sendable {
 /// call fails instead of quietly sending audio to a recognition service.
 @MainActor
 public final class VoiceController: NSObject, ObservableObject {
-    @Published public private(set) var isListening = false
+    @Published public internal(set) var isListening = false
     @Published public private(set) var isSpeaking = false
-    @Published public private(set) var partialTranscript = ""
+    @Published public internal(set) var partialTranscript = ""
     /// Input energy while listening, 0...1. Drives the core animation.
-    @Published public private(set) var level: Double = 0
+    @Published public internal(set) var level: Double = 0
 
-    private let engine = AVAudioEngine()
-    private var recognitionRequest: SFSpeechAudioBufferRecognitionRequest?
-    private var recognitionTask: SFSpeechRecognitionTask?
+    let engine = AVAudioEngine()
+    var recognitionRequest: SFSpeechAudioBufferRecognitionRequest?
+    var recognitionTask: SFSpeechRecognitionTask?
     private var gotFinalResult = false
     private var recordingFile: AVAudioFile?
     private var recordingURL: URL?
@@ -53,6 +53,25 @@ public final class VoiceController: NSObject, ObservableObject {
 
     private let synthesizer = AVSpeechSynthesizer()
     private var player: AVAudioPlayer?
+
+    // Wake word (VoiceController+Wake.swift). Stored here because an
+    // extension cannot hold state.
+    /// Listening for the wake phrase is switched on.
+    @Published public internal(set) var wakeArmed = false
+    /// Why wake listening is not working, when it is not.
+    @Published public internal(set) var wakeProblem: String?
+    /// Called with what was said after the wake phrase.
+    public var onWakeCommand: ((String) -> Void)?
+    var wakePhrases: [String] = []
+    var wakeRunning = false
+    var wakeCapturing = false
+    var wakeSessionStart = Date()
+    var wakeCaptureStart = Date()
+    var wakeLastChange = Date()
+    var wakeTicker: Task<Void, Never>?
+    var wakeFailures = 0
+    var wakeRetryAt = Date.distantPast
+    var wakeGeneration = 0
 
     public override init() {
         super.init()
@@ -105,6 +124,9 @@ public final class VoiceController: NSObject, ObservableObject {
     // MARK: Listening
 
     public func startListening(mode: SpeechInputMode) async throws {
+        // Push-to-talk takes the microphone from wake listening, which
+        // resumes by itself afterwards.
+        if wakeRunning { stopWakeSession() }
         guard !isListening else { return }
         try await ensurePermissions(for: mode)
         stopSpeaking()
@@ -177,6 +199,11 @@ public final class VoiceController: NSObject, ObservableObject {
     /// Stops capture and returns what was said, or nil when nothing usable
     /// was captured.
     public func stopListening() async -> Utterance? {
+        if wakeCapturing {
+            // The request came in through the wake phrase: send it that way.
+            finishWakeCapture(deliver: true)
+            return nil
+        }
         guard isListening else { return nil }
         engine.inputNode.removeTap(onBus: 0)
         engine.stop()
@@ -204,6 +231,10 @@ public final class VoiceController: NSObject, ObservableObject {
     }
 
     public func cancelListening() {
+        if wakeCapturing {
+            finishWakeCapture(deliver: false)
+            return
+        }
         guard isListening else { return }
         engine.inputNode.removeTap(onBus: 0)
         engine.stop()
@@ -215,7 +246,7 @@ public final class VoiceController: NSObject, ObservableObject {
         partialTranscript = ""
     }
 
-    private func cleanupListening() {
+    func cleanupListening() {
         recognitionTask?.cancel()
         recognitionTask = nil
         recognitionRequest = nil
@@ -223,7 +254,7 @@ public final class VoiceController: NSObject, ObservableObject {
         recordingURL = nil
     }
 
-    private nonisolated static func energy(of buffer: AVAudioPCMBuffer) -> Double {
+    nonisolated static func energy(of buffer: AVAudioPCMBuffer) -> Double {
         guard let channel = buffer.floatChannelData?[0], buffer.frameLength > 0 else { return 0 }
         let count = Int(buffer.frameLength)
         var sum: Float = 0

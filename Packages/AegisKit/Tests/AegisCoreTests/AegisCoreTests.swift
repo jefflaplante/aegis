@@ -340,3 +340,47 @@ final class TextScaleTests: XCTestCase {
         XCTAssertTrue(TextScale.steps.contains(TextScale.standard))
     }
 }
+
+final class WakeWordTests: XCTestCase {
+    func testDefaultPhraseComesFromTheAssistantName() {
+        XCTAssertEqual(WakeWord.phrases(custom: "", assistantName: "Nova"), ["Hey Nova"])
+        XCTAssertEqual(WakeWord.phrases(custom: "  ", assistantName: " Nova "), ["Hey Nova"])
+        XCTAssertEqual(WakeWord.phrases(custom: "Computer, Hey Nova ,,", assistantName: "Nova"), ["Computer", "Hey Nova"])
+        XCTAssertEqual(WakeWord.phrases(custom: "", assistantName: ""), [])
+        XCTAssertEqual(WakeWord.display(custom: "", assistantName: "Nova"), "Hey Nova")
+    }
+
+    func testFindsThePhraseAndReturnsWhatFollows() {
+        let phrases = ["Hey Nova"]
+        XCTAssertEqual(WakeWord.command(in: "Hey Nova, what's on the calendar today?", phrases: phrases), "what's on the calendar today")
+        XCTAssertEqual(WakeWord.command(in: "so anyway hey nova turn it up", phrases: phrases), "turn it up")
+        XCTAssertEqual(WakeWord.command(in: "Hey Nova", phrases: phrases), "")
+        XCTAssertNil(WakeWord.command(in: "what a nova that was", phrases: phrases))
+        XCTAssertNil(WakeWord.command(in: "", phrases: phrases))
+        XCTAssertNil(WakeWord.command(in: "hey nova", phrases: []))
+    }
+
+    func testForgivesTheWaysARecognizerSpellsIt() {
+        let phrases = ["Hey Nova"]
+        XCTAssertEqual(WakeWord.command(in: "Hay Nova status", phrases: phrases), "status")
+        XCTAssertEqual(WakeWord.command(in: "hi nova status", phrases: phrases), "status")
+        XCTAssertEqual(WakeWord.command(in: "hey novo status", phrases: phrases), "status") // one letter off
+        XCTAssertNil(WakeWord.command(in: "hey november status", phrases: phrases))
+        // A short name gets no slack: "hey max" must not answer to "hey mac".
+        XCTAssertNil(WakeWord.command(in: "hey mac status", phrases: ["Hey Max"]))
+        // Only the greeting is interchangeable, not any first word.
+        XCTAssertNil(WakeWord.command(in: "hi status", phrases: ["Computer status"]))
+    }
+
+    func testLastOccurrenceWinsAndAlternatesWork() {
+        XCTAssertEqual(WakeWord.command(in: "hey nova never mind hey nova what time is it", phrases: ["Hey Nova"]), "what time is it")
+        XCTAssertEqual(WakeWord.command(in: "computer lights on", phrases: ["Hey Nova", "Computer"]), "lights on")
+    }
+
+    func testEditDistance() {
+        XCTAssertEqual(WakeWord.editDistance("nova", "nova"), 0)
+        XCTAssertEqual(WakeWord.editDistance("nova", "novo"), 1)
+        XCTAssertEqual(WakeWord.editDistance("nova", "nov"), 1)
+        XCTAssertEqual(WakeWord.editDistance("", "abc"), 3)
+    }
+}

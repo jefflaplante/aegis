@@ -82,7 +82,7 @@ struct HomeView: View {
 
     @ViewBuilder
     private var canvasButton: some View {
-        if model.surface.canvas != nil, !model.canvasPresented {
+        if model.surface.canvas != nil, !model.canvasPresented, !model.kiosk {
             HUDButton(title: "Open canvas") { model.canvasPresented = true }
                 .fixedSize()
         }
