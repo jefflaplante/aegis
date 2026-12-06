@@ -72,6 +72,9 @@ public final class VoiceController: NSObject, ObservableObject {
     var wakeFailures = 0
     var wakeRetryAt = Date.distantPast
     var wakeGeneration = 0
+    /// Whether the listen that just ended had come in through the wake
+    /// phrase (and so was delivered by `onWakeCommand`).
+    public internal(set) var lastListenWasWake = false
 
     public override init() {
         super.init()
@@ -201,9 +204,11 @@ public final class VoiceController: NSObject, ObservableObject {
     public func stopListening() async -> Utterance? {
         if wakeCapturing {
             // The request came in through the wake phrase: send it that way.
+            lastListenWasWake = true
             finishWakeCapture(deliver: true)
             return nil
         }
+        lastListenWasWake = false
         guard isListening else { return nil }
         engine.inputNode.removeTap(onBus: 0)
         engine.stop()

@@ -115,6 +115,17 @@ struct ChatView: View {
                     ForEach(model.items) { item in
                         ChatRow(item: item).id(item.id)
                     }
+                    if voice.isListening {
+                        // Words appear in the conversation as they are
+                        // recognized, whether the mic button or the wake
+                        // phrase started the listen. A recording bound for
+                        // the gateway has no words until it is transcribed.
+                        ChatRow(item: ChatItem(
+                            id: "live-speech", role: .user,
+                            text: voice.partialTranscript.isEmpty ? "\u{2026}" : voice.partialTranscript,
+                            streaming: true))
+                            .id("live-speech")
+                    }
                     Color.clear.frame(height: 1).id("end")
                 }
                 .padding(.vertical, 6)
@@ -127,6 +138,12 @@ struct ChatView: View {
                 DispatchQueue.main.async { proxy.scrollTo("end", anchor: .bottom) }
             }
             .onChange(of: model.items.last?.text) {
+                proxy.scrollTo("end", anchor: .bottom)
+            }
+            .onChange(of: voice.partialTranscript) {
+                proxy.scrollTo("end", anchor: .bottom)
+            }
+            .onChange(of: voice.isListening) {
                 proxy.scrollTo("end", anchor: .bottom)
             }
             .onChange(of: model.items.count) {
@@ -147,14 +164,12 @@ struct ChatView: View {
         .frame(height: Theme.scaled(24))
     }
 
+    /// Microphone level while listening. The words themselves are shown in
+    /// the conversation.
     private var listeningReadout: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        HStack(spacing: 10) {
+            HUDLabel(text: "Listening", color: Theme.ok, size: 9)
             SegmentedBar(fraction: voice.level, tint: Theme.ok, cells: 40)
-            Text(voice.partialTranscript.isEmpty ? "Listening…" : voice.partialTranscript)
-                .font(Theme.body(13))
-                .foregroundStyle(Theme.text.opacity(0.9))
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .lineLimit(3)
         }
         .padding(10)
         .background(ChamferedRect(cut: 8).fill(Theme.ok.opacity(0.06)))

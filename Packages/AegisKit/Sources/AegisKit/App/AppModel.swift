@@ -521,14 +521,16 @@ public final class AppModel: ObservableObject {
     public func send(_ text: String, spoken: Bool = false, requestID suppliedID: String? = nil) -> Bool {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return false }
+        // What was typed or said goes in the transcript first, so it is on
+        // screen even when it cannot be sent.
+        append(ChatItem(role: .user, text: trimmed))
         guard connection == .online, let gateway else {
-            append(ChatItem(role: .fault, text: "Not connected to the gateway."))
+            append(ChatItem(role: .fault, text: "Not connected to the gateway, so that was not sent."))
             return false
         }
         voice.stopSpeaking()
         let requestID = suppliedID ?? "req_\(UUID().uuidString)"
         if spoken { spokenRequests.insert(requestID) }
-        append(ChatItem(role: .user, text: trimmed))
         let message = ChatMessageOut(sessionKey: sessionKey ?? "", requestID: requestID, text: trimmed)
         Task { [weak self] in
             do {
@@ -606,16 +608,33 @@ public final class AppModel: ObservableObject {
     }
 
     private func finishListening() async {
-        guard let utterance = await voice.stopListening() else { return }
+        guard let utterance = await voice.stopListening() else {
+            // A request that came in through the wake phrase is sent by the
+            // voice controller itself and needs nothing here.
+            if !voice.lastListenWasWake {
+                append(ChatItem(role: .notice, text: "Nothing was heard. If this keeps happening, check that Aegis may use the microphone and speech recognition."))
+            }
+            return
+        }
         switch utterance {
         case .text(let text):
             send(text, spoken: true)
         case .audio(let data, let contentType):
             guard let api = voiceAPI else { return }
+            // Show that the recording is being worked on until its words
+            // are back from the gateway.
+            let pending = ChatItem(role: .user, text: "Transcribing\u{2026}", streaming: true)
+            append(pending)
             do {
                 let text = try await api.transcribe(audio: data, contentType: contentType)
-                send(text, spoken: true)
+                items.removeAll { $0.id == pending.id }
+                if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    append(ChatItem(role: .notice, text: "Nothing was heard in that recording."))
+                } else {
+                    send(text, spoken: true)
+                }
             } catch {
+                items.removeAll { $0.id == pending.id }
                 append(ChatItem(role: .fault, text: "Transcription failed: \(error.localizedDescription)"))
             }
         }
