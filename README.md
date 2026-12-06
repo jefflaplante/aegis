@@ -4,10 +4,9 @@ A native macOS and iOS client for [Conduit](https://github.com/jefflaplante/cond
 text and voice conversation, a canvas the agent draws on, and pinned widgets,
 reached privately over an embedded tailnet.
 
-> **Status: first cut, not yet compiled.** This code was written without access
-> to a Swift toolchain. `AegisCore` has unit tests; nothing has been built or
-> run. Expect a round of compiler fixes on first build. See
-> [Verification](#verification).
+> **Status: compiles, never run.** CI builds the package for macOS and iOS and
+> runs the core unit tests. Nobody has launched the app yet, so nothing visual
+> or behavioural has been observed. See [Verification](#verification).
 
 ## What it is
 
@@ -116,9 +115,10 @@ Then in Aegis, open **Config** and enter the gateway address
 
 | Area | State |
 |---|---|
-| `AegisCore` (protocol, reducer, parser) | Unit tests written, not run |
-| Networking, voice, UI | Written and desk-checked, never compiled |
-| TailscaleKit integration | Written against libtailscale `da5e102`; never linked |
+| `AegisCore` (protocol, reducer, parser) | Unit tests pass in CI |
+| Networking, voice, UI | Compile for macOS and iOS in CI with no warnings; never run |
+| App targets (`project.yml`) | Not built by CI |
+| TailscaleKit integration | Written against libtailscale `da5e102`; compiled out in CI, never linked |
 | WebSocket through the tailnet SOCKS proxy | Unverified; relies on `URLSessionConfiguration.proxyConfigurations` applying to WebSocket tasks |
 
 Known gaps: no wake word (push-to-talk only), no image attachments, no
