@@ -284,12 +284,17 @@ private struct StatusListView: View {
                         .frame(width: 7, height: 7)
                         .rotationEffect(.degrees(45))
                         .shadow(color: tint.opacity(0.8), radius: 4)
-                    Text(item["label"]?.stringValue ?? "").font(Theme.body(13)).foregroundStyle(Theme.text)
-                    Spacer(minLength: 8)
+                    // The name and the state must always be readable; the
+                    // detail is what gives way when space is short.
+                    Text(item["label"]?.stringValue ?? "")
+                        .font(Theme.body(13)).foregroundStyle(Theme.text)
+                        .lineLimit(1).layoutPriority(2)
+                    Spacer(minLength: 6)
                     if let detail = item["detail"]?.stringValue {
-                        Text(detail).font(Theme.mono(11)).foregroundStyle(Theme.dim).lineLimit(1)
+                        Text(detail).font(Theme.mono(11)).foregroundStyle(Theme.dim)
+                            .lineLimit(1).truncationMode(.tail)
                     }
-                    HUDLabel(text: state, color: tint, size: 9)
+                    HUDLabel(text: state, color: tint, size: 9).fixedSize().layoutPriority(1)
                 }
                 .accessibilityElement(children: .combine)
             }

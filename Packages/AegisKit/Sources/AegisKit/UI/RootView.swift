@@ -108,7 +108,6 @@ public struct RootView: View {
             }
         }
         .padding(14)
-        .environment(\.sceneMaxColumns, 2)
     }
 
     // MARK: Zones
@@ -125,7 +124,17 @@ public struct RootView: View {
     }
 
     private var statusPills: some View {
-        HStack(spacing: 6) {
+        // Side by side when there is room, stacked when there is not; a
+        // truncated status is worse than a taller header.
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 6) { statusPillItems }
+            VStack(alignment: .leading, spacing: 4) { statusPillItems }
+        }
+    }
+
+    @ViewBuilder
+    private var statusPillItems: some View {
+        Group {
             switch model.connection {
             case .online:
                 StatusPill(label: "Online", color: Theme.ok)
@@ -146,14 +155,25 @@ public struct RootView: View {
         }
     }
 
+    /// How many grid columns a canvas of this width can hold before its
+    /// cells get too narrow to read.
+    private static func columns(forCanvasWidth width: CGFloat) -> Int {
+        if width < 340 { return 1 }
+        if width < 520 { return 2 }
+        return 6
+    }
+
     private var canvasPanel: some View {
         HUDPanel(title: model.surface.canvas?.title ?? "Canvas", trailing: "rev \(model.surface.rev)") {
             if let root = SceneNode(model.surface.canvas?.root) {
-                ScrollView(.vertical, showsIndicators: false) {
-                    SceneNodeView(node: root) { actionID in
-                        model.activate(actionID: actionID, widgetID: nil)
+                GeometryReader { geometry in
+                    ScrollView(.vertical, showsIndicators: false) {
+                        SceneNodeView(node: root) { actionID in
+                            model.activate(actionID: actionID, widgetID: nil)
+                        }
+                        .padding(.bottom, 8)
+                        .environment(\.sceneMaxColumns, Self.columns(forCanvasWidth: geometry.size.width))
                     }
-                    .padding(.bottom, 8)
                 }
             } else {
                 VStack(spacing: 10) {

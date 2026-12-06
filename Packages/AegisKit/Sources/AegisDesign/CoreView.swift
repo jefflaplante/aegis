@@ -2,9 +2,9 @@ import SwiftUI
 
 /// The assistant's avatar: a glowing ball of tangled neurons.
 ///
-/// A few hundred irregular fibres join clustered cell bodies of different
-/// sizes, with stray long-range links and short dendrite twigs, so nothing
-/// about it is evenly spaced. The whole mass turns and writhes slowly, and
+/// Several hundred crooked fibres join clustered cell bodies of different
+/// sizes, with long fibres wandering across the mass and forking dendrites
+/// on every cell, so nothing about it is evenly spaced. The whole mass turns and writhes slowly, and
 /// cells fire at their own rhythms. How it moves is the status display.
 ///
 /// - offline: dim, almost still, nothing fires
@@ -64,7 +64,7 @@ public struct CoreView: View {
                     draw(in: &context, size: size, time: frozenTime)
                 }
             } else {
-                TimelineView(.animation(minimumInterval: 1.0 / 60)) { timeline in
+                TimelineView(.animation(minimumInterval: Self.frameInterval)) { timeline in
                     let time = timeline.date.timeIntervalSinceReferenceDate
                     Canvas { context, size in
                         draw(in: &context, size: size, time: time)
@@ -76,6 +76,15 @@ public struct CoreView: View {
         .accessibilityElement()
         .accessibilityLabel("Assistant status")
         .accessibilityValue(statusText)
+    }
+
+    /// The watch draws the same tangle at half the frame rate.
+    private static var frameInterval: Double {
+        #if os(watchOS)
+        return 1.0 / 30
+        #else
+        return 1.0 / 60
+        #endif
     }
 
     private var statusText: String {
@@ -155,8 +164,14 @@ public struct CoreView: View {
             placed.append(NeuralGeometry.project(turned, cx: cx, cy: cy, scale: globe, firing: burst, moved: moved))
         }
 
+        // A small avatar cannot show fine detail; drawing it anyway turns
+        // the tangle into a smudge.
+        let detailed = extent > 56
+
         // Fibres, sorted into far / middle / near so depth reads, with the
-        // ones touching a firing cell drawn again brightly on top.
+        // ones touching a firing cell drawn again brightly on top. Each is
+        // an S-curve with two bends of its own, which live in 3D and turn
+        // with the mass, so a fibre keeps its crooked shape from every angle.
         var farFibres = Path()
         var midFibres = Path()
         var nearFibres = Path()
@@ -166,65 +181,86 @@ public struct CoreView: View {
         for (index, fibre) in NeuralGeometry.fibres.enumerated() {
             let a = placed[fibre.a]
             let b = placed[fibre.b]
-            // The bend lives in 3D and turns with the mass, so each fibre
-            // keeps its own crooked shape from every angle.
-            let mid = NeuralGeometry.Vec3(
-                x: (a.source.x + b.source.x) / 2 + fibre.bend.x,
-                y: (a.source.y + b.source.y) / 2 + fibre.bend.y,
-                z: (a.source.z + b.source.z) / 2 + fibre.bend.z)
-            let control = NeuralGeometry.project(
-                NeuralGeometry.rotate(mid, yaw: yaw, pitch: pitch), cx: cx, cy: cy, scale: globe, firing: 0, moved: mid)
+            let depth = (a.depth + b.depth) / 2
+            if !detailed, depth < -0.3 { continue }
+
+            let dx = b.source.x - a.source.x
+            let dy = b.source.y - a.source.y
+            let dz = b.source.z - a.source.z
+            let first = NeuralGeometry.Vec3(
+                x: a.source.x + dx / 3 + fibre.bendA.x,
+                y: a.source.y + dy / 3 + fibre.bendA.y,
+                z: a.source.z + dz / 3 + fibre.bendA.z)
+            let second = NeuralGeometry.Vec3(
+                x: a.source.x + dx * 2 / 3 + fibre.bendB.x,
+                y: a.source.y + dy * 2 / 3 + fibre.bendB.y,
+                z: a.source.z + dz * 2 / 3 + fibre.bendB.z)
+            let c1 = NeuralGeometry.project(
+                NeuralGeometry.rotate(first, yaw: yaw, pitch: pitch), cx: cx, cy: cy, scale: globe, firing: 0, moved: first)
+            let c2 = NeuralGeometry.project(
+                NeuralGeometry.rotate(second, yaw: yaw, pitch: pitch), cx: cx, cy: cy, scale: globe, firing: 0, moved: second)
             let start = CGPoint(x: a.x, y: a.y)
             let end = CGPoint(x: b.x, y: b.y)
-            let bend = CGPoint(x: control.x, y: control.y)
-            let depth = (a.depth + b.depth) / 2
+            let control1 = CGPoint(x: c1.x, y: c1.y)
+            let control2 = CGPoint(x: c2.x, y: c2.y)
 
             if depth < -0.3 {
                 farFibres.move(to: start)
-                farFibres.addQuadCurve(to: end, control: bend)
+                farFibres.addCurve(to: end, control1: control1, control2: control2)
             } else if depth < 0.25 {
                 midFibres.move(to: start)
-                midFibres.addQuadCurve(to: end, control: bend)
+                midFibres.addCurve(to: end, control1: control1, control2: control2)
             } else {
                 nearFibres.move(to: start)
-                nearFibres.addQuadCurve(to: end, control: bend)
+                nearFibres.addCurve(to: end, control1: control1, control2: control2)
             }
 
             let heat = max(a.firing, b.firing)
             if heat > 0.3, depth > -0.45 {
                 hotFibres.move(to: start)
-                hotFibres.addQuadCurve(to: end, control: bend)
+                hotFibres.addCurve(to: end, control1: control1, control2: control2)
                 // A signal leaves the firing cell and runs down the fibre.
                 let raw = time * pulseSpeed * (0.7 + fibre.weight) + Double(index) * 0.61
                 let t = raw - raw.rounded(.down)
                 let along = a.firing >= b.firing ? t : 1 - t
                 let u = 1 - along
-                let px = u * u * a.x + 2 * u * along * control.x + along * along * b.x
-                let py = u * u * a.y + 2 * u * along * control.y + along * along * b.y
+                let w0 = u * u * u
+                let w1 = 3 * u * u * along
+                let w2 = 3 * u * along * along
+                let w3 = along * along * along
+                let px = w0 * a.x + w1 * c1.x + w2 * c2.x + w3 * b.x
+                let py = w0 * a.y + w1 * c1.y + w2 * c2.y + w3 * b.y
                 let dot = 1.5 * stroke
                 pulses.addEllipse(in: CGRect(x: px - dot, y: py - dot, width: dot * 2, height: dot * 2))
             }
         }
 
-        // Dendrite twigs: short crooked stubs that make cells look grown.
+        // Dendrites: crooked stubs that fork, which is what makes a cell
+        // look grown instead of drawn.
         var farTwigs = Path()
         var nearTwigs = Path()
-        for twig in NeuralGeometry.twigs {
-            let root = placed[twig.from]
-            let tipPoint = NeuralGeometry.Vec3(
-                x: root.source.x + twig.tip.x, y: root.source.y + twig.tip.y, z: root.source.z + twig.tip.z)
-            let kneePoint = NeuralGeometry.Vec3(
-                x: root.source.x + twig.knee.x, y: root.source.y + twig.knee.y, z: root.source.z + twig.knee.z)
-            let tip = NeuralGeometry.project(
-                NeuralGeometry.rotate(tipPoint, yaw: yaw, pitch: pitch), cx: cx, cy: cy, scale: globe, firing: 0, moved: tipPoint)
-            let knee = NeuralGeometry.project(
-                NeuralGeometry.rotate(kneePoint, yaw: yaw, pitch: pitch), cx: cx, cy: cy, scale: globe, firing: 0, moved: kneePoint)
-            if root.depth < 0 {
-                farTwigs.move(to: CGPoint(x: root.x, y: root.y))
-                farTwigs.addQuadCurve(to: CGPoint(x: tip.x, y: tip.y), control: CGPoint(x: knee.x, y: knee.y))
-            } else {
-                nearTwigs.move(to: CGPoint(x: root.x, y: root.y))
-                nearTwigs.addQuadCurve(to: CGPoint(x: tip.x, y: tip.y), control: CGPoint(x: knee.x, y: knee.y))
+        if detailed {
+            for twig in NeuralGeometry.twigs {
+                let root = placed[twig.from]
+                let basePoint = NeuralGeometry.Vec3(
+                    x: root.source.x + twig.base.x, y: root.source.y + twig.base.y, z: root.source.z + twig.base.z)
+                let tipPoint = NeuralGeometry.Vec3(
+                    x: root.source.x + twig.tip.x, y: root.source.y + twig.tip.y, z: root.source.z + twig.tip.z)
+                let kneePoint = NeuralGeometry.Vec3(
+                    x: root.source.x + twig.knee.x, y: root.source.y + twig.knee.y, z: root.source.z + twig.knee.z)
+                let base = NeuralGeometry.project(
+                    NeuralGeometry.rotate(basePoint, yaw: yaw, pitch: pitch), cx: cx, cy: cy, scale: globe, firing: 0, moved: basePoint)
+                let tip = NeuralGeometry.project(
+                    NeuralGeometry.rotate(tipPoint, yaw: yaw, pitch: pitch), cx: cx, cy: cy, scale: globe, firing: 0, moved: tipPoint)
+                let knee = NeuralGeometry.project(
+                    NeuralGeometry.rotate(kneePoint, yaw: yaw, pitch: pitch), cx: cx, cy: cy, scale: globe, firing: 0, moved: kneePoint)
+                if root.depth < 0 {
+                    farTwigs.move(to: CGPoint(x: base.x, y: base.y))
+                    farTwigs.addQuadCurve(to: CGPoint(x: tip.x, y: tip.y), control: CGPoint(x: knee.x, y: knee.y))
+                } else {
+                    nearTwigs.move(to: CGPoint(x: base.x, y: base.y))
+                    nearTwigs.addQuadCurve(to: CGPoint(x: tip.x, y: tip.y), control: CGPoint(x: knee.x, y: knee.y))
+                }
             }
         }
 
@@ -304,17 +340,20 @@ private enum NeuralGeometry {
         var rate: Double
     }
 
-    /// A fibre between two cells, with its own crooked bend.
+    /// A fibre between two cells, with two crooked bends of its own.
     struct Fibre {
         var a: Int
         var b: Int
-        var bend: Vec3
+        var bendA: Vec3
+        var bendB: Vec3
         var weight: Double
     }
 
-    /// A short dendrite stub growing from a cell.
+    /// A dendrite segment. Offsets are from the cell; `base` is zero for a
+    /// stub growing from the cell body and a parent's tip for a fork.
     struct Twig {
         var from: Int
+        var base: Vec3
         var tip: Vec3
         var knee: Vec3
     }
@@ -382,34 +421,35 @@ private enum NeuralGeometry {
         var random = Seeded(state: 0xA3615)
 
         // Cells gather in clumps, the way real tissue does, with the rest
-        // scattered through the volume. Most sit toward the outside.
+        // scattered through the whole volume so the mass still reads as a
+        // ball. Most sit toward the outside.
         var clumps: [Vec3] = []
-        for _ in 0..<11 {
-            clumps.append(scaled(random.direction(), random.range(0.55, 0.95)))
+        for _ in 0..<18 {
+            clumps.append(scaled(random.direction(), random.range(0.4, 0.95)))
         }
         var cells: [Cell] = []
-        let count = 150
+        let count = 250
         for _ in 0..<count {
             var position: Vec3
-            if random.next() < 0.62 {
+            if random.next() < 0.5 {
                 let home = clumps[Int(random.next() * Double(clumps.count)) % clumps.count]
-                let offset = scaled(random.direction(), random.range(0.04, 0.3))
+                let offset = scaled(random.direction(), random.range(0.04, 0.34))
                 position = Vec3(x: home.x + offset.x, y: home.y + offset.y, z: home.z + offset.z)
             } else {
-                position = scaled(random.direction(), 0.3 + 0.7 * random.next().squareRoot())
+                position = scaled(random.direction(), 0.2 + 0.8 * random.next().squareRoot())
             }
             let reach = length(position)
             if reach > 1 { position = scaled(position, 1 / reach) }
-            let large = random.next() < 0.1
+            let large = random.next() < 0.08
             cells.append(Cell(
                 position: position,
-                size: large ? random.range(1.9, 2.8) : random.range(0.55, 1.25),
+                size: large ? random.range(1.9, 2.9) : random.range(0.5, 1.2),
                 phase: random.range(0, 2 * Double.pi),
                 rate: random.range(0.45, 1.6)))
         }
 
         // Each cell reaches for a few close neighbours (an uneven number),
-        // and a handful of long fibres cut across the whole mass.
+        // and some long fibres wander across the whole mass.
         var fibres: [Fibre] = []
         var seen = Set<Int>()
         func link(_ i: Int, _ j: Int, sag: Double) {
@@ -417,8 +457,9 @@ private enum NeuralGeometry {
             let high = max(i, j)
             guard low != high, seen.insert(low * 10_000 + high).inserted else { return }
             let span = squaredDistance(cells[low].position, cells[high].position).squareRoot()
-            let bend = scaled(random.direction(), span * sag * random.range(0.5, 1.2))
-            fibres.append(Fibre(a: low, b: high, bend: bend, weight: random.next()))
+            let bendA = scaled(random.direction(), span * sag * random.range(0.5, 1.3))
+            let bendB = scaled(random.direction(), span * sag * random.range(0.5, 1.3))
+            fibres.append(Fibre(a: low, b: high, bendA: bendA, bendB: bendB, weight: random.next()))
         }
         for index in cells.indices {
             var others: [(index: Int, distance: Double)] = []
@@ -431,24 +472,40 @@ private enum NeuralGeometry {
             // looking like a tidy mesh.
             let skip = random.next() < 0.3 ? 1 : 0
             for candidate in others.dropFirst(skip).prefix(reach) {
-                link(index, candidate.index, sag: 0.32)
+                link(index, candidate.index, sag: 0.4)
             }
         }
-        for _ in 0..<26 {
+        for _ in 0..<60 {
             let i = Int(random.next() * Double(count)) % count
             let j = Int(random.next() * Double(count)) % count
-            link(i, j, sag: 0.45)
+            link(i, j, sag: 0.55)
         }
 
+        // Dendrites: every cell grows a few, large cells grow a crown, and
+        // most of them fork once.
         var twigs: [Twig] = []
         for index in cells.indices {
-            let stubs = cells[index].size > 1.5 ? 4 : (random.next() < 0.55 ? 1 : 0)
+            let stubs = cells[index].size > 1.5 ? 6 : 1 + Int(random.next() * 2.4)
             for _ in 0..<stubs {
                 let direction = random.direction()
-                let tip = scaled(direction, random.range(0.08, 0.2))
+                let tip = scaled(direction, random.range(0.07, 0.19))
                 let wander = scaled(random.direction(), 0.05)
                 let knee = Vec3(x: tip.x * 0.5 + wander.x, y: tip.y * 0.5 + wander.y, z: tip.z * 0.5 + wander.z)
-                twigs.append(Twig(from: index, tip: tip, knee: knee))
+                twigs.append(Twig(from: index, base: Vec3(x: 0, y: 0, z: 0), tip: tip, knee: knee))
+                if random.next() < 0.6 {
+                    let turn = random.direction()
+                    let grow = random.range(0.05, 0.12)
+                    let forkTip = Vec3(
+                        x: tip.x + (direction.x * 0.5 + turn.x) * grow,
+                        y: tip.y + (direction.y * 0.5 + turn.y) * grow,
+                        z: tip.z + (direction.z * 0.5 + turn.z) * grow)
+                    let drift = scaled(random.direction(), 0.03)
+                    let forkKnee = Vec3(
+                        x: (tip.x + forkTip.x) / 2 + drift.x,
+                        y: (tip.y + forkTip.y) / 2 + drift.y,
+                        z: (tip.z + forkTip.z) / 2 + drift.z)
+                    twigs.append(Twig(from: index, base: tip, tip: forkTip, knee: forkKnee))
+                }
             }
         }
         return (cells, fibres, twigs)

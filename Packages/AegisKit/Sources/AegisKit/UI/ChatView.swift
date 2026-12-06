@@ -110,6 +110,8 @@ struct ChatView: View {
                 }
                 .padding(.vertical, 6)
             }
+            // Open at the newest message, not the oldest.
+            .defaultScrollAnchor(.bottom)
             .onChange(of: model.items.last?.text) {
                 proxy.scrollTo("end", anchor: .bottom)
             }
