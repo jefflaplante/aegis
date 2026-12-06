@@ -405,3 +405,29 @@ final class SpeechFailureTests: XCTestCase {
         XCTAssertFalse(SpeechFailure.isCancellation(domain: "kLSRErrorDomain", code: 201))
     }
 }
+
+final class CertificateFingerprintTests: XCTestCase {
+    private let hex = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+    private let shown = "SHA256:ba:78:16:bf:8f:01:cf:ea:41:41:40:de:5d:ae:22:23:b0:03:61:a3:96:17:7a:9c:b4:10:ff:61:f2:00:15:ad"
+
+    func testAcceptsEveryWayAFingerprintGetsPasted() {
+        XCTAssertEqual(CertificateFingerprint.normalize(shown), hex)
+        XCTAssertEqual(CertificateFingerprint.normalize("  " + shown.uppercased() + "\n"), hex)
+        XCTAssertEqual(CertificateFingerprint.normalize(hex), hex)
+        XCTAssertEqual(CertificateFingerprint.normalize(shown.replacingOccurrences(of: ":", with: " ")), hex)
+    }
+
+    func testRejectsWhatIsNotASHA256Fingerprint() {
+        XCTAssertNil(CertificateFingerprint.normalize(""))
+        XCTAssertNil(CertificateFingerprint.normalize("SHA256:ba:78"))
+        XCTAssertNil(CertificateFingerprint.normalize(hex + "00"))
+        XCTAssertNil(CertificateFingerprint.normalize("https://example.com/" + hex))
+    }
+
+    func testDisplayMatchesWhatConduitPrints() {
+        // Same value and format as Conduit's tlscert.Fingerprint test.
+        XCTAssertEqual(CertificateFingerprint.display(hex), shown)
+        XCTAssertTrue(CertificateFingerprint.matches(shown, hex: hex))
+        XCTAssertFalse(CertificateFingerprint.matches(shown, hex: String(hex.reversed())))
+    }
+}

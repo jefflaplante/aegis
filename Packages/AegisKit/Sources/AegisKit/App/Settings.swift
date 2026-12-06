@@ -10,9 +10,22 @@ public struct Endpoint: Codable, Equatable, Sendable {
     /// system network.
     public var useTailnet: Bool
 
+    /// SHA-256 fingerprint of the one certificate to accept from this
+    /// gateway, as bare hex. Empty means the system decides. This is how a
+    /// gateway's self-signed certificate is trusted.
+    public var pinnedFingerprint: String = ""
+
     public init(baseURL: String = "", useTailnet: Bool = true) {
         self.baseURL = baseURL
         self.useTailnet = useTailnet
+    }
+
+    // Tolerates settings saved before a key existed (see VoiceSettings).
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        baseURL = try values.decodeIfPresent(String.self, forKey: .baseURL) ?? ""
+        useTailnet = try values.decodeIfPresent(Bool.self, forKey: .useTailnet) ?? true
+        pinnedFingerprint = try values.decodeIfPresent(String.self, forKey: .pinnedFingerprint) ?? ""
     }
 
     public var normalizedBase: URL? {

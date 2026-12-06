@@ -32,6 +32,28 @@ struct SettingsView: View {
                             label: "Access token",
                             placeholder: model.hasToken ? "Stored. Enter a new one to replace it." : "conduit_v1_…",
                             text: $token, secure: true)
+                        if let certificate = model.untrustedCertificate {
+                            VStack(alignment: .leading, spacing: 8) {
+                                Text(certificate.replacesTrusted
+                                    ? "The gateway presented a different certificate from the one this device trusts. If you did not replace it (conduit tls regenerate), do not trust it."
+                                    : "This gateway's certificate is not signed by an authority this device knows, which is normal for Conduit's own certificate. Compare the fingerprint with the output of \u{201C}conduit tls show\u{201D} on the gateway before trusting it.")
+                                    .font(Theme.body(11)).foregroundStyle(Theme.warn)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                Text(CertificateFingerprint.display(certificate.fingerprint))
+                                    .font(Theme.mono(11)).foregroundStyle(Theme.text)
+                                    .textSelection(.enabled)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                HUDButton(title: "Trust this certificate", tint: Theme.warn, prominent: true) {
+                                    model.trustPresentedCertificate()
+                                    draft.endpoint.pinnedFingerprint = model.settings.endpoint.pinnedFingerprint
+                                    model.showSettings = false
+                                }
+                            }
+                        }
+                        HUDField(
+                            label: "Certificate fingerprint (optional)",
+                            placeholder: "Paste from \u{201C}conduit tls show\u{201D} to trust it in advance",
+                            text: $draft.endpoint.pinnedFingerprint)
                         if draft.endpoint.isCleartextOffDevice {
                             Text("Plain http outside the tailnet would expose the token. Use https or turn the tailnet on.")
                                 .font(Theme.body(11)).foregroundStyle(Theme.warn)

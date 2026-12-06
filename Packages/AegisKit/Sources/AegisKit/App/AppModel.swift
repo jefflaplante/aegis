@@ -71,6 +71,9 @@ public final class AppModel: ObservableObject {
     /// Text size as a multiple of the designed size, one of
     /// `TextScale.steps`. Saved on this device.
     @Published public private(set) var textScale: Double = TextScale.standard
+    /// Set when the gateway presented a TLS certificate this device does
+    /// not trust; Config shows it and offers to trust it.
+    @Published public private(set) var untrustedCertificate: UntrustedCertificate?
     /// Wall-display mode: full screen, no controls, voice only. On when the
     /// setting is on or the app was launched with `--kiosk`.
     @Published public private(set) var kiosk = false
@@ -208,7 +211,25 @@ public final class AppModel: ObservableObject {
 
     // MARK: Settings
 
+    /// Trusts the certificate the gateway just presented and reconnects.
+    /// From then on only that certificate is accepted from this gateway.
+    public func trustPresentedCertificate() {
+        guard let certificate = untrustedCertificate else { return }
+        settings.endpoint.pinnedFingerprint = certificate.fingerprint
+        store.save(settings)
+        untrustedCertificate = nil
+        connect()
+    }
+
     public func applySettings(_ next: AppSettings, token: String?, tailnetAuthKey: String?) {
+        var next = next
+        // A typed fingerprint is stored as bare hex; anything else is dropped.
+        next.endpoint.pinnedFingerprint = CertificateFingerprint.normalize(next.endpoint.pinnedFingerprint) ?? ""
+        if next.endpoint.normalizedBase != settings.endpoint.normalizedBase,
+           next.endpoint.pinnedFingerprint == settings.endpoint.pinnedFingerprint {
+            // A different gateway: the old one's certificate is not its.
+            next.endpoint.pinnedFingerprint = ""
+        }
         if token != nil || next.endpoint.normalizedBase != settings.endpoint.normalizedBase {
             // A different gateway or identity: its home screen is not ours.
             home.reset()
@@ -271,8 +292,10 @@ public final class AppModel: ObservableObject {
         connection = .connecting
 
         let tailnetSettings = settings.tailnet
+        untrustedCertificate = nil
+        let trust = CertificateTrust(pin: CertificateFingerprint.normalize(endpoint.pinnedFingerprint))
         connectTask = Task { [weak self] in
-            var session = URLSession(configuration: .ephemeral)
+            var session = URLSession(configuration: .ephemeral, delegate: trust, delegateQueue: nil)
             if endpoint.useTailnet {
                 await TailnetManager.shared.onStatus { [weak self] status in
                     Task { @MainActor in self?.tailnet = status }
@@ -304,6 +327,19 @@ public final class AppModel: ObservableObject {
             link.start()
             for await event in link.events {
                 if Task.isCancelled { break }
+                if case .state(let state) = event, state != .online, state != .connecting, state != .idle,
+                   let refused = trust.takeRejected() {
+                    // The certificate was refused. Retrying cannot help:
+                    // stop, and let the user decide whether to trust it.
+                    link.stop()
+                    self.gateway = nil
+                    self.untrustedCertificate = refused
+                    self.connection = .failed(reason: refused.replacesTrusted
+                        ? "The gateway's certificate has changed."
+                        : "The gateway's certificate is not trusted yet.")
+                    if !self.kiosk { self.showSettings = true }
+                    break
+                }
                 self.handle(event, endpoint: endpoint, token: token)
             }
         }

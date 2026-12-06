@@ -308,24 +308,46 @@ version (for example `0.2.0`).
 ## Gateway setup
 
 Aegis needs the `feat/aegis-surface` branch of Conduit (see
-`docs/rich-client.md` there). Minimum config:
+`docs/rich-client.md` there).
 
-```json
-"surface": { "enabled": true },
-"tools":   { "enabled_tools": ["Canvas", "Widget"] },
-"tailnet": { "enabled": true, "hostname": "conduit", "only": true,
-             "allowed_tags": ["tag:aegis"] }
-```
+1. In Conduit's config, add:
 
-Add `Canvas` and `Widget` to your existing `enabled_tools` list rather than
-replacing it. Build Conduit with `-tags with_tailnet`.
+   ```json
+   "surface": { "enabled": true },
+   "tools":   { "enabled_tools": ["Canvas", "Widget"] },
+   "tls":     { "enabled": true }
+   ```
 
-Create a token for each device (`conduit token create`). A token with the
-`automation` role is confined to its own sessions and cannot approve gated
-actions; use an `owner` token on devices you approve from.
+   Add `Canvas` and `Widget` to your existing `enabled_tools` list rather
+   than replacing it. Run `conduit config accept` and start the gateway.
+2. Create a token for the device. It is printed once:
 
-Then in Aegis, open **Config** and enter the gateway address
-(`https://conduit.<your-tailnet>.ts.net`) and the token.
+   ```bash
+   conduit token create --client-name aegis-mac --role owner
+   ```
+
+   An `owner` token sees the home screen and can approve gated actions; an
+   `automation` token is confined to its own sessions.
+3. Print the gateway's certificate fingerprint: `conduit tls show`.
+4. In Aegis, open **Config**, turn the tailnet switch off unless you built
+   with it, and enter the address and token:
+
+   | Where Conduit runs | Address |
+   |---|---|
+   | This Mac | `http://localhost:18789` (no TLS needed) |
+   | Another machine | `https://<its name or address>:18790` |
+
+5. On the first `https` connection Aegis shows the certificate's fingerprint.
+   Compare it with step 3 and choose **Trust this certificate**. After that
+   only that certificate is accepted from this gateway. To trust it ahead of
+   time (a kiosk with no keyboard), paste the fingerprint into Config.
+
+Ports: 18789 is Conduit's plain listener, which TLS confines to the gateway
+machine itself; 18790 is the TLS listener. Both are configurable in Conduit.
+
+With the embedded tailnet instead of TLS, add a `tailnet` section, build
+Conduit with `-tags with_tailnet`, and use
+`https://conduit.<your-tailnet>.ts.net`.
 
 ## Security model
 
@@ -335,6 +357,10 @@ Then in Aegis, open **Config** and enter the gateway address
 - **Secrets** (gateway token, tailnet auth key) are stored in the Keychain,
   this device only, never synced, and are write-only in the UI. The tailnet
   node key is in Application Support, excluded from backups.
+- **Certificate pinning.** A gateway's self-signed certificate is trusted by
+  its exact fingerprint, shown for comparison before first use. If the
+  gateway later presents a different certificate, Aegis stops and says so
+  rather than connecting.
 - **No cleartext tokens.** The app refuses to connect over plain `http://`
   unless the host is loopback or the hop is inside the tailnet.
 - **The canvas is data, not code.** Scene nodes are validated on the gateway
