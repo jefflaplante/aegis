@@ -1,0 +1,84 @@
+# Generate the Xcode project with:  xcodegen generate
+# (brew install xcodegen). The .xcodeproj is not committed.
+name: Aegis
+options:
+  bundleIdPrefix: dev.aegis
+  deploymentTarget:
+    macOS: "14.0"
+    iOS: "17.0"
+  createIntermediateGroups: true
+packages:
+  AegisKit:
+    path: Packages/AegisKit
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    # Set your team here or in Xcode (Signing & Capabilities).
+    DEVELOPMENT_TEAM: ""
+    CODE_SIGN_STYLE: Automatic
+targets:
+  AegisMac:
+    type: application
+    platform: macOS
+    sources:
+      - Apps/macOS
+    dependencies:
+      - package: AegisKit
+        product: AegisKit
+    info:
+      path: Apps/macOS/Info.plist
+      properties:
+        CFBundleDisplayName: Aegis
+        LSApplicationCategoryType: public.app-category.developer-tools
+        NSMicrophoneUsageDescription: Aegis listens when you press the microphone control.
+        NSSpeechRecognitionUsageDescription: Aegis turns what you say into text on this Mac.
+        NSAppTransportSecurity:
+          # Allows http://localhost for a gateway on this machine. Every
+          # other host still requires TLS.
+          NSAllowsLocalNetworking: true
+    entitlements:
+      path: Apps/macOS/Aegis.entitlements
+      properties:
+        com.apple.security.app-sandbox: true
+        com.apple.security.network.client: true
+        # The embedded tailnet node listens on loopback for this app only.
+        com.apple.security.network.server: true
+        com.apple.security.device.audio-input: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.aegis.mac
+        PRODUCT_NAME: Aegis
+        ENABLE_HARDENED_RUNTIME: YES
+  AegisIOS:
+    type: application
+    platform: iOS
+    sources:
+      - Apps/iOS
+    dependencies:
+      - package: AegisKit
+        product: AegisKit
+    info:
+      path: Apps/iOS/Info.plist
+      properties:
+        CFBundleDisplayName: Aegis
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        NSMicrophoneUsageDescription: Aegis listens when you press the microphone control.
+        NSSpeechRecognitionUsageDescription: Aegis turns what you say into text on this device.
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.aegis.ios
+        PRODUCT_NAME: Aegis
+        TARGETED_DEVICE_FAMILY: "1,2"

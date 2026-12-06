@@ -1,0 +1,105 @@
+import SwiftUI
+
+/// Configuration overlay. Secrets are write-only here: a stored token or
+/// auth key is never read back into a field, only replaced.
+struct SettingsView: View {
+    @ObservedObject var model: AppModel
+
+    @State private var draft: AppSettings
+    @State private var token = ""
+    @State private var authKey = ""
+    @Environment(\.openURL) private var openURL
+
+    init(model: AppModel) {
+        self.model = model
+        self._draft = State(initialValue: model.settings)
+    }
+
+    var body: some View {
+        ZStack {
+            Theme.void.opacity(0.82).ignoresSafeArea()
+            ScrollView(.vertical, showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 14) {
+                    HStack {
+                        HUDLabel(text: "Configuration", color: Theme.accent, size: 12)
+                        Spacer()
+                        HUDButton(title: "Close", tint: Theme.dim) { model.showSettings = false }
+                    }
+
+                    HUDPanel(title: "Gateway") {
+                        HUDField(label: "Address", placeholder: "https://conduit.your-tailnet.ts.net", text: $draft.endpoint.baseURL)
+                        HUDField(
+                            label: "Access token",
+                            placeholder: model.hasToken ? "Stored. Enter a new one to replace it." : "conduit_v1_…",
+                            text: $token, secure: true)
+                        if draft.endpoint.isCleartextOffDevice {
+                            Text("Plain http outside the tailnet would expose the token. Use https or turn the tailnet on.")
+                                .font(Theme.body(11)).foregroundStyle(Theme.warn)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+
+                    HUDPanel(title: "Tailnet", trailing: tailnetLabel) {
+                        HUDSwitch(title: "Reach the gateway through the embedded tailnet", isOn: $draft.endpoint.useTailnet)
+                        if draft.endpoint.useTailnet {
+                            if !TailnetManager.isSupported {
+                                Text("This build has no tailnet support. Run scripts/build-tailscalekit.sh, then rebuild.")
+                                    .font(Theme.body(11)).foregroundStyle(Theme.warn)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                            HUDField(label: "Device name", placeholder: "aegis", text: $draft.tailnet.hostName)
+                            HUDField(label: "Auth key (optional)", placeholder: "Leave empty to sign in with a browser", text: $authKey, secure: true)
+                            HUDField(label: "Control server (optional)", placeholder: "Tailscale", text: $draft.tailnet.controlURL)
+                            if case .needsLogin(let url) = model.tailnet {
+                                HUDButton(title: "Approve this device", tint: Theme.warn, prominent: true) { openURL(url) }
+                            }
+                        }
+                    }
+
+                    HUDPanel(title: "Voice") {
+                        HUDLabel(text: "Listening")
+                        HUDSegments(
+                            options: [(SpeechInputMode.onDevice, "On device"), (SpeechInputMode.server, "Gateway")],
+                            selection: $draft.voice.input)
+                        HUDLabel(text: "Speaking")
+                        HUDSegments(
+                            options: [(SpeechOutputMode.off, "Off"), (SpeechOutputMode.onDevice, "On device"), (SpeechOutputMode.server, "Gateway")],
+                            selection: $draft.voice.output)
+                        HUDSwitch(title: "Only answer aloud when I spoke", isOn: $draft.voice.speakOnlyVoiceTurns)
+                        Text("On device keeps audio on this device. Gateway sends it to your Conduit server over the same connection.")
+                            .font(Theme.body(11)).foregroundStyle(Theme.dim)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+
+                    HStack {
+                        Spacer()
+                        HUDButton(title: "Save and connect", prominent: true) {
+                            model.applySettings(
+                                draft,
+                                token: token.isEmpty ? nil : token,
+                                tailnetAuthKey: authKey.isEmpty ? nil : authKey)
+                            token = ""
+                            authKey = ""
+                            model.showSettings = false
+                        }
+                    }
+                }
+                .padding(20)
+                .frame(maxWidth: 560)
+                .frame(maxWidth: .infinity)
+            }
+        }
+        .transition(.opacity)
+    }
+
+    private var tailnetLabel: String {
+        switch model.tailnet {
+        case .off: return "off"
+        case .unavailable: return "not in this build"
+        case .starting: return "starting"
+        case .needsLogin: return "needs approval"
+        case .running(let address): return address ?? "up"
+        case .failed: return "failed"
+        }
+    }
+}

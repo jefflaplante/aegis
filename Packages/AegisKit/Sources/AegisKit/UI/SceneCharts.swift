@@ -1,0 +1,306 @@
+import AegisCore
+import SwiftUI
+
+// Data marks drawn directly on a Canvas: sparkline, chart, topology graph
+// and free-form vector paths.
+
+private func bounds(of series: [[Double]]) -> (low: Double, high: Double) {
+    let all = series.flatMap { $0 }
+    guard let low = all.min(), let high = all.max() else { return (0, 1) }
+    if low == high { return (low - 1, high + 1) }
+    return (low, high)
+}
+
+/// Builds a polyline through `values`, scaled to `rect`.
+private func linePath(_ values: [Double], in rect: CGRect, low: Double, high: Double) -> Path {
+    var path = Path()
+    guard values.count > 1 else {
+        if let only = values.first {
+            let y = rect.maxY - CGFloat((only - low) / (high - low)) * rect.height
+            path.move(to: CGPoint(x: rect.minX, y: y))
+            path.addLine(to: CGPoint(x: rect.maxX, y: y))
+        }
+        return path
+    }
+    let step = rect.width / CGFloat(values.count - 1)
+    for (index, value) in values.enumerated() {
+        let point = CGPoint(
+            x: rect.minX + CGFloat(index) * step,
+            y: rect.maxY - CGFloat((value - low) / (high - low)) * rect.height)
+        if index == 0 { path.move(to: point) } else { path.addLine(to: point) }
+    }
+    return path
+}
+
+private func areaPath(under line: Path, in rect: CGRect) -> Path {
+    var area = line
+    area.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
+    area.addLine(to: CGPoint(x: rect.minX, y: rect.maxY))
+    area.closeSubpath()
+    return area
+}
+
+struct SparkNodeView: View {
+    let node: SceneNode
+
+    var body: some View {
+        let values = node.numbers("values")
+        let tint = Theme.mark(node.tone)
+        VStack(alignment: .leading, spacing: 5) {
+            HStack {
+                if let label = node.string("label") { HUDLabel(text: label) }
+                Spacer()
+                if let last = values.last {
+                    Text(sceneNumber(last)).font(Theme.mono(11)).foregroundStyle(tint)
+                }
+            }
+            Canvas { context, size in
+                let rect = CGRect(origin: .zero, size: size).insetBy(dx: 1, dy: 3)
+                let range = bounds(of: [values])
+                let line = linePath(values, in: rect, low: range.low, high: range.high)
+                context.fill(
+                    areaPath(under: line, in: rect),
+                    with: .linearGradient(
+                        Gradient(colors: [tint.opacity(0.28), .clear]),
+                        startPoint: CGPoint(x: 0, y: rect.minY), endPoint: CGPoint(x: 0, y: rect.maxY)))
+                context.stroke(line, with: .color(tint), style: StrokeStyle(lineWidth: 1.5, lineJoin: .round))
+            }
+            .frame(height: 34)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(node.string("label") ?? "Trend")
+        .accessibilityValue(values.last.map(sceneNumber) ?? "No data")
+    }
+}
+
+struct ChartView: View {
+    let node: SceneNode
+
+    private struct Series {
+        let name: String?
+        let values: [Double]
+        let tint: Color
+    }
+
+    private var series: [Series] {
+        let palette: [Color] = [Theme.accent, Theme.info, Theme.ok, Theme.warn, Theme.crit]
+        return node.objects("series").enumerated().map { index, raw -> Series in
+            let tone = raw["tone"]?.stringValue.flatMap(Tone.init(rawValue:))
+            return Series(
+                name: raw["name"]?.stringValue,
+                values: raw["values"]?.arrayValue?.compactMap(\.numberValue) ?? [],
+                tint: tone == nil ? palette[index % palette.count] : Theme.mark(tone))
+        }
+    }
+
+    var body: some View {
+        let all = series
+        let kind = node.string("kind") ?? "line"
+        let labels = node.strings("x_labels")
+        let range = bounds(of: all.map(\.values))
+        // Bars read from zero; lines read from their own range.
+        let low = kind == "bar" ? min(0, range.low) : range.low
+        let high = range.high
+
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 14) {
+                if let title = node.string("title") { HUDLabel(text: title, color: Theme.text.opacity(0.85)) }
+                Spacer()
+                ForEach(Array(all.enumerated()), id: \.offset) { _, item in
+                    if let name = item.name {
+                        HStack(spacing: 5) {
+                            Rectangle().fill(item.tint).frame(width: 8, height: 2)
+                            HUDLabel(text: name, size: 9)
+                        }
+                    }
+                }
+            }
+            HStack(alignment: .top, spacing: 6) {
+                VStack(alignment: .trailing) {
+                    Text(sceneNumber(high)).font(Theme.mono(9)).foregroundStyle(Theme.faint)
+                    Spacer()
+                    Text(sceneNumber(low)).font(Theme.mono(9)).foregroundStyle(Theme.faint)
+                }
+                .frame(width: 34)
+                Canvas { context, size in
+                    let rect = CGRect(origin: .zero, size: size).insetBy(dx: 1, dy: 4)
+                    var rules = Path()
+                    for index in 0...4 {
+                        let y = rect.minY + rect.height * CGFloat(index) / 4
+                        rules.move(to: CGPoint(x: rect.minX, y: y))
+                        rules.addLine(to: CGPoint(x: rect.maxX, y: y))
+                    }
+                    context.stroke(rules, with: .color(Theme.line.opacity(0.7)), style: StrokeStyle(lineWidth: 0.5, dash: [2, 4]))
+
+                    if kind == "bar" {
+                        let groups = all.map(\.values.count).max() ?? 0
+                        guard groups > 0, high > low else { return }
+                        let groupWidth = rect.width / CGFloat(groups)
+                        let barWidth = max(1, (groupWidth * 0.7) / CGFloat(max(1, all.count)))
+                        let zeroY = rect.maxY - CGFloat((0 - low) / (high - low)) * rect.height
+                        for (seriesIndex, item) in all.enumerated() {
+                            for (index, value) in item.values.enumerated() {
+                                let x = rect.minX + CGFloat(index) * groupWidth + groupWidth * 0.15 + CGFloat(seriesIndex) * barWidth
+                                let y = rect.maxY - CGFloat((value - low) / (high - low)) * rect.height
+                                let bar = CGRect(x: x, y: min(y, zeroY), width: max(1, barWidth - 1), height: abs(zeroY - y))
+                                context.fill(Path(bar), with: .color(item.tint.opacity(0.85)))
+                            }
+                        }
+                    } else {
+                        for item in all {
+                            let line = linePath(item.values, in: rect, low: low, high: high)
+                            if kind == "area" {
+                                context.fill(
+                                    areaPath(under: line, in: rect),
+                                    with: .linearGradient(
+                                        Gradient(colors: [item.tint.opacity(0.25), .clear]),
+                                        startPoint: CGPoint(x: 0, y: rect.minY), endPoint: CGPoint(x: 0, y: rect.maxY)))
+                            }
+                            context.drawLayer { layer in
+                                layer.addFilter(.shadow(color: item.tint.opacity(0.6), radius: 4))
+                                layer.stroke(line, with: .color(item.tint), style: StrokeStyle(lineWidth: 1.6, lineJoin: .round))
+                            }
+                        }
+                    }
+                }
+                .frame(minHeight: 120, idealHeight: 160, maxHeight: 220)
+            }
+            if !labels.isEmpty {
+                HStack {
+                    ForEach(Array(thinned(labels).enumerated()), id: \.offset) { index, label in
+                        if index > 0 { Spacer(minLength: 2) }
+                        Text(label).font(Theme.mono(9)).foregroundStyle(Theme.faint).lineLimit(1)
+                    }
+                }
+                .padding(.leading, 40)
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(node.string("title") ?? "Chart")
+        .accessibilityValue("\(all.count) series, from \(sceneNumber(low)) to \(sceneNumber(high))")
+    }
+
+    /// Keeps at most seven evenly spaced axis labels.
+    private func thinned(_ labels: [String]) -> [String] {
+        guard labels.count > 7 else { return labels }
+        return (0..<7).map { labels[$0 * (labels.count - 1) / 6] }
+    }
+}
+
+/// Topology: nodes on a ring, edges as chords. Simple and stable, which
+/// matters more than optimal layout when the picture updates live.
+struct GraphView: View {
+    let node: SceneNode
+
+    var body: some View {
+        let nodes = node.objects("nodes")
+        let edges = node.objects("edges")
+        Canvas { context, size in
+            guard !nodes.isEmpty else { return }
+            let center = CGPoint(x: size.width / 2, y: size.height / 2)
+            let radius = max(10, min(size.width, size.height) / 2 - 46)
+            var positions: [String: CGPoint] = [:]
+            for (index, item) in nodes.enumerated() {
+                guard let id = item["id"]?.stringValue else { continue }
+                if nodes.count == 1 {
+                    positions[id] = center
+                } else {
+                    let angle = Double(index) / Double(nodes.count) * 2 * .pi - .pi / 2
+                    positions[id] = CGPoint(x: center.x + radius * CGFloat(cos(angle)), y: center.y + radius * CGFloat(sin(angle)))
+                }
+            }
+            for edge in edges {
+                guard let from = edge["from"]?.stringValue, let to = edge["to"]?.stringValue,
+                      let a = positions[from], let b = positions[to] else { continue }
+                let tint = Theme.mark(edge["tone"]?.stringValue.flatMap(Tone.init(rawValue:)))
+                var path = Path()
+                path.move(to: a)
+                // Bend toward the center so chords do not pile up on the rim.
+                path.addQuadCurve(to: b, control: CGPoint(x: (a.x + b.x + center.x) / 3, y: (a.y + b.y + center.y) / 3))
+                context.stroke(path, with: .color(tint.opacity(0.45)), lineWidth: 1)
+                if let label = edge["label"]?.stringValue {
+                    let mid = CGPoint(x: (a.x + b.x) / 2 * 0.8 + center.x * 0.2, y: (a.y + b.y) / 2 * 0.8 + center.y * 0.2)
+                    context.draw(Text(label).font(Theme.mono(9)).foregroundColor(Theme.dim), at: mid)
+                }
+            }
+            for item in nodes {
+                guard let id = item["id"]?.stringValue, let point = positions[id] else { continue }
+                let tint = Theme.mark(item["tone"]?.stringValue.flatMap(Tone.init(rawValue:)))
+                let box = CGRect(x: point.x - 6, y: point.y - 6, width: 12, height: 12)
+                let diamond = Path(box).applying(
+                    CGAffineTransform(translationX: point.x, y: point.y)
+                        .rotated(by: .pi / 4)
+                        .translatedBy(x: -point.x, y: -point.y))
+                context.drawLayer { layer in
+                    layer.addFilter(.shadow(color: tint.opacity(0.8), radius: 6))
+                    layer.fill(diamond, with: .color(Theme.void))
+                    layer.stroke(diamond, with: .color(tint), lineWidth: 1.5)
+                }
+                let title = item["label"]?.stringValue ?? id
+                let below = point.y >= center.y
+                context.draw(
+                    Text(title).font(Theme.label(10)).foregroundColor(Theme.text),
+                    at: CGPoint(x: point.x, y: point.y + (below ? 18 : -18)))
+            }
+        }
+        .frame(minHeight: 220, idealHeight: 300, maxHeight: 420)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Graph with \(nodes.count) nodes and \(edges.count) connections")
+    }
+}
+
+/// Free-form vector drawing from SVG-style path data, fitted to the view.
+struct PathNodeView: View {
+    let node: SceneNode
+
+    var body: some View {
+        let width = max(1, node.number("width") ?? 100)
+        let height = max(1, node.number("height") ?? 100)
+        let shapes = node.objects("shapes")
+        Canvas { context, size in
+            let scale = min(size.width / CGFloat(width), size.height / CGFloat(height))
+            let offsetX = (size.width - CGFloat(width) * scale) / 2
+            let offsetY = (size.height - CGFloat(height) * scale) / 2
+            let transform = CGAffineTransform(translationX: offsetX, y: offsetY).scaledBy(x: scale, y: scale)
+            for shape in shapes {
+                guard let d = shape["d"]?.stringValue else { continue }
+                let path = Self.path(from: PathParser.parse(d)).applying(transform)
+                let opacity = shape["opacity"]?.numberValue ?? 1
+                if let fill = shape["fill"]?.stringValue.flatMap(Tone.init(rawValue:)) {
+                    context.fill(path, with: .color(Theme.mark(fill).opacity(0.25 * opacity)))
+                }
+                let stroke = shape["stroke"]?.stringValue.flatMap(Tone.init(rawValue:))
+                if stroke != nil || shape["fill"] == nil {
+                    let lineWidth = CGFloat(shape["line_width"]?.numberValue ?? 1.5)
+                    context.stroke(
+                        path, with: .color(Theme.mark(stroke).opacity(opacity)),
+                        style: StrokeStyle(lineWidth: lineWidth, lineCap: .round, lineJoin: .round))
+                }
+            }
+        }
+        .aspectRatio(CGFloat(width / height), contentMode: .fit)
+        .frame(maxHeight: 420)
+        .accessibilityHidden(true)
+    }
+
+    private static func path(from commands: [PathCommand]) -> Path {
+        var path = Path()
+        for command in commands {
+            switch command {
+            case .move(let x, let y):
+                path.move(to: CGPoint(x: x, y: y))
+            case .line(let x, let y):
+                path.addLine(to: CGPoint(x: x, y: y))
+            case .quad(let cx, let cy, let x, let y):
+                path.addQuadCurve(to: CGPoint(x: x, y: y), control: CGPoint(x: cx, y: cy))
+            case .cubic(let c1x, let c1y, let c2x, let c2y, let x, let y):
+                path.addCurve(
+                    to: CGPoint(x: x, y: y),
+                    control1: CGPoint(x: c1x, y: c1y), control2: CGPoint(x: c2x, y: c2y))
+            case .close:
+                path.closeSubpath()
+            }
+        }
+        return path
+    }
+}

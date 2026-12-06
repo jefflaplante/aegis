@@ -1,0 +1,232 @@
+import SwiftUI
+
+/// Arrow used on the send control.
+private struct SendGlyph: Shape {
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        path.move(to: CGPoint(x: rect.minX, y: rect.midY))
+        path.addLine(to: CGPoint(x: rect.maxX, y: rect.midY))
+        path.move(to: CGPoint(x: rect.maxX - rect.width * 0.4, y: rect.minY + rect.height * 0.15))
+        path.addLine(to: CGPoint(x: rect.maxX, y: rect.midY))
+        path.addLine(to: CGPoint(x: rect.maxX - rect.width * 0.4, y: rect.maxY - rect.height * 0.15))
+        return path
+    }
+}
+
+/// Microphone outline used on the listen control.
+private struct MicGlyph: Shape {
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        let capsule = CGRect(x: rect.midX - rect.width * 0.18, y: rect.minY, width: rect.width * 0.36, height: rect.height * 0.6)
+        path.addRoundedRect(in: capsule, cornerSize: CGSize(width: capsule.width / 2, height: capsule.width / 2))
+        path.move(to: CGPoint(x: rect.minX + rect.width * 0.12, y: rect.minY + rect.height * 0.42))
+        path.addQuadCurve(
+            to: CGPoint(x: rect.maxX - rect.width * 0.12, y: rect.minY + rect.height * 0.42),
+            control: CGPoint(x: rect.midX, y: rect.minY + rect.height * 1.02))
+        path.move(to: CGPoint(x: rect.midX, y: rect.minY + rect.height * 0.74))
+        path.addLine(to: CGPoint(x: rect.midX, y: rect.maxY))
+        return path
+    }
+}
+
+/// A square control carrying a drawn glyph.
+private struct GlyphButton<Glyph: Shape>: View {
+    let glyph: Glyph
+    let label: String
+    var tint: Color = Theme.accent
+    var active = false
+    var enabled = true
+    let action: () -> Void
+
+    @State private var pressed = false
+
+    init(glyph: Glyph, label: String, tint: Color = Theme.accent, active: Bool = false, enabled: Bool = true, action: @escaping () -> Void) {
+        self.glyph = glyph
+        self.label = label
+        self.tint = tint
+        self.active = active
+        self.enabled = enabled
+        self.action = action
+    }
+
+    var body: some View {
+        glyph
+            .stroke(active ? Theme.void : tint.opacity(enabled ? 1 : 0.3), style: StrokeStyle(lineWidth: 1.6, lineCap: .round, lineJoin: .round))
+            .frame(width: 16, height: 16)
+            .frame(width: 38, height: 38)
+            .background(ChamferedRect(cut: 7).fill(active ? tint : tint.opacity(pressed ? 0.22 : 0.07)))
+            .overlay(ChamferedRect(cut: 7).strokeBorder(tint.opacity(enabled ? 0.6 : 0.2), lineWidth: 1))
+            .shadow(color: tint.opacity(active ? 0.6 : 0), radius: 9)
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { _ in if enabled { pressed = true } }
+                    .onEnded { _ in
+                        let fire = pressed && enabled
+                        pressed = false
+                        if fire { action() }
+                    }
+            )
+            .accessibilityElement()
+            .accessibilityLabel(label)
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { if enabled { action() } }
+    }
+}
+
+struct ChatView: View {
+    @ObservedObject var model: AppModel
+    @ObservedObject var voice: VoiceController
+
+    @State private var draft = ""
+    @FocusState private var composing: Bool
+
+    init(model: AppModel) {
+        self.model = model
+        self.voice = model.voice
+    }
+
+    var body: some View {
+        VStack(spacing: 10) {
+            transcript
+            if !model.activity.isEmpty { activityStrip }
+            if voice.isListening { listeningReadout }
+            composer
+        }
+    }
+
+    private var transcript: some View {
+        ScrollViewReader { proxy in
+            ScrollView(.vertical, showsIndicators: false) {
+                LazyVStack(alignment: .leading, spacing: 14) {
+                    if model.items.isEmpty {
+                        HUDLabel(text: "Channel open. Say something.", color: Theme.faint)
+                            .padding(.top, 8)
+                    }
+                    ForEach(model.items) { item in
+                        ChatRow(item: item).id(item.id)
+                    }
+                    Color.clear.frame(height: 1).id("end")
+                }
+                .padding(.vertical, 6)
+            }
+            .onChange(of: model.items.last?.text) {
+                proxy.scrollTo("end", anchor: .bottom)
+            }
+            .onChange(of: model.items.count) {
+                withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo("end", anchor: .bottom) }
+            }
+        }
+    }
+
+    private var activityStrip: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                ForEach(model.activity) { entry in
+                    let tint: Color = entry.phase == .failed ? Theme.crit : (entry.phase == .done ? Theme.ok : Theme.info)
+                    StatusPill(label: entry.name, color: tint, pulsing: entry.phase == .running)
+                }
+            }
+        }
+        .frame(height: 24)
+    }
+
+    private var listeningReadout: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            SegmentedBar(fraction: voice.level, tint: Theme.ok, cells: 40)
+            Text(voice.partialTranscript.isEmpty ? "Listening…" : voice.partialTranscript)
+                .font(Theme.body(13))
+                .foregroundStyle(Theme.text.opacity(0.9))
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .lineLimit(3)
+        }
+        .padding(10)
+        .background(ChamferedRect(cut: 8).fill(Theme.ok.opacity(0.06)))
+        .overlay(ChamferedRect(cut: 8).strokeBorder(Theme.ok.opacity(0.4), lineWidth: 1))
+    }
+
+    private var composer: some View {
+        HStack(alignment: .bottom, spacing: 8) {
+            ZStack(alignment: .topLeading) {
+                if draft.isEmpty {
+                    Text("Message \(model.assistantName)")
+                        .font(Theme.body(14))
+                        .foregroundStyle(Theme.faint)
+                        .allowsHitTesting(false)
+                }
+                TextField("", text: $draft, axis: .vertical)
+                    .textFieldStyle(.plain)
+                    .font(Theme.body(14))
+                    .foregroundStyle(Theme.text)
+                    .tint(Theme.accent)
+                    .lineLimit(1...6)
+                    .focused($composing)
+                    .onSubmit(submit)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .frame(minHeight: 38)
+            .background(ChamferedRect(cut: 8).fill(Theme.void.opacity(0.65)))
+            .overlay(ChamferedRect(cut: 8).strokeBorder(composing ? Theme.accent.opacity(0.85) : Theme.line, lineWidth: 1))
+
+            GlyphButton(
+                glyph: MicGlyph(), label: voice.isListening ? "Stop and send" : "Speak",
+                tint: Theme.ok, active: voice.isListening
+            ) {
+                model.toggleListening()
+            }
+            GlyphButton(
+                glyph: SendGlyph(), label: "Send",
+                enabled: !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, action: submit)
+        }
+    }
+
+    private func submit() {
+        let text = draft
+        draft = ""
+        model.send(text)
+    }
+}
+
+private struct ChatRow: View {
+    let item: ChatItem
+
+    var body: some View {
+        switch item.role {
+        case .user:
+            HStack {
+                Spacer(minLength: 40)
+                Text(item.text)
+                    .font(Theme.body(14))
+                    .foregroundStyle(Theme.text)
+                    .textSelection(.enabled)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .background(ChamferedRect(cut: 8).fill(Theme.accent.opacity(0.09)))
+                    .overlay(ChamferedRect(cut: 8).strokeBorder(Theme.accent.opacity(0.4), lineWidth: 1))
+            }
+        case .assistant:
+            HStack(alignment: .top, spacing: 10) {
+                Rectangle().fill(Theme.accent.opacity(0.7)).frame(width: 2)
+                (Text(item.text) + Text(item.streaming ? " ▍" : "").foregroundColor(Theme.accent))
+                    .font(Theme.body(14))
+                    .foregroundStyle(Theme.text)
+                    .lineSpacing(3)
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+        case .notice:
+            Text(item.text)
+                .font(Theme.mono(11))
+                .foregroundStyle(Theme.dim)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        case .fault:
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                HUDLabel(text: "Fault", color: Theme.crit, size: 9)
+                Text(item.text).font(Theme.body(12)).foregroundStyle(Theme.crit.opacity(0.9))
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+}

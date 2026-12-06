@@ -1,0 +1,187 @@
+import AegisCore
+import Foundation
+
+public enum ConnectionState: Equatable, Sendable {
+    case idle
+    case connecting
+    case online
+    /// Waiting before the next attempt; `reason` is shown to the user.
+    case retrying(reason: String)
+    /// Will not retry until settings change (bad token, bad URL).
+    case failed(reason: String)
+}
+
+public enum ConnectionEvent: Sendable {
+    case state(ConnectionState)
+    case frame(Inbound)
+}
+
+/// One logical connection to the gateway: connects, authenticates with the
+/// bearer token, keeps alive, and reconnects with backoff. Frames and
+/// state changes are delivered on `events`.
+public final class GatewayConnection: @unchecked Sendable {
+    public let events: AsyncStream<ConnectionEvent>
+    private let continuation: AsyncStream<ConnectionEvent>.Continuation
+
+    private let url: URL
+    private let token: String
+    private let session: URLSession
+    private let hello: @Sendable () -> ClientHello
+
+    private let lock = NSLock()
+    private var task: URLSessionWebSocketTask?
+    private var runner: Task<Void, Never>?
+    private var stopped = false
+
+    /// `hello` is asked for a fresh greeting on every (re)connect so it can
+    /// name the session the client is currently showing.
+    public init(url: URL, token: String, session: URLSession, hello: @escaping @Sendable () -> ClientHello) {
+        self.url = url
+        self.token = token
+        self.session = session
+        self.hello = hello
+        let (stream, continuation) = AsyncStream.makeStream(of: ConnectionEvent.self)
+        self.events = stream
+        self.continuation = continuation
+    }
+
+    public func start() {
+        lock.lock()
+        defer { lock.unlock() }
+        guard runner == nil, !stopped else { return }
+        runner = Task { [weak self] in await self?.run() }
+    }
+
+    public func stop() {
+        lock.lock()
+        stopped = true
+        let current = task
+        let running = runner
+        task = nil
+        runner = nil
+        lock.unlock()
+        running?.cancel()
+        current?.cancel(with: .goingAway, reason: nil)
+        continuation.yield(.state(.idle))
+        continuation.finish()
+    }
+
+    public func send<T: Encodable>(_ message: T) async throws {
+        let data = try WireCodec.encode(message)
+        guard let text = String(data: data, encoding: .utf8) else { return }
+        lock.lock()
+        let current = task
+        lock.unlock()
+        guard let current else { throw URLError(.notConnectedToInternet) }
+        try await current.send(.string(text))
+    }
+
+    private var isStopped: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return stopped
+    }
+
+    private func run() async {
+        var attempt = 0
+        while !Task.isCancelled, !isStopped {
+            continuation.yield(.state(.connecting))
+            var request = URLRequest(url: url)
+            request.timeoutInterval = 20
+            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+            let socket = session.webSocketTask(with: request)
+            // Scene snapshots can be large; match the gateway's op budget.
+            socket.maximumMessageSize = 4 * 1024 * 1024
+            lock.lock()
+            task = socket
+            lock.unlock()
+            socket.resume()
+
+            let outcome = await serve(socket)
+
+            lock.lock()
+            if task === socket { task = nil }
+            lock.unlock()
+            if Task.isCancelled || isStopped { return }
+
+            switch outcome {
+            case .rejected(let reason):
+                continuation.yield(.state(.failed(reason: reason)))
+                return
+            case .dropped(let reason, let wasOnline):
+                attempt = wasOnline ? 1 : attempt + 1
+                continuation.yield(.state(.retrying(reason: reason)))
+                // 1s, 2s, 4s ... capped at 30s, with jitter so several
+                // devices do not reconnect in step.
+                let base = min(30.0, pow(2.0, Double(min(attempt, 6) - 1)))
+                let delay = base * Double.random(in: 0.7...1.3)
+                try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+            }
+        }
+    }
+
+    private enum Outcome {
+        case rejected(String)
+        case dropped(reason: String, wasOnline: Bool)
+    }
+
+    private func serve(_ socket: URLSessionWebSocketTask) async -> Outcome {
+        var online = false
+        let pinger = Task { [weak socket] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 20_000_000_000)
+                guard let socket, !Task.isCancelled else { return }
+                socket.sendPing { error in
+                    if error != nil { socket.cancel(with: .abnormalClosure, reason: nil) }
+                }
+            }
+        }
+        defer { pinger.cancel() }
+
+        do {
+            // The gateway speaks first (gateway_info), which also proves the
+            // upgrade and the token were accepted.
+            while true {
+                let message = try await socket.receive()
+                let data: Data
+                switch message {
+                case .string(let text): data = Data(text.utf8)
+                case .data(let raw): data = raw
+                @unknown default: continue
+                }
+                if !online {
+                    online = true
+                    continuation.yield(.state(.online))
+                    try? await send(hello())
+                }
+                if let frame = try? WireCodec.decode(data) {
+                    continuation.yield(.frame(frame))
+                }
+            }
+        } catch {
+            if let http = socket.response as? HTTPURLResponse {
+                switch http.statusCode {
+                case 401: return .rejected("The gateway rejected the token.")
+                case 403: return .rejected("The gateway refused this device (403). Check the token's role and the tailnet allow-list.")
+                default: break
+                }
+            }
+            return .dropped(reason: Self.describe(error), wasOnline: online)
+        }
+    }
+
+    private static func describe(_ error: Error) -> String {
+        let nsError = error as NSError
+        if nsError.domain == NSURLErrorDomain {
+            switch nsError.code {
+            case NSURLErrorCannotFindHost, NSURLErrorDNSLookupFailed: return "Host not found."
+            case NSURLErrorCannotConnectToHost: return "Gateway is not answering."
+            case NSURLErrorTimedOut: return "Connection timed out."
+            case NSURLErrorNotConnectedToInternet, NSURLErrorNetworkConnectionLost: return "Network is offline."
+            case NSURLErrorSecureConnectionFailed, NSURLErrorServerCertificateUntrusted: return "TLS handshake failed."
+            default: break
+            }
+        }
+        return "Connection lost."
+    }
+}

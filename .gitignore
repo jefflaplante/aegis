@@ -1,0 +1,11 @@
+.DS_Store
+.build/
+build/
+DerivedData/
+*.xcodeproj
+xcuserdata/
+Packages/AegisKit/Vendor/
+Packages/AegisKit/.swiftpm/
+Apps/macOS/Info.plist
+Apps/macOS/Aegis.entitlements
+Apps/iOS/Info.plist

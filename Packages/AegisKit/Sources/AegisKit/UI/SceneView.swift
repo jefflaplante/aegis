@@ -1,0 +1,452 @@
+import AegisCore
+import SwiftUI
+
+// Renders a scene graph sent by the agent. Each node type maps to one view
+// drawn in the Aegis style; the agent chooses what to show and its tone,
+// never how it looks. Unknown node types render as a small placeholder so
+// a newer gateway cannot break an older client.
+
+private struct SceneMaxColumnsKey: EnvironmentKey {
+    static let defaultValue = 6
+}
+
+extension EnvironmentValues {
+    /// Upper bound on grid columns; narrow layouts lower it.
+    var sceneMaxColumns: Int {
+        get { self[SceneMaxColumnsKey.self] }
+        set { self[SceneMaxColumnsKey.self] = newValue }
+    }
+}
+
+func sceneNumber(_ value: Double) -> String {
+    if abs(value) < 1e12, value == value.rounded() { return String(Int(value)) }
+    if abs(value) >= 100 { return String(format: "%.0f", value) }
+    return String(format: "%.1f", value)
+}
+
+struct SceneNodeView: View {
+    let node: SceneNode
+    let onAction: (String) -> Void
+
+    @Environment(\.sceneMaxColumns) private var maxColumns
+
+    init(node: SceneNode, onAction: @escaping (String) -> Void) {
+        self.node = node
+        self.onAction = onAction
+    }
+
+    var body: some View {
+        switch node.type {
+        case "stack": stack
+        case "grid": grid
+        case "panel":
+            HUDPanel(title: node.string("title"), trailing: node.string("subtitle"), tint: Theme.mark(node.tone)) {
+                VStack(alignment: .leading, spacing: 10) { children }
+            }
+        case "spacer":
+            let size = CGFloat(node.number("size") ?? 12)
+            Color.clear.frame(width: size, height: size)
+        case "divider":
+            Rectangle().fill(Theme.line).frame(height: 1)
+        case "text": text
+        case "metric": MetricView(node: node)
+        case "gauge": GaugeView(node: node)
+        case "progress": ProgressBarView(node: node)
+        case "spark": SparkNodeView(node: node)
+        case "chart": ChartView(node: node)
+        case "status_list": StatusListView(node: node)
+        case "timeline": TimelineListView(node: node)
+        case "log": LogView(node: node)
+        case "table": TableView(node: node)
+        case "kv": KeyValueView(node: node)
+        case "graph": GraphView(node: node)
+        case "path": PathNodeView(node: node)
+        case "action": ActionView(node: node, onAction: onAction)
+        default:
+            HUDLabel(text: "unsupported: \(node.type)", color: Theme.faint)
+        }
+    }
+
+    private var children: some View {
+        ForEach(node.children) { child in
+            SceneNodeView(node: child, onAction: onAction)
+        }
+    }
+
+    @ViewBuilder
+    private var stack: some View {
+        let gap = CGFloat(node.number("gap") ?? 10)
+        let align = node.string("align") ?? "start"
+        switch node.string("axis") ?? "v" {
+        case "h":
+            HStack(alignment: .top, spacing: gap) {
+                ForEach(node.children) { child in
+                    SceneNodeView(node: child, onAction: onAction)
+                        .frame(maxWidth: .infinity, alignment: .topLeading)
+                }
+            }
+        case "z":
+            ZStack { children }
+        default:
+            let horizontal: HorizontalAlignment = align == "center" ? .center : (align == "end" ? .trailing : .leading)
+            let frameAlign: Alignment = align == "center" ? .top : (align == "end" ? .topTrailing : .topLeading)
+            VStack(alignment: horizontal, spacing: gap) { children }
+                .frame(maxWidth: .infinity, alignment: frameAlign)
+        }
+    }
+
+    private var grid: some View {
+        let gap = CGFloat(node.number("gap") ?? 10)
+        let wanted = Int(node.number("columns") ?? 2)
+        let count = max(1, min(wanted, maxColumns))
+        let columns = Array(repeating: GridItem(.flexible(), spacing: gap, alignment: .top), count: count)
+        return LazyVGrid(columns: columns, alignment: .leading, spacing: gap) { children }
+    }
+
+    private var text: some View {
+        let value = node.string("value") ?? ""
+        let color = Theme.color(node.tone)
+        let font: Font
+        switch node.string("style") ?? "body" {
+        case "display": font = Theme.display(34)
+        case "title": font = .system(size: 18, weight: .semibold, design: .default)
+        case "caption": font = Theme.body(11)
+        case "mono": font = Theme.mono(12)
+        case "label": font = Theme.label(10)
+        default: font = Theme.body(13)
+        }
+        return Text(value)
+            .font(font)
+            .foregroundStyle(color)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .textSelection(.enabled)
+    }
+}
+
+// MARK: Scalar readouts
+
+private struct MetricView: View {
+    let node: SceneNode
+
+    var body: some View {
+        let tint = Theme.mark(node.tone)
+        VStack(alignment: .leading, spacing: 4) {
+            HUDLabel(text: node.string("label") ?? "")
+            HStack(alignment: .firstTextBaseline, spacing: 5) {
+                Text(node.string("value") ?? "–")
+                    .font(Theme.display(30))
+                    .foregroundStyle(tint)
+                    .shadow(color: tint.opacity(0.45), radius: 8)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.5)
+                if let unit = node.string("unit") {
+                    Text(unit).font(Theme.label(11)).foregroundStyle(Theme.dim)
+                }
+            }
+            if let delta = node.string("delta") {
+                let trend = node.string("trend") ?? "flat"
+                let glyph = trend == "up" ? "▲" : (trend == "down" ? "▼" : "◆")
+                Text("\(glyph) \(delta)").font(Theme.label(10)).foregroundStyle(tint.opacity(0.8))
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+private struct GaugeView: View {
+    let node: SceneNode
+
+    var body: some View {
+        let value = node.number("value") ?? 0
+        let low = node.number("min") ?? 0
+        let high = node.number("max") ?? 100
+        let span = high - low
+        let fraction = span > 0 ? min(1, max(0, (value - low) / span)) : 0
+        let tint = Theme.mark(node.tone)
+        let style = node.string("style") ?? "arc"
+
+        if style == "bar" {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    HUDLabel(text: node.string("label") ?? "")
+                    Spacer()
+                    Text(sceneNumber(value) + (node.string("unit") ?? "")).font(Theme.mono(12)).foregroundStyle(tint)
+                }
+                SegmentedBar(fraction: fraction, tint: tint)
+            }
+        } else {
+            let sweep = style == "ring" ? 360.0 : 270.0
+            let start = style == "ring" ? -90.0 : 135.0
+            VStack(spacing: 6) {
+                ZStack {
+                    Canvas { context, size in
+                        let radius = min(size.width, size.height) / 2 - 6
+                        let center = CGPoint(x: size.width / 2, y: size.height / 2)
+                        var track = Path()
+                        track.addArc(center: center, radius: radius, startAngle: .degrees(start), endAngle: .degrees(start + sweep), clockwise: false)
+                        context.stroke(track, with: .color(Theme.line), style: StrokeStyle(lineWidth: 5, lineCap: .butt, dash: [2, 3]))
+                        var arc = Path()
+                        arc.addArc(center: center, radius: radius, startAngle: .degrees(start), endAngle: .degrees(start + sweep * fraction), clockwise: false)
+                        context.drawLayer { layer in
+                            layer.addFilter(.shadow(color: tint.opacity(0.7), radius: 6))
+                            layer.stroke(arc, with: .color(tint), style: StrokeStyle(lineWidth: 5, lineCap: .butt))
+                        }
+                    }
+                    VStack(spacing: 0) {
+                        Text(sceneNumber(value)).font(Theme.display(24)).foregroundStyle(tint)
+                        if let unit = node.string("unit") {
+                            Text(unit).font(Theme.label(9)).foregroundStyle(Theme.dim)
+                        }
+                    }
+                }
+                .frame(minWidth: 84, maxWidth: 140)
+                .aspectRatio(1, contentMode: .fit)
+                .animation(.easeInOut(duration: 0.4), value: fraction)
+                if let label = node.string("label") { HUDLabel(text: label) }
+            }
+            .frame(maxWidth: .infinity)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(node.string("label") ?? "Gauge")
+            .accessibilityValue(sceneNumber(value) + " " + (node.string("unit") ?? ""))
+        }
+    }
+}
+
+/// A bar made of discrete lit cells.
+struct SegmentedBar: View {
+    let fraction: Double
+    let tint: Color
+    var cells = 28
+
+    var body: some View {
+        Canvas { context, size in
+            let gap: CGFloat = 2
+            let width = (size.width - gap * CGFloat(cells - 1)) / CGFloat(cells)
+            let lit = Int((fraction * Double(cells)).rounded())
+            for index in 0..<cells {
+                let rect = CGRect(x: CGFloat(index) * (width + gap), y: 0, width: max(1, width), height: size.height)
+                context.fill(Path(rect), with: .color(index < lit ? tint : Theme.line.opacity(0.6)))
+            }
+        }
+        .frame(height: 8)
+        .shadow(color: tint.opacity(0.35), radius: 4)
+    }
+}
+
+private struct ProgressBarView: View {
+    let node: SceneNode
+
+    var body: some View {
+        let fraction = min(1, max(0, node.number("value") ?? 0))
+        let tint = Theme.mark(node.tone)
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                if let label = node.string("label") {
+                    Text(label).font(Theme.body(12)).foregroundStyle(Theme.text).lineLimit(1)
+                }
+                Spacer()
+                Text("\(Int((fraction * 100).rounded()))%").font(Theme.mono(11)).foregroundStyle(tint)
+            }
+            SegmentedBar(fraction: fraction, tint: tint)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(node.string("label") ?? "Progress")
+        .accessibilityValue("\(Int((fraction * 100).rounded())) percent")
+    }
+}
+
+// MARK: Lists
+
+private struct StatusListView: View {
+    let node: SceneNode
+
+    private func color(_ state: String) -> Color {
+        switch state {
+        case "ok": return Theme.ok
+        case "warn": return Theme.warn
+        case "crit": return Theme.crit
+        case "busy": return Theme.info
+        default: return Theme.dim
+        }
+    }
+
+    var body: some View {
+        let items = node.objects("items")
+        VStack(alignment: .leading, spacing: 7) {
+            ForEach(Array(items.enumerated()), id: \.offset) { _, item in
+                let state = item["state"]?.stringValue ?? "unknown"
+                let tint = color(state)
+                HStack(alignment: .firstTextBaseline, spacing: 9) {
+                    Rectangle()
+                        .fill(tint)
+                        .frame(width: 7, height: 7)
+                        .rotationEffect(.degrees(45))
+                        .shadow(color: tint.opacity(0.8), radius: 4)
+                    Text(item["label"]?.stringValue ?? "").font(Theme.body(13)).foregroundStyle(Theme.text)
+                    Spacer(minLength: 8)
+                    if let detail = item["detail"]?.stringValue {
+                        Text(detail).font(Theme.mono(11)).foregroundStyle(Theme.dim).lineLimit(1)
+                    }
+                    HUDLabel(text: state, color: tint, size: 9)
+                }
+                .accessibilityElement(children: .combine)
+            }
+        }
+    }
+}
+
+private struct TimelineListView: View {
+    let node: SceneNode
+
+    var body: some View {
+        let events = node.objects("events")
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(Array(events.enumerated()), id: \.offset) { index, event in
+                let tint = Theme.mark(event["tone"]?.stringValue.flatMap(Tone.init(rawValue:)))
+                HStack(alignment: .top, spacing: 10) {
+                    Circle().strokeBorder(tint, lineWidth: 1.5).frame(width: 9, height: 9).padding(.top, 3)
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: 8) {
+                            if let time = event["time"]?.stringValue {
+                                Text(time).font(Theme.mono(10)).foregroundStyle(Theme.dim)
+                            }
+                            Text(event["label"]?.stringValue ?? "").font(Theme.body(13)).foregroundStyle(Theme.text)
+                        }
+                        if let detail = event["detail"]?.stringValue {
+                            Text(detail).font(Theme.body(11)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    .padding(.bottom, 12)
+                }
+                // The connector runs behind the row so it spans the row's
+                // full height whatever the text wraps to.
+                .background(alignment: .topLeading) {
+                    if index < events.count - 1 {
+                        Rectangle().fill(Theme.line).frame(width: 1).padding(.leading, 4).padding(.top, 14)
+                    }
+                }
+            }
+        }
+    }
+}
+
+private struct LogView: View {
+    let node: SceneNode
+
+    private func color(_ level: String?) -> Color {
+        switch level {
+        case "error": return Theme.crit
+        case "warn": return Theme.warn
+        case "debug": return Theme.faint
+        default: return Theme.text.opacity(0.85)
+        }
+    }
+
+    var body: some View {
+        // Show the tail: a log is read from the newest line.
+        let lines = Array(node.objects("lines").suffix(200))
+        VStack(alignment: .leading, spacing: 2) {
+            ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    if let ts = line["ts"]?.stringValue {
+                        Text(ts).font(Theme.mono(10)).foregroundStyle(Theme.faint)
+                    }
+                    Text(line["text"]?.stringValue ?? "")
+                        .font(Theme.mono(11))
+                        .foregroundStyle(color(line["level"]?.stringValue))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(10)
+        .background(Theme.void.opacity(0.55))
+        .overlay(Rectangle().strokeBorder(Theme.line, lineWidth: 1))
+        .textSelection(.enabled)
+    }
+}
+
+private struct TableView: View {
+    let node: SceneNode
+
+    var body: some View {
+        let columns = node.strings("columns")
+        let rows = Array(node.rows("rows").prefix(200))
+        Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 7) {
+            GridRow {
+                ForEach(Array(columns.enumerated()), id: \.offset) { _, column in
+                    HUDLabel(text: column, color: Theme.accent.opacity(0.8), size: 9)
+                }
+            }
+            Rectangle().fill(Theme.line).frame(height: 1).gridCellUnsizedAxes(.horizontal)
+            ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+                GridRow {
+                    ForEach(Array(row.enumerated()), id: \.offset) { _, cell in
+                        Text(cell).font(Theme.mono(12)).foregroundStyle(Theme.text).lineLimit(2)
+                    }
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .textSelection(.enabled)
+    }
+}
+
+private struct KeyValueView: View {
+    let node: SceneNode
+
+    var body: some View {
+        let pairs = node.objects("pairs")
+        Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 6) {
+            ForEach(Array(pairs.enumerated()), id: \.offset) { _, pair in
+                GridRow {
+                    HUDLabel(text: pair["k"]?.stringValue ?? "")
+                    Text(pair["v"]?.stringValue ?? "")
+                        .font(Theme.mono(12))
+                        .foregroundStyle(Theme.color(pair["tone"]?.stringValue.flatMap(Tone.init(rawValue:))))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .textSelection(.enabled)
+    }
+}
+
+// MARK: Interaction
+
+/// A control the agent placed on the surface. Activating it reports the
+/// action id to the gateway, which turns it into a user turn. Actions that
+/// carry a `confirm` text need a second, deliberate tap.
+private struct ActionView: View {
+    let node: SceneNode
+    let onAction: (String) -> Void
+
+    @State private var armed = false
+
+    init(node: SceneNode, onAction: @escaping (String) -> Void) {
+        self.node = node
+        self.onAction = onAction
+    }
+
+    var body: some View {
+        let label = node.string("label") ?? "Run"
+        let confirm = node.string("confirm")
+        let tint = armed ? Theme.warn : Theme.mark(node.tone)
+        HUDButton(title: armed ? "Confirm: \(confirm ?? label)" : label, tint: tint, prominent: armed) {
+            guard let actionID = node.string("action_id") else { return }
+            if confirm != nil, !armed {
+                armed = true
+                Task {
+                    try? await Task.sleep(nanoseconds: 4_000_000_000)
+                    armed = false
+                }
+                return
+            }
+            armed = false
+            onAction(actionID)
+        }
+    }
+}

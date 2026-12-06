@@ -1,0 +1,184 @@
+import Foundation
+
+#if canImport(TailscaleKit)
+import TailscaleKit
+#endif
+
+public enum TailnetStatus: Equatable, Sendable {
+    case off
+    /// This build was made without TailscaleKit (see scripts/build-tailscalekit.sh).
+    case unavailable
+    case starting
+    /// The node is waiting for the user to approve it in a browser.
+    case needsLogin(URL)
+    case running(address: String?)
+    case failed(String)
+}
+
+public enum TailnetError: LocalizedError {
+    case unavailable
+    case startFailed(String)
+
+    public var errorDescription: String? {
+        switch self {
+        case .unavailable:
+            return "This build does not include the embedded tailnet. Run scripts/build-tailscalekit.sh and rebuild."
+        case .startFailed(let detail):
+            return "Could not join the tailnet: \(detail)"
+        }
+    }
+}
+
+/// The app's own tailnet node. It runs inside the process (userspace
+/// WireGuard), so it needs no VPN profile and does not use the system VPN
+/// slot: only this app's traffic to the gateway goes through it. Requests
+/// use a URLSession whose proxy is the node's loopback SOCKS5 listener.
+public actor TailnetManager {
+    public static let shared = TailnetManager()
+
+    private var statusHandler: (@Sendable (TailnetStatus) -> Void)?
+    private var session: URLSession?
+
+    public static var isSupported: Bool {
+        #if canImport(TailscaleKit)
+        return true
+        #else
+        return false
+        #endif
+    }
+
+    public func onStatus(_ handler: @escaping @Sendable (TailnetStatus) -> Void) {
+        statusHandler = handler
+    }
+
+    fileprivate func publish(_ status: TailnetStatus) {
+        statusHandler?(status)
+    }
+
+    /// Where the node keeps its key and state. Excluded from backups: a
+    /// restored copy of a node key on another device would be the same node.
+    private static func stateDirectory() throws -> URL {
+        let base = try FileManager.default.url(
+            for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+        var dir = base.appendingPathComponent("Aegis/tailnet", isDirectory: true)
+        try FileManager.default.createDirectory(
+            at: dir, withIntermediateDirectories: true,
+            attributes: [.posixPermissions: 0o700])
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try? dir.setResourceValues(values)
+        return dir
+    }
+
+    #if canImport(TailscaleKit)
+    private var node: TailscaleNode?
+    private var localAPI: LocalAPIClient?
+    private var processor: MessageProcessor?
+    private var watcher: BusWatcher?
+
+    /// Joins the tailnet (or reuses the running node) and returns a
+    /// URLSession that dials through it. Suspends until the node is up,
+    /// which includes waiting for a browser login when no auth key is set.
+    public func start(hostName: String, controlURL: String, authKey: String?) async throws -> URLSession {
+        if let session { return session }
+        publish(.starting)
+        do {
+            let dir = try Self.stateDirectory()
+            let config = Configuration(
+                hostName: hostName.isEmpty ? Self.defaultHostName : hostName,
+                path: dir.path,
+                authKey: (authKey?.isEmpty ?? true) ? nil : authKey,
+                controlURL: controlURL.isEmpty ? kDefaultControlURL : controlURL,
+                ephemeral: false)
+            let node = try TailscaleNode(config: config, logger: nil)
+            self.node = node
+
+            let api = LocalAPIClient(localNode: node, logger: nil)
+            self.localAPI = api
+            let watcher = BusWatcher { [weak self] status in
+                Task { await self?.publish(status) }
+            }
+            self.watcher = watcher
+            self.processor = try await api.watchIPNBus(mask: [.initialState], consumer: watcher)
+
+            try await node.up()
+
+            let (sessionConfig, _) = try await URLSessionConfiguration.tailscaleSession(node)
+            sessionConfig.waitsForConnectivity = false
+            sessionConfig.timeoutIntervalForRequest = 30
+            let session = URLSession(configuration: sessionConfig)
+            self.session = session
+
+            let addresses = try? await node.addrs()
+            publish(.running(address: addresses?.ip4 ?? addresses?.ip6))
+            return session
+        } catch {
+            await teardown()
+            publish(.failed(error.localizedDescription))
+            throw TailnetError.startFailed(error.localizedDescription)
+        }
+    }
+
+    public func stop() async {
+        await teardown()
+        publish(.off)
+    }
+
+    private func teardown() async {
+        await processor?.cancel()
+        processor = nil
+        watcher = nil
+        localAPI = nil
+        session?.invalidateAndCancel()
+        session = nil
+        // Releasing the node closes it (TailscaleNode.deinit).
+        node = nil
+    }
+
+    private static var defaultHostName: String {
+        #if os(iOS)
+        return "aegis-ios"
+        #else
+        return "aegis-mac"
+        #endif
+    }
+    #else
+    public func start(hostName: String, controlURL: String, authKey: String?) async throws -> URLSession {
+        publish(.unavailable)
+        throw TailnetError.unavailable
+    }
+
+    public func stop() async {
+        publish(.off)
+    }
+    #endif
+}
+
+#if canImport(TailscaleKit)
+/// Follows the node's state so the UI can show a login link when the
+/// tailnet wants the device approved.
+private actor BusWatcher: MessageConsumer {
+    private let report: @Sendable (TailnetStatus) -> Void
+
+    init(report: @escaping @Sendable (TailnetStatus) -> Void) {
+        self.report = report
+    }
+
+    func notify(_ notify: Ipn.Notify) async {
+        if let text = notify.BrowseToURL, let url = URL(string: text), url.scheme == "https" {
+            report(.needsLogin(url))
+        }
+        if let state = notify.State {
+            switch state {
+            case .Starting: report(.starting)
+            case .NeedsMachineAuth: report(.failed("An admin must approve this device on the tailnet."))
+            default: break
+            }
+        }
+    }
+
+    func error(_ error: any Error) {
+        // The bus is advisory here; node.up() reports real failures.
+    }
+}
+#endif

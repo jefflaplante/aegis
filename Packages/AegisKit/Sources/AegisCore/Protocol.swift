@@ -1,0 +1,236 @@
+import Foundation
+
+// The Conduit WebSocket protocol, as far as this client uses it. Field
+// names follow the gateway's JSON (snake_case); see docs/rich-client.md in
+// the Conduit repository for the surface frames.
+
+public enum Capability {
+    public static let surfaceV1 = "surface.v1"
+}
+
+// MARK: Client -> gateway
+
+public struct ClientHello: Encodable, Sendable {
+    public let type = "client_hello"
+    public var client: String
+    public var version: String
+    public var capabilities: [String]
+    public var sessionKey: String?
+
+    enum CodingKeys: String, CodingKey {
+        case type, client, version, capabilities
+        case sessionKey = "session_key"
+    }
+
+    public init(client: String, version: String, capabilities: [String], sessionKey: String? = nil) {
+        self.client = client
+        self.version = version
+        self.capabilities = capabilities
+        self.sessionKey = sessionKey
+    }
+}
+
+public struct ChatMessageOut: Encodable, Sendable {
+    public let type = "chat_message"
+    public var sessionKey: String
+    public var requestID: String
+    public var text: String
+
+    enum CodingKeys: String, CodingKey {
+        case type, text
+        case sessionKey = "session_key"
+        case requestID = "request_id"
+    }
+
+    public init(sessionKey: String, requestID: String, text: String) {
+        self.sessionKey = sessionKey
+        self.requestID = requestID
+        self.text = text
+    }
+}
+
+public struct SurfaceSyncOut: Encodable, Sendable {
+    public let type = "surface_sync"
+    public var sessionKey: String?
+
+    enum CodingKeys: String, CodingKey {
+        case type
+        case sessionKey = "session_key"
+    }
+
+    public init(sessionKey: String?) { self.sessionKey = sessionKey }
+}
+
+public struct SurfaceEventOut: Encodable, Sendable {
+    public let type = "surface_event"
+    public var sessionKey: String?
+    public var requestID: String
+    public var actionID: String
+    public var widgetID: String?
+
+    enum CodingKeys: String, CodingKey {
+        case type
+        case sessionKey = "session_key"
+        case requestID = "request_id"
+        case actionID = "action_id"
+        case widgetID = "widget_id"
+    }
+
+    public init(sessionKey: String?, requestID: String, actionID: String, widgetID: String?) {
+        self.sessionKey = sessionKey
+        self.requestID = requestID
+        self.actionID = actionID
+        self.widgetID = widgetID
+    }
+}
+
+public struct HealthCheckOut: Encodable, Sendable {
+    public let type = "health_check"
+    public init() {}
+}
+
+// MARK: Gateway -> client
+
+public struct GatewayInfo: Decodable, Equatable, Sendable {
+    public var assistantName: String
+    public var version: String?
+    public var toolCount: Int?
+    public var skillCount: Int?
+
+    enum CodingKeys: String, CodingKey {
+        case assistantName = "assistant_name"
+        case version
+        case toolCount = "tool_count"
+        case skillCount = "skill_count"
+    }
+}
+
+public struct StreamStart: Decodable, Equatable, Sendable {
+    public var sessionKey: String
+    public var requestID: String
+
+    enum CodingKeys: String, CodingKey {
+        case sessionKey = "session_key"
+        case requestID = "request_id"
+    }
+}
+
+public struct StreamDelta: Decodable, Equatable, Sendable {
+    public var sessionKey: String
+    public var requestID: String
+    public var delta: String
+
+    enum CodingKeys: String, CodingKey {
+        case sessionKey = "session_key"
+        case requestID = "request_id"
+        case delta
+    }
+}
+
+public struct StreamEnd: Decodable, Equatable, Sendable {
+    public var sessionKey: String
+    public var requestID: String
+    public var content: String
+    public var model: String?
+    public var totalTokens: Int?
+    public var contextWindow: Int?
+    public var sessionCost: Double?
+
+    enum CodingKeys: String, CodingKey {
+        case sessionKey = "session_key"
+        case requestID = "request_id"
+        case content, model
+        case totalTokens = "total_tokens"
+        case contextWindow = "context_window"
+        case sessionCost = "session_cost"
+    }
+}
+
+public struct ToolEvent: Decodable, Equatable, Sendable {
+    public var sessionKey: String
+    public var requestID: String?
+    public var toolName: String
+    /// "start", "complete" or "error".
+    public var eventType: String
+    public var error: String?
+    /// Nanoseconds (Go's time.Duration).
+    public var duration: Int64?
+
+    enum CodingKeys: String, CodingKey {
+        case sessionKey = "session_key"
+        case requestID = "request_id"
+        case toolName = "tool_name"
+        case eventType = "event_type"
+        case error, duration
+    }
+}
+
+public struct CommandResponse: Decodable, Equatable, Sendable {
+    public var sessionKey: String?
+    public var requestID: String?
+    public var command: String
+    public var response: String
+
+    enum CodingKeys: String, CodingKey {
+        case sessionKey = "session_key"
+        case requestID = "request_id"
+        case command, response
+    }
+}
+
+public struct ErrorResponse: Decodable, Equatable, Sendable {
+    public var sessionKey: String?
+    public var code: String
+    public var message: String
+
+    enum CodingKeys: String, CodingKey {
+        case sessionKey = "session_key"
+        case code, message
+    }
+}
+
+/// A decoded frame from the gateway.
+public enum Inbound: Equatable, Sendable {
+    case gatewayInfo(GatewayInfo)
+    case streamStart(StreamStart)
+    case streamDelta(StreamDelta)
+    case streamEnd(StreamEnd)
+    case toolEvent(ToolEvent)
+    case commandResponse(CommandResponse)
+    case error(ErrorResponse)
+    case surfaceOp(SurfaceOp)
+    /// Plain notices such as "Gateway is restarting".
+    case system(String)
+    case healthCheck
+    /// A frame type this build does not handle. Ignored, never fatal.
+    case unknown(String)
+}
+
+public enum WireCodec {
+    private struct Envelope: Decodable {
+        let type: String
+        let content: String?
+    }
+
+    public static func decode(_ data: Data) throws -> Inbound {
+        let decoder = JSONDecoder()
+        let envelope = try decoder.decode(Envelope.self, from: data)
+        switch envelope.type {
+        case "gateway_info": return .gatewayInfo(try decoder.decode(GatewayInfo.self, from: data))
+        case "stream_start": return .streamStart(try decoder.decode(StreamStart.self, from: data))
+        case "stream_delta": return .streamDelta(try decoder.decode(StreamDelta.self, from: data))
+        case "stream_end": return .streamEnd(try decoder.decode(StreamEnd.self, from: data))
+        case "tool_event": return .toolEvent(try decoder.decode(ToolEvent.self, from: data))
+        case "command_response": return .commandResponse(try decoder.decode(CommandResponse.self, from: data))
+        case "error_response": return .error(try decoder.decode(ErrorResponse.self, from: data))
+        case "surface_op": return .surfaceOp(try decoder.decode(SurfaceOp.self, from: data))
+        case "system": return .system(envelope.content ?? "")
+        case "health_check": return .healthCheck
+        default: return .unknown(envelope.type)
+        }
+    }
+
+    public static func encode<T: Encodable>(_ message: T) throws -> Data {
+        try JSONEncoder().encode(message)
+    }
+}

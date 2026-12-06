@@ -1,0 +1,255 @@
+import AVFoundation
+import AegisCore
+import Foundation
+import Speech
+
+public enum VoiceError: LocalizedError {
+    case microphoneDenied
+    case speechDenied
+    case noMicrophone
+    case recognizerUnavailable
+    case onDeviceUnavailable
+
+    public var errorDescription: String? {
+        switch self {
+        case .microphoneDenied: return "Microphone access is off for Aegis."
+        case .speechDenied: return "Speech recognition access is off for Aegis."
+        case .noMicrophone: return "No microphone is available."
+        case .recognizerUnavailable: return "Speech recognition is not available right now."
+        case .onDeviceUnavailable:
+            return "On-device recognition is not available for this language. Switch voice input to the gateway, or change the system language."
+        }
+    }
+}
+
+/// What a finished listen produced.
+public enum Utterance: Sendable {
+    /// Recognized on this device.
+    case text(String)
+    /// Recorded for the gateway to transcribe.
+    case audio(Data, contentType: String)
+}
+
+/// Microphone capture, speech recognition and speech output.
+///
+/// On-device input is strict: recognition is required to stay on the
+/// device, and if the system cannot do that for the current language the
+/// call fails instead of quietly sending audio to a recognition service.
+@MainActor
+public final class VoiceController: NSObject, ObservableObject {
+    @Published public private(set) var isListening = false
+    @Published public private(set) var isSpeaking = false
+    @Published public private(set) var partialTranscript = ""
+    /// Input energy while listening, 0...1. Drives the core animation.
+    @Published public private(set) var level: Double = 0
+
+    private let engine = AVAudioEngine()
+    private var recognitionRequest: SFSpeechAudioBufferRecognitionRequest?
+    private var recognitionTask: SFSpeechRecognitionTask?
+    private var gotFinalResult = false
+    private var recordingFile: AVAudioFile?
+    private var recordingURL: URL?
+    private var listenMode: SpeechInputMode = .onDevice
+
+    private let synthesizer = AVSpeechSynthesizer()
+    private var player: AVAudioPlayer?
+
+    public override init() {
+        super.init()
+        synthesizer.delegate = self
+    }
+
+    // MARK: Permissions
+
+    public func ensurePermissions(for mode: SpeechInputMode) async throws {
+        guard await AVCaptureDevice.requestAccess(for: .audio) else { throw VoiceError.microphoneDenied }
+        guard mode == .onDevice else { return }
+        let status = await withCheckedContinuation { (continuation: CheckedContinuation<SFSpeechRecognizerAuthorizationStatus, Never>) in
+            SFSpeechRecognizer.requestAuthorization { continuation.resume(returning: $0) }
+        }
+        guard status == .authorized else { throw VoiceError.speechDenied }
+    }
+
+    // MARK: Listening
+
+    public func startListening(mode: SpeechInputMode) async throws {
+        guard !isListening else { return }
+        try await ensurePermissions(for: mode)
+        stopSpeaking()
+
+        #if os(iOS)
+        let audioSession = AVAudioSession.sharedInstance()
+        try audioSession.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetooth])
+        try audioSession.setActive(true, options: .notifyOthersOnDeactivation)
+        #endif
+
+        let input = engine.inputNode
+        let format = input.outputFormat(forBus: 0)
+        guard format.sampleRate > 0, format.channelCount > 0 else { throw VoiceError.noMicrophone }
+
+        listenMode = mode
+        partialTranscript = ""
+        gotFinalResult = false
+
+        switch mode {
+        case .onDevice:
+            guard let recognizer = SFSpeechRecognizer(), recognizer.isAvailable else {
+                throw VoiceError.recognizerUnavailable
+            }
+            guard recognizer.supportsOnDeviceRecognition else { throw VoiceError.onDeviceUnavailable }
+            let request = SFSpeechAudioBufferRecognitionRequest()
+            request.shouldReportPartialResults = true
+            request.requiresOnDeviceRecognition = true
+            recognitionRequest = request
+            recognitionTask = recognizer.recognitionTask(with: request) { [weak self] result, error in
+                let text = result?.bestTranscription.formattedString
+                let finished = (result?.isFinal ?? false) || error != nil
+                Task { @MainActor [weak self] in
+                    guard let self else { return }
+                    if let text { self.partialTranscript = text }
+                    if finished { self.gotFinalResult = true }
+                }
+            }
+        case .server:
+            let url = FileManager.default.temporaryDirectory
+                .appendingPathComponent("aegis-\(UUID().uuidString).m4a")
+            let settings: [String: Any] = [
+                AVFormatIDKey: kAudioFormatMPEG4AAC,
+                AVSampleRateKey: format.sampleRate,
+                AVNumberOfChannelsKey: Int(format.channelCount),
+                AVEncoderBitRateKey: 48_000,
+            ]
+            recordingFile = try AVAudioFile(
+                forWriting: url, settings: settings, commonFormat: .pcmFormatFloat32, interleaved: false)
+            recordingURL = url
+        }
+
+        let request = recognitionRequest
+        let file = recordingFile
+        input.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, _ in
+            request?.append(buffer)
+            if let file { try? file.write(from: buffer) }
+            let energy = VoiceController.energy(of: buffer)
+            Task { @MainActor [weak self] in self?.level = energy }
+        }
+        engine.prepare()
+        do {
+            try engine.start()
+        } catch {
+            cleanupListening()
+            throw error
+        }
+        isListening = true
+    }
+
+    /// Stops capture and returns what was said, or nil when nothing usable
+    /// was captured.
+    public func stopListening() async -> Utterance? {
+        guard isListening else { return nil }
+        engine.inputNode.removeTap(onBus: 0)
+        engine.stop()
+        isListening = false
+        level = 0
+
+        switch listenMode {
+        case .onDevice:
+            recognitionRequest?.endAudio()
+            // Give the recognizer a moment to settle on its final words.
+            for _ in 0..<12 where !gotFinalResult {
+                try? await Task.sleep(nanoseconds: 100_000_000)
+            }
+            let text = partialTranscript.trimmingCharacters(in: .whitespacesAndNewlines)
+            cleanupListening()
+            return text.isEmpty ? nil : .text(text)
+        case .server:
+            let url = recordingURL
+            cleanupListening() // releases the file, which finalizes it
+            guard let url else { return nil }
+            defer { try? FileManager.default.removeItem(at: url) }
+            guard let data = try? Data(contentsOf: url), data.count > 1024 else { return nil }
+            return .audio(data, contentType: "audio/mp4")
+        }
+    }
+
+    public func cancelListening() {
+        guard isListening else { return }
+        engine.inputNode.removeTap(onBus: 0)
+        engine.stop()
+        isListening = false
+        level = 0
+        let url = recordingURL
+        cleanupListening()
+        if let url { try? FileManager.default.removeItem(at: url) }
+        partialTranscript = ""
+    }
+
+    private func cleanupListening() {
+        recognitionTask?.cancel()
+        recognitionTask = nil
+        recognitionRequest = nil
+        recordingFile = nil
+        recordingURL = nil
+    }
+
+    private nonisolated static func energy(of buffer: AVAudioPCMBuffer) -> Double {
+        guard let channel = buffer.floatChannelData?[0], buffer.frameLength > 0 else { return 0 }
+        let count = Int(buffer.frameLength)
+        var sum: Float = 0
+        for index in 0..<count {
+            let sample = channel[index]
+            sum += sample * sample
+        }
+        let rms = (sum / Float(count)).squareRoot()
+        // Map roughly -50 dB...-10 dB onto 0...1.
+        let decibels = 20 * log10(max(rms, 0.000_01))
+        return Double(min(1, max(0, (decibels + 50) / 40)))
+    }
+
+    // MARK: Speaking
+
+    /// Speaks a chat reply with the system voice.
+    public func speakOnDevice(_ reply: String) {
+        let text = SpeechText.speakable(reply)
+        guard !text.isEmpty else { return }
+        stopSpeaking()
+        let utterance = AVSpeechUtterance(string: text)
+        utterance.rate = AVSpeechUtteranceDefaultSpeechRate
+        isSpeaking = true
+        synthesizer.speak(utterance)
+    }
+
+    /// Plays audio synthesized by the gateway.
+    public func play(_ audio: Data) {
+        stopSpeaking()
+        guard let player = try? AVAudioPlayer(data: audio) else { return }
+        player.delegate = self
+        self.player = player
+        isSpeaking = player.play()
+    }
+
+    public func stopSpeaking() {
+        if synthesizer.isSpeaking { synthesizer.stopSpeaking(at: .immediate) }
+        player?.stop()
+        player = nil
+        isSpeaking = false
+    }
+}
+
+extension VoiceController: AVSpeechSynthesizerDelegate {
+    public nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
+        Task { @MainActor in self.isSpeaking = false }
+    }
+
+    public nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
+        Task { @MainActor in self.isSpeaking = false }
+    }
+}
+
+extension VoiceController: AVAudioPlayerDelegate {
+    public nonisolated func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
+        Task { @MainActor in
+            self.player = nil
+            self.isSpeaking = false
+        }
+    }
+}
