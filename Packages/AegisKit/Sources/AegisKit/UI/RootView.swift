@@ -129,12 +129,21 @@ public struct RootView: View {
     private static let sidebarMinimum: CGFloat = 280
     private static let contentMinimum: CGFloat = 420
     private static let activityWidth: CGFloat = 360
+    private static let activityMinimum: CGFloat = 240
+
+    /// The activity pane gives way before the home screen does: on a
+    /// window too small for everything it narrows, so the home screen keeps
+    /// its minimum width for as long as possible.
+    private func activityWidth(total: CGFloat) -> CGFloat {
+        let spare = total - 36 - Self.sidebarMinimum - 16 - Self.contentMinimum - 16
+        return min(Self.activityWidth, max(Self.activityMinimum, spare))
+    }
 
     /// The activity pane is never part of a wall display.
     private var activityShown: Bool { model.showActivity && !model.kiosk }
 
     private func sidebarWidth(total: CGFloat) -> CGFloat {
-        let pane = activityShown ? Self.activityWidth + 16 : 0
+        let pane = activityShown ? activityWidth(total: total) + 16 : 0
         let most = max(Self.sidebarMinimum, total - Self.contentMinimum - pane)
         let wanted = (dragStartWidth.map { $0 + dragOffset }) ?? CGFloat(storedSidebarWidth)
         return min(max(wanted, Self.sidebarMinimum), most)
@@ -170,7 +179,7 @@ public struct RootView: View {
                 HUDPanel(title: "Activity", trailing: "\(model.trace.count)", tint: Theme.info) {
                     ActivityView(model: model)
                 }
-                .frame(width: Self.activityWidth)
+                .frame(width: activityWidth(total: total))
                 .padding(.leading, 16)
                 .transition(.move(edge: .trailing).combined(with: .opacity))
             }

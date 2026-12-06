@@ -71,6 +71,7 @@ jobs:
           capture macos-text-small "--demo-canvas --demo-text 0.85"
           capture macos-kiosk "--demo-home --demo-wake --kiosk"
           capture macos-activity "--demo-home --demo-activity"
+          capture macos-activity-large "--demo-home --demo-activity --demo-text 1.5"
 
       - name: iPhone app in the simulator
         continue-on-error: true

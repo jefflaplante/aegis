@@ -61,7 +61,10 @@ struct HomeView: View {
             text: now.formatted(.dateTime.weekday(.wide).month(.wide).day()),
             color: Theme.dim, size: 11)
             .fixedSize()
-        // One line when it fits; on a phone the date drops under the time.
+        // Use the widest arrangement that fits. The column can get narrow
+        // (a phone, a large text size, the activity pane open), and the
+        // canvas button must never be the thing that gets pushed out of
+        // view, so the last arrangement puts everything on its own line.
         return ViewThatFits(in: .horizontal) {
             HStack(alignment: .lastTextBaseline, spacing: 14) {
                 time
@@ -76,6 +79,11 @@ struct HomeView: View {
                     canvasButton
                 }
                 date
+            }
+            VStack(alignment: .leading, spacing: 6) {
+                time
+                date
+                canvasButton
             }
         }
     }
@@ -141,6 +149,7 @@ struct HomeView: View {
             systemRow("Gateway", gateway.text, gateway.color)
             systemRow("Tailnet", tailnet.text, tailnet.color)
             systemRow("Home", homeStatus, Theme.dim)
+            systemRow("Canvas", canvasStatus, Theme.dim)
         }
     }
 
@@ -162,6 +171,14 @@ struct HomeView: View {
     private var homeStatus: String {
         if model.home.rev > 0 { return "in sync" }
         return model.home.widgets.isEmpty ? "nothing saved yet" : "from last session"
+    }
+
+    /// Whether there is a canvas to open. The gateway keeps a canvas in
+    /// memory with the conversation, so restarting the gateway or starting
+    /// a new conversation leaves none until the agent draws again.
+    private var canvasStatus: String {
+        guard model.surface.canvas != nil else { return "nothing drawn" }
+        return model.canvasPresented ? "open" : "closed"
     }
 
     private var gateway: (text: String, color: Color) {
