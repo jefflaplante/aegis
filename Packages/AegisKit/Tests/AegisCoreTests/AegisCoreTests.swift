@@ -431,3 +431,81 @@ final class CertificateFingerprintTests: XCTestCase {
         XCTAssertFalse(CertificateFingerprint.matches(shown, hex: String(hex.reversed())))
     }
 }
+
+final class TraceTests: XCTestCase {
+    func testToolCallIsStartedThenCompleted() {
+        var log: [TraceEntry] = []
+        Trace.record(&log, tool: "Bash", event: "start", requestID: "r1", args: #"{"command":"ls"}"#, result: nil, error: nil, duration: nil)
+        XCTAssertEqual(log.count, 1)
+        XCTAssertEqual(log[0].status, .running)
+        Trace.record(&log, tool: "Bash", event: "complete", requestID: "r1", args: nil, result: "a.txt", error: nil, duration: 340_000_000)
+        XCTAssertEqual(log.count, 1)
+        XCTAssertEqual(log[0].status, .done)
+        XCTAssertEqual(log[0].output, "a.txt")
+        XCTAssertEqual(log[0].detail, #"{"command":"ls"}"#)
+        XCTAssertEqual(log[0].duration, 340_000_000)
+    }
+
+    func testTwoCallsOfTheSameToolAndAFailure() {
+        var log: [TraceEntry] = []
+        Trace.record(&log, tool: "Read", event: "start", requestID: "r1", args: "a", result: nil, error: nil, duration: nil)
+        Trace.record(&log, tool: "Read", event: "start", requestID: "r1", args: "b", result: nil, error: nil, duration: nil)
+        Trace.record(&log, tool: "Read", event: "error", requestID: "r1", args: nil, result: nil, error: "no such file", duration: nil)
+        XCTAssertEqual(log.map(\.status), [.running, .failed])
+        XCTAssertEqual(log[1].output, "no such file")
+        // A completion for another turn does not close this turn's call.
+        Trace.record(&log, tool: "Read", event: "complete", requestID: "r2", args: "c", result: "ok", error: nil, duration: nil)
+        XCTAssertEqual(log.count, 3)
+        XCTAssertEqual(log[0].status, .running)
+        Trace.settle(&log, requestID: "r1")
+        XCTAssertEqual(log[0].status, .failed)
+    }
+
+    func testOtherEventsBecomeNotesAndTheLogIsBounded() {
+        var log: [TraceEntry] = []
+        Trace.record(&log, tool: "", event: "thinking", requestID: "r1", args: nil, result: "weighing options", error: nil, duration: nil)
+        XCTAssertEqual(log[0].kind, .note)
+        XCTAssertEqual(log[0].detail, "weighing options")
+        for index in 0..<(Trace.capacity + 20) {
+            Trace.append(&log, TraceEntry(kind: .note, requestID: "r", title: "n\(index)"))
+        }
+        XCTAssertEqual(log.count, Trace.capacity)
+        XCTAssertEqual(log.last?.title, "n\(Trace.capacity + 19)")
+
+        var big: [TraceEntry] = []
+        Trace.record(&big, tool: "Read", event: "complete", requestID: "r", args: nil, result: String(repeating: "x", count: Trace.fieldLimit + 50), error: nil, duration: nil)
+        XCTAssertTrue(big[0].output.hasSuffix("(50 more characters not kept)"))
+    }
+
+    func testFormatting() {
+        XCTAssertEqual(Trace.pretty(#"{"b":1,"a":"x/y"}"#), "{\n  \"a\" : \"x/y\",\n  \"b\" : 1\n}")
+        XCTAssertEqual(Trace.pretty("map[action:set]"), "map[action:set]")
+        XCTAssertEqual(Trace.pretty(""), "")
+        XCTAssertEqual(Trace.duration(340_000_000), "340 ms")
+        XCTAssertEqual(Trace.duration(1_250_000_000), "1.2 s")
+        XCTAssertEqual(Trace.duration(125_000_000_000), "2 min 5 s")
+        XCTAssertNil(Trace.duration(nil))
+        XCTAssertEqual(Trace.count(12340), "12,340")
+        XCTAssertEqual(Trace.count(999), "999")
+        XCTAssertEqual(Trace.count(1_000_000), "1,000,000")
+    }
+
+    func testSummaryLeavesOutWhatWasNotReported() {
+        XCTAssertEqual(
+            Trace.summary(model: "model-x", promptTokens: 12000, completionTokens: 340, totalTokens: 12340, contextWindow: 200_000, requestCost: 0.0412, sessionCost: 1.5),
+            "model-x · 12,000 in, 340 out · 6% of context · $0.0412 · session $1.50")
+        XCTAssertEqual(Trace.summary(model: nil, promptTokens: nil, completionTokens: nil, totalTokens: 900, contextWindow: nil, requestCost: nil, sessionCost: nil), "900 tokens")
+        XCTAssertEqual(Trace.summary(model: nil, promptTokens: nil, completionTokens: nil, totalTokens: nil, contextWindow: nil, requestCost: nil, sessionCost: nil), "")
+    }
+
+    func testDecodesTheDetailOnToolEventsAndStreamEnd() throws {
+        let event = try WireCodec.decode(Data(#"{"type":"tool_event","session_key":"s","request_id":"r","tool_name":"Bash","event_type":"complete","args":"{\"command\":\"ls\"}","result":"a.txt","duration":340000000}"#.utf8))
+        guard case .toolEvent(let tool) = event else { return XCTFail("not a tool_event") }
+        XCTAssertEqual(tool.args, #"{"command":"ls"}"#)
+        XCTAssertEqual(tool.result, "a.txt")
+        let end = try WireCodec.decode(Data(#"{"type":"stream_end","session_key":"s","request_id":"r","content":"","prompt_tokens":10,"completion_tokens":5,"request_cost":0.01}"#.utf8))
+        guard case .streamEnd(let payload) = end else { return XCTFail("not a stream_end") }
+        XCTAssertEqual(payload.promptTokens, 10)
+        XCTAssertEqual(payload.requestCost, 0.01)
+    }
+}

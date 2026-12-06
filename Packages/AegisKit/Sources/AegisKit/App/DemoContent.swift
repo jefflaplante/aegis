@@ -17,6 +17,19 @@ enum DemoContent {
         ToolActivity(id: "demo-3", name: "Canvas", phase: .running),
     ]
 
+    /// An invented activity log matching the demo conversation.
+    static func trace(now: Date) -> [TraceEntry] {
+        [
+            TraceEntry(kind: .request, requestID: "demo-a", title: "Request", detail: "How is service alpha doing?", time: now.addingTimeInterval(-95)),
+            TraceEntry(kind: .tool, requestID: "demo-a", title: "Kubernetes", detail: #"{"action":"get","kind":"pods","namespace":"alpha"}"#, output: "api 3/3 Running\nworker 0/1 CrashLoopBackOff\ncache 2/2 Running", duration: 412_000_000, time: now.addingTimeInterval(-93)),
+            TraceEntry(kind: .tool, requestID: "demo-a", title: "Canvas", detail: #"{"action":"set","title":"Service alpha","root":{"type":"stack","children":[]}}"#, output: "Canvas set (rev 7). Shown on 1 client.", duration: 8_000_000, time: now.addingTimeInterval(-90)),
+            TraceEntry(kind: .summary, requestID: "demo-a", title: "Turn finished", detail: Trace.summary(model: "example-model", promptTokens: 18_420, completionTokens: 512, totalTokens: 18_932, contextWindow: 200_000, requestCost: 0.0631, sessionCost: 0.41), time: now.addingTimeInterval(-88)),
+            TraceEntry(kind: .request, requestID: "demo-b", title: "Request", detail: "What changed in the last hour?", time: now.addingTimeInterval(-20)),
+            TraceEntry(kind: .tool, requestID: "demo-b", title: "Kubernetes", detail: #"{"action":"rollout_history","name":"worker"}"#, output: "REVISION 41  19:12  image v2.4.1", duration: 380_000_000, time: now.addingTimeInterval(-18)),
+            TraceEntry(kind: .tool, requestID: "demo-b", title: "Datadog", detail: #"{"action":"events","query":"service:alpha","from":"-1h"}"#, status: .running, time: now.addingTimeInterval(-6)),
+        ]
+    }
+
     /// The saved home screen, with update times set relative to `now` so the
     /// tiles show plausible ages.
     static func home(now: Date) -> SurfaceOp {

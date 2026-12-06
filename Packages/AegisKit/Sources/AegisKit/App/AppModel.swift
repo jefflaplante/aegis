@@ -61,6 +61,13 @@ public final class AppModel: ObservableObject {
     @Published public private(set) var assistantName = "Aegis"
     @Published public private(set) var items: [ChatItem] = []
     @Published public private(set) var activity: [ToolActivity] = []
+    /// The detailed log behind the activity chips: each request, every tool
+    /// call with its arguments and result, and how each turn ended.
+    @Published public private(set) var trace: [TraceEntry] = []
+    /// Whether the activity pane is open. Saved on this device.
+    @Published public var showActivity = UserDefaults.standard.bool(forKey: "aegis.showActivity.v1") {
+        didSet { UserDefaults.standard.set(showActivity, forKey: "aegis.showActivity.v1") }
+    }
     @Published public private(set) var surface = SurfaceState()
     /// The gateway's saved home screen. It belongs to no session, so it is
     /// kept apart from `surface` and survives session changes.
@@ -266,6 +273,7 @@ public final class AppModel: ObservableObject {
         var demo = SurfaceState()
         if let op = DemoContent.surface { demo.apply(op) }
         surface = demo
+        trace = DemoContent.trace(now: Date())
         var demoHome = SurfaceState()
         demoHome.apply(DemoContent.home(now: Date()))
         home = demoHome
@@ -375,6 +383,7 @@ public final class AppModel: ObservableObject {
             } else {
                 if busy { onTurnError?("The connection to the gateway dropped.") }
                 busy = false
+                Trace.settle(&trace, requestID: nil)
                 finishStreamingItems()
             }
         case .frame(let frame):
@@ -403,6 +412,14 @@ public final class AppModel: ObservableObject {
         case .streamEnd(let end):
             busy = false
             activity.removeAll { $0.phase != .running }
+            Trace.settle(&trace, requestID: end.requestID)
+            let closing = Trace.summary(
+                model: end.model, promptTokens: end.promptTokens, completionTokens: end.completionTokens,
+                totalTokens: end.totalTokens, contextWindow: end.contextWindow,
+                requestCost: end.requestCost, sessionCost: end.sessionCost)
+            Trace.append(&trace, TraceEntry(
+                kind: .summary, requestID: end.requestID, title: "Turn finished",
+                detail: closing.isEmpty ? "The gateway reported no usage for this turn." : closing))
             var finalText = end.content
             if let index = items.lastIndex(where: { $0.id == end.requestID }) {
                 if !end.content.isEmpty { items[index].text = end.content }
@@ -459,6 +476,9 @@ public final class AppModel: ObservableObject {
     }
 
     private func record(_ event: ToolEvent) {
+        Trace.record(
+            &trace, tool: event.toolName, event: event.eventType, requestID: event.requestID ?? "",
+            args: event.args, result: event.result, error: event.error, duration: event.duration)
         switch event.eventType {
         case "start":
             activity.append(ToolActivity(id: UUID().uuidString, name: event.toolName, phase: .running))
@@ -568,6 +588,8 @@ public final class AppModel: ObservableObject {
         voice.stopSpeaking()
         let requestID = suppliedID ?? "req_\(UUID().uuidString)"
         if spoken { spokenRequests.insert(requestID) }
+        Trace.append(&trace, TraceEntry(
+            kind: .request, requestID: requestID, title: spoken ? "Spoken request" : "Request", detail: trimmed))
         let message = ChatMessageOut(sessionKey: sessionKey ?? "", requestID: requestID, text: trimmed)
         Task { [weak self] in
             do {

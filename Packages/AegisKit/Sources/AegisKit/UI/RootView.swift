@@ -14,7 +14,7 @@ public struct RootView: View {
     @ObservedObject private var model: AppModel
     @ObservedObject private var voice: VoiceController
 
-    private enum Pane: Hashable { case home, chat }
+    private enum Pane: Hashable { case home, chat, activity }
     @State private var pane: Pane = .home
 
     // Width of the conversation column on a wide layout, saved per device.
@@ -74,6 +74,10 @@ public struct RootView: View {
                     model.previewTextScale(scale)
                 }
                 if arguments.contains("--demo-wake") { voice.previewWake() }
+                if arguments.contains("--demo-activity") {
+                    model.showActivity = true
+                    pane = .activity
+                }
                 if arguments.contains("--demo-chat") { pane = .chat }
                 if arguments.contains("--demo-canvas") {
                     model.canvasPresented = true
@@ -124,9 +128,14 @@ public struct RootView: View {
     private static let sidebarDefault: CGFloat = 380
     private static let sidebarMinimum: CGFloat = 280
     private static let contentMinimum: CGFloat = 420
+    private static let activityWidth: CGFloat = 360
+
+    /// The activity pane is never part of a wall display.
+    private var activityShown: Bool { model.showActivity && !model.kiosk }
 
     private func sidebarWidth(total: CGFloat) -> CGFloat {
-        let most = max(Self.sidebarMinimum, total - Self.contentMinimum)
+        let pane = activityShown ? Self.activityWidth + 16 : 0
+        let most = max(Self.sidebarMinimum, total - Self.contentMinimum - pane)
         let wanted = (dragStartWidth.map { $0 + dragOffset }) ?? CGFloat(storedSidebarWidth)
         return min(max(wanted, Self.sidebarMinimum), most)
     }
@@ -154,8 +163,20 @@ public struct RootView: View {
                         .transition(.opacity)
                 }
             }
+
+            if activityShown {
+                // A column of its own: the home screen and canvas give up
+                // the room and re-lay themselves out.
+                HUDPanel(title: "Activity", trailing: "\(model.trace.count)", tint: Theme.info) {
+                    ActivityView(model: model)
+                }
+                .frame(width: Self.activityWidth)
+                .padding(.leading, 16)
+                .transition(.move(edge: .trailing).combined(with: .opacity))
+            }
         }
         .padding(18)
+        .animation(.easeInOut(duration: 0.2), value: activityShown)
     }
 
     /// The border between the conversation and the home screen. Drag it to
@@ -227,6 +248,7 @@ public struct RootView: View {
                         options: [
                             (Pane.home, "Home"),
                             (Pane.chat, "Chat"),
+                            (Pane.activity, "Activity"),
                         ],
                         selection: $pane)
                     switch pane {
@@ -234,6 +256,8 @@ public struct RootView: View {
                         HomeView(model: model)
                     case .chat:
                         ChatView(model: model)
+                    case .activity:
+                        ActivityView(model: model)
                     }
                 }
             }
@@ -258,7 +282,12 @@ public struct RootView: View {
             statusPills
             if let hint = wakeHint { hint }
             if !model.kiosk {
-                HUDButton(title: "Config", tint: Theme.dim) { model.showSettings = true }
+                HStack(spacing: 8) {
+                    HUDButton(title: "Config", tint: Theme.dim) { model.showSettings = true }
+                    HUDButton(title: "Activity", tint: model.showActivity ? Theme.info : Theme.dim) {
+                        model.showActivity.toggle()
+                    }
+                }
             }
         }
         .frame(maxWidth: .infinity)

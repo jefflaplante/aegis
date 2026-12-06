@@ -276,6 +276,16 @@ Kiosk mode hides controls; it does not lock the device. On iPad use Guided
 Access (Settings > Accessibility) to pin the app. To start it at login on a
 Mac, add Aegis to Login Items with kiosk mode already switched on.
 
+Activity pane: the chips under the conversation name the tools in use. For
+the detail, open the Activity pane (the Activity button, a tap on the chips,
+or Shift-Command-A on the Mac). It lists each request, every tool call with
+its arguments, result and duration, and how each turn ended: model, tokens
+in and out, share of the context window, and cost. Long entries are folded;
+click one to unfold it. On the Mac and iPad it is a third column and the home
+screen and canvas make room; on a phone it is a third tab. It shows what the
+gateway reports: the model's private reasoning is not sent, so it is not
+there. It is hidden in kiosk mode. The log is kept in memory only.
+
 Conversation width: on a wide window (Mac, iPad in landscape) drag the line
 between the conversation and the home screen; double-click it to reset. The
 home screen and an open canvas re-lay themselves out as it moves. The width

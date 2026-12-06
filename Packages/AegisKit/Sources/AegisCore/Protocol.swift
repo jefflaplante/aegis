@@ -146,16 +146,22 @@ public struct StreamEnd: Decodable, Equatable, Sendable {
     public var requestID: String
     public var content: String
     public var model: String?
+    public var promptTokens: Int?
+    public var completionTokens: Int?
     public var totalTokens: Int?
     public var contextWindow: Int?
+    public var requestCost: Double?
     public var sessionCost: Double?
 
     enum CodingKeys: String, CodingKey {
         case sessionKey = "session_key"
         case requestID = "request_id"
         case content, model
+        case promptTokens = "prompt_tokens"
+        case completionTokens = "completion_tokens"
         case totalTokens = "total_tokens"
         case contextWindow = "context_window"
+        case requestCost = "request_cost"
         case sessionCost = "session_cost"
     }
 }
@@ -164,8 +170,11 @@ public struct ToolEvent: Decodable, Equatable, Sendable {
     public var sessionKey: String
     public var requestID: String?
     public var toolName: String
-    /// "start", "complete" or "error".
+    /// "start", "complete" or "error" (others are shown as notes).
     public var eventType: String
+    /// The call's arguments: JSON from a current gateway.
+    public var args: String?
+    public var result: String?
     public var error: String?
     /// Nanoseconds (Go's time.Duration).
     public var duration: Int64?
@@ -175,7 +184,7 @@ public struct ToolEvent: Decodable, Equatable, Sendable {
         case requestID = "request_id"
         case toolName = "tool_name"
         case eventType = "event_type"
-        case error, duration
+        case args, result, error, duration
     }
 }
 

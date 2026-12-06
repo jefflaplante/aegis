@@ -162,6 +162,11 @@ struct ChatView: View {
             }
         }
         .frame(height: Theme.scaled(24))
+        // The chips are the short form of the activity pane: tap them to
+        // open or close the detail.
+        .contentShape(Rectangle())
+        .onTapGesture { model.showActivity.toggle() }
+        .accessibilityHint("Shows or hides the activity pane")
     }
 
     /// Microphone level while listening. The words themselves are shown in
