@@ -16,17 +16,23 @@ public struct ClientHello: Encodable, Sendable {
     public var version: String
     public var capabilities: [String]
     public var sessionKey: String?
+    /// Layouts this client offers as optional shortcuts.
+    public var templates: [SceneTemplate]?
 
     enum CodingKeys: String, CodingKey {
-        case type, client, version, capabilities
+        case type, client, version, capabilities, templates
         case sessionKey = "session_key"
     }
 
-    public init(client: String, version: String, capabilities: [String], sessionKey: String? = nil) {
+    public init(
+        client: String, version: String, capabilities: [String], sessionKey: String? = nil,
+        templates: [SceneTemplate]? = nil
+    ) {
         self.client = client
         self.version = version
         self.capabilities = capabilities
         self.sessionKey = sessionKey
+        self.templates = templates
     }
 }
 

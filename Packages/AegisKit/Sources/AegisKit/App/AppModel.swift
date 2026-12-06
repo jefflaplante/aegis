@@ -65,6 +65,9 @@ public final class AppModel: ObservableObject {
     @Published public private(set) var busy = false
     @Published public private(set) var hasToken: Bool
     @Published public var showSettings = false
+    /// Whether the canvas window is open over the home screen. The agent
+    /// opens it by drawing; the user can close and reopen it.
+    @Published public var canvasPresented = false
 
     public let voice = VoiceController()
 
@@ -180,7 +183,8 @@ public final class AppModel: ObservableObject {
             let link = GatewayConnection(url: url, token: token, session: session) {
                 ClientHello(
                     client: clientName, version: clientVersion,
-                    capabilities: [Capability.surfaceV1], sessionKey: box.value)
+                    capabilities: [Capability.surfaceV1], sessionKey: box.value,
+                    templates: SceneTemplate.catalog)
             }
             self.gateway = link
             self.httpSession = session
@@ -330,12 +334,30 @@ public final class AppModel: ObservableObject {
         if let key = op.sessionKey, !key.isEmpty, let current = sessionKey, key != current {
             return // an op for a session this window is not showing
         }
+        let hadCanvas = surface.canvas != nil
         var next = surface
         if next.apply(op) == .needsSync {
             requestSurfaceSync(force: false)
             return
         }
         withAnimation(.easeInOut(duration: 0.25)) { surface = next }
+
+        // Drawing on the canvas opens its window; clearing it closes it. A
+        // snapshot opens it only when a canvas appears that was not there.
+        switch op.op {
+        case "canvas.set":
+            canvasPresented = true
+        case "canvas.clear":
+            canvasPresented = false
+        case "snapshot":
+            if next.canvas == nil {
+                canvasPresented = false
+            } else if !hadCanvas {
+                canvasPresented = true
+            }
+        default:
+            break
+        }
     }
 
     private func requestSurfaceSync(force: Bool) {

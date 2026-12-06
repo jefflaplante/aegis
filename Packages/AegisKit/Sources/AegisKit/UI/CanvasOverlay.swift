@@ -1,0 +1,148 @@
+import AegisCore
+import SwiftUI
+
+/// The canvas as a window that opens over the home screen when the agent
+/// draws. It ignites as a bright line, the line runs out to full width,
+/// the window unfolds from it, and a scan passes down the new surface.
+/// With Reduce Motion on it simply fades in.
+struct CanvasOverlay: View {
+    @ObservedObject var model: AppModel
+    var inset: CGFloat = 22
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var spread = false
+    @State private var unfolded = false
+    @State private var swept = false
+    @State private var closing = false
+
+    /// How many grid columns a canvas of this width can hold before its
+    /// cells get too narrow to read.
+    static func columns(forWidth width: CGFloat) -> Int {
+        if width < 260 { return 1 }
+        if width < 520 { return 2 }
+        return 6
+    }
+
+    var body: some View {
+        ZStack {
+            Theme.void.opacity(unfolded ? 0.78 : 0)
+                .contentShape(Rectangle())
+                .onTapGesture { close() }
+                .accessibilityHidden(true)
+
+            // The ignition line.
+            Rectangle()
+                .fill(Theme.accent)
+                .frame(height: 2)
+                .shadow(color: Theme.accent.opacity(0.9), radius: 10)
+                .scaleEffect(x: spread ? 1 : 0.02, y: 1)
+                .opacity(unfolded ? 0 : 1)
+                .padding(.horizontal, inset)
+                .accessibilityHidden(true)
+
+            window
+                .padding(inset)
+                .scaleEffect(x: 1, y: unfolded ? 1 : 0.004, anchor: .center)
+                .opacity(unfolded ? 1 : 0)
+        }
+        .onAppear(perform: open)
+        #if os(macOS)
+        .onExitCommand { close() }
+        #endif
+    }
+
+    private var window: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 10) {
+                Rectangle().fill(Theme.accent).frame(width: 3, height: 12)
+                HUDLabel(text: model.surface.canvas?.title ?? "Canvas", color: Theme.accent, size: 12)
+                Spacer(minLength: 8)
+                HUDLabel(text: "rev \(model.surface.rev)", color: Theme.faint, size: 9)
+                HUDButton(title: "Close", tint: Theme.dim) { close() }
+            }
+            if let root = SceneNode(model.surface.canvas?.root) {
+                GeometryReader { geometry in
+                    ScrollView(.vertical, showsIndicators: false) {
+                        SceneNodeView(node: root) { actionID in
+                            model.activate(actionID: actionID, widgetID: nil)
+                        }
+                        .padding(.bottom, 8)
+                        .environment(\.sceneMaxColumns, Self.columns(forWidth: geometry.size.width))
+                    }
+                }
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(ChamferedRect(cut: 16).fill(Theme.deep.opacity(0.96)))
+        .overlay(
+            ChamferedRect(cut: 16)
+                .strokeBorder(
+                    LinearGradient(
+                        colors: [Theme.accent.opacity(0.9), Theme.line, Theme.line, Theme.accent.opacity(0.6)],
+                        startPoint: .topLeading, endPoint: .bottomTrailing),
+                    lineWidth: 1)
+        )
+        .overlay(scan)
+        .overlay(CornerBrackets().stroke(Theme.accent.opacity(0.8), lineWidth: 1.5).padding(-7))
+        .shadow(color: Theme.accent.opacity(0.22), radius: 28)
+        .accessibilityAddTraits(.isModal)
+    }
+
+    /// A band of light that passes down the window once, as it opens.
+    private var scan: some View {
+        GeometryReader { geometry in
+            LinearGradient(
+                colors: [.clear, Theme.accent.opacity(0.28), .clear],
+                startPoint: .top, endPoint: .bottom)
+                .frame(height: 90)
+                .offset(y: swept ? geometry.size.height : -90)
+                .opacity(swept ? 0 : 1)
+        }
+        .clipShape(ChamferedRect(cut: 16))
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    private func open() {
+        if reduceMotion {
+            spread = true
+            swept = true
+            withAnimation(.easeOut(duration: 0.2)) { unfolded = true }
+            return
+        }
+        withAnimation(.easeOut(duration: 0.22)) { spread = true }
+        withAnimation(.spring(response: 0.42, dampingFraction: 0.74).delay(0.2)) { unfolded = true }
+        withAnimation(.easeInOut(duration: 0.9).delay(0.5)) { swept = true }
+    }
+
+    private func close() {
+        guard !closing else { return }
+        closing = true
+        withAnimation(.easeIn(duration: reduceMotion ? 0.15 : 0.24)) { unfolded = false }
+        DispatchQueue.main.asyncAfter(deadline: .now() + (reduceMotion ? 0.15 : 0.26)) {
+            model.canvasPresented = false
+        }
+    }
+}
+
+/// Four corner marks just outside a rectangle.
+private struct CornerBrackets: Shape {
+    var length: CGFloat = 16
+
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        let corners: [(CGPoint, CGFloat, CGFloat)] = [
+            (CGPoint(x: rect.minX, y: rect.minY), 1, 1),
+            (CGPoint(x: rect.maxX, y: rect.minY), -1, 1),
+            (CGPoint(x: rect.maxX, y: rect.maxY), -1, -1),
+            (CGPoint(x: rect.minX, y: rect.maxY), 1, -1),
+        ]
+        for (point, dx, dy) in corners {
+            path.move(to: CGPoint(x: point.x + dx * length, y: point.y))
+            path.addLine(to: point)
+            path.addLine(to: CGPoint(x: point.x, y: point.y + dy * length))
+        }
+        return path
+    }
+}

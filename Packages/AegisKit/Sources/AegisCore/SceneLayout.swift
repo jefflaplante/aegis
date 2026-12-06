@@ -1,0 +1,173 @@
+import Foundation
+
+/// Arithmetic behind the agent-described layout. It lives here, free of any
+/// UI framework, so the rules can be tested: how a grid with spans wraps,
+/// and how a row shares its width between weighted children.
+public enum SceneLayoutMath {
+    /// One grid item's place: which row, where it starts, how wide it is.
+    public struct Cell: Equatable, Sendable {
+        public var row: Int
+        public var x: Double
+        public var width: Double
+
+        public init(row: Int, x: Double, width: Double) {
+            self.row = row
+            self.x = x
+            self.width = width
+        }
+    }
+
+    /// Columns the agent asked for: an explicit count, or as many
+    /// `minCell`-wide columns as fit.
+    public static func requestedColumns(wanted: Int?, minCell: Double?, width: Double, spacing: Double) -> Int {
+        if let minCell, minCell > 0 {
+            return max(1, min(12, Int((width + spacing) / (minCell + spacing))))
+        }
+        return max(1, min(12, wanted ?? 2))
+    }
+
+    /// Places grid items left to right, wrapping when a row is full.
+    ///
+    /// - `spans`: columns each item covers (nil = 1).
+    /// - `cap`: the most columns this screen can show legibly. A grid wider
+    ///   than the cap is folded down and spans are scaled with it, so an
+    ///   8-of-12 item stays the wide one on a phone.
+    /// - A row left short is stretched to the full width only when the agent
+    ///   used spans; a plain uniform grid keeps its empty cells.
+    public static func grid(
+        spans: [Int?], wanted: Int?, minCell: Double?, cap: Int, width: Double, spacing: Double
+    ) -> [Cell] {
+        let base = requestedColumns(wanted: wanted, minCell: minCell, width: width, spacing: spacing)
+        let columns = minCell != nil ? base : max(1, min(base, max(1, cap)))
+        let usesSpans = spans.contains { $0 != nil }
+
+        let scaled: [Int] = spans.map { span in
+            let raw = max(1, min(base, span ?? 1))
+            if columns == base { return raw }
+            let folded = Int((Double(raw) * Double(columns) / Double(base)).rounded(.up))
+            return max(1, min(columns, folded))
+        }
+
+        // Split into rows.
+        var rows: [[Int]] = []
+        var used = 0
+        for (index, span) in scaled.enumerated() {
+            if rows.isEmpty || used + span > columns {
+                rows.append([])
+                used = 0
+            }
+            rows[rows.count - 1].append(index)
+            used += span
+        }
+
+        let unit = (width - spacing * Double(columns - 1)) / Double(columns)
+        var cells = [Cell](repeating: Cell(row: 0, x: 0, width: 0), count: spans.count)
+        for (rowIndex, row) in rows.enumerated() {
+            let total = row.reduce(0) { $0 + scaled[$1] }
+            let stretch = usesSpans && total < columns
+            let available = width - spacing * Double(row.count - 1)
+            var x = 0.0
+            for index in row {
+                let span = scaled[index]
+                let itemWidth = stretch
+                    ? available * Double(span) / Double(total)
+                    : unit * Double(span) + spacing * Double(span - 1)
+                cells[index] = Cell(row: rowIndex, x: x, width: max(0, itemWidth))
+                x += itemWidth + spacing
+            }
+        }
+        return cells
+    }
+
+    /// Widths for a horizontal stack. A child with weight 0 keeps its
+    /// natural width; the rest share what is left in proportion to their
+    /// weights. Natural widths are squeezed evenly if they alone overflow.
+    public static func row(weights: [Double], natural: [Double], width: Double, spacing: Double) -> [Double] {
+        let count = min(weights.count, natural.count)
+        guard count > 0 else { return [] }
+        let available = max(0, width - spacing * Double(count - 1))
+        var widths = [Double](repeating: 0, count: count)
+        var fixed = 0.0
+        var weightSum = 0.0
+        for index in 0..<count {
+            if weights[index] > 0 {
+                weightSum += weights[index]
+            } else {
+                widths[index] = max(0, natural[index])
+                fixed += widths[index]
+            }
+        }
+        if fixed > available, fixed > 0 {
+            let scale = available / fixed
+            for index in 0..<count where weights[index] <= 0 { widths[index] *= scale }
+            fixed = available
+        }
+        let spare = max(0, available - fixed)
+        for index in 0..<count where weights[index] > 0 {
+            widths[index] = spare * weights[index] / weightSum
+        }
+        return widths
+    }
+}
+
+/// A ready-made layout this client offers to the agent. Templates are a
+/// shortcut, never a requirement: the agent can always describe its own
+/// layout, and a scene that names a template this build lacks is drawn as a
+/// plain stack of its children.
+public struct SceneTemplate: Codable, Equatable, Sendable {
+    public struct Slot: Codable, Equatable, Sendable {
+        public var name: String
+        public var description: String
+
+        public init(_ name: String, _ description: String) {
+            self.name = name
+            self.description = description
+        }
+    }
+
+    public var name: String
+    public var description: String
+    public var slots: [Slot]
+
+    public init(name: String, description: String, slots: [Slot]) {
+        self.name = name
+        self.description = description
+        self.slots = slots
+    }
+
+    /// The layouts this build draws. Sent in `client_hello`.
+    public static let catalog: [SceneTemplate] = [
+        SceneTemplate(
+            name: "sidebar",
+            description: "A wide main column with a narrow column beside it.",
+            slots: [
+                Slot("main", "The primary content"),
+                Slot("side", "Supporting detail, shown in a narrow column"),
+            ]),
+        SceneTemplate(
+            name: "dashboard",
+            description: "Headline, a strip of key figures, a main area with a side column, and a footer.",
+            slots: [
+                Slot("header", "Title or one-line summary"),
+                Slot("metrics", "Key figures; each child becomes one tile in a strip"),
+                Slot("main", "Charts or the main view"),
+                Slot("side", "Lists and status beside the main area"),
+                Slot("footer", "Notes or actions under everything"),
+            ]),
+        SceneTemplate(
+            name: "incident",
+            description: "An incident view: headline, current status and detail on the left, timeline on the right, actions below.",
+            slots: [
+                Slot("headline", "What is wrong, in one line"),
+                Slot("status", "Current state of the affected things"),
+                Slot("detail", "Evidence: charts, logs, tables"),
+                Slot("timeline", "What happened and when"),
+                Slot("actions", "Things the user can trigger"),
+            ]),
+    ]
+
+    public static func named(_ name: String?) -> SceneTemplate? {
+        guard let name else { return nil }
+        return catalog.first { $0.name == name }
+    }
+}

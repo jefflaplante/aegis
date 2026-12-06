@@ -30,6 +30,9 @@ public struct SceneNode: Identifiable, Equatable, Sendable {
     public func string(_ key: String) -> String? { raw[key]?.stringValue }
     public func number(_ key: String) -> Double? { raw[key]?.numberValue }
 
+    /// The template slot this node asks to fill, if any.
+    public var slot: String? { raw["slot"]?.stringValue }
+
     public func numbers(_ key: String) -> [Double] {
         raw[key]?.arrayValue?.compactMap(\.numberValue) ?? []
     }

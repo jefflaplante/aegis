@@ -14,12 +14,21 @@ public struct SurfaceWidget: Codable, Equatable, Sendable, Identifiable {
     public var id: String
     public var title: String?
     public var slot: String?
+    /// Position among tiles in the same slot, lowest first.
+    public var order: Int?
+    /// The agent asked for the tile with this id not to be shown.
+    public var hidden: Bool?
     public var root: JSONValue
 
-    public init(id: String, title: String? = nil, slot: String? = nil, root: JSONValue) {
+    public init(
+        id: String, title: String? = nil, slot: String? = nil, order: Int? = nil,
+        hidden: Bool? = nil, root: JSONValue
+    ) {
         self.id = id
         self.title = title
         self.slot = slot
+        self.order = order
+        self.hidden = hidden
         self.root = root
     }
 }

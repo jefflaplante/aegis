@@ -1,0 +1,142 @@
+import AegisCore
+import SwiftUI
+
+/// The default screen: the time, a board of tiles, and anything else the
+/// agent has pinned. The app ships the tiles; the agent fills, redesigns,
+/// reorders, adds and hides them (see `HomeBoard`), so the screen is
+/// customized by asking.
+struct HomeView: View {
+    @ObservedObject var model: AppModel
+
+    private var tiles: [HomeTile] { HomeBoard.tiles(widgets: model.surface.widgets) }
+    private var pinned: [SurfaceWidget] { HomeBoard.pinned(widgets: model.surface.widgets) }
+
+    var body: some View {
+        ScrollView(.vertical, showsIndicators: false) {
+            VStack(alignment: .leading, spacing: 16) {
+                header
+                SpanGridLayout(wanted: nil, minCell: 250, cap: 6, spacing: 14, spans: []) {
+                    ForEach(tiles) { tile in
+                        tileView(tile)
+                            .transition(.opacity.combined(with: .scale(scale: 0.96)))
+                    }
+                }
+                if !pinned.isEmpty {
+                    HUDLabel(text: "Pinned", color: Theme.faint)
+                        .padding(.top, 4)
+                    SpanGridLayout(wanted: nil, minCell: 250, cap: 6, spacing: 14, spans: []) {
+                        ForEach(pinned) { widget in
+                            HUDPanel(title: widget.title ?? widget.id, padding: 12) {
+                                scene(widget)
+                            }
+                            .transition(.opacity.combined(with: .scale(scale: 0.96)))
+                        }
+                    }
+                }
+            }
+            .padding(.bottom, 12)
+        }
+        // Tiles are small: scenes inside them get at most two columns.
+        .environment(\.sceneMaxColumns, 2)
+    }
+
+    // MARK: Header
+
+    private var header: some View {
+        TimelineView(.periodic(from: .now, by: 20)) { context in
+            HStack(alignment: .lastTextBaseline, spacing: 14) {
+                Text(context.date, format: .dateTime.hour().minute())
+                    .font(Theme.display(46))
+                    .foregroundStyle(Theme.text)
+                    .monospacedDigit()
+                HUDLabel(
+                    text: context.date.formatted(.dateTime.weekday(.wide).month(.wide).day()),
+                    color: Theme.dim, size: 11)
+                Spacer(minLength: 8)
+                if model.surface.canvas != nil, !model.canvasPresented {
+                    HUDButton(title: "Open canvas") { model.canvasPresented = true }
+                }
+            }
+        }
+    }
+
+    // MARK: Tiles
+
+    @ViewBuilder
+    private func tileView(_ tile: HomeTile) -> some View {
+        if tile.id == "system" {
+            HUDPanel(title: tile.title, padding: 12) {
+                VStack(alignment: .leading, spacing: 10) {
+                    systemRows
+                    if let widget = tile.widget {
+                        Rectangle().fill(Theme.line).frame(height: 1)
+                        scene(widget)
+                    }
+                }
+            }
+        } else if let widget = tile.widget {
+            HUDPanel(title: tile.title, padding: 12) { scene(widget) }
+        } else {
+            HUDPanel(title: tile.title, trailing: "empty", tint: Theme.dim, padding: 12) {
+                Text("Nothing here yet. Ask \(model.assistantName) to keep this tile up to date, or to replace it.")
+                    .font(Theme.body(12))
+                    .foregroundStyle(Theme.faint)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, minHeight: 54, alignment: .topLeading)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func scene(_ widget: SurfaceWidget) -> some View {
+        if let root = SceneNode(widget.root) {
+            SceneNodeView(node: root) { actionID in
+                model.activate(actionID: actionID, widgetID: widget.id)
+            }
+        }
+    }
+
+    // MARK: System tile (known to this device, no gateway needed)
+
+    private var systemRows: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            systemRow("Gateway", gateway.text, gateway.color)
+            systemRow("Tailnet", tailnet.text, tailnet.color)
+            systemRow("Surface", model.surface.rev == 0 ? "no updates yet" : "rev \(model.surface.rev)", Theme.dim)
+        }
+    }
+
+    private func systemRow(_ key: String, _ value: String, _ color: Color) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            HUDLabel(text: key, color: Theme.faint, size: 9)
+            Spacer(minLength: 8)
+            Text(value)
+                .font(Theme.mono(11))
+                .foregroundStyle(color)
+                .lineLimit(1)
+                .truncationMode(.tail)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private var gateway: (text: String, color: Color) {
+        switch model.connection {
+        case .online: return ("online", Theme.ok)
+        case .connecting: return ("connecting", Theme.info)
+        case .retrying(let reason): return (reason, Theme.warn)
+        case .failed(let reason): return (reason, Theme.crit)
+        case .idle: return ("standby", Theme.dim)
+        }
+    }
+
+    private var tailnet: (text: String, color: Color) {
+        switch model.tailnet {
+        case .off: return ("off", Theme.dim)
+        case .unavailable: return ("not in this build", Theme.dim)
+        case .starting: return ("starting", Theme.info)
+        case .needsLogin: return ("needs approval", Theme.warn)
+        case .running(let address): return (address ?? "connected", Theme.accent)
+        case .failed(let reason): return (reason, Theme.crit)
+        }
+    }
+}

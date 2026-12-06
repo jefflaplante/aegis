@@ -2,7 +2,7 @@ import AegisCore
 import Foundation
 
 /// Invented content for `--demo`: a conversation, some tool activity, a
-/// canvas and three widgets. Nothing here comes from a real system.
+/// canvas, home tiles and three pinned widgets. Nothing here comes from a real system.
 enum DemoContent {
     static let conversation: [ChatItem] = [
         ChatItem(role: .user, text: "How is service alpha doing?"),
@@ -38,8 +38,8 @@ enum DemoContent {
              {"name": "p50", "values": [58, 60, 57, 61, 59, 62, 60, 63, 61, 62, 60]},
              {"name": "p99", "tone": "warn", "values": [118, 116, 124, 121, 131, 128, 148, 153, 165, 174, 182]}
            ]},
-          {"type": "grid", "columns": 2, "gap": 16, "children": [
-            {"type": "panel", "title": "Workloads", "children": [
+          {"type": "grid", "columns": 12, "gap": 16, "children": [
+            {"type": "panel", "title": "Workloads", "span": 7, "children": [
               {"type": "status_list", "items": [
                 {"label": "api", "state": "ok", "detail": "3/3"},
                 {"label": "worker", "state": "crit", "detail": "restarting"},
@@ -47,7 +47,7 @@ enum DemoContent {
                 {"label": "migrate", "state": "busy", "detail": "job 2/5"}
               ]}
             ]},
-            {"type": "panel", "title": "Timeline", "children": [
+            {"type": "panel", "title": "Timeline", "span": 5, "children": [
               {"type": "timeline", "events": [
                 {"time": "19:12", "label": "Deploy v2.4.1 started", "tone": "accent"},
                 {"time": "19:31", "label": "p99 above 150 ms", "tone": "warn"},
@@ -59,6 +59,31 @@ enum DemoContent {
         ]}
       },
       "widgets": [
+        {"id": "weather", "slot": "home", "title": "Weather", "root": {"type": "stack", "axis": "v", "gap": 8, "children": [
+          {"type": "metric", "label": "Springfield", "value": "11", "unit": "°C", "delta": "light rain"},
+          {"type": "kv", "pairs": [
+            {"k": "Today", "v": "13° / 7°"},
+            {"k": "Tomorrow", "v": "10° / 4°, clearing"},
+            {"k": "Wind", "v": "18 km/h SW"}
+          ]}
+        ]}},
+        {"id": "calendar", "slot": "home", "title": "Calendar", "root": {"type": "timeline", "events": [
+          {"time": "09:30", "label": "Platform standup"},
+          {"time": "11:00", "label": "Capacity review", "detail": "Room 4"},
+          {"time": "14:00", "label": "Change board", "tone": "warn"},
+          {"time": "16:30", "label": "1:1"}
+        ]}},
+        {"id": "markets", "slot": "home", "title": "Markets", "root": {"type": "table", "columns": ["Symbol", "Last", "Day"], "rows": [
+          ["ACME", "182.40", "+1.2%"],
+          ["GLBX", "64.05", "-0.4%"],
+          ["INTC0", "23.11", "+0.1%"],
+          ["Index A", "5,412", "+0.3%"]
+        ]}},
+        {"id": "news", "slot": "home", "title": "News", "root": {"type": "stack", "axis": "v", "gap": 8, "children": [
+          {"type": "text", "value": "Example Cloud reports regional storage latency resolved", "style": "body"},
+          {"type": "text", "value": "New kernel release lands with scheduler changes", "style": "body"},
+          {"type": "text", "value": "Sample Linux distribution ships its spring update", "style": "body", "tone": "muted"}
+        ]}},
         {"id": "rollout", "title": "Rollout", "root": {"type": "stack", "axis": "v", "gap": 6, "children": [
           {"type": "progress", "label": "3 of 8 pods", "value": 0.38},
           {"type": "text", "value": "canary healthy", "style": "caption", "tone": "ok"}

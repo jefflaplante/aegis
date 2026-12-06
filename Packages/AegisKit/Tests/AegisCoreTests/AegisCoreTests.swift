@@ -167,3 +167,112 @@ final class WatchLinkTests: XCTestCase {
         XCTAssertNil(WatchLink.decodeEvent(Data("not json".utf8)))
     }
 }
+
+final class SceneLayoutTests: XCTestCase {
+    private func widths(_ cells: [SceneLayoutMath.Cell]) -> [Double] { cells.map { ($0.width * 100).rounded() / 100 } }
+
+    func testUniformGridKeepsEmptyCells() {
+        let cells = SceneLayoutMath.grid(spans: [nil, nil, nil], wanted: 2, minCell: nil, cap: 6, width: 210, spacing: 10)
+        XCTAssertEqual(cells.map(\.row), [0, 0, 1])
+        XCTAssertEqual(widths(cells), [100, 100, 100])
+        XCTAssertEqual(cells[1].x, 110)
+    }
+
+    func testSpansWrapAndFillTheRow() {
+        // 12 columns, 8 + 4 on the first row, then a full-width item.
+        let cells = SceneLayoutMath.grid(spans: [8, 4, 12], wanted: 12, minCell: nil, cap: 6, width: 1190, spacing: 10)
+        XCTAssertEqual(cells.map(\.row), [0, 0, 1])
+        XCTAssertEqual(widths(cells), [790, 390, 1190])
+        XCTAssertEqual(cells[1].x, 800)
+    }
+
+    func testShortRowStretchesOnlyWhenSpansAreUsed() {
+        let cells = SceneLayoutMath.grid(spans: [3, 3], wanted: 12, minCell: nil, cap: 6, width: 610, spacing: 10)
+        XCTAssertEqual(widths(cells), [300, 300])
+    }
+
+    func testWideGridFoldsOnANarrowScreen() {
+        // A phone shows at most two columns: the 8-wide item takes the row,
+        // the 4-wide one takes half and is stretched to fill its row.
+        let cells = SceneLayoutMath.grid(spans: [8, 4], wanted: 12, minCell: nil, cap: 2, width: 300, spacing: 10)
+        XCTAssertEqual(cells.map(\.row), [0, 1])
+        XCTAssertEqual(widths(cells), [300, 300])
+
+        let single = SceneLayoutMath.grid(spans: [nil, nil], wanted: 3, minCell: nil, cap: 1, width: 300, spacing: 10)
+        XCTAssertEqual(single.map(\.row), [0, 1])
+    }
+
+    func testMinCellFitsAsManyColumnsAsTheWidthAllows() {
+        XCTAssertEqual(SceneLayoutMath.requestedColumns(wanted: nil, minCell: 160, width: 500, spacing: 10), 3)
+        XCTAssertEqual(SceneLayoutMath.requestedColumns(wanted: nil, minCell: 160, width: 100, spacing: 10), 1)
+        XCTAssertEqual(SceneLayoutMath.requestedColumns(wanted: 40, minCell: nil, width: 500, spacing: 10), 12)
+    }
+
+    func testRowSharesSpareWidthByWeight() {
+        let widths = SceneLayoutMath.row(weights: [0, 1, 3], natural: [80, 50, 50], width: 500, spacing: 10)
+        XCTAssertEqual(widths, [80, 100, 300])
+        let squeezed = SceneLayoutMath.row(weights: [0, 0], natural: [300, 300], width: 310, spacing: 10)
+        XCTAssertEqual(squeezed, [150, 150])
+        XCTAssertEqual(SceneLayoutMath.row(weights: [], natural: [], width: 100, spacing: 10), [])
+    }
+
+    func testHelloCarriesTheTemplateCatalog() throws {
+        let hello = ClientHello(client: "aegis-test", version: "1", capabilities: [Capability.surfaceV1], templates: SceneTemplate.catalog)
+        let json = try XCTUnwrap(String(data: JSONEncoder().encode(hello), encoding: .utf8))
+        XCTAssertTrue(json.contains(#""templates":["#))
+        XCTAssertTrue(json.contains(#""name":"incident""#))
+        XCTAssertNotNil(SceneTemplate.named("sidebar"))
+        XCTAssertNil(SceneTemplate.named("no-such-layout"))
+        // Names and slots must be ids the gateway accepts.
+        let id = try NSRegularExpression(pattern: "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
+        for template in SceneTemplate.catalog {
+            for name in [template.name] + template.slots.map(\.name) {
+                XCTAssertEqual(id.numberOfMatches(in: name, range: NSRange(name.startIndex..., in: name)), 1, name)
+            }
+        }
+    }
+
+    func testSlotIsReadFromANode() {
+        let node = SceneNode(raw: ["type": .string("text"), "slot": .string("main")])
+        XCTAssertEqual(node.slot, "main")
+    }
+}
+
+final class HomeBoardTests: XCTestCase {
+    private func widget(_ id: String, slot: String? = "home", order: Int? = nil, hidden: Bool? = nil, title: String? = nil) -> SurfaceWidget {
+        SurfaceWidget(id: id, title: title, slot: slot, order: order, hidden: hidden, root: .object(["type": .string("divider")]))
+    }
+
+    func testDefaultsAreTheBuiltInTilesInOrder() {
+        let tiles = HomeBoard.tiles(widgets: [])
+        XCTAssertEqual(tiles.map(\.id), ["weather", "calendar", "markets", "news", "system"])
+        XCTAssertTrue(tiles.allSatisfy { $0.widget == nil && $0.builtIn })
+    }
+
+    func testAgentFillsHidesAddsAndReorders() {
+        let tiles = HomeBoard.tiles(widgets: [
+            widget("weather", title: "Forecast"),
+            widget("news", hidden: true),
+            widget("deploys", order: 5, title: "Deploys"),
+            widget("zeta"),
+            widget("markets", order: 900),
+            widget("on-call", slot: nil),
+        ])
+        XCTAssertEqual(tiles.map(\.id), ["deploys", "weather", "calendar", "system", "markets", "zeta"])
+        XCTAssertEqual(tiles[1].title, "Forecast")
+        XCTAssertNotNil(tiles[1].widget)
+        XCTAssertFalse(tiles[0].builtIn)
+        XCTAssertEqual(tiles.last?.title, "zeta")
+    }
+
+    func testPinnedLeavesOutHomeTiles() {
+        let pinned = HomeBoard.pinned(widgets: [widget("weather"), widget("b", slot: nil), widget("a", slot: "dock")])
+        XCTAssertEqual(pinned.map(\.id), ["a", "b"])
+    }
+
+    func testWidgetDecodesOrderAndHidden() throws {
+        let op = try JSONDecoder().decode(SurfaceOp.self, from: Data(#"{"op":"widget.put","rev":1,"widget":{"id":"news","slot":"home","order":3,"hidden":true,"root":{"type":"spacer","size":0}}}"#.utf8))
+        XCTAssertEqual(op.widget?.order, 3)
+        XCTAssertEqual(op.widget?.hidden, true)
+    }
+}

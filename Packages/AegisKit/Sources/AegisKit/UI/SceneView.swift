@@ -2,8 +2,8 @@ import AegisCore
 import SwiftUI
 
 // Renders a scene graph sent by the agent. Each node type maps to one view
-// drawn in the Aegis style; the agent chooses what to show and its tone,
-// never how it looks. Unknown node types render as a small placeholder so
+// drawn in the Aegis style. The agent chooses what to show, its tone and
+// how it is laid out (nesting, span, grow, size); never colors or code. Unknown node types render as a small placeholder so
 // a newer gateway cannot break an older client.
 
 private struct SceneMaxColumnsKey: EnvironmentKey {
@@ -36,9 +36,15 @@ struct SceneNodeView: View {
     }
 
     var body: some View {
+        content.modifier(NodeLayoutModifier(node: node))
+    }
+
+    @ViewBuilder
+    private var content: some View {
         switch node.type {
-        case "stack": stack
+        case "stack": stack.padding(CGFloat(node.number("pad") ?? 0))
         case "grid": grid
+        case "template": TemplateView(node: node, onAction: onAction)
         case "panel":
             HUDPanel(title: node.string("title"), trailing: node.string("subtitle"), tint: Theme.mark(node.tone)) {
                 VStack(alignment: .leading, spacing: 10) { children }
@@ -79,10 +85,17 @@ struct SceneNodeView: View {
         let align = node.string("align") ?? "start"
         switch node.string("axis") ?? "v" {
         case "h":
-            HStack(alignment: .top, spacing: gap) {
-                ForEach(node.children) { child in
-                    SceneNodeView(node: child, onAction: onAction)
-                        .frame(maxWidth: .infinity, alignment: .topLeading)
+            if node.children.contains(where: { $0.number("grow") != nil }) {
+                // The agent weighted the children: share the width as asked.
+                WeightedRowLayout(spacing: gap, weights: node.children.map { $0.number("grow") ?? 0 }) {
+                    children
+                }
+            } else {
+                HStack(alignment: .top, spacing: gap) {
+                    ForEach(node.children) { child in
+                        SceneNodeView(node: child, onAction: onAction)
+                            .frame(maxWidth: .infinity, alignment: .topLeading)
+                    }
                 }
             }
         case "z":
@@ -97,10 +110,12 @@ struct SceneNodeView: View {
 
     private var grid: some View {
         let gap = CGFloat(node.number("gap") ?? 10)
-        let wanted = Int(node.number("columns") ?? 2)
-        let count = max(1, min(wanted, maxColumns))
-        let columns = Array(repeating: GridItem(.flexible(), spacing: gap, alignment: .top), count: count)
-        return LazyVGrid(columns: columns, alignment: .leading, spacing: gap) { children }
+        return SpanGridLayout(
+            wanted: node.number("columns").map { Int($0) },
+            minCell: node.number("min_cell").map { CGFloat($0) },
+            cap: maxColumns, spacing: gap,
+            spans: node.children.map { $0.number("span").map { Int($0) } }
+        ) { children }
     }
 
     private var text: some View {

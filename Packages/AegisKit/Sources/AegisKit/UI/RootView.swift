@@ -2,15 +2,16 @@ import AegisCore
 import AegisDesign
 import SwiftUI
 
-/// The whole interface. Wide windows show three zones side by side
-/// (presence and conversation, canvas, widget dock); narrow ones show one
-/// zone at a time under a compact header.
+/// The whole interface. The home screen is the default view; the canvas
+/// opens over it as a window when the agent draws. Wide windows keep the
+/// presence and conversation beside the home screen; narrow ones switch
+/// between home and conversation under a compact header.
 public struct RootView: View {
     @ObservedObject private var model: AppModel
     @ObservedObject private var voice: VoiceController
 
-    private enum Pane: Hashable { case chat, canvas, widgets }
-    @State private var pane: Pane = .chat
+    private enum Pane: Hashable { case home, chat }
+    @State private var pane: Pane = .home
 
     public init(model: AppModel) {
         self.model = model
@@ -21,6 +22,10 @@ public struct RootView: View {
         CorePhase.resolve(
             connection: model.connection, busy: model.busy,
             listening: voice.isListening, speaking: voice.isSpeaking)
+    }
+
+    private var showsCanvas: Bool {
+        model.canvasPresented && model.surface.canvas != nil
     }
 
     public var body: some View {
@@ -43,19 +48,27 @@ public struct RootView: View {
             let arguments = ProcessInfo.processInfo.arguments
             if arguments.contains("--demo") {
                 model.loadDemo()
-                if arguments.contains("--demo-canvas") { pane = .canvas }
-                if arguments.contains("--demo-widgets") { pane = .widgets }
+                // --demo-home: home screen only. --demo-canvas: canvas open.
+                // --demo-chat: the conversation on a narrow layout.
+                // Plain --demo opens the canvas on the Mac and the home
+                // screen on a phone.
+                if arguments.contains("--demo-chat") { pane = .chat }
+                if arguments.contains("--demo-canvas") {
+                    model.canvasPresented = true
+                } else if arguments.contains("--demo-home") || arguments.contains("--demo-chat") {
+                    model.canvasPresented = false
+                } else {
+                    #if os(macOS)
+                    model.canvasPresented = true
+                    #else
+                    model.canvasPresented = false
+                    #endif
+                }
             } else if model.isConfigured {
                 model.connect()
             } else {
                 model.showSettings = true
             }
-        }
-        .onChange(of: model.surface.canvas != nil) {
-            // A new canvas pulls a narrow layout over to it. Demo mode picks
-            // its pane from the launch arguments instead.
-            let demo = ProcessInfo.processInfo.arguments.contains("--demo")
-            if !demo, model.surface.canvas != nil, pane == .chat { pane = .canvas }
         }
     }
 
@@ -71,43 +84,51 @@ public struct RootView: View {
             }
             .frame(width: 380)
 
-            canvasPanel
-
-            if !model.surface.widgets.isEmpty {
-                widgetDock.frame(width: 270)
+            // The canvas covers the home screen, not the conversation, so
+            // the user can keep talking about what is on it.
+            ZStack {
+                HomeView(model: model)
+                if showsCanvas {
+                    CanvasOverlay(model: model)
+                        .transition(.opacity)
+                }
             }
         }
         .padding(18)
     }
 
     private var narrow: some View {
-        VStack(spacing: 12) {
-            HStack(spacing: 12) {
-                CoreView(phase: phase, level: voice.level).frame(width: 64, height: 64)
-                VStack(alignment: .leading, spacing: 6) {
-                    HUDLabel(text: model.assistantName, color: Theme.text, size: 13)
-                    statusPills
+        ZStack {
+            VStack(spacing: 12) {
+                HStack(spacing: 12) {
+                    CoreView(phase: phase, level: voice.level).frame(width: 64, height: 64)
+                    VStack(alignment: .leading, spacing: 6) {
+                        HUDLabel(text: model.assistantName, color: Theme.text, size: 13)
+                        statusPills
+                    }
+                    Spacer()
+                    HUDButton(title: "Config", tint: Theme.dim) { model.showSettings = true }
                 }
-                Spacer()
-                HUDButton(title: "Config", tint: Theme.dim) { model.showSettings = true }
+                HUDSegments(
+                    options: [
+                        (Pane.home, "Home"),
+                        (Pane.chat, "Chat"),
+                    ],
+                    selection: $pane)
+                switch pane {
+                case .home:
+                    HomeView(model: model)
+                case .chat:
+                    ChatView(model: model)
+                }
             }
-            HUDSegments(
-                options: [
-                    (Pane.chat, "Chat"),
-                    (Pane.canvas, "Canvas"),
-                    (Pane.widgets, "Widgets \(model.surface.widgets.count)"),
-                ],
-                selection: $pane)
-            switch pane {
-            case .chat:
-                ChatView(model: model)
-            case .canvas:
-                canvasPanel
-            case .widgets:
-                widgetDock
+            .padding(14)
+
+            if showsCanvas {
+                CanvasOverlay(model: model, inset: 10)
+                    .transition(.opacity)
             }
         }
-        .padding(14)
     }
 
     // MARK: Zones
@@ -153,63 +174,5 @@ public struct RootView: View {
                 StatusPill(label: "Tailnet needs approval", color: Theme.warn, pulsing: true)
             }
         }
-    }
-
-    /// How many grid columns a canvas of this width can hold before its
-    /// cells get too narrow to read.
-    private static func columns(forCanvasWidth width: CGFloat) -> Int {
-        if width < 260 { return 1 }
-        if width < 520 { return 2 }
-        return 6
-    }
-
-    private var canvasPanel: some View {
-        HUDPanel(title: model.surface.canvas?.title ?? "Canvas", trailing: "rev \(model.surface.rev)") {
-            if let root = SceneNode(model.surface.canvas?.root) {
-                GeometryReader { geometry in
-                    ScrollView(.vertical, showsIndicators: false) {
-                        SceneNodeView(node: root) { actionID in
-                            model.activate(actionID: actionID, widgetID: nil)
-                        }
-                        .padding(.bottom, 8)
-                        .environment(\.sceneMaxColumns, Self.columns(forCanvasWidth: geometry.size.width))
-                    }
-                }
-            } else {
-                VStack(spacing: 10) {
-                    Spacer(minLength: 40)
-                    HUDLabel(text: "Canvas idle", color: Theme.faint, size: 11)
-                    Text("Ask for something worth seeing: a dashboard, a topology, a timeline.")
-                        .font(Theme.body(12))
-                        .foregroundStyle(Theme.faint)
-                        .multilineTextAlignment(.center)
-                    Spacer(minLength: 40)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
-        }
-        .frame(maxHeight: .infinity, alignment: .top)
-    }
-
-    private var widgetDock: some View {
-        ScrollView(.vertical, showsIndicators: false) {
-            VStack(spacing: 12) {
-                if model.surface.widgets.isEmpty {
-                    HUDLabel(text: "No widgets pinned", color: Theme.faint)
-                        .padding(.top, 24)
-                }
-                ForEach(model.surface.widgets) { widget in
-                    HUDPanel(title: widget.title ?? widget.id, padding: 12) {
-                        if let root = SceneNode(widget.root) {
-                            SceneNodeView(node: root) { actionID in
-                                model.activate(actionID: actionID, widgetID: widget.id)
-                            }
-                        }
-                    }
-                    .transition(.opacity.combined(with: .scale(scale: 0.96)))
-                }
-            }
-        }
-        .environment(\.sceneMaxColumns, 2)
     }
 }
