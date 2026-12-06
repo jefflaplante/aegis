@@ -52,6 +52,10 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: dev.aegis.mac
         PRODUCT_NAME: Aegis
         ENABLE_HARDENED_RUNTIME: YES
+        # "Sign to Run Locally": builds and runs on this Mac with no
+        # developer team. Switch to Automatic and set a team to distribute.
+        CODE_SIGN_STYLE: Manual
+        CODE_SIGN_IDENTITY: "-"
   AegisIOS:
     type: application
     platform: iOS

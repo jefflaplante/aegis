@@ -1,0 +1,43 @@
+name: Generate project
+
+# Runs XcodeGen and publishes the generated Xcode project (and the plists
+# and entitlements it writes) to the ci-project branch, replaced on every
+# run. For getting a ready-to-open project onto a machine without running
+# XcodeGen there. Manual only.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  generate:
+    runs-on: macos-15
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Generate
+        run: |
+          brew install xcodegen
+          xcodegen generate
+
+      - name: Publish to the ci-project branch
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          mkdir out
+          cp -R Aegis.xcodeproj out/
+          mkdir -p out/Apps/macOS out/Apps/iOS out/Apps/watchOS
+          cp Apps/macOS/Info.plist Apps/macOS/Aegis.entitlements out/Apps/macOS/
+          cp Apps/iOS/Info.plist out/Apps/iOS/
+          cp Apps/watchOS/Info.plist out/Apps/watchOS/
+          echo "${GITHUB_SHA}" > out/GENERATED_FROM
+          cd out
+          git init -q -b ci-project
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add .
+          git commit -q -m "Generated project from ${GITHUB_SHA}"
+          git push -q -f "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" ci-project
