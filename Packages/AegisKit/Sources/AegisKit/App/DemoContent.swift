@@ -91,7 +91,7 @@ enum DemoContent {
                 {"label": "migrate", "state": "busy", "detail": "job 2/5"}
               ]}
             ]},
-            {"type": "panel", "title": "Timeline", "span": 5, "children": [
+            {"type": "panel", "title": "Timeline", "span": 5, "height": 150, "children": [
               {"type": "timeline", "events": [
                 {"time": "19:12", "label": "Deploy v2.4.1 started", "tone": "accent"},
                 {"time": "19:31", "label": "p99 above 150 ms", "tone": "warn"},

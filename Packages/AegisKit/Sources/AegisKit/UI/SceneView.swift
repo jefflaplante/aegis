@@ -47,7 +47,16 @@ struct SceneNodeView: View {
         case "template": TemplateView(node: node, onAction: onAction)
         case "panel":
             HUDPanel(title: node.string("title"), trailing: node.string("subtitle"), tint: Theme.mark(node.tone)) {
-                VStack(alignment: .leading, spacing: 10) { children }
+                if node.number("height") != nil {
+                    // A panel with a fixed height scrolls its contents and
+                    // keeps its title in place.
+                    ScrollView(.vertical, showsIndicators: true) {
+                        VStack(alignment: .leading, spacing: 10) { children }
+                            .frame(maxWidth: .infinity, alignment: .topLeading)
+                    }
+                } else {
+                    VStack(alignment: .leading, spacing: 10) { children }
+                }
             }
         case "spacer":
             let size = CGFloat(node.number("size") ?? 12)

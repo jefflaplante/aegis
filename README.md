@@ -91,7 +91,7 @@ Layout properties accepted on every node:
 |---|---|
 | `span` | Grid columns covered. Grids take `columns` (up to 12) or `min_cell` to fit as many columns as the width allows |
 | `grow` | Share of the spare width in a horizontal stack; 0 keeps natural size |
-| `width`, `height` | Fixed size in points |
+| `width`, `height` | Fixed size in points. Content taller than a fixed `height` scrolls inside it; a panel keeps its title in place |
 | `place` | `start`, `center`, `end` or `fill` within the node's cell |
 
 On a narrow screen wide grids fold: a 12-column grid becomes two columns on

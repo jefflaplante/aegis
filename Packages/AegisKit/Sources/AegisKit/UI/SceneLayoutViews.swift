@@ -111,6 +111,11 @@ struct WeightedRowLayout: Layout {
 }
 
 /// Size and placement the agent asked for on one node.
+///
+/// A fixed `height` never hides content: when what is inside is taller, it
+/// scrolls within that height. (It used to be cut off.) A panel scrolls its
+/// contents under a title that stays put, which SceneNodeView handles, so
+/// the panel itself is only sized here.
 struct NodeLayoutModifier: ViewModifier {
     let node: SceneNode
 
@@ -127,11 +132,18 @@ struct NodeLayoutModifier: ViewModifier {
             default: return .topLeading
             }
         }()
-        content
-            .frame(width: width, height: height, alignment: .topLeading)
-            .clipped(antialiased: false)
-            .frame(maxWidth: place == nil ? nil : .infinity, alignment: alignment)
-            .frame(maxHeight: place == "fill" ? .infinity : nil, alignment: .topLeading)
+        Group {
+            if let height, node.type != "panel" {
+                ScrollView(.vertical, showsIndicators: true) {
+                    content.frame(maxWidth: .infinity, alignment: .topLeading)
+                }
+                .frame(width: width, height: height, alignment: .topLeading)
+            } else {
+                content.frame(width: width, height: height, alignment: .topLeading)
+            }
+        }
+        .frame(maxWidth: place == nil ? nil : .infinity, alignment: alignment)
+        .frame(maxHeight: place == "fill" ? .infinity : nil, alignment: .topLeading)
     }
 }
 
