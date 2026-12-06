@@ -40,10 +40,21 @@ struct CanvasOverlay: View {
                 .padding(.horizontal, inset)
                 .accessibilityHidden(true)
 
-            window
-                .padding(inset)
-                .scaleEffect(x: 1, y: unfolded ? 1 : 0.004, anchor: .center)
-                .opacity(unfolded ? 1 : 0)
+            // The content is revealed through a mask and never transformed:
+            // scaling a scroll view while it first lays out leaves it
+            // scrolled away from the top on macOS. Only the outline, which
+            // is plain shapes, is scaled.
+            ZStack {
+                surface
+                    .mask(Rectangle().scaleEffect(x: 1, y: unfolded ? 1 : 0.004, anchor: .center))
+                outline
+                    .scaleEffect(x: 1, y: unfolded ? 1 : 0.004, anchor: .center)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+            .shadow(color: Theme.accent.opacity(0.22), radius: 28)
+            .padding(inset)
+            .opacity(unfolded ? 1 : 0)
         }
         .onAppear(perform: open)
         #if os(macOS)
@@ -51,7 +62,7 @@ struct CanvasOverlay: View {
         #endif
     }
 
-    private var window: some View {
+    private var surface: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 10) {
                 Rectangle().fill(Theme.accent).frame(width: 3, height: 12)
@@ -62,12 +73,16 @@ struct CanvasOverlay: View {
             }
             if let root = SceneNode(model.surface.canvas?.root) {
                 GeometryReader { geometry in
-                    ScrollView(.vertical, showsIndicators: false) {
-                        SceneNodeView(node: root) { actionID in
-                            model.activate(actionID: actionID, widgetID: nil)
+                    ScrollViewReader { proxy in
+                        ScrollView(.vertical, showsIndicators: false) {
+                            SceneNodeView(node: root) { actionID in
+                                model.activate(actionID: actionID, widgetID: nil)
+                            }
+                            .padding(.bottom, 8)
+                            .environment(\.sceneMaxColumns, Self.columns(forWidth: geometry.size.width))
+                            .id(Self.topID)
                         }
-                        .padding(.bottom, 8)
-                        .environment(\.sceneMaxColumns, Self.columns(forWidth: geometry.size.width))
+                        .onAppear { proxy.scrollTo(Self.topID, anchor: .top) }
                     }
                 }
             }
@@ -75,18 +90,26 @@ struct CanvasOverlay: View {
         .padding(16)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(ChamferedRect(cut: 16).fill(Theme.deep.opacity(0.96)))
-        .overlay(
-            ChamferedRect(cut: 16)
-                .strokeBorder(
-                    LinearGradient(
-                        colors: [Theme.accent.opacity(0.9), Theme.line, Theme.line, Theme.accent.opacity(0.6)],
-                        startPoint: .topLeading, endPoint: .bottomTrailing),
-                    lineWidth: 1)
-        )
-        .overlay(scan)
-        .overlay(CornerBrackets().stroke(Theme.accent.opacity(0.8), lineWidth: 1.5).padding(-7))
-        .shadow(color: Theme.accent.opacity(0.22), radius: 28)
         .accessibilityAddTraits(.isModal)
+    }
+
+    private static let topID = "canvas-top"
+
+    /// Border, scan pass and corner marks: everything drawn around the
+    /// content rather than in it.
+    private var outline: some View {
+        Color.clear
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .overlay(
+                ChamferedRect(cut: 16)
+                    .strokeBorder(
+                        LinearGradient(
+                            colors: [Theme.accent.opacity(0.9), Theme.line, Theme.line, Theme.accent.opacity(0.6)],
+                            startPoint: .topLeading, endPoint: .bottomTrailing),
+                        lineWidth: 1)
+            )
+            .overlay(scan)
+            .overlay(CornerBrackets().stroke(Theme.accent.opacity(0.8), lineWidth: 1.5).padding(-7))
     }
 
     /// A band of light that passes down the window once, as it opens.

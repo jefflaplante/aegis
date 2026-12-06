@@ -9,6 +9,7 @@ reached privately over an embedded tailnet.
 > launched in demo mode only. No real device, voice, tailnet or live gateway
 > conversation has been observed yet. See [Verification](#verification).
 
+- [Home screen](#home-screen) and [Canvas layout](#canvas-layout): what the agent controls
 - [Install](#install): get it running on a Mac or an iPhone
 - [Build](#build): from source, tests, CI and releases
 - [Gateway setup](#gateway-setup)
@@ -24,11 +25,21 @@ reached privately over an embedded tailnet.
   (`TextField`/`SecureField` in plain style, so IME, dictation, paste and
   VoiceOver work) and `ScrollView` with hidden indicators. Everything visible
   around them is custom.
-- **Canvas and widgets the agent controls.** Conduit's `Canvas` and `Widget`
-  tools send a declarative scene graph (gauges, charts, status lists,
-  topology graphs, timelines, logs, tables, vector paths, action buttons).
-  Aegis renders each node type natively in its own style. The agent decides
-  what to show and its tone; it cannot send code, markup or colors.
+- **A home screen you shape by asking.** The app opens on the time and a
+  board of tiles: weather, calendar, markets, news and system. The system
+  tile is filled by the app; the others are filled by the agent. Ask the
+  assistant to redesign a tile, add one, reorder them or take one away and
+  it does so with the `Widget` tool (see [Home screen](#home-screen)).
+- **A canvas that opens when the agent draws.** Conduit's `Canvas` tool
+  sends a declarative scene graph (gauges, charts, status lists, topology
+  graphs, timelines, logs, tables, vector paths, action buttons). A window
+  opens over the home screen to show it and closes when the canvas is
+  cleared. Aegis renders each node type natively in its own style.
+- **The agent designs the layout.** It nests stacks, grids and panels and
+  sizes any node with `span`, `grow`, `width`, `height` and `place`. Aegis
+  offers three ready-made templates as shortcuts; they are optional. The
+  agent decides what to show, its tone and its arrangement; it cannot send
+  code, markup or colors.
 - **Hybrid voice.** Speech recognition and speech output each run on-device
   or on the gateway, chosen in Configuration. On-device recognition is
   strict: if the system cannot keep audio on the device for the current
@@ -37,6 +48,50 @@ reached privately over an embedded tailnet.
   WireGuard via TailscaleKit). No VPN profile, no system VPN slot, and only
   this app's traffic to the gateway uses it. Paired with Conduit's
   `tailnet.only`, the gateway is not reachable from the internet at all.
+
+## Home screen
+
+Built-in tiles: `weather`, `calendar`, `markets`, `news`, `system`. A tile
+the agent has not filled says so. The agent changes the screen with widgets
+in the `home` slot:
+
+| The user asks to | The agent sends |
+|---|---|
+| Fill or redesign a tile | `Widget put`, `slot: "home"`, the tile's id |
+| Add a tile | `Widget put`, `slot: "home"`, a new id |
+| Reorder | `order` on the widgets, lowest first |
+| Take a tile away | `Widget put` with `hidden: true` |
+| Restore a built-in tile | `Widget remove` |
+
+Widgets in any other slot appear under **Pinned** on the home screen.
+
+Two limits today, both on the Conduit side: surface state is per session and
+held in memory, so the home screen resets when the gateway restarts or the
+session changes; and a scheduled (cron or heartbeat) turn draws on its own
+session, so nothing refreshes the tiles in the background yet. Until Conduit
+has a durable home surface, tiles are as fresh as the last time you asked.
+
+## Canvas layout
+
+The gateway's `Canvas` tool description is the reference for node types.
+Layout properties accepted on every node:
+
+| Property | Meaning |
+|---|---|
+| `span` | Grid columns covered. Grids take `columns` (up to 12) or `min_cell` to fit as many columns as the width allows |
+| `grow` | Share of the spare width in a horizontal stack; 0 keeps natural size |
+| `width`, `height` | Fixed size in points |
+| `place` | `start`, `center`, `end` or `fill` within the node's cell |
+
+On a narrow screen wide grids fold: a 12-column grid becomes two columns on
+a phone and spans scale with it, so the wide item stays the wide one.
+
+Templates (`sidebar`, `dashboard`, `incident`) are advertised to the gateway
+in `client_hello`. A scene uses one with
+`{"type":"template","name":"incident","children":[...]}`, each child naming
+a `slot`. A template this build does not know is drawn as a plain stack, so
+a scene never depends on one. The catalog is `SceneTemplate.catalog` in
+`AegisCore/SceneLayout.swift`.
 
 ## The watch app
 
@@ -67,14 +122,14 @@ What that means in use:
 
 ```
 Packages/AegisKit/
-  Sources/AegisCore/     Foundation only: wire protocol, scene model, surface reducer, path parser, watch link
+  Sources/AegisCore/     Foundation only: wire protocol, scene model, layout arithmetic, templates, home board, surface reducer, path parser, watch link
   Sources/AegisDesign/   palette and the avatar, shared by every app
   Sources/AegisWatchKit/ the watch app's model and view
   Sources/AegisKit/
     App/                 AppModel (single source of truth), settings, Keychain, watch relay
     Net/                 WebSocket connection, tailnet node, voice endpoints
     Voice/               microphone, recognition, speech output
-    UI/                  theme, controls, core animation, scene renderer, chat, layout
+    UI/                  theme, controls, home screen, canvas window, scene renderer and layouts, chat
   Tests/AegisCoreTests/
 Apps/macOS, Apps/iOS, Apps/watchOS   app entry points
 project.yml              XcodeGen spec (the .xcodeproj is generated, not committed)
@@ -99,7 +154,8 @@ scripts/build-tailscalekit.sh
    Or, without Terminal: dismiss the warning, then System Settings >
    Privacy & Security > Security > **Open Anyway**.
 3. To look around with no gateway, launch with invented content:
-   `open ~/Downloads/Aegis.app --args --demo`
+   `open ~/Downloads/Aegis.app --args --demo` (add `--demo-home` to see the
+   home screen without the canvas window)
 4. For real use, open **Config** and enter the gateway address and a token
    (see [Gateway setup](#gateway-setup)).
 
@@ -173,8 +229,9 @@ AEGIS_SNAPSHOT_DIR=out swift test --package-path Packages/AegisKit \
 ```
 
 Launch arguments: `--demo` fills the app with invented content and makes no
-network connection; `--demo-canvas` and `--demo-widgets` pick the pane shown
-on a narrow layout.
+network connection. Add `--demo-home` for the home screen alone,
+`--demo-canvas` to open the canvas window, or `--demo-chat` for the
+conversation on a narrow layout.
 
 The macOS app is sandboxed with network client, network server (the tailnet
 node's loopback listener) and microphone entitlements.
@@ -251,4 +308,8 @@ output.
 
 Known gaps: no wake word (push-to-talk only), no image attachments, no
 session picker (one conversation per device), no Markdown rendering in
-replies, and the scene `graph` uses a fixed ring layout.
+replies, the scene `graph` uses a fixed ring layout, the home screen is not
+durable or refreshed in the background (see [Home screen](#home-screen)),
+vertical `grow` is ignored (the canvas scrolls, so there is no spare height
+to share), and charts have a height ceiling a larger `height` will not
+exceed.
