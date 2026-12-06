@@ -276,6 +276,11 @@ Kiosk mode hides controls; it does not lock the device. On iPad use Guided
 Access (Settings > Accessibility) to pin the app. To start it at login on a
 Mac, add Aegis to Login Items with kiosk mode already switched on.
 
+Conversation width: on a wide window (Mac, iPad in landscape) drag the line
+between the conversation and the home screen; double-click it to reset. The
+home screen and an open canvas re-lay themselves out as it moves. The width
+is saved on the device.
+
 Text size: Command-plus and Command-minus step through six sizes (85% to
 175%) and Command-0 returns to the designed size; on the Mac they are also in
 the View menu. The choice is saved on the device. Changing it rebuilds the

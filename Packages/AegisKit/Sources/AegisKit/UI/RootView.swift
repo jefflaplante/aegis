@@ -2,6 +2,10 @@ import AegisCore
 import AegisDesign
 import SwiftUI
 
+#if os(macOS)
+import AppKit
+#endif
+
 /// The whole interface. The home screen is the default view; the canvas
 /// opens over it as a window when the agent draws. Wide windows keep the
 /// presence and conversation beside the home screen; narrow ones switch
@@ -12,6 +16,12 @@ public struct RootView: View {
 
     private enum Pane: Hashable { case home, chat }
     @State private var pane: Pane = .home
+
+    // Width of the conversation column on a wide layout, saved per device.
+    @AppStorage("aegis.sidebarWidth.v1") private var storedSidebarWidth: Double = 380
+    @State private var dragStartWidth: CGFloat?
+    @State private var dragOffset: CGFloat = 0
+    @State private var hoveringHandle = false
 
     public init(model: AppModel) {
         self.model = model
@@ -35,7 +45,7 @@ public struct RootView: View {
             // rebuilds the interface (the identity changes with the scale).
             GeometryReader { geometry in
                 if geometry.size.width >= 900 {
-                    wide
+                    wide(total: geometry.size.width)
                 } else {
                     narrow
                 }
@@ -109,18 +119,34 @@ public struct RootView: View {
 
     // MARK: Layouts
 
-    private var wide: some View {
-        HStack(alignment: .top, spacing: 16) {
+    /// Width limits for the conversation column. The home screen always
+    /// keeps enough room for one column of tiles.
+    private static let sidebarDefault: CGFloat = 380
+    private static let sidebarMinimum: CGFloat = 280
+    private static let contentMinimum: CGFloat = 420
+
+    private func sidebarWidth(total: CGFloat) -> CGFloat {
+        let most = max(Self.sidebarMinimum, total - Self.contentMinimum)
+        let wanted = (dragStartWidth.map { $0 + dragOffset }) ?? CGFloat(storedSidebarWidth)
+        return min(max(wanted, Self.sidebarMinimum), most)
+    }
+
+    private func wide(total: CGFloat) -> some View {
+        let sidebar = sidebarWidth(total: total)
+        return HStack(alignment: .top, spacing: 0) {
             VStack(spacing: 14) {
-                presence(coreSize: 190)
+                presence(coreSize: min(190, sidebar - 60))
                 HUDPanel(title: "Conversation", trailing: model.busy ? "working" : nil) {
                     ChatView(model: model, readOnly: model.kiosk)
                 }
             }
-            .frame(width: 380)
+            .frame(width: sidebar)
+
+            sidebarHandle(current: sidebar)
 
             // The canvas covers the home screen, not the conversation, so
-            // the user can keep talking about what is on it.
+            // the user can keep talking about what is on it. Both follow the
+            // divider: the canvas re-lays itself out for the width it gets.
             ZStack {
                 HomeView(model: model)
                 if showsCanvas {
@@ -130,6 +156,50 @@ public struct RootView: View {
             }
         }
         .padding(18)
+    }
+
+    /// The border between the conversation and the home screen. Drag it to
+    /// resize; double-click (or double-tap) to return to the default width.
+    private func sidebarHandle(current: CGFloat) -> some View {
+        let active = dragStartWidth != nil || hoveringHandle
+        return Rectangle()
+            .fill(Color.clear)
+            .frame(width: 16)
+            .frame(maxHeight: .infinity)
+            .overlay(
+                Rectangle()
+                    .fill(active ? Theme.accent.opacity(0.8) : Theme.line.opacity(0.6))
+                    .frame(width: active ? 2 : 1)
+            )
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 1, coordinateSpace: .global)
+                    .onChanged { value in
+                        if dragStartWidth == nil { dragStartWidth = current }
+                        dragOffset = value.translation.width
+                    }
+                    .onEnded { value in
+                        let start = dragStartWidth ?? current
+                        // Keep the clamped result, not the raw drag.
+                        dragOffset = value.translation.width
+                        storedSidebarWidth = Double(min(max(start + value.translation.width, Self.sidebarMinimum), 2000))
+                        dragStartWidth = nil
+                        dragOffset = 0
+                    }
+            )
+            .onTapGesture(count: 2) { storedSidebarWidth = Double(Self.sidebarDefault) }
+            #if os(macOS)
+            .onHover { inside in
+                hoveringHandle = inside
+                if inside { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() }
+            }
+            #endif
+            .accessibilityLabel("Conversation width")
+            .accessibilityValue("\(Int(current)) points")
+            .accessibilityAdjustableAction { direction in
+                let step: CGFloat = direction == .increment ? 40 : -40
+                storedSidebarWidth = Double(min(max(current + step, Self.sidebarMinimum), 2000))
+            }
     }
 
     private var narrow: some View {
