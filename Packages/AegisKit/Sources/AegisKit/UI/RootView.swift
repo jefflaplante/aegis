@@ -68,9 +68,12 @@ public struct RootView: View {
                 // --demo-chat: the conversation on a narrow layout.
                 // Plain --demo opens the canvas on the Mac and the home
                 // screen on a phone.
-                // --demo-text 1.5: show a text size without saving it.
-                if let index = arguments.firstIndex(of: "--demo-text"), index + 1 < arguments.count,
-                   let scale = Double(arguments[index + 1]) {
+                // --demo-text=1.5: show a text size without saving it. The
+                // value is attached with "=": a bare "1.5" after the flag
+                // can be taken by AppKit for a document to open, and then no
+                // window is created at all.
+                if let flag = arguments.first(where: { $0.hasPrefix("--demo-text=") }),
+                   let scale = Double(flag.dropFirst("--demo-text=".count)) {
                     model.previewTextScale(scale)
                 }
                 if arguments.contains("--demo-wake") { voice.previewWake() }
