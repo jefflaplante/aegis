@@ -137,7 +137,8 @@ public final class AppModel: ObservableObject {
 
     /// The phrase the app is listening for, when wake listening is on.
     public var wakePhrase: String? {
-        guard settings.voice.wakeWordEnabled else { return nil }
+        // Demo mode shows the hint without opening the microphone.
+        guard settings.voice.wakeWordEnabled || demoMode else { return nil }
         return WakeWord.display(custom: settings.voice.wakePhrase, assistantName: assistantName)
     }
 

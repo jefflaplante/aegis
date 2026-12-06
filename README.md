@@ -239,6 +239,43 @@ AEGIS_SNAPSHOT_DIR=out swift test --package-path Packages/AegisKit \
   --filter AvatarSnapshotTests
 ```
 
+### Wake word
+
+Config > Wake word. With it on, say the phrase and then your request; the
+request is sent after about a second and a half of silence, and the words
+appear in the conversation as they are recognized. The phrase is "Hey" plus
+the assistant's name as the gateway reports it, so it follows the name set
+in Conduit; you can set your own, and add alternates separated by commas if
+the name is often misheard ("Hey Nova, Hey Novo").
+
+- The microphone stays open while the app is in front. Recognition runs on
+  the device and is required to: if the system cannot recognize on-device
+  for the current language, wake listening does not start and says why.
+- Nothing is sent to the gateway until the phrase is heard.
+- Listening pauses while the assistant is speaking, so you cannot interrupt
+  it by voice yet.
+- Matching forgives "hay"/"hi" for "hey" and one wrong letter in a name of
+  four letters or more.
+
+### Kiosk mode
+
+For a wall display with no keyboard or mouse. Turn it on in Config, launch
+with `--kiosk`, or on the Mac press Control-Command-K (View menu).
+
+- Mac: full screen with no window frame, menu bar or Dock; the pointer
+  hides until moved; the display is kept awake.
+- iPad and iPhone: status bar and home indicator hidden; the screen stays
+  on. The same app runs on iPad in any orientation.
+- No buttons and no message box. Use the wake word to talk to it.
+- The canvas window closes by itself five minutes after the agent last drew
+  on it.
+- To leave: hold the avatar for two seconds (touch or mouse), which opens
+  Config, or use the Mac shortcut.
+
+Kiosk mode hides controls; it does not lock the device. On iPad use Guided
+Access (Settings > Accessibility) to pin the app. To start it at login on a
+Mac, add Aegis to Login Items with kiosk mode already switched on.
+
 Text size: Command-plus and Command-minus step through six sizes (85% to
 175%) and Command-0 returns to the designed size; on the Mac they are also in
 the View menu. The choice is saved on the device. Changing it rebuilds the
@@ -313,6 +350,8 @@ Then in Aegis, open **Config** and enter the gateway address
 | Area | State |
 |---|---|
 | `AegisCore` (protocol, reducer, parser) | Unit tests pass in CI |
+| Wake word | Phrase matching is unit-tested. Microphone, recognition and end-of-request timing have never been run (CI has no microphone) |
+| Kiosk mode, iPad | Seen in captures: Mac full screen, iPad simulator. Display-sleep prevention and the long-press exit not exercised |
 | Networking, voice, UI | Compile in CI; UI seen in demo mode only (Mac app, iPhone simulator); networking and voice never run |
 | Watch module and iPhone relay | Compile for watchOS and iOS in CI; never run on a watch |
 | App targets (`project.yml`) | Build in CI unsigned; the Mac release binary launches in CI. Signing and install on a real iPhone or watch untested |
@@ -323,7 +362,7 @@ Unverified on the watch in particular: microphone capture, the file hand-off
 to the iPhone, how long iOS lets the relay run in the background, and speech
 output.
 
-Known gaps: no wake word (push-to-talk only), no image attachments, no
+Known gaps: no voice interruption while the assistant speaks, no image attachments, no
 session picker (one conversation per device), no Markdown rendering in
 replies, the scene `graph` uses a fixed ring layout, vertical `grow` is ignored (the canvas scrolls, so there is no spare height
 to share), and charts have a height ceiling a larger `height` will not
