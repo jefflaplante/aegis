@@ -53,6 +53,7 @@ struct HUDButton: View {
             .foregroundStyle(prominent ? Theme.void : tint.opacity(enabled ? 1 : 0.35))
             .padding(.horizontal, 16)
             .padding(.vertical, 9)
+            .frame(minHeight: Theme.minTarget)
             .background(
                 ChamferedRect(cut: 7)
                     .fill(prominent ? tint.opacity(pressed ? 0.75 : 1) : tint.opacity(lit ? 0.18 : 0.06))
@@ -91,7 +92,7 @@ struct HUDSwitch: View {
                     .fill(isOn ? Theme.accent.opacity(0.16) : Theme.deep)
                     .overlay(ChamferedRect(cut: 4).strokeBorder(isOn ? Theme.accent.opacity(0.7) : Theme.line, lineWidth: 1))
                 ChamferedRect(cut: 3)
-                    .fill(isOn ? Theme.accent : Theme.faint)
+                    .fill(isOn ? Theme.accent : Theme.ghost)
                     .frame(width: 18, height: 12)
                     .padding(3)
                     .shadow(color: Theme.accent.opacity(isOn ? 0.6 : 0), radius: 5)
@@ -99,6 +100,7 @@ struct HUDSwitch: View {
             .frame(width: 44, height: 18)
             .animation(.spring(response: 0.25, dampingFraction: 0.8), value: isOn)
         }
+        .frame(minHeight: Theme.minTarget)
         .modifier(PressAction(pressed: $pressed, enabled: true) { isOn.toggle() })
         .accessibilityElement()
         .accessibilityLabel(title)
@@ -142,7 +144,7 @@ struct HUDSegments<Value: Hashable>: View {
                 .foregroundStyle(selected ? Theme.void : Theme.dim)
                 .padding(.horizontal, 10)
                 .padding(.vertical, 7)
-                .frame(maxWidth: .infinity)
+                .frame(maxWidth: .infinity, minHeight: Theme.minTarget)
                 .background(ChamferedRect(cut: 5).fill(selected ? Theme.accent : Theme.accent.opacity(pressed ? 0.15 : 0.04)))
                 .overlay(ChamferedRect(cut: 5).strokeBorder(selected ? Theme.accent : Theme.line, lineWidth: 1))
                 .modifier(PressAction(pressed: $pressed, enabled: true, action: action))

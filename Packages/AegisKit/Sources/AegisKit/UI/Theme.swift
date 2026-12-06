@@ -11,7 +11,18 @@ public enum Theme {
     public static let line = Color(hex: 0x1D3346)
     public static let text = Color(hex: 0xD9ECF7)
     public static let dim = Color(hex: 0x6F8799)
-    public static let faint = Color(hex: 0x3A4E5F)
+    /// Tertiary text. The darkest shade that still clears 4.5:1 against the
+    /// panel and window backgrounds, so it is safe for small labels.
+    public static let faint = Color(hex: 0x66809A)
+    /// Decoration only (inactive marks, the offline avatar). Too dark for text.
+    public static let ghost = Color(hex: 0x3A4E5F)
+
+    /// Smallest comfortable control height. Touch needs 44 pt; a pointer does not.
+    #if os(iOS)
+    public static let minTarget: CGFloat = 44
+    #else
+    public static let minTarget: CGFloat = 0
+    #endif
 
     public static let accent = Color(hex: 0x5BE1FF)
     public static let ok = Color(hex: 0x4FF2B8)

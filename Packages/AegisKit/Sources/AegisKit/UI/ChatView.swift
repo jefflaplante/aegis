@@ -53,7 +53,7 @@ private struct GlyphButton<Glyph: Shape>: View {
         glyph
             .stroke(active ? Theme.void : tint.opacity(enabled ? 1 : 0.3), style: StrokeStyle(lineWidth: 1.6, lineCap: .round, lineJoin: .round))
             .frame(width: 16, height: 16)
-            .frame(width: 38, height: 38)
+            .frame(width: max(38, Theme.minTarget), height: max(38, Theme.minTarget))
             .background(ChamferedRect(cut: 7).fill(active ? tint : tint.opacity(pressed ? 0.22 : 0.07)))
             .overlay(ChamferedRect(cut: 7).strokeBorder(tint.opacity(enabled ? 0.6 : 0.2), lineWidth: 1))
             .shadow(color: tint.opacity(active ? 0.6 : 0), radius: 9)
@@ -165,7 +165,7 @@ struct ChatView: View {
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 10)
-            .frame(minHeight: 38)
+            .frame(minHeight: max(38, Theme.minTarget))
             .background(ChamferedRect(cut: 8).fill(Theme.void.opacity(0.65)))
             .overlay(ChamferedRect(cut: 8).strokeBorder(composing ? Theme.accent.opacity(0.85) : Theme.line, lineWidth: 1))
 

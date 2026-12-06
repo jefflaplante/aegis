@@ -1,0 +1,42 @@
+name: CI
+
+# Builds and tests the AegisKit package on macOS. This compiles the whole
+# client (protocol, networking, voice and UI) for the macOS host; the embedded
+# tailnet is compiled out because the TailscaleKit binary is not vendored.
+#
+# This repository is private, so macOS runner minutes are billed at the macOS
+# multiplier. Runs are limited to main, pull requests and manual dispatch, and
+# a newer run cancels an older one on the same ref.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  package:
+    name: build and test AegisKit
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Toolchain
+        run: |
+          xcodebuild -version
+          swift --version
+
+      - name: Build
+        run: swift build --package-path Packages/AegisKit
+
+      - name: Test
+        run: swift test --package-path Packages/AegisKit
