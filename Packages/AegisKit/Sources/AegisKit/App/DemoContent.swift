@@ -55,16 +55,16 @@ enum DemoContent {
           ]}
         ]}},
         {"id": "calendar", "slot": "home", "title": "Calendar", "root": {"type": "timeline", "events": [
-          {"time": "09:30", "label": "Platform standup"},
+          {"time": "09:30", "label": "Platform standup, then the quarterly capacity walkthrough"},
           {"time": "11:00", "label": "Capacity review", "detail": "Room 4"},
           {"time": "14:00", "label": "Change board", "tone": "warn"},
           {"time": "16:30", "label": "1:1"}
         ]}},
-        {"id": "markets", "slot": "home", "title": "Markets", "refresh": {"every": "15m"}, "root": {"type": "table", "columns": ["Symbol", "Last", "Day"], "rows": [
-          ["ACME", "182.40", "+1.2%"],
-          ["GLBX", "64.05", "-0.4%"],
-          ["INTC0", "23.11", "+0.1%"],
-          ["Index A", "5,412", "+0.3%"]
+        {"id": "markets", "slot": "home", "title": "Markets", "span": 2, "refresh": {"every": "15m"}, "root": {"type": "table", "columns": ["Symbol", "Last", "Day", "State", "Note"], "rows": [
+          ["ACME", "$1,182.40", "+1.2%", "pre-market", "Earnings Thursday"],
+          ["GLBX", "$64.05", "-0.4%", "closed", ""],
+          ["NOVA", "$23.11", "+0.1%", "pre-market", "New high"],
+          ["Index A", "5,412.80", "+0.3%", "closed", ""]
         ]}},
         {"id": "news", "slot": "home", "title": "News", "root": {"type": "stack", "axis": "v", "gap": 8, "children": [
           {"type": "text", "value": "Example Cloud reports regional storage latency resolved", "style": "body"},

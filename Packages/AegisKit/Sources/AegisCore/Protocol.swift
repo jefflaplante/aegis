@@ -9,6 +9,9 @@ public enum Capability {
     /// This client keeps the gateway's saved home screen apart from the
     /// session's surface and wants ops whose scope is "home".
     public static let surfaceHomeV1 = "surface.home.v1"
+    /// This client wants `session_info`: the model in use, context usage,
+    /// switchable models and the slash commands, as data.
+    public static let sessionInfoV1 = "session.info.v1"
 }
 
 // MARK: Client -> gateway
@@ -193,11 +196,13 @@ public struct CommandResponse: Decodable, Equatable, Sendable {
     public var requestID: String?
     public var command: String
     public var response: String
+    /// Set by "/model <alias>": the model switched to.
+    public var model: String?
 
     enum CodingKeys: String, CodingKey {
         case sessionKey = "session_key"
         case requestID = "request_id"
-        case command, response
+        case command, response, model
     }
 }
 
@@ -220,6 +225,7 @@ public enum Inbound: Equatable, Sendable {
     case streamEnd(StreamEnd)
     case toolEvent(ToolEvent)
     case commandResponse(CommandResponse)
+    case sessionInfo(SessionInfo)
     case error(ErrorResponse)
     case surfaceOp(SurfaceOp)
     /// Plain notices such as "Gateway is restarting".
@@ -245,6 +251,7 @@ public enum WireCodec {
         case "stream_end": return .streamEnd(try decoder.decode(StreamEnd.self, from: data))
         case "tool_event": return .toolEvent(try decoder.decode(ToolEvent.self, from: data))
         case "command_response": return .commandResponse(try decoder.decode(CommandResponse.self, from: data))
+        case "session_info": return .sessionInfo(try decoder.decode(SessionInfo.self, from: data))
         case "error_response": return .error(try decoder.decode(ErrorResponse.self, from: data))
         case "surface_op": return .surfaceOp(try decoder.decode(SurfaceOp.self, from: data))
         case "system": return .system(envelope.content ?? "")

@@ -82,6 +82,11 @@ struct ChatView: View {
 
     @State private var draft = ""
     @FocusState private var composing: Bool
+    /// Which list is open above the message box.
+    private enum Menu { case commands, models }
+    @State private var menu: Menu?
+    /// The command waiting for a second tap before it is sent.
+    @State private var confirming: String?
 
     init(model: AppModel, readOnly: Bool = false) {
         self.model = model
@@ -94,8 +99,26 @@ struct ChatView: View {
             transcript
             if !model.activity.isEmpty { activityStrip }
             if voice.isListening { listeningReadout }
+            if !readOnly, let open = menuView { open }
+            SessionBar(
+                status: model.session, busy: model.busy, readOnly: readOnly,
+                modelsOpen: menu == .models, commandsOpen: menu == .commands || !typedMatches.isEmpty,
+                onModels: { toggle(.models) }, onCommands: { toggle(.commands) }, onStop: { model.stop() })
             if !readOnly { composer }
         }
+        .animation(.easeOut(duration: 0.15), value: menu)
+        .animation(.easeOut(duration: 0.15), value: typedMatches.count)
+        #if os(macOS)
+        // Escape closes a menu, or stops the turn that is running.
+        .onExitCommand {
+            if menu != nil {
+                menu = nil
+                confirming = nil
+            } else if model.busy {
+                model.stop()
+            }
+        }
+        #endif
         // The view is rebuilt when the text size changes; keep what was
         // being typed.
         .onAppear { if draft.isEmpty { draft = model.unsentDraft } }
@@ -152,6 +175,74 @@ struct ChatView: View {
         }
     }
 
+    // MARK: Commands and models
+
+    /// Commands matching what is being typed after a slash.
+    private var typedMatches: [SessionCommand] {
+        SlashCommands.matches(draft: draft, in: model.commands)
+    }
+
+    private func toggle(_ which: Menu) {
+        confirming = nil
+        menu = menu == which ? nil : which
+    }
+
+    /// The open list, if any: models, the full command list, or the
+    /// commands matching a typed slash.
+    private var menuView: ChatMenu? {
+        if menu == .models {
+            let rows = model.session.models.map { choice in
+                ChatMenuRow(
+                    id: choice.alias, title: choice.alias,
+                    detail: (choice.model ?? "").isEmpty ? "provider default" : SessionStatus.shortName(choice.model ?? ""),
+                    note: choice.unavailable == true ? "unavailable" : (choice.alias == model.session.currentAlias ? "in use" : choice.provider),
+                    selected: choice.alias == model.session.currentAlias, enabled: choice.unavailable != true)
+            }
+            guard !rows.isEmpty else {
+                return ChatMenu(
+                    heading: "Models",
+                    rows: [ChatMenuRow(id: "/model", title: "/model", detail: "Ask the gateway which models it has")]
+                ) { _ in
+                    menu = nil
+                    model.send("/model")
+                }
+            }
+            return ChatMenu(heading: "Switch model", rows: rows) { row in
+                menu = nil
+                model.switchModel(to: row.id)
+            }
+        }
+        let commands = menu == .commands ? model.commands : typedMatches
+        guard !commands.isEmpty else { return nil }
+        let rows = commands.map { command in
+            ChatMenuRow(
+                id: command.name, title: command.name, detail: command.description,
+                note: command.takesArguments ? command.args : nil, destructive: command.confirm == true)
+        }
+        return ChatMenu(heading: "Commands", rows: rows, confirming: confirming) { row in
+            guard let command = commands.first(where: { $0.name == row.id }) else { return }
+            pick(command)
+        }
+    }
+
+    private func pick(_ command: SessionCommand) {
+        if command.name == "/model", !model.session.models.isEmpty {
+            // The model list is a better answer than a bare "/model".
+            draft = ""
+            confirming = nil
+            menu = .models
+            return
+        }
+        if command.confirm == true, confirming != command.name {
+            confirming = command.name
+            return
+        }
+        confirming = nil
+        menu = nil
+        draft = ""
+        model.send(command.name)
+    }
+
     private var activityStrip: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 6) {
@@ -185,7 +276,9 @@ struct ChatView: View {
         HStack(alignment: .bottom, spacing: 8) {
             ZStack(alignment: .topLeading) {
                 if draft.isEmpty {
-                    Text("Message \(model.assistantName)")
+                    // A message sent while a turn runs is folded into it
+                    // (or follows it), so the box stays open.
+                    Text(model.busy ? "Add to this request, or / for commands" : "Message \(model.assistantName), or / for commands")
                         .font(Theme.body(14))
                         .foregroundStyle(Theme.faint)
                         .allowsHitTesting(false)
@@ -220,6 +313,8 @@ struct ChatView: View {
     private func submit() {
         let text = draft
         draft = ""
+        menu = nil
+        confirming = nil
         model.send(text)
     }
 }

@@ -53,6 +53,10 @@ public final class VoiceController: NSObject, ObservableObject {
 
     private let synthesizer = AVSpeechSynthesizer()
     private var player: AVAudioPlayer?
+    /// The task playing a reply piece by piece, and what the piece now
+    /// playing is waiting on.
+    private var speechTask: Task<Void, Never>?
+    private var segmentFinished: CheckedContinuation<Void, Never>?
 
     // Wake word (VoiceController+Wake.swift). Stored here because an
     // extension cannot hold state.
@@ -302,10 +306,78 @@ public final class VoiceController: NSObject, ObservableObject {
         isSpeaking = player.play()
     }
 
+    /// Speaks a reply the gateway synthesizes piece by piece. The first
+    /// piece plays as soon as it arrives, and each next piece is fetched
+    /// while the one before it plays, so a long reply starts as fast as a
+    /// short one. If a piece cannot be fetched or played, `onFailure` gets
+    /// the text that was not spoken.
+    public func speak(
+        segments: [String],
+        synthesize: @escaping @Sendable (String) async throws -> Data,
+        onFailure: @escaping @MainActor (String) -> Void
+    ) {
+        stopSpeaking()
+        guard !segments.isEmpty else { return }
+        isSpeaking = true
+        speechTask = Task { @MainActor [weak self] in
+            var next: Task<Data, Error>? = Task { try await synthesize(segments[0]) }
+            for index in segments.indices {
+                guard let fetching = next else { break }
+                // Fetch the following piece while this one is spoken.
+                next = index + 1 < segments.count ? Task { try await synthesize(segments[index + 1]) } : nil
+                let audio = try? await fetching.value
+                guard let self, !Task.isCancelled else {
+                    next?.cancel()
+                    return
+                }
+                guard let audio, await self.playSegment(audio) else {
+                    next?.cancel()
+                    if Task.isCancelled { return }
+                    self.isSpeaking = false
+                    self.speechTask = nil
+                    onFailure(segments[index...].joined(separator: " "))
+                    return
+                }
+                if Task.isCancelled {
+                    next?.cancel()
+                    return
+                }
+            }
+            self?.isSpeaking = false
+            self?.speechTask = nil
+        }
+    }
+
+    /// Plays one piece and returns when it has finished or been stopped.
+    /// False when the audio could not be played at all.
+    private func playSegment(_ audio: Data) async -> Bool {
+        // Stopped while the audio was on its way: play nothing.
+        if Task.isCancelled { return true }
+        guard let player = try? AVAudioPlayer(data: audio) else { return false }
+        player.delegate = self
+        self.player = player
+        guard player.play() else {
+            self.player = nil
+            return false
+        }
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            segmentFinished = continuation
+        }
+        return true
+    }
+
+    private func finishSegment() {
+        segmentFinished?.resume()
+        segmentFinished = nil
+    }
+
     public func stopSpeaking() {
+        speechTask?.cancel()
+        speechTask = nil
         if synthesizer.isSpeaking { synthesizer.stopSpeaking(at: .immediate) }
         player?.stop()
         player = nil
+        finishSegment()
         isSpeaking = false
     }
 }
@@ -323,6 +395,11 @@ extension VoiceController: AVSpeechSynthesizerDelegate {
 extension VoiceController: AVAudioPlayerDelegate {
     public nonisolated func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
         Task { @MainActor in
+            // Between the pieces of one reply the app is still speaking.
+            if self.segmentFinished != nil {
+                self.finishSegment()
+                return
+            }
             self.player = nil
             self.isSpeaking = false
         }

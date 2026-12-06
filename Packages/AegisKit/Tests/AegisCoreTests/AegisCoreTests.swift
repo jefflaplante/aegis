@@ -572,3 +572,161 @@ final class MarkdownTests: XCTestCase {
         XCTAssertEqual(Markdown.blocks("plain text"), [.paragraph("plain text")])
     }
 }
+
+final class SessionTests: XCTestCase {
+    func testSessionInfoDecodesAndFeedsTheStatus() throws {
+        let json = """
+        {"type":"session_info","id":"si_1","timestamp":"2026-01-01T00:00:00Z","session_key":"s1",
+         "model":"claude-sonnet-4-6","provider":"anthropic","context_window":200000,"context_tokens":42100,
+         "models":[{"alias":"default","model":"claude-haiku-4-5-20251001","provider":"anthropic"},
+                   {"alias":"sonnet","model":"claude-sonnet-4-6","provider":"anthropic","current":true},
+                   {"alias":"local","model":"llama3","provider":"lab","unavailable":true}],
+         "commands":[{"name":"/model","args":"[alias]","description":"Show or switch the model"},
+                     {"name":"/reset","description":"Clear the conversation","confirm":true}]}
+        """
+        guard case .sessionInfo(let info) = try WireCodec.decode(Data(json.utf8)) else {
+            return XCTFail("session_info did not decode")
+        }
+        var status = SessionStatus()
+        status.apply(info)
+        XCTAssertEqual(status.modelLabel, "sonnet")
+        XCTAssertEqual(status.contextLabel, "42k / 200k")
+        XCTAssertEqual(status.contextFraction ?? 0, 0.2105, accuracy: 0.001)
+        XCTAssertEqual(status.contextPressure, 0)
+        XCTAssertEqual(status.commands.count, 2)
+        XCTAssertTrue(status.commands[0].takesArguments)
+        XCTAssertEqual(status.commands[1].confirm, true)
+
+        // A finished turn on another model moves the marker and the meter.
+        status.apply(turnModel: "claude-haiku-4-5-20251001", promptTokens: 185_000, contextWindow: 200_000)
+        XCTAssertEqual(status.modelLabel, "default")
+        XCTAssertEqual(status.contextPressure, 2)
+        // A turn that reports nothing changes nothing.
+        status.apply(turnModel: nil, promptTokens: nil, contextWindow: nil)
+        XCTAssertEqual(status.contextTokens, 185_000)
+
+        status.contextCleared()
+        XCTAssertEqual(status.contextLabel, "0 / 200k")
+    }
+
+    func testModelLabelsAndTokenCounts() {
+        XCTAssertEqual(SessionStatus(model: "claude-sonnet-4-20250514").modelLabel, "claude-sonnet-4")
+        XCTAssertEqual(SessionStatus(model: "lab/llama3").modelLabel, "llama3")
+        XCTAssertEqual(SessionStatus().modelLabel, "model")
+        // Two aliases for one model: the specific one wins over "default".
+        let status = SessionStatus(model: "m1", models: [
+            SessionModel(alias: "default", model: "m1"), SessionModel(alias: "fast", model: "m1"),
+        ])
+        XCTAssertEqual(status.modelLabel, "fast")
+
+        XCTAssertEqual(SessionStatus.tokens(950), "950")
+        XCTAssertEqual(SessionStatus.tokens(1200), "1.2k")
+        XCTAssertEqual(SessionStatus.tokens(8000), "8k")
+        XCTAssertEqual(SessionStatus.tokens(42_100), "42k")
+        XCTAssertEqual(SessionStatus.tokens(200_000), "200k")
+        XCTAssertEqual(SessionStatus.tokens(1_500_000), "1.5M")
+        XCTAssertEqual(SessionStatus().contextLabel, "")
+        XCTAssertNil(SessionStatus(contextTokens: 5).contextFraction)
+    }
+
+    func testSlashCommandRecognitionAndMenu() {
+        XCTAssertTrue(SlashCommands.isCommand("/model sonnet"))
+        XCTAssertEqual(SlashCommands.commandName(in: "  /Reset "), "/reset")
+        // Paths and lone slashes are messages, not commands.
+        XCTAssertFalse(SlashCommands.isCommand("/etc/hosts is missing"))
+        XCTAssertFalse(SlashCommands.isCommand("/"))
+        XCTAssertFalse(SlashCommands.isCommand("what does /model do"))
+
+        let all = SlashCommands.fallback
+        XCTAssertEqual(SlashCommands.matches(draft: "/", in: all).count, all.count)
+        XCTAssertEqual(SlashCommands.matches(draft: "/co", in: all).map(\.name), ["/context", "/compact", "/cost"])
+        XCTAssertEqual(SlashCommands.matches(draft: "/set", in: all).map(\.name), ["/reset"])
+        // Once an argument is being typed, or it is not a command at all,
+        // there is no menu.
+        XCTAssertTrue(SlashCommands.matches(draft: "/model so", in: all).isEmpty)
+        XCTAssertTrue(SlashCommands.matches(draft: "hello", in: all).isEmpty)
+    }
+
+    func testSpokenStop() {
+        XCTAssertTrue(SlashCommands.isSpokenStop("Stop."))
+        XCTAssertTrue(SlashCommands.isSpokenStop("never mind"))
+        XCTAssertTrue(SlashCommands.isSpokenStop("Cancel that!"))
+        XCTAssertFalse(SlashCommands.isSpokenStop("stop the worker deployment"))
+        XCTAssertFalse(SlashCommands.isSpokenStop(""))
+    }
+
+    func testCommandResponseCarriesTheModel() throws {
+        let json = #"{"type":"command_response","session_key":"s","command":"/model","response":"Switched","model":"m2"}"#
+        guard case .commandResponse(let response) = try WireCodec.decode(Data(json.utf8)) else { return XCTFail("decode") }
+        XCTAssertEqual(response.model, "m2")
+    }
+}
+
+final class HomeLayoutTests: XCTestCase {
+    private func widget(_ id: String, span: Int?) -> SurfaceWidget {
+        SurfaceWidget(id: id, slot: "home", span: span, root: .object(["type": .string("divider")]))
+    }
+
+    func testTileSpanComesFromTheWidgetAndIsClamped() throws {
+        let tiles = HomeBoard.tiles(widgets: [widget("markets", span: 2), widget("calendar", span: 9), widget("weather", span: 0)])
+        let spans = Dictionary(uniqueKeysWithValues: tiles.map { ($0.id, $0.span) })
+        XCTAssertEqual(spans["markets"], 2)
+        XCTAssertEqual(spans["calendar"], HomeBoard.maxSpan)
+        XCTAssertEqual(spans["weather"], 1)
+        XCTAssertEqual(spans["news"], 1) // a built-in tile nobody touched
+
+        let decoded = try JSONDecoder().decode(
+            SurfaceWidget.self, from: Data(#"{"id":"m","slot":"home","span":3,"root":{"type":"divider"}}"#.utf8))
+        XCTAssertEqual(decoded.span, 3)
+    }
+
+    func testBoardLayoutWrapsAndNeverStretches() {
+        // 1400 wide: four 320-point columns fit.
+        let cells = HomeBoard.layout(spans: [1, 2, 2, 1, 1], width: 1400)
+        let unit = (1400.0 - 14 * 3) / 4
+        XCTAssertEqual(cells.map(\.row), [0, 0, 1, 1, 1])
+        XCTAssertEqual(cells[0].width, unit, accuracy: 0.01)
+        XCTAssertEqual(cells[1].width, unit * 2 + 14, accuracy: 0.01)
+        // Row 0 holds three of four columns: nothing is stretched to fill.
+        XCTAssertEqual(cells[1].x + cells[1].width, unit * 3 + 28, accuracy: 0.01)
+        XCTAssertEqual(cells[3].width, unit, accuracy: 0.01)
+
+        // A phone: one column, and a wide tile is simply full width.
+        let narrow = HomeBoard.layout(spans: [1, 3], width: 380)
+        XCTAssertEqual(narrow.map(\.row), [0, 1])
+        XCTAssertEqual(narrow[1].width, 380, accuracy: 0.01)
+
+        // Larger text means wider tiles, so fewer columns.
+        XCTAssertEqual(Set(HomeBoard.layout(spans: [1, 1, 1, 1], width: 1400, textScale: 1.5).map(\.row)), [0, 1])
+        // Measuring passes hand in infinite widths.
+        XCTAssertFalse(HomeBoard.layout(spans: [1, 2], width: .infinity).isEmpty)
+    }
+}
+
+final class SpeechSegmentTests: XCTestCase {
+    func testFirstPieceIsShortAndTheRestGather() {
+        let text = "The worker is restarting. It ran out of memory after the deploy. Rolling back fixes it right away. "
+            + "Raising the limit keeps the release but needs a restart of every pod in the set."
+        let pieces = SpeechSegments.split(text, first: 40, target: 120, limit: 200)
+        XCTAssertEqual(pieces.first, "The worker is restarting.")
+        XCTAssertEqual(pieces.joined(separator: " "), text)
+        XCTAssertTrue(pieces.allSatisfy { $0.count <= 200 })
+        XCTAssertLessThan(pieces.count, 4)
+    }
+
+    func testNumbersAndInitialsDoNotEndASentence() {
+        XCTAssertEqual(SpeechSegments.sentences(in: "Version 2.4.1 is out. Ask J. Rivera."), ["Version 2.4.1 is out.", "Ask J. Rivera."])
+        XCTAssertEqual(SpeechSegments.sentences(in: "Done? Yes! \"Really.\" ok"), ["Done?", "Yes!", "\"Really.\"", "ok"])
+    }
+
+    func testLongSentencesAreCutAndNothingIsLost() {
+        let long = Array(repeating: "alpha beta gamma, delta", count: 30).joined(separator: " ")
+        let pieces = SpeechSegments.split(long, first: 50, target: 100, limit: 80)
+        XCTAssertTrue(pieces.allSatisfy { $0.count <= 80 })
+        XCTAssertEqual(pieces.joined(separator: " ").filter { !$0.isWhitespace }, long.filter { !$0.isWhitespace })
+        // One unbroken token longer than the limit still terminates.
+        XCTAssertEqual(SpeechSegments.split(String(repeating: "x", count: 250), limit: 100).map(\.count), [100, 100, 50])
+        XCTAssertEqual(SpeechSegments.split(""), [])
+        XCTAssertEqual(SpeechSegments.split("One."), ["One."])
+    }
+}

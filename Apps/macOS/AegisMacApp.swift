@@ -22,6 +22,11 @@ struct AegisMacApp: App {
                 Button("Actual Size") { model.resetTextSize() }
                     .keyboardShortcut("0", modifiers: .command)
                 Divider()
+                Button("Stop") { model.stop() }
+                    .keyboardShortcut(".", modifiers: .command)
+                    .disabled(!model.busy)
+                Button("Compact Context") { model.compactContext() }
+                Divider()
                 Button(model.showActivity ? "Hide Activity" : "Show Activity") { model.showActivity.toggle() }
                     .keyboardShortcut("a", modifiers: [.command, .shift])
                 Divider()

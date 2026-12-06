@@ -81,6 +81,9 @@ public struct VoiceAPI: Sendable {
 
     public func speak(text: String) async throws -> Data {
         var request = try makeRequest("api/voice/speak", method: "POST")
+        // A local speech model can sit silent while it synthesizes; the
+        // gateway waits up to five minutes for it, so wait as long here.
+        request.timeoutInterval = 300
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONEncoder().encode(["text": text])
         let (data, response) = try await session.data(for: request)

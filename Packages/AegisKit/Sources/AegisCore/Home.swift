@@ -8,6 +8,12 @@ public struct HomeTile: Identifiable, Equatable, Sendable {
     public var widget: SurfaceWidget?
     /// True for a tile the app ships with.
     public var builtIn: Bool
+
+    /// Columns of the home grid this tile takes: what the agent asked for,
+    /// from 1 to `HomeBoard.maxSpan`. One when it did not say.
+    public var span: Int {
+        max(1, min(HomeBoard.maxSpan, widget?.span ?? 1))
+    }
 }
 
 /// Works out what the home screen shows. The app ships a fixed set of
@@ -16,6 +22,25 @@ public struct HomeTile: Identifiable, Equatable, Sendable {
 /// `order` moves tiles, `hidden` takes one away.
 public enum HomeBoard {
     public static let slot = "home"
+    /// The widest a tile can be, in columns.
+    public static let maxSpan = 4
+    /// The narrowest a one-column tile is drawn, in points at standard
+    /// text size: wide enough for a four-column table of short values or
+    /// about forty characters of text. The board shows as many columns of
+    /// this width as fit.
+    public static let minTileWidth = 320.0
+
+    /// Where each tile goes on a board `width` wide. Tiles keep their order
+    /// and wrap; a tile wider than the board takes the whole row; a row left
+    /// short is not stretched, so one-column tiles are the same width
+    /// everywhere on the board.
+    public static func layout(spans: [Int], width: Double, textScale: Double = 1, spacing: Double = 14)
+        -> [SceneLayoutMath.Cell] {
+        SceneLayoutMath.grid(
+            spans: spans.map { Optional(max(1, min(maxSpan, $0))) }, wanted: nil,
+            minCell: minTileWidth * max(0.5, textScale), cap: 12, width: width, spacing: spacing,
+            stretchShortRows: false)
+    }
 
     public static let builtIns: [(id: String, title: String)] = [
         ("weather", "Weather"),

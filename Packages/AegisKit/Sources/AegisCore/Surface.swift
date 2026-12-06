@@ -30,19 +30,23 @@ public struct SurfaceWidget: Codable, Equatable, Sendable, Identifiable {
     /// The agent asked for the tile with this id not to be shown.
     public var hidden: Bool?
     public var refresh: Refresh?
+    /// Home tiles: columns of the home grid the tile takes (nil = one).
+    public var span: Int?
     /// When the content last changed (RFC 3339), stamped by the gateway.
     public var updatedAt: String?
     public var root: JSONValue
 
     enum CodingKeys: String, CodingKey {
-        case id, title, slot, order, hidden, refresh, root
+        case id, title, slot, order, hidden, refresh, root, span
         case updatedAt = "updated_at"
     }
 
     public init(
         id: String, title: String? = nil, slot: String? = nil, order: Int? = nil,
-        hidden: Bool? = nil, refresh: Refresh? = nil, updatedAt: String? = nil, root: JSONValue
+        hidden: Bool? = nil, refresh: Refresh? = nil, updatedAt: String? = nil, span: Int? = nil,
+        root: JSONValue
     ) {
+        self.span = span
         self.id = id
         self.title = title
         self.slot = slot

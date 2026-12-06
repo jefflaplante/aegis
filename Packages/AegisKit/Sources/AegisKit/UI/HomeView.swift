@@ -22,9 +22,18 @@ struct HomeView: View {
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 16) {
                     header(now: context.date)
-                    SpanGridLayout(wanted: nil, minCell: 250, cap: 6, spacing: 14, spans: []) {
+                    // As many columns as fit at a width that shows a small
+                    // table or a few lines without cutting them off; a
+                    // tile takes the columns the agent gave it.
+                    SpanGridLayout(
+                        wanted: nil, minCell: Theme.scaled(CGFloat(HomeBoard.minTileWidth)), cap: 12, spacing: 14,
+                        spans: tiles.map { Optional($0.span) }, stretchShortRows: false
+                    ) {
                         ForEach(tiles) { tile in
                             tileView(tile, now: context.date)
+                                // Scenes inside a tile get two columns per
+                                // column of the board the tile covers.
+                                .environment(\.sceneMaxColumns, 2 * tile.span)
                                 .transition(.opacity.combined(with: .scale(scale: 0.96)))
                         }
                     }
@@ -44,7 +53,7 @@ struct HomeView: View {
                 .padding(.bottom, 12)
             }
         }
-        // Tiles are small: scenes inside them get at most two columns.
+        // Pinned widgets are small: scenes inside them get two columns.
         .environment(\.sceneMaxColumns, 2)
     }
 

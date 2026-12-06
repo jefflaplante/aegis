@@ -11,6 +11,9 @@ struct SpanGridLayout: Layout {
     var cap: Int
     var spacing: CGFloat
     var spans: [Int?]
+    /// Widen the items of a row that is not full. Off for the home board,
+    /// where one-column tiles should be the same width in every row.
+    var stretchShortRows = true
 
     /// Containers probe with nil and infinite widths while measuring.
     static func usable(_ width: CGFloat?) -> CGFloat {
@@ -30,7 +33,7 @@ struct SpanGridLayout: Layout {
         }
         let cells = SceneLayoutMath.grid(
             spans: Array(spans.prefix(subviews.count)), wanted: wanted, minCell: minCell.map(Double.init),
-            cap: cap, width: Double(width), spacing: Double(spacing))
+            cap: cap, width: Double(width), spacing: Double(spacing), stretchShortRows: stretchShortRows)
 
         var rowHeights: [CGFloat] = []
         var heights = [CGFloat](repeating: 0, count: subviews.count)

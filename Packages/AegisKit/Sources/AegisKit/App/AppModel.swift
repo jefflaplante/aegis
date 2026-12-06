@@ -73,6 +73,9 @@ public final class AppModel: ObservableObject {
     /// kept apart from `surface` and survives session changes.
     @Published public private(set) var home = SurfaceState()
     @Published public private(set) var busy = false
+    /// The model the conversation runs on, how full its context is, the
+    /// models that can be switched to and the gateway's slash commands.
+    @Published public private(set) var session = SessionStatus()
     @Published public private(set) var hasToken: Bool
     @Published public var showSettings = false
     /// Text size as a multiple of the designed size, one of
@@ -269,6 +272,7 @@ public final class AppModel: ObservableObject {
         tailnet = .running(address: nil)
         items = DemoContent.conversation
         activity = DemoContent.activity
+        loadDemoSession()
         busy = true
         var demo = SurfaceState()
         if let op = DemoContent.surface { demo.apply(op) }
@@ -338,7 +342,8 @@ public final class AppModel: ObservableObject {
             let link = GatewayConnection(url: url, token: token, session: session) {
                 ClientHello(
                     client: clientName, version: clientVersion,
-                    capabilities: [Capability.surfaceV1, Capability.surfaceHomeV1], sessionKey: box.value,
+                    capabilities: [Capability.surfaceV1, Capability.surfaceHomeV1, Capability.sessionInfoV1],
+                    sessionKey: box.value,
                     templates: SceneTemplate.catalog)
             }
             self.gateway = link
@@ -429,6 +434,7 @@ public final class AppModel: ObservableObject {
 
         case .streamEnd(let end):
             busy = false
+            session.apply(turnModel: end.model, promptTokens: end.promptTokens, contextWindow: end.contextWindow)
             activity.removeAll { $0.phase != .running }
             Trace.settle(&trace, requestID: end.requestID)
             let closing = Trace.summary(
@@ -454,7 +460,13 @@ public final class AppModel: ObservableObject {
             record(event)
 
         case .commandResponse(let response):
-            if !response.response.isEmpty { append(ChatItem(role: .notice, text: response.response)) }
+            handle(response)
+
+        case .sessionInfo(let info):
+            // Info about another session (a topic switched elsewhere) is
+            // not this window's.
+            if let key = info.sessionKey, !key.isEmpty, let current = sessionKey, key != current { return }
+            session.apply(info)
 
         case .error(let error):
             if error.code == "forbidden", let key = error.sessionKey, key == sessionKey {
@@ -479,6 +491,32 @@ public final class AppModel: ObservableObject {
         case .healthCheck, .unknown:
             break
         }
+    }
+
+    /// A slash command's answer, or a notice about a message sent while a
+    /// turn was running ("queued", "steered").
+    private func handle(_ response: CommandResponse) {
+        switch response.command {
+        case "/stop":
+            // The gateway sends no stream_end for a cancelled request, so
+            // the stop itself is what ends the turn here.
+            busy = false
+            finishStreamingItems()
+            activity.removeAll()
+            Trace.settle(&trace, requestID: nil)
+            voice.stopSpeaking()
+        case "/reset", "/new":
+            // The gateway cleared the conversation; a transcript of
+            // messages the model no longer has would mislead.
+            if !response.response.lowercased().contains("fail"), !response.response.lowercased().contains("no active") {
+                items.removeAll()
+                activity.removeAll()
+                session.contextCleared()
+            }
+        default:
+            break
+        }
+        if !response.response.isEmpty { append(ChatItem(role: .notice, text: response.response)) }
     }
 
     private func append(_ item: ChatItem) {
@@ -596,6 +634,11 @@ public final class AppModel: ObservableObject {
     public func send(_ text: String, spoken: Bool = false, requestID suppliedID: String? = nil) -> Bool {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return false }
+        // Said aloud while a turn is running, "stop" means stop.
+        if spoken, busy, SlashCommands.isSpokenStop(trimmed) {
+            stop()
+            return true
+        }
         // What was typed or said goes in the transcript first, so it is on
         // screen even when it cannot be sent.
         append(ChatItem(role: .user, text: trimmed))
@@ -605,9 +648,15 @@ public final class AppModel: ObservableObject {
         }
         voice.stopSpeaking()
         let requestID = suppliedID ?? "req_\(UUID().uuidString)"
-        if spoken { spokenRequests.insert(requestID) }
-        Trace.append(&trace, TraceEntry(
-            kind: .request, requestID: requestID, title: spoken ? "Spoken request" : "Request", detail: trimmed))
+        // A slash command is sent like any message (the gateway recognizes
+        // it) but starts no turn: no reply to speak, nothing to trace.
+        let isCommand = SlashCommands.isCommand(trimmed)
+        if spoken, !isCommand { spokenRequests.insert(requestID) }
+        if !isCommand {
+            Trace.append(&trace, TraceEntry(
+                kind: .request, requestID: requestID,
+                title: busy ? "Sent while working" : (spoken ? "Spoken request" : "Request"), detail: trimmed))
+        }
         let message = ChatMessageOut(sessionKey: sessionKey ?? "", requestID: requestID, text: trimmed)
         Task { [weak self] in
             do {
@@ -618,6 +667,38 @@ public final class AppModel: ObservableObject {
             }
         }
         return true
+    }
+
+    // MARK: Commands
+
+    /// The slash commands to offer: the gateway's list, or the built-in
+    /// one for a gateway that does not send it.
+    public var commands: [SessionCommand] {
+        session.commands.isEmpty ? SlashCommands.fallback : session.commands
+    }
+
+    /// Stops the running turn, and anything queued behind it.
+    public func stop() { send("/stop") }
+
+    /// Switches the conversation to another model by its alias.
+    public func switchModel(to alias: String) { send("/model \(alias)") }
+
+    /// Clears the conversation on the gateway and here.
+    public func resetConversation() { send("/reset") }
+
+    /// Summarizes older messages to free context.
+    public func compactContext() { send("/compact") }
+
+    /// Demo only: a model, a context reading and the command list.
+    func loadDemoSession() {
+        session = SessionStatus(
+            model: "claude-sonnet-4-6", provider: "anthropic", contextTokens: 42_100, contextWindow: 200_000,
+            models: [
+                SessionModel(alias: "haiku", model: "claude-haiku-4-5", provider: "anthropic"),
+                SessionModel(alias: "sonnet", model: "claude-sonnet-4-6", provider: "anthropic", current: true),
+                SessionModel(alias: "opus", model: "claude-opus-4-6", provider: "anthropic"),
+            ],
+            commands: SlashCommands.fallback)
     }
 
     /// Connects if needed and waits until the gateway is online. Used when
@@ -730,13 +811,14 @@ public final class AppModel: ObservableObject {
 
         if settings.voice.output == .server, voiceCapabilities.tts, let api = voiceAPI {
             let text = SpeechText.speakable(reply, maxCharacters: voiceCapabilities.maxTextChars ?? 1200)
-            guard !text.isEmpty else { return }
-            Task { [weak self] in
-                if let audio = try? await api.speak(text: text) {
-                    self?.voice.play(audio)
-                } else {
-                    self?.voice.speakOnDevice(reply) // gateway voice failed; still answer aloud
-                }
+            // One request per sentence or two: sound starts when the first
+            // is ready, and the next is fetched while one plays. This also
+            // works with a speech server that does not stream its audio.
+            let segments = SpeechSegments.split(text)
+            guard !segments.isEmpty else { return }
+            voice.speak(segments: segments, synthesize: { try await api.speak(text: $0) }) { [weak self] unspoken in
+                // Gateway voice failed part-way; say the rest on-device.
+                self?.voice.speakOnDevice(unspoken)
             }
         } else {
             voice.speakOnDevice(reply)

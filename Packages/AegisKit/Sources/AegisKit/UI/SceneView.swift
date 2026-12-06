@@ -339,9 +339,12 @@ private struct StatusListView: View {
                 .frame(width: 7, height: 7)
                 .rotationEffect(.degrees(45))
                 .shadow(color: tint.opacity(0.8), radius: 4)
+            // Two lines before cutting off: "Dec 10: raise the 401(k)…" is
+            // the whole point of the row.
             Text(item["label"]?.stringValue ?? "")
                 .font(Theme.body(13)).foregroundStyle(Theme.text)
-                .lineLimit(1)
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 6)
             if showDetail, let detail = item["detail"]?.stringValue {
                 Text(detail).font(Theme.mono(11)).foregroundStyle(Theme.dim).lineLimit(1).fixedSize()
@@ -443,25 +446,40 @@ private struct TableView: View {
     let node: SceneNode
 
     var body: some View {
+        // Columns are as wide as their content, so values are never cut
+        // off mid-number. When that does not fit, the table scrolls
+        // sideways instead of squeezing its columns.
+        ViewThatFits(in: .horizontal) {
+            grid
+            ScrollView(.horizontal, showsIndicators: false) { grid }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .textSelection(.enabled)
+    }
+
+    private var grid: some View {
         let columns = node.strings("columns")
         let rows = Array(node.rows("rows").prefix(200))
-        Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 7) {
+        return Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 7) {
             GridRow {
                 ForEach(Array(columns.enumerated()), id: \.offset) { _, column in
-                    HUDLabel(text: column, color: Theme.accent.opacity(0.8), size: 9)
+                    HUDLabel(text: column, color: Theme.accent.opacity(0.8), size: 9).fixedSize()
                 }
             }
             Rectangle().fill(Theme.line).frame(height: 1).gridCellUnsizedAxes(.horizontal)
             ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
                 GridRow {
                     ForEach(Array(row.enumerated()), id: \.offset) { _, cell in
-                        Text(cell).font(Theme.mono(12)).foregroundStyle(Theme.text).lineLimit(2)
+                        // Short values stay on one line; a long cell wraps
+                        // inside a readable width.
+                        Text(cell).font(Theme.mono(12)).foregroundStyle(Theme.text)
+                            .lineLimit(3)
+                            .frame(maxWidth: Theme.scaled(240), alignment: .leading)
+                            .fixedSize(horizontal: true, vertical: true)
                     }
                 }
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .textSelection(.enabled)
     }
 }
 

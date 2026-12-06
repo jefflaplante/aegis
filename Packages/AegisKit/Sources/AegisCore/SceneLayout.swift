@@ -45,7 +45,8 @@ public enum SceneLayoutMath {
     /// - A row left short is stretched to the full width only when the agent
     ///   used spans; a plain uniform grid keeps its empty cells.
     public static func grid(
-        spans: [Int?], wanted: Int?, minCell: Double?, cap: Int, width: Double, spacing: Double
+        spans: [Int?], wanted: Int?, minCell: Double?, cap: Int, width: Double, spacing: Double,
+        stretchShortRows: Bool = true
     ) -> [Cell] {
         let width = usable(width)
         let base = requestedColumns(wanted: wanted, minCell: minCell, width: width, spacing: spacing)
@@ -75,7 +76,7 @@ public enum SceneLayoutMath {
         var cells = [Cell](repeating: Cell(row: 0, x: 0, width: 0), count: spans.count)
         for (rowIndex, row) in rows.enumerated() {
             let total = row.reduce(0) { $0 + scaled[$1] }
-            let stretch = usesSpans && total < columns
+            let stretch = stretchShortRows && usesSpans && total < columns
             let available = width - spacing * Double(row.count - 1)
             var x = 0.0
             for index in row {
