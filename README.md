@@ -1,11 +1,11 @@
 # Aegis
 
-A native macOS and iOS client for [Conduit](https://github.com/jefflaplante/conduit):
+A native macOS, iOS and watchOS client for [Conduit](https://github.com/jefflaplante/conduit):
 text and voice conversation, a canvas the agent draws on, and pinned widgets,
 reached privately over an embedded tailnet.
 
-> **Status: compiles, never run.** CI builds the package for macOS and iOS and
-> runs the core unit tests. Nobody has launched the app yet, so nothing visual
+> **Status: compiles, never run.** CI builds the package for macOS, iOS and
+> watchOS, runs the core unit tests, and can build the three app targets. Nobody has launched the app yet, so nothing visual
 > or behavioural has been observed. See [Verification](#verification).
 
 ## What it is
@@ -33,18 +33,45 @@ reached privately over an embedded tailnet.
   this app's traffic to the gateway uses it. Paired with Conduit's
   `tailnet.only`, the gateway is not reachable from the internet at all.
 
+## The watch app
+
+Tap the avatar, speak, tap again. The watch shows the reply and speaks it.
+
+The watch is a remote for the iPhone app, not a client of its own. It records
+your question and hands the recording to the iPhone, which transcribes it (on
+device or on the gateway, as set in Configuration), asks Conduit over its
+existing connection and tailnet, and streams the reply back.
+
+It works this way because watchOS does not allow WebSockets for ordinary
+apps, has no speech-recognition framework, and cannot run the embedded
+tailnet node. A standalone watch client would need the gateway exposed to the
+internet.
+
+What that means in use:
+
+- The iPhone must be nearby with Aegis installed and configured. A cellular
+  watch away from its phone cannot reach the assistant.
+- The watch can wake the iPhone app in the background, but iOS only allows a
+  short run there. Long agent turns are most reliable when Aegis on the
+  iPhone is open or was used recently.
+- Allow speech recognition in Aegis on the iPhone once before using the
+  watch; the permission prompt cannot appear in the background.
+- Voice only for now: no typing, no canvas, no widgets on the watch.
+
 ## Layout
 
 ```
 Packages/AegisKit/
-  Sources/AegisCore/     Foundation only: wire protocol, scene model, surface reducer, path parser
+  Sources/AegisCore/     Foundation only: wire protocol, scene model, surface reducer, path parser, watch link
+  Sources/AegisDesign/   palette and the avatar, shared by every app
+  Sources/AegisWatchKit/ the watch app's model and view
   Sources/AegisKit/
-    App/                 AppModel (single source of truth), settings, Keychain
+    App/                 AppModel (single source of truth), settings, Keychain, watch relay
     Net/                 WebSocket connection, tailnet node, voice endpoints
     Voice/               microphone, recognition, speech output
     UI/                  theme, controls, core animation, scene renderer, chat, layout
   Tests/AegisCoreTests/
-Apps/macOS, Apps/iOS     app entry points
+Apps/macOS, Apps/iOS, Apps/watchOS   app entry points
 project.yml              XcodeGen spec (the .xcodeproj is generated, not committed)
 scripts/build-tailscalekit.sh
 ```
@@ -116,10 +143,15 @@ Then in Aegis, open **Config** and enter the gateway address
 | Area | State |
 |---|---|
 | `AegisCore` (protocol, reducer, parser) | Unit tests pass in CI |
-| Networking, voice, UI | Compile for macOS and iOS in CI with no warnings; never run |
-| App targets (`project.yml`) | Not built by CI |
+| Networking, voice, UI | Compile for macOS and iOS in CI; never run |
+| Watch module and iPhone relay | Compile for watchOS and iOS in CI; never run on a watch |
+| App targets (`project.yml`) | Mac app and iPhone app with embedded watch app build in CI's manual job, unsigned |
 | TailscaleKit integration | Written against libtailscale `da5e102`; compiled out in CI, never linked |
 | WebSocket through the tailnet SOCKS proxy | Unverified; relies on `URLSessionConfiguration.proxyConfigurations` applying to WebSocket tasks |
+
+Unverified on the watch in particular: microphone capture, the file hand-off
+to the iPhone, how long iOS lets the relay run in the background, and speech
+output.
 
 Known gaps: no wake word (push-to-talk only), no image attachments, no
 session picker (one conversation per device), no Markdown rendering in
