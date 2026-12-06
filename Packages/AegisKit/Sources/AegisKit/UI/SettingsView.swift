@@ -1,3 +1,4 @@
+import AegisCore
 import SwiftUI
 
 /// Configuration overlay. Secrets are write-only here: a stored token or
