@@ -40,7 +40,16 @@ public struct RootView: View {
         .animation(.easeInOut(duration: 0.2), value: model.showSettings)
         .preferredColorScheme(.dark)
         .onAppear {
-            if model.isConfigured { model.connect() } else { model.showSettings = true }
+            let arguments = ProcessInfo.processInfo.arguments
+            if arguments.contains("--demo") {
+                model.loadDemo()
+                if arguments.contains("--demo-canvas") { pane = .canvas }
+                if arguments.contains("--demo-widgets") { pane = .widgets }
+            } else if model.isConfigured {
+                model.connect()
+            } else {
+                model.showSettings = true
+            }
         }
         .onChange(of: model.surface.canvas != nil) {
             if model.surface.canvas != nil, pane == .chat { pane = .canvas }

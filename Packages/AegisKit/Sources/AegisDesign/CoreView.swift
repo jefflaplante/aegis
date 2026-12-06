@@ -1,23 +1,28 @@
 import SwiftUI
 
-/// The assistant's avatar: a glowing globe of tangled neural filaments.
-/// Nodes sit on a sphere, joined to their neighbours by arcing strands and
-/// wrapped in a few drifting orbits. The whole thing turns slowly; how it
-/// moves is the status display.
+/// The assistant's avatar: a glowing ball of tangled neurons.
 ///
-/// - offline: dim, almost still
-/// - idle: slow turn, soft breathing
+/// A few hundred irregular fibres join clustered cell bodies of different
+/// sizes, with stray long-range links and short dendrite twigs, so nothing
+/// about it is evenly spaced. The whole mass turns and writhes slowly, and
+/// cells fire at their own rhythms. How it moves is the status display.
+///
+/// - offline: dim, almost still, nothing fires
+/// - idle: slow turn, an occasional cell fires
 /// - listening: swells with the microphone level
-/// - thinking: spins up, strands shimmer, pulses race between nodes
-/// - speaking: the globe beats outward with each phrase
+/// - thinking: spins up, cells fire in bursts, signals race along fibres
+/// - speaking: the mass beats outward with each phrase
 public struct CoreView: View {
     let phase: CorePhase
     /// Microphone energy, 0...1 (used while listening).
     var level: Double
+    /// When set, draws that single instant instead of animating (snapshots).
+    var frozenTime: Double?
 
-    public init(phase: CorePhase, level: Double = 0) {
+    public init(phase: CorePhase, level: Double = 0, frozenAt frozenTime: Double? = nil) {
         self.phase = phase
         self.level = level
+        self.frozenTime = frozenTime
     }
 
     private var tint: Color {
@@ -33,19 +38,38 @@ public struct CoreView: View {
     /// Radians per second around the vertical axis.
     private var spin: Double {
         switch phase {
-        case .offline: return 0.05
-        case .idle: return 0.22
-        case .listening: return 0.35
-        case .thinking: return 1.15
-        case .speaking: return 0.5
+        case .offline: return 0.04
+        case .idle: return 0.16
+        case .listening: return 0.28
+        case .thinking: return 0.85
+        case .speaking: return 0.4
+        }
+    }
+
+    /// How often and how hard cells fire.
+    private var firing: (rate: Double, gain: Double) {
+        switch phase {
+        case .offline: return (0.2, 0)
+        case .idle: return (0.5, 0.55)
+        case .listening: return (1.1, 0.8)
+        case .thinking: return (3.2, 1)
+        case .speaking: return (1.8, 0.9)
         }
     }
 
     public var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 60)) { timeline in
-            let time = timeline.date.timeIntervalSinceReferenceDate
-            Canvas { context, size in
-                draw(in: &context, size: size, time: time)
+        Group {
+            if let frozenTime {
+                Canvas { context, size in
+                    draw(in: &context, size: size, time: frozenTime)
+                }
+            } else {
+                TimelineView(.animation(minimumInterval: 1.0 / 60)) { timeline in
+                    let time = timeline.date.timeIntervalSinceReferenceDate
+                    Canvas { context, size in
+                        draw(in: &context, size: size, time: time)
+                    }
+                }
             }
         }
         .aspectRatio(1, contentMode: .fit)
@@ -85,139 +109,185 @@ public struct CoreView: View {
         let center = CGPoint(x: cx, y: cy)
         let extent = Double(min(size.width, size.height)) / 2
         let energy = energyLevel(at: time)
-        let thinking = phase == .thinking
+        let fire = firing
 
         let yaw = time * spin
-        let pitch = 0.42 + 0.16 * sin(time * 0.31)
-        let globe = extent * (0.58 + 0.07 * energy)
+        let pitch = 0.38 + 0.2 * sin(time * 0.27)
+        let globe = extent * (0.66 + 0.06 * energy)
+        // Thin lines look heavy on a small avatar; scale strokes with size.
+        let stroke = max(0.55, min(1.4, extent / 95))
 
         // Halo
         let haloRect = CGRect(x: cx - extent, y: cy - extent, width: extent * 2, height: extent * 2)
         context.fill(
             Path(ellipseIn: haloRect),
             with: .radialGradient(
-                Gradient(colors: [tint.opacity(0.26 + 0.24 * energy), tint.opacity(0.05), .clear]),
-                center: center, startRadius: CGFloat(extent * 0.08), endRadius: CGFloat(extent)))
+                Gradient(colors: [tint.opacity(0.24 + 0.22 * energy), tint.opacity(0.05), .clear]),
+                center: center, startRadius: CGFloat(extent * 0.05), endRadius: CGFloat(extent)))
 
-        // Project every node once. A little per-node wobble keeps the
-        // surface alive; it grows with energy so thinking looks restless.
-        let nodes = NeuralGeometry.nodes
-        var projected: [NeuralGeometry.Projected] = []
-        projected.reserveCapacity(nodes.count)
-        for (index, node) in nodes.enumerated() {
-            let wobble = 1 + (0.03 + 0.07 * energy) * sin(time * 1.7 + Double(index) * 2.3)
-            let turned = NeuralGeometry.rotate(node, yaw: yaw, pitch: pitch)
-            projected.append(
-                NeuralGeometry.Projected(
-                    x: cx + turned.x * globe * wobble,
-                    y: cy + turned.y * globe * wobble,
-                    depth: turned.z))
-        }
-
-        // Orbits: tilted loops that drift at their own pace around the globe.
-        var orbits = Path()
-        for orbit in NeuralGeometry.orbits {
-            let steps = 56
-            for step in 0...steps {
-                let angle = Double(step) / Double(steps) * 2 * Double.pi
-                let ring = NeuralGeometry.Vec3(x: cos(angle) * orbit.radius, y: 0, z: sin(angle) * orbit.radius)
-                let tilted = NeuralGeometry.rotate(ring, yaw: 0, pitch: orbit.tilt)
-                let turned = NeuralGeometry.rotate(tilted, yaw: yaw * orbit.speed + orbit.offset, pitch: pitch)
-                let point = CGPoint(x: cx + turned.x * globe, y: cy + turned.y * globe)
-                if step == 0 { orbits.move(to: point) } else { orbits.addLine(to: point) }
-            }
-        }
-        context.stroke(orbits, with: .color(tint.opacity(0.16 + 0.22 * energy)), lineWidth: 0.8)
-
-        // Strands, split by depth so the far side reads as behind the near.
-        var far = Path()
-        var near = Path()
-        for edge in NeuralGeometry.edges {
-            let a = projected[edge.a]
-            let b = projected[edge.b]
-            // Bow each strand away from the center so it hugs the sphere.
-            let midX = (a.x + b.x) / 2
-            let midY = (a.y + b.y) / 2
-            let control = CGPoint(x: cx + (midX - cx) * 1.16, y: cy + (midY - cy) * 1.16)
-            let start = CGPoint(x: a.x, y: a.y)
-            let end = CGPoint(x: b.x, y: b.y)
-            if (a.depth + b.depth) / 2 < 0 {
-                far.move(to: start)
-                far.addQuadCurve(to: end, control: control)
-            } else {
-                near.move(to: start)
-                near.addQuadCurve(to: end, control: control)
-            }
-        }
-        context.stroke(far, with: .color(tint.opacity(0.14 + 0.12 * energy)), lineWidth: 0.7)
-        let shimmer = thinking ? 0.12 * sin(time * 9) : 0
-        context.stroke(near, with: .color(tint.opacity(0.42 + 0.3 * energy + shimmer)), lineWidth: 1.1)
-
-        // Inner glow: the light the strands are wrapped around.
-        let glowRadius = globe * (0.42 + 0.2 * energy)
+        // Inner glow, drawn first so the tangle sits in front of its light.
+        let glowRadius = globe * (0.5 + 0.18 * energy)
         let glowRect = CGRect(x: cx - glowRadius, y: cy - glowRadius, width: glowRadius * 2, height: glowRadius * 2)
-        let glowColor = tint.opacity(0.22 + 0.38 * energy)
-        let glowBlur = CGFloat(glowRadius * 0.55)
+        let glowColor = tint.opacity(0.16 + 0.3 * energy)
+        let glowBlur = CGFloat(glowRadius * 0.6)
         context.drawLayer { layer in
             layer.addFilter(.blur(radius: glowBlur))
             layer.fill(Path(ellipseIn: glowRect), with: .color(glowColor))
         }
-        let nucleus = globe * (0.10 + 0.05 * energy)
-        context.fill(
-            Path(ellipseIn: CGRect(x: cx - nucleus, y: cy - nucleus, width: nucleus * 2, height: nucleus * 2)),
-            with: .radialGradient(
-                Gradient(colors: [.white.opacity(0.9), tint.opacity(0.7), tint.opacity(0)]),
-                center: center, startRadius: 0, endRadius: CGFloat(nucleus)))
 
-        // Nodes: far ones small and dim, near ones bright with a glow.
-        var farNodes = Path()
-        var nearNodes = Path()
-        for point in projected {
-            let nearness = (point.depth + 1) / 2
-            let radius = 1.1 + 2.1 * nearness
-            let rect = CGRect(x: point.x - radius, y: point.y - radius, width: radius * 2, height: radius * 2)
-            if point.depth < 0 {
-                farNodes.addEllipse(in: rect)
+        // Place every cell: drift it a little (the mass writhes), turn it,
+        // project it, and work out how strongly it is firing right now.
+        let cells = NeuralGeometry.cells
+        let drift = 0.03 + 0.05 * energy
+        var placed: [NeuralGeometry.Placed] = []
+        placed.reserveCapacity(cells.count)
+        for cell in cells {
+            let wobbleX = sin(time * cell.rate + cell.phase)
+            let wobbleY = cos(time * cell.rate * 0.8 + cell.phase * 1.7)
+            let wobbleZ = sin(time * cell.rate * 1.3 + cell.phase * 0.6)
+            let moved = NeuralGeometry.Vec3(
+                x: cell.position.x + drift * wobbleX,
+                y: cell.position.y + drift * wobbleY,
+                z: cell.position.z + drift * wobbleZ)
+            let turned = NeuralGeometry.rotate(moved, yaw: yaw, pitch: pitch)
+            let spike = sin(time * fire.rate * cell.rate + cell.phase * 7)
+            let burst = spike > 0 ? pow(spike, 14) * fire.gain : 0
+            placed.append(NeuralGeometry.project(turned, cx: cx, cy: cy, scale: globe, firing: burst, moved: moved))
+        }
+
+        // Fibres, sorted into far / middle / near so depth reads, with the
+        // ones touching a firing cell drawn again brightly on top.
+        var farFibres = Path()
+        var midFibres = Path()
+        var nearFibres = Path()
+        var hotFibres = Path()
+        var pulses = Path()
+        let pulseSpeed = phase == .thinking ? 1.5 : 0.7
+        for (index, fibre) in NeuralGeometry.fibres.enumerated() {
+            let a = placed[fibre.a]
+            let b = placed[fibre.b]
+            // The bend lives in 3D and turns with the mass, so each fibre
+            // keeps its own crooked shape from every angle.
+            let mid = NeuralGeometry.Vec3(
+                x: (a.source.x + b.source.x) / 2 + fibre.bend.x,
+                y: (a.source.y + b.source.y) / 2 + fibre.bend.y,
+                z: (a.source.z + b.source.z) / 2 + fibre.bend.z)
+            let control = NeuralGeometry.project(
+                NeuralGeometry.rotate(mid, yaw: yaw, pitch: pitch), cx: cx, cy: cy, scale: globe, firing: 0, moved: mid)
+            let start = CGPoint(x: a.x, y: a.y)
+            let end = CGPoint(x: b.x, y: b.y)
+            let bend = CGPoint(x: control.x, y: control.y)
+            let depth = (a.depth + b.depth) / 2
+
+            if depth < -0.3 {
+                farFibres.move(to: start)
+                farFibres.addQuadCurve(to: end, control: bend)
+            } else if depth < 0.25 {
+                midFibres.move(to: start)
+                midFibres.addQuadCurve(to: end, control: bend)
             } else {
-                nearNodes.addEllipse(in: rect)
+                nearFibres.move(to: start)
+                nearFibres.addQuadCurve(to: end, control: bend)
             }
-        }
-        context.fill(farNodes, with: .color(tint.opacity(0.35)))
-        let nodeGlow = tint.opacity(0.9)
-        context.drawLayer { layer in
-            layer.addFilter(.shadow(color: nodeGlow, radius: 5))
-            layer.fill(nearNodes, with: .color(.white.opacity(0.92)))
+
+            let heat = max(a.firing, b.firing)
+            if heat > 0.3, depth > -0.45 {
+                hotFibres.move(to: start)
+                hotFibres.addQuadCurve(to: end, control: bend)
+                // A signal leaves the firing cell and runs down the fibre.
+                let raw = time * pulseSpeed * (0.7 + fibre.weight) + Double(index) * 0.61
+                let t = raw - raw.rounded(.down)
+                let along = a.firing >= b.firing ? t : 1 - t
+                let u = 1 - along
+                let px = u * u * a.x + 2 * u * along * control.x + along * along * b.x
+                let py = u * u * a.y + 2 * u * along * control.y + along * along * b.y
+                let dot = 1.5 * stroke
+                pulses.addEllipse(in: CGRect(x: px - dot, y: py - dot, width: dot * 2, height: dot * 2))
+            }
         }
 
-        // Pulses: signals travelling along strands. Many while thinking, a
-        // few while speaking or listening, none at rest.
-        let pulseStep: Int
-        switch phase {
-        case .thinking: pulseStep = 2
-        case .speaking, .listening: pulseStep = 5
-        case .idle, .offline: pulseStep = 0
+        // Dendrite twigs: short crooked stubs that make cells look grown.
+        var farTwigs = Path()
+        var nearTwigs = Path()
+        for twig in NeuralGeometry.twigs {
+            let root = placed[twig.from]
+            let tipPoint = NeuralGeometry.Vec3(
+                x: root.source.x + twig.tip.x, y: root.source.y + twig.tip.y, z: root.source.z + twig.tip.z)
+            let kneePoint = NeuralGeometry.Vec3(
+                x: root.source.x + twig.knee.x, y: root.source.y + twig.knee.y, z: root.source.z + twig.knee.z)
+            let tip = NeuralGeometry.project(
+                NeuralGeometry.rotate(tipPoint, yaw: yaw, pitch: pitch), cx: cx, cy: cy, scale: globe, firing: 0, moved: tipPoint)
+            let knee = NeuralGeometry.project(
+                NeuralGeometry.rotate(kneePoint, yaw: yaw, pitch: pitch), cx: cx, cy: cy, scale: globe, firing: 0, moved: kneePoint)
+            if root.depth < 0 {
+                farTwigs.move(to: CGPoint(x: root.x, y: root.y))
+                farTwigs.addQuadCurve(to: CGPoint(x: tip.x, y: tip.y), control: CGPoint(x: knee.x, y: knee.y))
+            } else {
+                nearTwigs.move(to: CGPoint(x: root.x, y: root.y))
+                nearTwigs.addQuadCurve(to: CGPoint(x: tip.x, y: tip.y), control: CGPoint(x: knee.x, y: knee.y))
+            }
         }
-        if pulseStep > 0 {
-            var pulses = Path()
-            for (index, edge) in NeuralGeometry.edges.enumerated() where index % pulseStep == 0 {
-                let a = projected[edge.a]
-                let b = projected[edge.b]
-                guard (a.depth + b.depth) / 2 >= -0.2 else { continue }
-                let raw = time * (thinking ? 1.6 : 0.8) + Double(index) * 0.37
-                let t = raw - raw.rounded(.down)
-                let x = a.x + (b.x - a.x) * t
-                let y = a.y + (b.y - a.y) * t
-                pulses.addEllipse(in: CGRect(x: x - 1.8, y: y - 1.8, width: 3.6, height: 3.6))
+
+        let lift = 0.25 * energy
+        let thin = StrokeStyle(lineWidth: CGFloat(0.5 * stroke), lineCap: .round)
+        context.stroke(farFibres, with: .color(tint.opacity(0.13 + lift * 0.4)), style: thin)
+        context.stroke(farTwigs, with: .color(tint.opacity(0.12)), style: thin)
+        context.stroke(
+            midFibres, with: .color(tint.opacity(0.26 + lift)),
+            style: StrokeStyle(lineWidth: CGFloat(0.75 * stroke), lineCap: .round))
+        context.stroke(
+            nearTwigs, with: .color(tint.opacity(0.34 + lift)),
+            style: StrokeStyle(lineWidth: CGFloat(0.6 * stroke), lineCap: .round))
+        context.stroke(
+            nearFibres, with: .color(tint.opacity(0.5 + lift)),
+            style: StrokeStyle(lineWidth: CGFloat(1.0 * stroke), lineCap: .round))
+
+        let spark = tint.opacity(0.95)
+        let hotStyle = StrokeStyle(lineWidth: CGFloat(1.3 * stroke), lineCap: .round)
+        let hotRadius = CGFloat(4 * stroke)
+        context.drawLayer { layer in
+            layer.addFilter(.shadow(color: spark, radius: hotRadius))
+            layer.stroke(hotFibres, with: .color(.white.opacity(0.75)), style: hotStyle)
+            layer.fill(pulses, with: .color(.white))
+        }
+
+        // Cell bodies: far ones small and dim, near ones bright, firing ones
+        // flare. Sizes differ so a few read as large somas.
+        var farCells = Path()
+        var nearCells = Path()
+        var flares = Path()
+        for (index, point) in placed.enumerated() {
+            let cell = cells[index]
+            let nearness = (point.depth + 1) / 2
+            let radius = (0.55 + 1.5 * nearness) * cell.size * stroke * point.zoom
+            let rect = CGRect(x: point.x - radius, y: point.y - radius, width: radius * 2, height: radius * 2)
+            if point.depth < -0.1 {
+                farCells.addEllipse(in: rect)
+            } else {
+                nearCells.addEllipse(in: rect)
             }
-            context.drawLayer { layer in
-                layer.addFilter(.shadow(color: nodeGlow, radius: 6))
-                layer.fill(pulses, with: .color(.white))
+            if point.firing > 0.25, point.depth > -0.5 {
+                let flare = radius * (1.6 + 2.2 * point.firing)
+                flares.addEllipse(in: CGRect(x: point.x - flare, y: point.y - flare, width: flare * 2, height: flare * 2))
             }
+        }
+        context.fill(farCells, with: .color(tint.opacity(0.32)))
+        let cellGlow = CGFloat(3.5 * stroke)
+        context.drawLayer { layer in
+            layer.addFilter(.shadow(color: spark, radius: cellGlow))
+            layer.fill(nearCells, with: .color(.white.opacity(0.88)))
+        }
+        let flareBlur = CGFloat(2.5 * stroke)
+        let flareColor = tint.opacity(0.55)
+        context.drawLayer { layer in
+            layer.addFilter(.blur(radius: flareBlur))
+            layer.fill(flares, with: .color(flareColor))
         }
     }
 }
 
-/// Fixed geometry for the avatar, computed once.
+/// Fixed geometry for the avatar, grown once from a fixed seed so every
+/// device shows the same tangle.
 private enum NeuralGeometry {
     struct Vec3 {
         var x: Double
@@ -225,43 +295,80 @@ private enum NeuralGeometry {
         var z: Double
     }
 
-    struct Projected {
+    /// One neuron's cell body.
+    struct Cell {
+        var position: Vec3
+        /// Relative size; a few are several times larger than the rest.
+        var size: Double
+        var phase: Double
+        var rate: Double
+    }
+
+    /// A fibre between two cells, with its own crooked bend.
+    struct Fibre {
+        var a: Int
+        var b: Int
+        var bend: Vec3
+        var weight: Double
+    }
+
+    /// A short dendrite stub growing from a cell.
+    struct Twig {
+        var from: Int
+        var tip: Vec3
+        var knee: Vec3
+    }
+
+    /// A cell after animation and projection.
+    struct Placed {
         var x: Double
         var y: Double
         /// -1 (far side) ... 1 (near side)
         var depth: Double
+        /// Perspective magnification.
+        var zoom: Double
+        var firing: Double
+        /// Position before turning, for building fibres in 3D.
+        var source: Vec3
     }
 
-    struct Orbit {
-        var radius: Double
-        var tilt: Double
-        var speed: Double
-        var offset: Double
-    }
+    /// SplitMix64: small, fast, and identical everywhere.
+    struct Seeded {
+        var state: UInt64
 
-    static let orbits: [Orbit] = [
-        Orbit(radius: 1.18, tilt: 0.5, speed: -0.6, offset: 0.0),
-        Orbit(radius: 1.26, tilt: -0.9, speed: 0.45, offset: 1.9),
-        Orbit(radius: 1.12, tilt: 1.35, speed: 0.8, offset: 4.1),
-    ]
-
-    /// Points spread evenly over a unit sphere (Fibonacci lattice).
-    static let nodes: [Vec3] = makeNodes(count: 46)
-
-    /// Each node joined to its three nearest neighbours, without duplicates.
-    static let edges: [(a: Int, b: Int)] = makeEdges(for: nodes, neighbours: 3)
-
-    private static func makeNodes(count: Int) -> [Vec3] {
-        let golden = Double.pi * (3 - 5.0.squareRoot())
-        var out: [Vec3] = []
-        out.reserveCapacity(count)
-        for index in 0..<count {
-            let y = 1 - 2 * (Double(index) + 0.5) / Double(count)
-            let ring = (1 - y * y).squareRoot()
-            let angle = golden * Double(index)
-            out.append(Vec3(x: cos(angle) * ring, y: y, z: sin(angle) * ring))
+        mutating func next() -> Double {
+            state &+= 0x9E37_79B9_7F4A_7C15
+            var z = state
+            z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
+            z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
+            z = z ^ (z >> 31)
+            return Double(z >> 11) / 9_007_199_254_740_992.0 // 2^53
         }
-        return out
+
+        mutating func range(_ low: Double, _ high: Double) -> Double {
+            low + (high - low) * next()
+        }
+
+        /// A random direction, uniform over the sphere.
+        mutating func direction() -> Vec3 {
+            let y = range(-1, 1)
+            let ring = (1 - y * y).squareRoot()
+            let angle = range(0, 2 * Double.pi)
+            return Vec3(x: cos(angle) * ring, y: y, z: sin(angle) * ring)
+        }
+    }
+
+    private static let grown = grow()
+    static var cells: [Cell] { grown.cells }
+    static var fibres: [Fibre] { grown.fibres }
+    static var twigs: [Twig] { grown.twigs }
+
+    private static func scaled(_ v: Vec3, _ k: Double) -> Vec3 {
+        Vec3(x: v.x * k, y: v.y * k, z: v.z * k)
+    }
+
+    private static func length(_ v: Vec3) -> Double {
+        (v.x * v.x + v.y * v.y + v.z * v.z).squareRoot()
     }
 
     private static func squaredDistance(_ p: Vec3, _ q: Vec3) -> Double {
@@ -271,24 +378,80 @@ private enum NeuralGeometry {
         return dx * dx + dy * dy + dz * dz
     }
 
-    private static func makeEdges(for points: [Vec3], neighbours: Int) -> [(a: Int, b: Int)] {
+    private static func grow() -> (cells: [Cell], fibres: [Fibre], twigs: [Twig]) {
+        var random = Seeded(state: 0xA3615)
+
+        // Cells gather in clumps, the way real tissue does, with the rest
+        // scattered through the volume. Most sit toward the outside.
+        var clumps: [Vec3] = []
+        for _ in 0..<11 {
+            clumps.append(scaled(random.direction(), random.range(0.55, 0.95)))
+        }
+        var cells: [Cell] = []
+        let count = 150
+        for _ in 0..<count {
+            var position: Vec3
+            if random.next() < 0.62 {
+                let home = clumps[Int(random.next() * Double(clumps.count)) % clumps.count]
+                let offset = scaled(random.direction(), random.range(0.04, 0.3))
+                position = Vec3(x: home.x + offset.x, y: home.y + offset.y, z: home.z + offset.z)
+            } else {
+                position = scaled(random.direction(), 0.3 + 0.7 * random.next().squareRoot())
+            }
+            let reach = length(position)
+            if reach > 1 { position = scaled(position, 1 / reach) }
+            let large = random.next() < 0.1
+            cells.append(Cell(
+                position: position,
+                size: large ? random.range(1.9, 2.8) : random.range(0.55, 1.25),
+                phase: random.range(0, 2 * Double.pi),
+                rate: random.range(0.45, 1.6)))
+        }
+
+        // Each cell reaches for a few close neighbours (an uneven number),
+        // and a handful of long fibres cut across the whole mass.
+        var fibres: [Fibre] = []
         var seen = Set<Int>()
-        var out: [(a: Int, b: Int)] = []
-        for index in points.indices {
+        func link(_ i: Int, _ j: Int, sag: Double) {
+            let low = min(i, j)
+            let high = max(i, j)
+            guard low != high, seen.insert(low * 10_000 + high).inserted else { return }
+            let span = squaredDistance(cells[low].position, cells[high].position).squareRoot()
+            let bend = scaled(random.direction(), span * sag * random.range(0.5, 1.2))
+            fibres.append(Fibre(a: low, b: high, bend: bend, weight: random.next()))
+        }
+        for index in cells.indices {
             var others: [(index: Int, distance: Double)] = []
-            for other in points.indices where other != index {
-                others.append((index: other, distance: squaredDistance(points[index], points[other])))
+            for other in cells.indices where other != index {
+                others.append((index: other, distance: squaredDistance(cells[index].position, cells[other].position)))
             }
             others.sort { $0.distance < $1.distance }
-            for candidate in others.prefix(neighbours) {
-                let low = min(index, candidate.index)
-                let high = max(index, candidate.index)
-                if seen.insert(low * 10_000 + high).inserted {
-                    out.append((a: low, b: high))
-                }
+            let reach = 2 + Int(random.next() * 3)
+            // Skipping the occasional nearest neighbour keeps it from
+            // looking like a tidy mesh.
+            let skip = random.next() < 0.3 ? 1 : 0
+            for candidate in others.dropFirst(skip).prefix(reach) {
+                link(index, candidate.index, sag: 0.32)
             }
         }
-        return out
+        for _ in 0..<26 {
+            let i = Int(random.next() * Double(count)) % count
+            let j = Int(random.next() * Double(count)) % count
+            link(i, j, sag: 0.45)
+        }
+
+        var twigs: [Twig] = []
+        for index in cells.indices {
+            let stubs = cells[index].size > 1.5 ? 4 : (random.next() < 0.55 ? 1 : 0)
+            for _ in 0..<stubs {
+                let direction = random.direction()
+                let tip = scaled(direction, random.range(0.08, 0.2))
+                let wander = scaled(random.direction(), 0.05)
+                let knee = Vec3(x: tip.x * 0.5 + wander.x, y: tip.y * 0.5 + wander.y, z: tip.z * 0.5 + wander.z)
+                twigs.append(Twig(from: index, tip: tip, knee: knee))
+            }
+        }
+        return (cells, fibres, twigs)
     }
 
     /// Turns a point about the vertical axis, then tips it toward the viewer.
@@ -302,5 +465,18 @@ private enum NeuralGeometry {
         let y2 = p.y * cosPitch - z1 * sinPitch
         let z2 = p.y * sinPitch + z1 * cosPitch
         return Vec3(x: x1, y: y2, z: z2)
+    }
+
+    /// Projects a turned point to the screen with a little perspective, so
+    /// the near side looms and the far side recedes.
+    static func project(_ p: Vec3, cx: Double, cy: Double, scale: Double, firing: Double, moved: Vec3) -> Placed {
+        let zoom = 1 / (1 - p.z * 0.22)
+        return Placed(
+            x: cx + p.x * scale * zoom,
+            y: cy + p.y * scale * zoom,
+            depth: max(-1, min(1, p.z)),
+            zoom: zoom,
+            firing: firing,
+            source: moved)
     }
 }

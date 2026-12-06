@@ -118,6 +118,23 @@ public final class AppModel: ObservableObject {
         connect()
     }
 
+    // MARK: Demo
+
+    /// Fills the app with sample content and no network, for screenshots and
+    /// for looking at the interface without a gateway (`--demo` launch
+    /// argument). Everything shown is invented.
+    public func loadDemo() {
+        disconnect()
+        connection = .online
+        tailnet = .running(address: nil)
+        items = DemoContent.conversation
+        activity = DemoContent.activity
+        busy = true
+        var demo = SurfaceState()
+        if let op = DemoContent.surface { demo.apply(op) }
+        surface = demo
+    }
+
     // MARK: Connection
 
     public func connect() {

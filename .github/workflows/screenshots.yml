@@ -1,0 +1,91 @@
+name: Screenshots
+
+# Launches the real apps with sample data (--demo) on a macOS runner and
+# captures what they draw. Manual only: it boots a simulator, and macOS
+# minutes on a private repository are billed at the macOS multiplier.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  capture:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Avatar renders
+        run: |
+          mkdir -p shots
+          AEGIS_SNAPSHOT_DIR="$PWD/shots" swift test --package-path Packages/AegisKit --filter AvatarSnapshotTests 2>&1 | tail -n 15
+
+      - name: Generate project
+        run: |
+          brew install xcodegen
+          xcodegen generate
+
+      - name: macOS app
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          xcodebuild build -project Aegis.xcodeproj -scheme AegisMac -configuration Debug \
+            -derivedDataPath build CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= \
+            -quiet 2>&1 | tail -n 60
+          open -n build/Build/Products/Debug/Aegis.app --args --demo
+          sleep 10
+          cat > /tmp/window.swift <<'SWIFT'
+          import CoreGraphics
+          import Foundation
+          let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
+          for window in windows {
+              let owner = window[kCGWindowOwnerName as String] as? String ?? ""
+              let layer = window[kCGWindowLayer as String] as? Int ?? -1
+              if owner == "Aegis", layer == 0, let number = window[kCGWindowNumber as String] as? Int {
+                  print(number)
+                  break
+              }
+          }
+          SWIFT
+          screencapture -x shots/macos-screen.png || true
+          WINDOW=$(swift /tmp/window.swift || true)
+          echo "window id: ${WINDOW:-none}"
+          if [ -n "$WINDOW" ]; then screencapture -x -o -l "$WINDOW" shots/macos-window.png; fi
+          pkill -x Aegis || true
+
+      - name: iPhone app in the simulator
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          UDID=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; c=[x for k,v in d.items() if 'iOS' in k for x in v if x['name'].startswith('iPhone')]; print(c[-1]['udid'] if c else '')")
+          echo "simulator: $UDID"
+          xcrun simctl boot "$UDID"
+          xcrun simctl bootstatus "$UDID" -b
+          xcodebuild build -project Aegis.xcodeproj -scheme AegisIOS -configuration Debug \
+            -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO -quiet 2>&1 | tail -n 60
+          xcrun simctl install "$UDID" build/Build/Products/Debug-iphonesimulator/Aegis.app
+          xcrun simctl launch "$UDID" dev.aegis.ios --demo
+          sleep 12
+          xcrun simctl io "$UDID" screenshot shots/ios-chat.png
+          xcrun simctl terminate "$UDID" dev.aegis.ios
+          xcrun simctl launch "$UDID" dev.aegis.ios --demo --demo-canvas
+          sleep 8
+          xcrun simctl io "$UDID" screenshot shots/ios-canvas.png
+          xcrun simctl terminate "$UDID" dev.aegis.ios
+          xcrun simctl launch "$UDID" dev.aegis.ios --demo --demo-widgets
+          sleep 8
+          xcrun simctl io "$UDID" screenshot shots/ios-widgets.png
+
+      - name: List captures
+        if: always()
+        run: ls -la shots || true
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshots
+          path: shots
+          if-no-files-found: warn

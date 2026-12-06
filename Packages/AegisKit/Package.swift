@@ -22,6 +22,7 @@ var targets: [Target] = [
     .target(name: "AegisDesign"),
     .target(name: "AegisWatchKit", dependencies: ["AegisCore", "AegisDesign"]),
     .testTarget(name: "AegisCoreTests", dependencies: ["AegisCore"]),
+    .testTarget(name: "AegisDesignTests", dependencies: ["AegisDesign"]),
 ]
 if hasTailscale {
     targets.append(.binaryTarget(name: "TailscaleKit", path: vendoredTailscale))
