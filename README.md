@@ -94,9 +94,28 @@ open Aegis.xcodeproj
 swift test --package-path Packages/AegisKit
 ```
 
-Set your signing team on both targets. The macOS app is sandboxed with
-network client, network server (the tailnet node's loopback listener) and
-microphone entitlements.
+The macOS app is sandboxed with network client, network server (the tailnet
+node's loopback listener) and microphone entitlements, and is signed to run
+locally with no team.
+
+### Install on your own iPhone (free Apple ID is enough)
+
+1. In `project.yml`, change `AEGIS_BUNDLE_PREFIX` from `dev.aegis` to
+   something unique to you (for example `com.yourname.aegis`). Every bundle
+   identifier, including the watch app's, is derived from it.
+2. `xcodegen generate && open Aegis.xcodeproj`
+3. Xcode > Settings > Accounts: add your Apple ID. Then pick that team under
+   Signing & Capabilities for **AegisIOS** and **AegisWatch**.
+4. On the phone: Settings > Privacy & Security > Developer Mode, on (the
+   switch appears after the phone has been connected to Xcode once).
+5. Connect the phone, choose the **AegisIOS** scheme with the phone as the
+   destination, and Run.
+6. First launch: Settings > General > VPN & Device Management, trust your
+   developer profile.
+
+With a free Apple ID the install stops opening after 7 days (Run again to
+renew) and at most three such apps can be installed at once. A paid
+membership lifts both limits and allows TestFlight.
 
 ## Gateway setup
 

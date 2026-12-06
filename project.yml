@@ -18,6 +18,10 @@ settings:
     CURRENT_PROJECT_VERSION: "1"
     # Set your team here or in Xcode (Signing & Capabilities).
     DEVELOPMENT_TEAM: ""
+    # Every bundle identifier hangs off this one prefix. To install on your
+    # own devices, change it to something unique to you (for example
+    # com.yourname.aegis), then run `xcodegen generate` again.
+    AEGIS_BUNDLE_PREFIX: dev.aegis
     CODE_SIGN_STYLE: Automatic
 targets:
   AegisMac:
@@ -49,7 +53,7 @@ targets:
         com.apple.security.device.audio-input: true
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: dev.aegis.mac
+        PRODUCT_BUNDLE_IDENTIFIER: $(AEGIS_BUNDLE_PREFIX).mac
         PRODUCT_NAME: Aegis
         ENABLE_HARDENED_RUNTIME: YES
         # "Sign to Run Locally": builds and runs on this Mac with no
@@ -86,7 +90,7 @@ targets:
           NSAllowsLocalNetworking: true
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: dev.aegis.ios
+        PRODUCT_BUNDLE_IDENTIFIER: $(AEGIS_BUNDLE_PREFIX).ios
         PRODUCT_NAME: Aegis
         TARGETED_DEVICE_FAMILY: "1,2"
   AegisWatch:
@@ -102,11 +106,11 @@ targets:
       properties:
         CFBundleDisplayName: Aegis
         WKApplication: true
-        WKCompanionAppBundleIdentifier: dev.aegis.ios
+        WKCompanionAppBundleIdentifier: $(AEGIS_BUNDLE_PREFIX).ios
         NSMicrophoneUsageDescription: Aegis records your question when you tap the avatar.
     settings:
       base:
         # Must be prefixed by the iPhone app's bundle identifier.
-        PRODUCT_BUNDLE_IDENTIFIER: dev.aegis.ios.watchkitapp
+        PRODUCT_BUNDLE_IDENTIFIER: $(AEGIS_BUNDLE_PREFIX).ios.watchkitapp
         PRODUCT_NAME: Aegis
         TARGETED_DEVICE_FAMILY: "4"
