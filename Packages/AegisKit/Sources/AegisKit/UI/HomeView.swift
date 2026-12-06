@@ -14,8 +14,11 @@ struct HomeView: View {
     private var pinned: [SurfaceWidget] { HomeBoard.pinned(widgets: model.surface.widgets) }
 
     var body: some View {
-        // Re-evaluated twice a minute so the clock and tile ages stay true.
-        TimelineView(.periodic(from: .now, by: 30)) { context in
+        // The clock is this device's own: the view is re-evaluated by the
+        // system at the top of every minute, with or without a gateway, so
+        // the time changes exactly when the minute does. Tile ages are
+        // recomputed on the same tick.
+        TimelineView(.everyMinute) { context in
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 16) {
                     header(now: context.date)
