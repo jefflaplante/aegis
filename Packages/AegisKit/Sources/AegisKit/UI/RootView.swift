@@ -158,7 +158,7 @@ public struct RootView: View {
     /// How many grid columns a canvas of this width can hold before its
     /// cells get too narrow to read.
     private static func columns(forCanvasWidth width: CGFloat) -> Int {
-        if width < 340 { return 1 }
+        if width < 260 { return 1 }
         if width < 520 { return 2 }
         return 6
     }

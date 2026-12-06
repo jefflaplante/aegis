@@ -98,7 +98,9 @@ struct ChatView: View {
     private var transcript: some View {
         ScrollViewReader { proxy in
             ScrollView(.vertical, showsIndicators: false) {
-                LazyVStack(alignment: .leading, spacing: 14) {
+                // Not lazy: the transcript is capped at a few hundred rows, and
+                // exact heights are what let it sit precisely at the bottom.
+                VStack(alignment: .leading, spacing: 14) {
                     if model.items.isEmpty {
                         HUDLabel(text: "Channel open. Say something.", color: Theme.faint)
                             .padding(.top, 8)

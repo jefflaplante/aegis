@@ -308,10 +308,14 @@ public struct CoreView: View {
             }
         }
         context.fill(farCells, with: .color(tint.opacity(0.32)))
-        let cellGlow = CGFloat(3.5 * stroke)
+        // Offline, the cells go dark with everything else.
+        let live = phase != .offline
+        let cellGlow = CGFloat(live ? 3.5 * stroke : 0.5)
+        let cellColor = live ? Color.white.opacity(0.88) : tint.opacity(0.85)
+        let cellHalo = live ? spark : tint.opacity(0.3)
         context.drawLayer { layer in
-            layer.addFilter(.shadow(color: spark, radius: cellGlow))
-            layer.fill(nearCells, with: .color(.white.opacity(0.88)))
+            layer.addFilter(.shadow(color: cellHalo, radius: cellGlow))
+            layer.fill(nearCells, with: .color(cellColor))
         }
         let flareBlur = CGFloat(2.5 * stroke)
         let flareColor = tint.opacity(0.55)

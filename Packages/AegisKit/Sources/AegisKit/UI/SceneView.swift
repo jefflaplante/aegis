@@ -201,8 +201,9 @@ private struct GaugeView: View {
                         }
                     }
                 }
-                .frame(minWidth: 84, maxWidth: 140)
-                .aspectRatio(1, contentMode: .fit)
+                // A fixed square: a flexible one takes the height of
+                // whatever column it lands in and leaves the dial adrift.
+                .frame(width: 116, height: 116)
                 .animation(.easeInOut(duration: 0.4), value: fraction)
                 if let label = node.string("label") { HUDLabel(text: label) }
             }
