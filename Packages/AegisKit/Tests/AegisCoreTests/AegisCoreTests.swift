@@ -297,7 +297,7 @@ final class HomeBoardTests: XCTestCase {
         XCTAssertEqual(HomeBoard.age(updatedAt: "2026-01-02T11:48:00Z", now: now), "12m")
         XCTAssertEqual(HomeBoard.age(updatedAt: "2026-01-02T09:00:00Z", now: now), "3h")
         XCTAssertEqual(HomeBoard.age(updatedAt: "2025-12-31T12:00:00Z", now: now), "2d")
-        XCTAssertEqual(HomeBoard.age(updatedAt: "2026-01-02T11:48:00.250Z", now: now), "12m")
+        XCTAssertEqual(HomeBoard.age(updatedAt: "2026-01-02T11:48:00.250Z", now: now), "11m") // fractional seconds parse; ages round down
         XCTAssertEqual(HomeBoard.age(updatedAt: "2026-01-02T13:00:00Z", now: now), "now") // clock skew
         XCTAssertNil(HomeBoard.age(updatedAt: nil, now: now))
         XCTAssertNil(HomeBoard.age(updatedAt: "yesterday", now: now))

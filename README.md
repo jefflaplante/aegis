@@ -65,11 +65,22 @@ in the `home` slot:
 
 Widgets in any other slot appear under **Pinned** on the home screen.
 
-Two limits today, both on the Conduit side: surface state is per session and
-held in memory, so the home screen resets when the gateway restarts or the
-session changes; and a scheduled (cron or heartbeat) turn draws on its own
-session, so nothing refreshes the tiles in the background yet. Until Conduit
-has a durable home surface, tiles are as fresh as the last time you asked.
+**The home screen is saved on the gateway**, not in the conversation: it
+survives a gateway restart and a new session, and every device signed in
+with an owner token shows the same one. Aegis also keeps the last home
+screen it saw and shows it at launch until the gateway answers; the System
+tile says whether the tiles are in sync or from last session.
+
+**Tiles can refresh themselves.** Ask for a tile to be kept current
+("update the weather every half hour") and the agent sets a schedule on it;
+Conduit then re-runs the agent on that schedule to update the tile. A
+filled tile shows its age and cadence in its corner (`12m / 30m` = changed
+12 minutes ago, refreshed every 30). Each refresh is a full agent turn, so
+slower is cheaper. Details: `docs/rich-client.md` in Conduit.
+
+Needs Conduit from `feat/aegis-surface` at or after the durable home
+screen change, and Aegis 0.2.1 or later. Aegis 0.2.0 does not ask for the
+saved home screen and shows its tiles empty against that gateway.
 
 ## Canvas layout
 
@@ -308,8 +319,6 @@ output.
 
 Known gaps: no wake word (push-to-talk only), no image attachments, no
 session picker (one conversation per device), no Markdown rendering in
-replies, the scene `graph` uses a fixed ring layout, the home screen is not
-durable or refreshed in the background (see [Home screen](#home-screen)),
-vertical `grow` is ignored (the canvas scrolls, so there is no spare height
+replies, the scene `graph` uses a fixed ring layout, vertical `grow` is ignored (the canvas scrolls, so there is no spare height
 to share), and charts have a height ceiling a larger `height` will not
 exceed.
