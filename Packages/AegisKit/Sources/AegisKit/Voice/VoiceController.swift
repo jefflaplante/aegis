@@ -75,6 +75,9 @@ public final class VoiceController: NSObject, ObservableObject {
     /// Whether the listen that just ended had come in through the wake
     /// phrase (and so was delivered by `onWakeCommand`).
     public internal(set) var lastListenWasWake = false
+    /// The recognizer's own explanation when the last listen produced no
+    /// words, if it gave one.
+    public internal(set) var lastRecognitionFailure: String?
 
     public override init() {
         super.init()
@@ -147,6 +150,7 @@ public final class VoiceController: NSObject, ObservableObject {
         listenMode = mode
         partialTranscript = ""
         gotFinalResult = false
+        lastRecognitionFailure = nil
 
         switch mode {
         case .onDevice:
@@ -161,9 +165,12 @@ public final class VoiceController: NSObject, ObservableObject {
             recognitionTask = recognizer.recognitionTask(with: request) { [weak self] result, error in
                 let text = result?.bestTranscription.formattedString
                 let finished = (result?.isFinal ?? false) || error != nil
+                // Why the recognizer stopped, unless it was simply told to.
+                let failure = error.flatMap { SpeechFailure.isCancellation($0) ? nil : SpeechFailure.describe($0) }
                 Task { @MainActor [weak self] in
                     guard let self else { return }
                     if let text { self.partialTranscript = text }
+                    if let failure { self.lastRecognitionFailure = failure }
                     if finished { self.gotFinalResult = true }
                 }
             }

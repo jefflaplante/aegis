@@ -613,7 +613,13 @@ public final class AppModel: ObservableObject {
             // A request that came in through the wake phrase is sent by the
             // voice controller itself and needs nothing here.
             if !voice.lastListenWasWake {
-                append(ChatItem(role: .notice, text: "Nothing was heard. If this keeps happening, check that Aegis may use the microphone and speech recognition."))
+                if let failure = voice.lastRecognitionFailure {
+                    // The microphone worked; the recognizer said why it
+                    // produced nothing.
+                    append(ChatItem(role: .fault, text: failure))
+                } else {
+                    append(ChatItem(role: .notice, text: "The microphone was open but no words were recognized, and the recognizer gave no reason. Try speaking for a little longer before pressing the button again."))
+                }
             }
             return
         }

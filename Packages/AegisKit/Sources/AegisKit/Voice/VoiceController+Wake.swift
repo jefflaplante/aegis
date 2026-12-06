@@ -91,8 +91,10 @@ extension VoiceController {
         guard !isListening, !isSpeaking, now >= wakeRetryAt else { return }
         do {
             try await startWakeSession()
-            wakeFailures = 0
-            wakeProblem = nil
+            // The problem line and the failure count clear once words are
+            // actually heard (wakeHeard), not merely because a session
+            // started: a recognizer that is switched off starts fine and
+            // then fails.
         } catch {
             // Say why, and try again later with growing gaps (a revoked
             // permission or a missing microphone will not fix itself fast).
@@ -134,8 +136,9 @@ extension VoiceController {
         recognitionTask = recognizer.recognitionTask(with: request) { [weak self] result, error in
             let text = result?.bestTranscription.formattedString
             let finished = (result?.isFinal ?? false) || error != nil
+            let failure = error.flatMap { SpeechFailure.isCancellation($0) ? nil : SpeechFailure.describe($0) }
             Task { @MainActor [weak self] in
-                self?.wakeHeard(text, finished: finished, generation: generation)
+                self?.wakeHeard(text, finished: finished, failure: failure, generation: generation)
             }
         }
 
@@ -161,9 +164,22 @@ extension VoiceController {
         wakeSessionStart = Date()
     }
 
-    private func wakeHeard(_ text: String?, finished: Bool, generation: Int) {
+    private func wakeHeard(_ text: String?, finished: Bool, failure: String?, generation: Int) {
         // A callback from a session that has since been replaced.
         guard wakeRunning, generation == wakeGeneration else { return }
+        if let failure, text == nil, !wakeCapturing {
+            // The recognizer itself failed (for example Dictation is off):
+            // show why under the avatar and back off before trying again.
+            wakeProblem = failure
+            wakeFailures += 1
+            wakeRetryAt = Date().addingTimeInterval(min(60, pow(2, Double(wakeFailures))))
+            stopWakeSession()
+            return
+        }
+        if let text, !text.isEmpty {
+            wakeFailures = 0
+            wakeProblem = nil
+        }
         if let text, let command = WakeWord.command(in: text, phrases: wakePhrases) {
             let now = Date()
             if !wakeCapturing {

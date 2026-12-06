@@ -384,3 +384,24 @@ final class WakeWordTests: XCTestCase {
         XCTAssertEqual(WakeWord.editDistance("", "abc"), 3)
     }
 }
+
+final class SpeechFailureTests: XCTestCase {
+    func testKnownCodesSayWhatToDo() {
+        XCTAssertTrue(SpeechFailure.describe(domain: "kLSRErrorDomain", code: 201, message: "x").contains("Dictation"))
+        XCTAssertTrue(SpeechFailure.describe(domain: "kLSRErrorDomain", code: 102, message: "x").contains("speech model"))
+        XCTAssertTrue(SpeechFailure.describe(domain: "kAFAssistantErrorDomain", code: 1110, message: "x").contains("no speech"))
+    }
+
+    func testEveryMessageCarriesTheRawCode() {
+        XCTAssertTrue(SpeechFailure.describe(domain: "kLSRErrorDomain", code: 201, message: "x").contains("(kLSRErrorDomain 201)"))
+        let unknown = SpeechFailure.describe(domain: "SomeDomain", code: 7, message: " went wrong ")
+        XCTAssertEqual(unknown, "Speech recognition failed: went wrong (SomeDomain 7)")
+        XCTAssertTrue(SpeechFailure.describe(NSError(domain: "D", code: 3)).contains("(D 3)"))
+    }
+
+    func testStoppingASessionIsNotAFailure() {
+        XCTAssertTrue(SpeechFailure.isCancellation(domain: "kAFAssistantErrorDomain", code: 216))
+        XCTAssertTrue(SpeechFailure.isCancellation(domain: "kLSRErrorDomain", code: 301))
+        XCTAssertFalse(SpeechFailure.isCancellation(domain: "kLSRErrorDomain", code: 201))
+    }
+}
