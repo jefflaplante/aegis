@@ -6,6 +6,11 @@ name: Screenshots
 
 on:
   workflow_dispatch:
+    inputs:
+      mac_only:
+        description: Skip the iPhone and iPad simulator captures (faster)
+        type: boolean
+        default: false
 
 # contents: write is only for publishing the captures to the ci-screenshots
 # branch (see the last step).
@@ -56,9 +61,17 @@ jobs:
             WINDOW=$(swift /tmp/window.swift || true)
             echo "$1 window id: ${WINDOW:-none}"
             if [ -z "$WINDOW" ]; then
-              # No window usually means the app died on launch: show why.
-              REPORT=$(ls -t ~/Library/Logs/DiagnosticReports/Aegis* 2>/dev/null | head -n 1)
-              if [ -n "$REPORT" ]; then echo "crash report: $REPORT"; head -c 6000 "$REPORT"; fi
+              # No window means the app either died on launch or is stuck
+              # before drawing. Say which, and show where.
+              sleep 6
+              if pgrep -x Aegis >/dev/null; then
+                echo "$1: the app is running but has no window (hung?). Sampling it:"
+                sample Aegis 3 -mayDie 2>/dev/null | head -n 140 || true
+              else
+                echo "$1: the app is not running."
+              fi
+              REPORT=$(ls -t ~/Library/Logs/DiagnosticReports/Aegis* 2>/dev/null | head -n 1 || true)
+              if [ -n "$REPORT" ]; then echo "crash report: $REPORT"; head -c 9000 "$REPORT"; fi
             fi
             if [ -n "$WINDOW" ]; then screencapture -x -o -l "$WINDOW" "shots/$1.png"; fi
             if [ "$1" = "macos-canvas" ]; then screencapture -x shots/macos-screen.png || true; fi
@@ -74,6 +87,7 @@ jobs:
           capture macos-activity-large "--demo-home --demo-activity --demo-text 1.5"
 
       - name: iPhone app in the simulator
+        if: ${{ !inputs.mac_only }}
         continue-on-error: true
         # A simulator that fails to boot can hang for the whole job.
         timeout-minutes: 15
