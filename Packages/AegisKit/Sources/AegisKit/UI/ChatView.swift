@@ -1,3 +1,4 @@
+import AegisCore
 import SwiftUI
 
 /// Arrow used on the send control.
