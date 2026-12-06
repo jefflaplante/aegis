@@ -1,4 +1,5 @@
 import AegisCore
+import AegisDesign
 import SwiftUI
 
 /// The whole interface. Wide windows show three zones side by side

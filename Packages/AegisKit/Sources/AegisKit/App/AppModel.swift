@@ -1,4 +1,5 @@
 import AegisCore
+import AegisDesign
 import Foundation
 import SwiftUI
 
@@ -26,11 +27,8 @@ public struct ToolActivity: Identifiable, Equatable, Sendable {
     public var phase: Phase
 }
 
-/// What the core visual should express right now.
-public enum CorePhase: Equatable, Sendable {
-    case offline, idle, listening, thinking, speaking
-
-    public static func resolve(connection: ConnectionState, busy: Bool, listening: Bool, speaking: Bool) -> CorePhase {
+public extension CorePhase {
+    static func resolve(connection: ConnectionState, busy: Bool, listening: Bool, speaking: Bool) -> CorePhase {
         if listening { return .listening }
         if speaking { return .speaking }
         if connection != .online { return .offline }
@@ -70,6 +68,12 @@ public final class AppModel: ObservableObject {
 
     public let voice = VoiceController()
 
+    /// Observers for a companion surface (the watch relay). `onReplyProgress`
+    /// receives the request id, the reply text so far and whether it is
+    /// final; `onTurnError` receives a failure that ends the current turn.
+    public var onReplyProgress: ((String, String, Bool) -> Void)?
+    public var onTurnError: ((String) -> Void)?
+
     private let store: SettingsStore
     private var gateway: GatewayConnection?
     private var httpSession: URLSession?
@@ -90,6 +94,9 @@ public final class AppModel: ObservableObject {
         let saved = UserDefaults.standard.string(forKey: Self.sessionDefaultsKey)
         self.sessionBox = SessionBox(saved)
         self.sessionKey = saved
+        #if os(iOS)
+        WatchRelay.shared.attach(self)
+        #endif
     }
 
     public var isConfigured: Bool {
@@ -196,6 +203,7 @@ public final class AppModel: ObservableObject {
             if state == .online {
                 refreshVoiceCapabilities(endpoint: endpoint, token: token)
             } else {
+                if busy { onTurnError?("The connection to the gateway dropped.") }
                 busy = false
                 finishStreamingItems()
             }
@@ -217,17 +225,21 @@ public final class AppModel: ObservableObject {
         case .streamDelta(let delta):
             guard let index = items.lastIndex(where: { $0.id == delta.requestID }) else { return }
             items[index].text += delta.delta
+            onReplyProgress?(delta.requestID, items[index].text, false)
 
         case .streamEnd(let end):
             busy = false
             activity.removeAll { $0.phase != .running }
+            var finalText = end.content
             if let index = items.lastIndex(where: { $0.id == end.requestID }) {
                 if !end.content.isEmpty { items[index].text = end.content }
+                finalText = items[index].text
                 items[index].streaming = false
                 if items[index].text.isEmpty { items.remove(at: index) }
             } else if !end.content.isEmpty {
                 append(ChatItem(role: .assistant, text: end.content))
             }
+            onReplyProgress?(end.requestID, finalText, true)
             speakIfWanted(requestID: end.requestID, reply: end.content)
 
         case .toolEvent(let event):
@@ -248,6 +260,7 @@ public final class AppModel: ObservableObject {
             busy = false
             finishStreamingItems()
             append(ChatItem(role: .fault, text: error.message))
+            onTurnError?(error.message)
 
         case .surfaceOp(let op):
             apply(op)
@@ -328,15 +341,19 @@ public final class AppModel: ObservableObject {
 
     // MARK: Chat
 
-    public func send(_ text: String, spoken: Bool = false) {
+    /// Sends a chat message. `requestID` lets a caller that needs to follow
+    /// the reply (the watch relay) choose the id; returns false when the
+    /// message could not be handed to the gateway.
+    @discardableResult
+    public func send(_ text: String, spoken: Bool = false, requestID suppliedID: String? = nil) -> Bool {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
+        guard !trimmed.isEmpty else { return false }
         guard connection == .online, let gateway else {
             append(ChatItem(role: .fault, text: "Not connected to the gateway."))
-            return
+            return false
         }
         voice.stopSpeaking()
-        let requestID = "req_\(UUID().uuidString)"
+        let requestID = suppliedID ?? "req_\(UUID().uuidString)"
         if spoken { spokenRequests.insert(requestID) }
         append(ChatItem(role: .user, text: trimmed))
         let message = ChatMessageOut(sessionKey: sessionKey ?? "", requestID: requestID, text: trimmed)
@@ -345,8 +362,37 @@ public final class AppModel: ObservableObject {
                 try await gateway.send(message)
             } catch {
                 self?.append(ChatItem(role: .fault, text: "The message could not be sent."))
+                self?.onTurnError?("The message could not be sent.")
             }
         }
+        return true
+    }
+
+    /// Connects if needed and waits until the gateway is online. Used when
+    /// a request arrives while the app is in the background.
+    public func ensureOnline(timeout: TimeInterval) async -> Bool {
+        if connection == .online { return true }
+        switch connection {
+        case .idle, .failed: connect()
+        default: break
+        }
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if connection == .online { return true }
+            if case .failed = connection { return false }
+            try? await Task.sleep(nanoseconds: 250_000_000)
+        }
+        return connection == .online
+    }
+
+    /// Transcribes a recorded utterance the way Configuration asks: on this
+    /// device, or on the gateway.
+    public func transcribe(fileAt url: URL) async throws -> String {
+        if settings.voice.input == .server, voiceCapabilities.stt, let api = voiceAPI {
+            let audio = try Data(contentsOf: url)
+            return try await api.transcribe(audio: audio, contentType: "audio/mp4")
+        }
+        return try await voice.transcribeFile(at: url)
     }
 
     // MARK: Voice

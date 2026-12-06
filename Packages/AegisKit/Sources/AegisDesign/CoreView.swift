@@ -10,18 +10,23 @@ import SwiftUI
 /// - listening: swells with the microphone level
 /// - thinking: spins up, strands shimmer, pulses race between nodes
 /// - speaking: the globe beats outward with each phrase
-struct CoreView: View {
+public struct CoreView: View {
     let phase: CorePhase
     /// Microphone energy, 0...1 (used while listening).
-    var level: Double = 0
+    var level: Double
+
+    public init(phase: CorePhase, level: Double = 0) {
+        self.phase = phase
+        self.level = level
+    }
 
     private var tint: Color {
         switch phase {
-        case .offline: return Theme.ghost
-        case .idle: return Theme.accent
-        case .listening: return Theme.ok
-        case .thinking: return Theme.info
-        case .speaking: return Theme.warn
+        case .offline: return Palette.ghost
+        case .idle: return Palette.accent
+        case .listening: return Palette.ok
+        case .thinking: return Palette.info
+        case .speaking: return Palette.warn
         }
     }
 
@@ -36,7 +41,7 @@ struct CoreView: View {
         }
     }
 
-    var body: some View {
+    public var body: some View {
         TimelineView(.animation(minimumInterval: 1.0 / 60)) { timeline in
             let time = timeline.date.timeIntervalSinceReferenceDate
             Canvas { context, size in

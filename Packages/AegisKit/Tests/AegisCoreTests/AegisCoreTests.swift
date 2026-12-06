@@ -141,3 +141,29 @@ final class SpeechTextTests: XCTestCase {
         XCTAssertEqual(spoken, "One sentence here. One sentence here. The rest is on screen.")
     }
 }
+
+final class WatchLinkTests: XCTestCase {
+    func testRequestsAndEventsRoundTrip() throws {
+        let requests: [WatchRequest] = [.hello, .ask(id: "w1", text: "status of service alpha?")]
+        for request in requests {
+            let data = try XCTUnwrap(WatchLink.encode(request))
+            XCTAssertEqual(WatchLink.decodeRequest(data), request)
+        }
+        let events: [WatchEvent] = [
+            .state(assistantName: "Aegis", online: true),
+            .heard(id: "w1", text: "status of service alpha"),
+            .reply(id: "w1", text: "Mostly healthy.", final: false),
+            .reply(id: "w1", text: "Mostly healthy. One pod is restarting.", final: true),
+            .failed(id: "w1", message: "Not connected"),
+        ]
+        for event in events {
+            let data = try XCTUnwrap(WatchLink.encode(event))
+            XCTAssertEqual(WatchLink.decodeEvent(data), event)
+        }
+    }
+
+    func testGarbageDecodesToNil() {
+        XCTAssertNil(WatchLink.decodeRequest(Data("{}".utf8)))
+        XCTAssertNil(WatchLink.decodeEvent(Data("not json".utf8)))
+    }
+}

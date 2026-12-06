@@ -2,8 +2,10 @@
 import Foundation
 import PackageDescription
 
-// AegisCore: Foundation-only (wire protocol, scene model, reducers). Fast to test.
-// AegisKit:  everything that needs Apple frameworks (network, voice, UI).
+// AegisCore:     Foundation-only (wire protocol, scene model, reducers). Fast to test.
+// AegisDesign:   palette and the avatar, shared by every app.
+// AegisKit:      the Mac and iPhone client (network, voice, UI, watch relay).
+// AegisWatchKit: the watch app, a remote for the iPhone app.
 //
 // TailscaleKit is not published as a Swift package. scripts/build-tailscalekit.sh
 // builds it from source into Vendor/TailscaleKit.xcframework; when that exists it
@@ -14,9 +16,11 @@ let vendoredTailscale = "Vendor/TailscaleKit.xcframework"
 let packageRoot = URL(fileURLWithPath: #filePath).deletingLastPathComponent().path
 let hasTailscale = FileManager.default.fileExists(atPath: packageRoot + "/" + vendoredTailscale)
 
-var kitDependencies: [Target.Dependency] = ["AegisCore"]
+var kitDependencies: [Target.Dependency] = ["AegisCore", "AegisDesign"]
 var targets: [Target] = [
     .target(name: "AegisCore"),
+    .target(name: "AegisDesign"),
+    .target(name: "AegisWatchKit", dependencies: ["AegisCore", "AegisDesign"]),
     .testTarget(name: "AegisCoreTests", dependencies: ["AegisCore"]),
 ]
 if hasTailscale {
@@ -27,10 +31,12 @@ targets.append(.target(name: "AegisKit", dependencies: kitDependencies))
 
 let package = Package(
     name: "AegisKit",
-    platforms: [.macOS(.v14), .iOS(.v17)],
+    platforms: [.macOS(.v14), .iOS(.v17), .watchOS(.v10)],
     products: [
         .library(name: "AegisCore", targets: ["AegisCore"]),
+        .library(name: "AegisDesign", targets: ["AegisDesign"]),
         .library(name: "AegisKit", targets: ["AegisKit"]),
+        .library(name: "AegisWatchKit", targets: ["AegisWatchKit"]),
     ],
     targets: targets,
     swiftLanguageVersions: [.v5]

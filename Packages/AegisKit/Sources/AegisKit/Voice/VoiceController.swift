@@ -70,6 +70,38 @@ public final class VoiceController: NSObject, ObservableObject {
         guard status == .authorized else { throw VoiceError.speechDenied }
     }
 
+    // MARK: Recorded audio
+
+    /// Transcribes a recording on this device. Like live listening, it
+    /// refuses rather than send the audio to a recognition service.
+    public func transcribeFile(at url: URL) async throws -> String {
+        var status = SFSpeechRecognizer.authorizationStatus()
+        if status == .notDetermined {
+            status = await withCheckedContinuation { (continuation: CheckedContinuation<SFSpeechRecognizerAuthorizationStatus, Never>) in
+                SFSpeechRecognizer.requestAuthorization { continuation.resume(returning: $0) }
+            }
+        }
+        guard status == .authorized else { throw VoiceError.speechDenied }
+        guard let recognizer = SFSpeechRecognizer(), recognizer.isAvailable else {
+            throw VoiceError.recognizerUnavailable
+        }
+        guard recognizer.supportsOnDeviceRecognition else { throw VoiceError.onDeviceUnavailable }
+
+        let request = SFSpeechURLRecognitionRequest(url: url)
+        request.requiresOnDeviceRecognition = true
+        request.shouldReportPartialResults = false
+        let once = ResumeOnce()
+        return try await withCheckedThrowingContinuation { continuation in
+            recognizer.recognitionTask(with: request) { result, error in
+                if let result, result.isFinal {
+                    if once.claim() { continuation.resume(returning: result.bestTranscription.formattedString) }
+                } else if let error {
+                    if once.claim() { continuation.resume(throwing: error) }
+                }
+            }
+        }
+    }
+
     // MARK: Listening
 
     public func startListening(mode: SpeechInputMode) async throws {
@@ -250,6 +282,20 @@ extension VoiceController: AVAudioPlayerDelegate {
         Task { @MainActor in
             self.player = nil
             self.isSpeaking = false
+        }
+    }
+}
+
+/// Guards a continuation against a callback that fires more than once.
+private final class ResumeOnce: @unchecked Sendable {
+    private let lock = NSLock()
+    private var claimed = false
+
+    func claim() -> Bool {
+        lock.withLock {
+            if claimed { return false }
+            claimed = true
+            return true
         }
     }
 }

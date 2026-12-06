@@ -1,0 +1,171 @@
+#if os(iOS)
+import AegisCore
+import Foundation
+import UIKit
+import WatchConnectivity
+
+/// The iPhone half of the watch app. The watch records a question and
+/// hands it over; this relay transcribes it, asks the gateway through the
+/// app's existing connection (and tailnet), and streams the reply back.
+///
+/// The watch can wake this app in the background, but iOS only grants a
+/// short run there, so a long agent turn may be cut off unless the iPhone
+/// app is open or was used recently.
+@MainActor
+public final class WatchRelay: NSObject {
+    public static let shared = WatchRelay()
+
+    private weak var model: AppModel?
+    private var active: Set<String> = []
+    private var lastProgress: [String: Date] = [:]
+    private var backgroundTasks: [String: UIBackgroundTaskIdentifier] = [:]
+
+    public func attach(_ model: AppModel) {
+        self.model = model
+        model.onReplyProgress = { [weak self] id, text, final in
+            self?.forward(id: id, text: text, final: final)
+        }
+        model.onTurnError = { [weak self] message in
+            self?.failAll(message)
+        }
+        guard WCSession.isSupported() else { return }
+        let session = WCSession.default
+        session.delegate = self
+        session.activate()
+    }
+
+    // MARK: Incoming
+
+    fileprivate func handle(_ request: WatchRequest) {
+        switch request {
+        case .hello:
+            sendState()
+        case .ask(let id, let text):
+            Task { await ask(id: id, text: text) }
+        }
+    }
+
+    fileprivate func handleRecording(id: String, at url: URL) {
+        Task {
+            defer { try? FileManager.default.removeItem(at: url) }
+            beginBackground(id)
+            guard let model else {
+                finish(id, event: .failed(id: id, message: "Aegis is not ready on the iPhone."))
+                return
+            }
+            do {
+                let text = try await model.transcribe(fileAt: url)
+                let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !trimmed.isEmpty else {
+                    finish(id, event: .failed(id: id, message: "I didn't catch that."))
+                    return
+                }
+                send(.heard(id: id, text: trimmed))
+                await ask(id: id, text: trimmed)
+            } catch {
+                finish(id, event: .failed(id: id, message: error.localizedDescription))
+            }
+        }
+    }
+
+    private func ask(id: String, text: String) async {
+        beginBackground(id)
+        guard let model else {
+            finish(id, event: .failed(id: id, message: "Aegis is not ready on the iPhone."))
+            return
+        }
+        guard await model.ensureOnline(timeout: 25) else {
+            finish(id, event: .failed(id: id, message: "The iPhone could not reach the gateway."))
+            return
+        }
+        active.insert(id)
+        if !model.send(text, spoken: false, requestID: id) {
+            finish(id, event: .failed(id: id, message: "The iPhone could not send the message."))
+        }
+    }
+
+    // MARK: Outgoing
+
+    private func forward(id: String, text: String, final: Bool) {
+        guard active.contains(id) else { return }
+        if final {
+            finish(id, event: .reply(id: id, text: text, final: true))
+            return
+        }
+        // Progress is cumulative, so a few updates a second is plenty.
+        let now = Date()
+        if let last = lastProgress[id], now.timeIntervalSince(last) < 0.4 { return }
+        lastProgress[id] = now
+        send(.reply(id: id, text: text, final: false))
+    }
+
+    private func failAll(_ message: String) {
+        for id in active {
+            finish(id, event: .failed(id: id, message: message))
+        }
+    }
+
+    private func finish(_ id: String, event: WatchEvent) {
+        send(event)
+        active.remove(id)
+        lastProgress[id] = nil
+        if let task = backgroundTasks.removeValue(forKey: id) {
+            UIApplication.shared.endBackgroundTask(task)
+        }
+    }
+
+    private func sendState() {
+        guard let model else { return }
+        send(.state(assistantName: model.assistantName, online: model.connection == .online))
+    }
+
+    private func send(_ event: WatchEvent) {
+        let session = WCSession.default
+        guard session.activationState == .activated, session.isReachable,
+              let data = WatchLink.encode(event) else { return }
+        session.sendMessageData(data, replyHandler: nil, errorHandler: nil)
+    }
+
+    private func beginBackground(_ id: String) {
+        guard backgroundTasks[id] == nil else { return }
+        let task = UIApplication.shared.beginBackgroundTask(withName: "aegis.watch.\(id)") { [weak self] in
+            Task { @MainActor in
+                self?.finish(id, event: .failed(id: id, message: "The iPhone ran out of background time. Open Aegis on the iPhone and ask again."))
+            }
+        }
+        backgroundTasks[id] = task
+    }
+}
+
+extension WatchRelay: WCSessionDelegate {
+    public nonisolated func session(
+        _ session: WCSession, activationDidCompleteWith activationState: WCSessionActivationState, error: Error?
+    ) {}
+
+    public nonisolated func sessionDidBecomeInactive(_ session: WCSession) {}
+
+    public nonisolated func sessionDidDeactivate(_ session: WCSession) {
+        // The user switched watches; start a session with the new one.
+        session.activate()
+    }
+
+    public nonisolated func session(_ session: WCSession, didReceiveMessageData messageData: Data) {
+        guard let request = WatchLink.decodeRequest(messageData) else { return }
+        Task { @MainActor in WatchRelay.shared.handle(request) }
+    }
+
+    public nonisolated func session(_ session: WCSession, didReceive file: WCSessionFile) {
+        // The system deletes the file when this method returns, so move it
+        // before doing anything asynchronous.
+        guard let id = file.metadata?[WatchLink.requestIDKey] as? String else { return }
+        let kept = FileManager.default.temporaryDirectory
+            .appendingPathComponent("aegis-watch-\(UUID().uuidString).m4a")
+        do {
+            try FileManager.default.moveItem(at: file.fileURL, to: kept)
+        } catch {
+            return
+        }
+        Task { @MainActor in WatchRelay.shared.handleRecording(id: id, at: kept) }
+    }
+}
+#endif

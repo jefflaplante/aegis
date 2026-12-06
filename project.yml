@@ -6,6 +6,7 @@ options:
   deploymentTarget:
     macOS: "14.0"
     iOS: "17.0"
+    watchOS: "10.0"
   createIntermediateGroups: true
 packages:
   AegisKit:
@@ -59,6 +60,8 @@ targets:
     dependencies:
       - package: AegisKit
         product: AegisKit
+      # The watch app ships inside the iPhone app.
+      - target: AegisWatch
     info:
       path: Apps/iOS/Info.plist
       properties:
@@ -82,3 +85,24 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: dev.aegis.ios
         PRODUCT_NAME: Aegis
         TARGETED_DEVICE_FAMILY: "1,2"
+  AegisWatch:
+    type: application
+    platform: watchOS
+    sources:
+      - Apps/watchOS
+    dependencies:
+      - package: AegisKit
+        product: AegisWatchKit
+    info:
+      path: Apps/watchOS/Info.plist
+      properties:
+        CFBundleDisplayName: Aegis
+        WKApplication: true
+        WKCompanionAppBundleIdentifier: dev.aegis.ios
+        NSMicrophoneUsageDescription: Aegis records your question when you tap the avatar.
+    settings:
+      base:
+        # Must be prefixed by the iPhone app's bundle identifier.
+        PRODUCT_BUNDLE_IDENTIFIER: dev.aegis.ios.watchkitapp
+        PRODUCT_NAME: Aegis
+        TARGETED_DEVICE_FAMILY: "4"

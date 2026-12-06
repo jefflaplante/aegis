@@ -1,4 +1,5 @@
 import AegisCore
+import AegisDesign
 import SwiftUI
 
 /// The visual language: a dark instrument panel. Thin luminous lines on a
@@ -6,16 +7,19 @@ import SwiftUI
 /// monospaced labels in small caps. Color carries meaning (tone), never
 /// decoration.
 public enum Theme {
-    public static let void = Color(hex: 0x04070C)
-    public static let deep = Color(hex: 0x0A111B)
-    public static let line = Color(hex: 0x1D3346)
-    public static let text = Color(hex: 0xD9ECF7)
-    public static let dim = Color(hex: 0x6F8799)
-    /// Tertiary text. The darkest shade that still clears 4.5:1 against the
-    /// panel and window backgrounds, so it is safe for small labels.
-    public static let faint = Color(hex: 0x66809A)
-    /// Decoration only (inactive marks, the offline avatar). Too dark for text.
-    public static let ghost = Color(hex: 0x3A4E5F)
+    public static let void = Palette.void
+    public static let deep = Palette.deep
+    public static let line = Palette.line
+    public static let text = Palette.text
+    public static let dim = Palette.dim
+    public static let faint = Palette.faint
+    public static let ghost = Palette.ghost
+
+    public static let accent = Palette.accent
+    public static let ok = Palette.ok
+    public static let warn = Palette.warn
+    public static let crit = Palette.crit
+    public static let info = Palette.info
 
     /// Smallest comfortable control height. Touch needs 44 pt; a pointer does not.
     #if os(iOS)
@@ -23,12 +27,6 @@ public enum Theme {
     #else
     public static let minTarget: CGFloat = 0
     #endif
-
-    public static let accent = Color(hex: 0x5BE1FF)
-    public static let ok = Color(hex: 0x4FF2B8)
-    public static let warn = Color(hex: 0xFFB85C)
-    public static let crit = Color(hex: 0xFF5A78)
-    public static let info = Color(hex: 0x93A9FF)
 
     public static func color(_ tone: Tone?) -> Color {
         switch tone {
@@ -64,17 +62,6 @@ public enum Theme {
 
     public static func display(_ size: CGFloat = 30) -> Font {
         .system(size: size, weight: .light, design: .rounded)
-    }
-}
-
-extension Color {
-    init(hex: UInt32, opacity: Double = 1) {
-        self.init(
-            .sRGB,
-            red: Double((hex >> 16) & 0xFF) / 255,
-            green: Double((hex >> 8) & 0xFF) / 255,
-            blue: Double(hex & 0xFF) / 255,
-            opacity: opacity)
     }
 }
 

@@ -1,6 +1,6 @@
 name: CI
 
-# Builds and tests the AegisKit package on macOS, then compiles it for iOS.
+# Builds and tests the AegisKit package on macOS, then compiles it for iOS and watchOS.
 # That covers the whole client (protocol, networking, voice and UI); the embedded
 # tailnet is compiled out because the TailscaleKit binary is not vendored.
 #
@@ -48,4 +48,39 @@ jobs:
         run: |
           set -o pipefail
           xcodebuild build -scheme AegisKit -destination 'generic/platform=iOS' \
+            CODE_SIGNING_ALLOWED=NO -quiet 2>&1 | tail -n 200
+
+      - name: Build the watch module for watchOS
+        working-directory: Packages/AegisKit
+        run: |
+          set -o pipefail
+          xcodebuild build -scheme AegisWatchKit -destination 'generic/platform=watchOS' \
+            CODE_SIGNING_ALLOWED=NO -quiet 2>&1 | tail -n 200
+
+  # Generates the Xcode project and builds the real app targets (the iPhone
+  # app embeds the watch app). Slower, so it only runs when started by hand.
+  apps:
+    name: build the app targets
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate project
+        run: xcodegen generate
+
+      - name: Build macOS app
+        run: |
+          set -o pipefail
+          xcodebuild build -project Aegis.xcodeproj -scheme AegisMac -destination 'generic/platform=macOS' \
+            CODE_SIGNING_ALLOWED=NO -quiet 2>&1 | tail -n 200
+
+      - name: Build iPhone app with the watch app
+        run: |
+          set -o pipefail
+          xcodebuild build -project Aegis.xcodeproj -scheme AegisIOS -destination 'generic/platform=iOS' \
             CODE_SIGNING_ALLOWED=NO -quiet 2>&1 | tail -n 200

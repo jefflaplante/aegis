@@ -9,3 +9,4 @@ Packages/AegisKit/.swiftpm/
 Apps/macOS/Info.plist
 Apps/macOS/Aegis.entitlements
 Apps/iOS/Info.plist
+Apps/watchOS/Info.plist
