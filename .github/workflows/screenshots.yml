@@ -54,6 +54,18 @@ jobs:
               }
           }
           SWIFT
+          cat > /tmp/allwindows.swift <<'SWIFT'
+          import CoreGraphics
+          import Foundation
+          let windows = CGWindowListCopyWindowInfo([.optionAll], kCGNullWindowID) as? [[String: Any]] ?? []
+          for window in windows where (window[kCGWindowOwnerName as String] as? String) == "Aegis" {
+              let bounds = window[kCGWindowBounds as String] ?? "?"
+              let layer = window[kCGWindowLayer as String] ?? "?"
+              let onScreen = window[kCGWindowIsOnscreen as String] ?? "no"
+              let alpha = window[kCGWindowAlpha as String] ?? "?"
+              print("window layer=\(layer) onscreen=\(onScreen) alpha=\(alpha) bounds=\(bounds)")
+          }
+          SWIFT
           capture() { # name, extra launch argument
             # $2 may hold several arguments, so it is left unquoted on purpose.
             open -n build/Build/Products/Debug/Aegis.app --args --demo $2
@@ -65,8 +77,15 @@ jobs:
               # before drawing. Say which, and show where.
               sleep 6
               if pgrep -x Aegis >/dev/null; then
-                echo "$1: the app is running but has no window (hung?). Sampling it:"
-                sample Aegis 3 -mayDie 2>/dev/null | head -n 140 || true
+                echo "$1: the app is running but has no on-screen window. Every window it owns:"
+                swift /tmp/allwindows.swift || true
+                echo "$1: its own log output when started directly:"
+                pkill -x Aegis || true
+                sleep 2
+                (build/Build/Products/Debug/Aegis.app/Contents/MacOS/Aegis --demo $2 > /tmp/aegis-direct.log 2>&1 &)
+                sleep 10
+                swift /tmp/allwindows.swift || true
+                head -c 6000 /tmp/aegis-direct.log || true
               else
                 echo "$1: the app is not running."
               fi
