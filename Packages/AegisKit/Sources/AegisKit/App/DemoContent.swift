@@ -112,6 +112,7 @@ enum DemoContent {
               ]}
             ]}
           ]},
+          {"type": "markdown", "value": "## What happened\\n\\nThe **worker** pod has been restarting since `19:44`, right after deploy *v2.4.1*.\\n\\n1. Memory limit is `512 Mi`\\n2. The new build loads a larger cache\\n   - about 640 Mi at start\\n\\n> Rolling back clears it; raising the limit keeps the release.\\n\\n| Option | Risk |\\n|---|---|\\n| Roll back | Low |\\n| Raise limit | Medium |\\n\\n```bash\\nkubectl rollout undo deploy/worker\\n```"},
           {"type": "action", "action_id": "restart-worker", "label": "Restart worker", "confirm": "restart worker?", "tone": "warn"}
         ]}
       },

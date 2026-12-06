@@ -1,0 +1,146 @@
+import AegisCore
+import SwiftUI
+
+/// Markdown typeset in the Aegis style. Block structure comes from
+/// `Markdown.blocks`; bold, italic, code and links inside a block are
+/// applied by the system's inline Markdown reader. Images are never
+/// loaded, and only http and https links can be opened.
+struct MarkdownView: View {
+    let text: String
+    /// Body text size before the user's text-size setting.
+    var size: CGFloat = 13
+    var color: Color = Theme.text
+    /// Appended to the last paragraph (the streaming caret in chat).
+    var trailing: String = ""
+
+    var body: some View {
+        let blocks = Markdown.blocks(text)
+        VStack(alignment: .leading, spacing: 10) {
+            if blocks.isEmpty, !trailing.isEmpty {
+                Text(trailing).font(Theme.body(size)).foregroundStyle(Theme.accent)
+            }
+            ForEach(Array(blocks.enumerated()), id: \.offset) { index, block in
+                view(for: block, isLast: index == blocks.count - 1)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .tint(Theme.accent)
+        .environment(\.openURL, OpenURLAction { url in
+            let scheme = url.scheme?.lowercased()
+            return scheme == "https" || scheme == "http" ? .systemAction : .discarded
+        })
+    }
+
+    /// Inline Markdown as attributed text. Falls back to the raw string,
+    /// so text the reader cannot parse is still shown.
+    static func inline(_ string: String) -> AttributedString {
+        let options = AttributedString.MarkdownParsingOptions(
+            interpretedSyntax: .inlineOnlyPreservingWhitespace,
+            failurePolicy: .returnPartiallyParsedIfPossible)
+        return (try? AttributedString(markdown: string, options: options)) ?? AttributedString(string)
+    }
+
+    private func prose(_ string: String, caret: Bool = false) -> Text {
+        let base = Text(Self.inline(string))
+        return caret && !trailing.isEmpty ? base + Text(trailing).foregroundColor(Theme.accent) : base
+    }
+
+    @ViewBuilder
+    private func view(for block: MarkdownBlock, isLast: Bool) -> some View {
+        switch block {
+        case .heading(let level, let text):
+            let points: CGFloat = level == 1 ? size + 7 : (level == 2 ? size + 4 : (level == 3 ? size + 2 : size))
+            prose(text, caret: isLast)
+                .font(Theme.heading(points))
+                .foregroundStyle(level <= 2 ? Theme.accent : color)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, level <= 2 ? 4 : 0)
+                .textSelection(.enabled)
+                .accessibilityAddTraits(.isHeader)
+
+        case .paragraph(let text):
+            prose(text, caret: isLast)
+                .font(Theme.body(size))
+                .foregroundStyle(color.opacity(0.94))
+                .lineSpacing(3)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .textSelection(.enabled)
+
+        case .list(let items):
+            VStack(alignment: .leading, spacing: 5) {
+                ForEach(Array(items.enumerated()), id: \.offset) { offset, item in
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text(item.marker)
+                            .font(Theme.mono(size - 1))
+                            .foregroundStyle(Theme.accent)
+                            .frame(minWidth: Theme.scaled(16), alignment: .trailing)
+                        prose(item.text, caret: isLast && offset == items.count - 1)
+                            .font(Theme.body(size))
+                            .foregroundStyle(color.opacity(0.94))
+                            .lineSpacing(2)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .textSelection(.enabled)
+                    }
+                    .padding(.leading, CGFloat(item.level) * Theme.scaled(16))
+                }
+            }
+
+        case .code(let language, let text):
+            VStack(alignment: .leading, spacing: 6) {
+                if let language { HUDLabel(text: language, color: Theme.faint, size: 9) }
+                ScrollView(.horizontal, showsIndicators: false) {
+                    Text(text.isEmpty ? " " : text)
+                        .font(Theme.mono(size - 1))
+                        .foregroundStyle(color.opacity(0.9))
+                        .fixedSize(horizontal: true, vertical: true)
+                        .textSelection(.enabled)
+                }
+            }
+            .padding(10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(ChamferedRect(cut: 6).fill(Theme.void.opacity(0.6)))
+            .overlay(ChamferedRect(cut: 6).strokeBorder(Theme.line, lineWidth: 1))
+
+        case .quote(let text):
+            HStack(alignment: .top, spacing: 10) {
+                Rectangle().fill(Theme.accent.opacity(0.6)).frame(width: 2)
+                prose(text, caret: isLast)
+                    .font(Theme.body(size))
+                    .italic()
+                    .foregroundStyle(Theme.dim)
+                    .lineSpacing(3)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .textSelection(.enabled)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+
+        case .rule:
+            Rectangle().fill(Theme.line).frame(height: 1).padding(.vertical, 2)
+
+        case .table(let header, let rows):
+            ScrollView(.horizontal, showsIndicators: false) {
+                Grid(alignment: .leading, horizontalSpacing: 18, verticalSpacing: 7) {
+                    GridRow {
+                        ForEach(Array(header.enumerated()), id: \.offset) { _, cell in
+                            HUDLabel(text: cell, color: Theme.dim, size: 9)
+                        }
+                    }
+                    Rectangle().fill(Theme.line).frame(height: 1).gridCellUnsizedAxes(.horizontal)
+                    ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+                        GridRow {
+                            ForEach(Array(row.enumerated()), id: \.offset) { _, cell in
+                                Text(Self.inline(cell))
+                                    .font(Theme.body(size - 1))
+                                    .foregroundStyle(color.opacity(0.92))
+                                    .textSelection(.enabled)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

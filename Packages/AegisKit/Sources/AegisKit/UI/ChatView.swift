@@ -244,12 +244,9 @@ private struct ChatRow: View {
         case .assistant:
             HStack(alignment: .top, spacing: 10) {
                 Rectangle().fill(Theme.accent.opacity(0.7)).frame(width: 2)
-                (Text(item.text) + Text(item.streaming ? " ▍" : "").foregroundColor(Theme.accent))
-                    .font(Theme.body(14))
-                    .foregroundStyle(Theme.text)
-                    .lineSpacing(3)
-                    .textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                // Replies are typeset as Markdown, the same way as on the
+                // canvas; the caret rides on the last block while streaming.
+                MarkdownView(text: item.text, size: 14, trailing: item.streaming ? " ▍" : "")
             }
             .fixedSize(horizontal: false, vertical: true)
         case .notice:

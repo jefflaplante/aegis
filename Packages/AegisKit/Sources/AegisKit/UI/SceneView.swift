@@ -64,6 +64,8 @@ struct SceneNodeView: View {
         case "divider":
             Rectangle().fill(Theme.line).frame(height: 1)
         case "text": text
+        case "markdown":
+            MarkdownView(text: node.string("value") ?? "", color: Theme.color(node.tone))
         case "metric": MetricView(node: node)
         case "gauge": GaugeView(node: node)
         case "progress": ProgressBarView(node: node)
@@ -127,23 +129,56 @@ struct SceneNodeView: View {
         ) { children }
     }
 
+    /// One run of text, shaped by the agent: `style` picks the role,
+    /// `size`, `weight` and `italic` adjust it, `align` places it.
     private var text: some View {
         let value = node.string("value") ?? ""
         let color = Theme.color(node.tone)
-        let font: Font
-        switch node.string("style") ?? "body" {
-        case "display": font = Theme.display(34)
-        case "title": font = Theme.heading(18)
-        case "caption": font = Theme.body(11)
-        case "mono": font = Theme.mono(12)
-        case "label": font = Theme.label(10)
-        default: font = Theme.body(13)
+        let style = node.string("style") ?? "body"
+
+        // Base size, weight and design for the style.
+        var points: CGFloat
+        var weight: Font.Weight
+        var design: Font.Design
+        switch style {
+        case "display": (points, weight, design) = (34, .light, .rounded)
+        case "title": (points, weight, design) = (18, .semibold, .default)
+        case "caption": (points, weight, design) = (11, .regular, .default)
+        case "mono": (points, weight, design) = (12, .regular, .monospaced)
+        case "label": (points, weight, design) = (10, .medium, .monospaced)
+        default: (points, weight, design) = (13, .regular, .default)
         }
-        return Text(value)
-            .font(font)
+        switch node.string("size") {
+        case "xs": points *= 0.8
+        case "s": points *= 0.9
+        case "l": points *= 1.25
+        case "xl": points *= 1.6
+        default: break
+        }
+        switch node.string("weight") {
+        case "regular": weight = .regular
+        case "medium": weight = .medium
+        case "bold": weight = .bold
+        default: break
+        }
+        let italic: Bool
+        if case .bool(let flag)? = node.raw["italic"] { italic = flag } else { italic = false }
+
+        let alignment: Alignment
+        let lines: TextAlignment
+        switch node.string("align") {
+        case "center": (alignment, lines) = (.center, .center)
+        case "end": (alignment, lines) = (.trailing, .trailing)
+        default: (alignment, lines) = (.leading, .leading)
+        }
+
+        return Text(style == "label" ? value.uppercased() : value)
+            .font(.system(size: Theme.scaled(points), weight: weight, design: design))
+            .italic(italic)
             .foregroundStyle(color)
+            .multilineTextAlignment(lines)
             .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: alignment)
             .textSelection(.enabled)
     }
 }

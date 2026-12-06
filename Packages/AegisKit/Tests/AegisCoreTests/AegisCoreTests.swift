@@ -509,3 +509,66 @@ final class TraceTests: XCTestCase {
         XCTAssertEqual(payload.requestCost, 0.01)
     }
 }
+
+final class MarkdownTests: XCTestCase {
+    func testHeadingsParagraphsAndRules() {
+        let blocks = Markdown.blocks("# Title\n\nFirst line\nsecond line.\n\n## Sub ##\n---\nLast")
+        XCTAssertEqual(blocks, [
+            .heading(level: 1, text: "Title"),
+            .paragraph("First line second line."),
+            .heading(level: 2, text: "Sub"),
+            .rule,
+            .paragraph("Last"),
+        ])
+        // Not headings: no space after the hashes, or too many.
+        XCTAssertEqual(Markdown.blocks("#tag"), [.paragraph("#tag")])
+        XCTAssertEqual(Markdown.blocks("####### seven"), [.paragraph("####### seven")])
+    }
+
+    func testListsNestAndContinue() {
+        let blocks = Markdown.blocks("- one\n  - nested\n- two\n  continues here\n\n1. first\n2) second")
+        XCTAssertEqual(blocks, [
+            .list([
+                MarkdownListItem(level: 0, marker: "•", text: "one"),
+                MarkdownListItem(level: 1, marker: "•", text: "nested"),
+                MarkdownListItem(level: 0, marker: "•", text: "two continues here"),
+            ]),
+            .list([
+                MarkdownListItem(level: 0, marker: "1.", text: "first"),
+                MarkdownListItem(level: 0, marker: "2.", text: "second"),
+            ]),
+        ])
+        // Emphasis at the start of a line is not a bullet.
+        XCTAssertEqual(Markdown.blocks("*emphasis* here"), [.paragraph("*emphasis* here")])
+        XCTAssertEqual(Markdown.blocks("2026 was long"), [.paragraph("2026 was long")])
+    }
+
+    func testCodeFencesKeepTheirTextVerbatim() {
+        let blocks = Markdown.blocks("Run:\n```bash\n# not a heading\n- not a list\n\n  indented\n```\nDone")
+        XCTAssertEqual(blocks, [
+            .paragraph("Run:"),
+            .code(language: "bash", text: "# not a heading\n- not a list\n\n  indented"),
+            .paragraph("Done"),
+        ])
+        // An unterminated fence takes the rest instead of losing it.
+        XCTAssertEqual(Markdown.blocks("```\nleft open"), [.code(language: nil, text: "left open")])
+    }
+
+    func testQuotesAndTables() {
+        let blocks = Markdown.blocks("> quoted\n> twice\n\n| Name | Value |\n|---|:---:|\n| a | 1 |\n| b |\n\nafter")
+        XCTAssertEqual(blocks, [
+            .quote("quoted\ntwice"),
+            .table(header: ["Name", "Value"], rows: [["a", "1"], ["b", ""]]),
+            .paragraph("after"),
+        ])
+        // A pipe in prose without a separator row is just text.
+        XCTAssertEqual(Markdown.blocks("a | b"), [.paragraph("a | b")])
+    }
+
+    func testHardBreaksAndNothingIsDropped() {
+        XCTAssertEqual(Markdown.blocks("one  \ntwo\\\nthree"), [.paragraph("one\ntwo\nthree")])
+        XCTAssertEqual(Markdown.blocks(""), [])
+        XCTAssertEqual(Markdown.blocks("\n\n"), [])
+        XCTAssertEqual(Markdown.blocks("plain text"), [.paragraph("plain text")])
+    }
+}
