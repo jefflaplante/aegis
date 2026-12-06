@@ -9,7 +9,8 @@ public enum CertificateFingerprint {
     /// is not a SHA-256 fingerprint (64 hex digits).
     public static func normalize(_ text: String) -> String? {
         var value = text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        if value.hasPrefix("sha256:") { value.removeFirst("sha256:".count) }
+        // The label may be followed by a colon or a space ("SHA256 ab cd").
+        if value.hasPrefix("sha256") { value.removeFirst("sha256".count) }
         let hex = value.filter { $0.isHexDigit }
         let separators = value.filter { !$0.isHexDigit }
         guard hex.count == 64, separators.allSatisfy({ $0 == ":" || $0 == " " }) else { return nil }
