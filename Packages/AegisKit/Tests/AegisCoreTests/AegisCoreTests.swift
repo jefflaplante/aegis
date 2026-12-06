@@ -216,6 +216,18 @@ final class SceneLayoutTests: XCTestCase {
         XCTAssertEqual(SceneLayoutMath.row(weights: [], natural: [], width: 100, spacing: 10), [])
     }
 
+    func testMeasuringWithNoOrInfiniteWidthDoesNotTrap() {
+        // Containers probe a layout with an infinite width while measuring.
+        let cells = SceneLayoutMath.grid(spans: [nil, 2], wanted: nil, minCell: 250, cap: 6, width: .infinity, spacing: 14)
+        XCTAssertEqual(cells.count, 2)
+        XCTAssertTrue(cells.allSatisfy { $0.width.isFinite && $0.x.isFinite })
+        XCTAssertEqual(SceneLayoutMath.requestedColumns(wanted: nil, minCell: 250, width: .nan, spacing: 14), 2)
+        let widths = SceneLayoutMath.row(weights: [1, 0], natural: [.infinity, 40], width: .infinity, spacing: 10)
+        XCTAssertTrue(widths.allSatisfy(\.isFinite))
+        let zero = SceneLayoutMath.grid(spans: [nil, nil], wanted: 3, minCell: nil, cap: 6, width: 0, spacing: 10)
+        XCTAssertTrue(zero.allSatisfy { $0.width >= 0 })
+    }
+
     func testHelloCarriesTheTemplateCatalog() throws {
         let hello = ClientHello(client: "aegis-test", version: "1", capabilities: [Capability.surfaceV1], templates: SceneTemplate.catalog)
         let json = try XCTUnwrap(String(data: JSONEncoder().encode(hello), encoding: .utf8))

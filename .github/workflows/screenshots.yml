@@ -54,6 +54,11 @@ jobs:
             sleep 10
             WINDOW=$(swift /tmp/window.swift || true)
             echo "$1 window id: ${WINDOW:-none}"
+            if [ -z "$WINDOW" ]; then
+              # No window usually means the app died on launch: show why.
+              REPORT=$(ls -t ~/Library/Logs/DiagnosticReports/Aegis* 2>/dev/null | head -n 1)
+              if [ -n "$REPORT" ]; then echo "crash report: $REPORT"; head -c 6000 "$REPORT"; fi
+            fi
             if [ -n "$WINDOW" ]; then screencapture -x -o -l "$WINDOW" "shots/$1.png"; fi
             if [ "$1" = "macos-canvas" ]; then screencapture -x shots/macos-screen.png || true; fi
             pkill -x Aegis || true

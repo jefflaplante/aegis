@@ -12,6 +12,12 @@ struct SpanGridLayout: Layout {
     var spacing: CGFloat
     var spans: [Int?]
 
+    /// Containers probe with nil and infinite widths while measuring.
+    static func usable(_ width: CGFloat?) -> CGFloat {
+        guard let width, width.isFinite else { return CGFloat(SceneLayoutMath.nominalWidth) }
+        return max(0, width)
+    }
+
     private struct Arrangement {
         var frames: [CGRect]
         var size: CGSize
@@ -48,12 +54,12 @@ struct SpanGridLayout: Layout {
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         guard !subviews.isEmpty else { return .zero }
-        return arrange(width: proposal.width ?? 600, subviews: subviews).size
+        return arrange(width: Self.usable(proposal.width), subviews: subviews).size
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         guard !subviews.isEmpty else { return }
-        let arrangement = arrange(width: bounds.width, subviews: subviews)
+        let arrangement = arrange(width: Self.usable(bounds.width), subviews: subviews)
         for (index, frame) in arrangement.frames.enumerated() {
             subviews[index].place(
                 at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY),
@@ -82,7 +88,7 @@ struct WeightedRowLayout: Layout {
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         guard !subviews.isEmpty else { return .zero }
-        let total = proposal.width ?? 600
+        let total = SpanGridLayout.usable(proposal.width)
         let widths = widths(total: total, subviews: subviews)
         var height: CGFloat = 0
         for (index, width) in widths.enumerated() {
@@ -93,7 +99,7 @@ struct WeightedRowLayout: Layout {
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         guard !subviews.isEmpty else { return }
-        let widths = widths(total: bounds.width, subviews: subviews)
+        let widths = widths(total: SpanGridLayout.usable(bounds.width), subviews: subviews)
         var x = bounds.minX
         for (index, width) in widths.enumerated() {
             subviews[index].place(

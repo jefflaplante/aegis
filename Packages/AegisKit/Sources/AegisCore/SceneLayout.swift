@@ -17,9 +17,19 @@ public enum SceneLayoutMath {
         }
     }
 
+    /// A layout is sometimes asked for its size with no width, or an
+    /// infinite one, while its container is measuring. Arithmetic on that
+    /// would trap, so such a width is replaced by a nominal one.
+    public static let nominalWidth = 600.0
+
+    static func usable(_ width: Double) -> Double {
+        width.isFinite ? max(0, width) : nominalWidth
+    }
+
     /// Columns the agent asked for: an explicit count, or as many
     /// `minCell`-wide columns as fit.
     public static func requestedColumns(wanted: Int?, minCell: Double?, width: Double, spacing: Double) -> Int {
+        let width = usable(width)
         if let minCell, minCell > 0 {
             return max(1, min(12, Int((width + spacing) / (minCell + spacing))))
         }
@@ -37,6 +47,7 @@ public enum SceneLayoutMath {
     public static func grid(
         spans: [Int?], wanted: Int?, minCell: Double?, cap: Int, width: Double, spacing: Double
     ) -> [Cell] {
+        let width = usable(width)
         let base = requestedColumns(wanted: wanted, minCell: minCell, width: width, spacing: spacing)
         let columns = minCell != nil ? base : max(1, min(base, max(1, cap)))
         let usesSpans = spans.contains { $0 != nil }
@@ -85,7 +96,8 @@ public enum SceneLayoutMath {
     public static func row(weights: [Double], natural: [Double], width: Double, spacing: Double) -> [Double] {
         let count = min(weights.count, natural.count)
         guard count > 0 else { return [] }
-        let available = max(0, width - spacing * Double(count - 1))
+        let natural = natural.map { $0.isFinite ? max(0, $0) : 0 }
+        let available = max(0, usable(width) - spacing * Double(count - 1))
         var widths = [Double](repeating: 0, count: count)
         var fixed = 0.0
         var weightSum = 0.0

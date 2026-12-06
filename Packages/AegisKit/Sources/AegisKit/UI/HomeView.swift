@@ -44,19 +44,41 @@ struct HomeView: View {
 
     private var header: some View {
         TimelineView(.periodic(from: .now, by: 20)) { context in
-            HStack(alignment: .lastTextBaseline, spacing: 14) {
-                Text(context.date, format: .dateTime.hour().minute())
-                    .font(Theme.display(46))
-                    .foregroundStyle(Theme.text)
-                    .monospacedDigit()
-                HUDLabel(
-                    text: context.date.formatted(.dateTime.weekday(.wide).month(.wide).day()),
-                    color: Theme.dim, size: 11)
-                Spacer(minLength: 8)
-                if model.surface.canvas != nil, !model.canvasPresented {
-                    HUDButton(title: "Open canvas") { model.canvasPresented = true }
+            let time = Text(context.date, format: .dateTime.hour().minute())
+                .font(Theme.display(46))
+                .foregroundStyle(Theme.text)
+                .monospacedDigit()
+                .lineLimit(1)
+                .fixedSize()
+            let date = HUDLabel(
+                text: context.date.formatted(.dateTime.weekday(.wide).month(.wide).day()),
+                color: Theme.dim, size: 11)
+                .fixedSize()
+            // One line when it fits; on a phone the date drops under the time.
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .lastTextBaseline, spacing: 14) {
+                    time
+                    date
+                    Spacer(minLength: 8)
+                    canvasButton
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(alignment: .center, spacing: 12) {
+                        time
+                        Spacer(minLength: 8)
+                        canvasButton
+                    }
+                    date
                 }
             }
+        }
+    }
+
+    @ViewBuilder
+    private var canvasButton: some View {
+        if model.surface.canvas != nil, !model.canvasPresented {
+            HUDButton(title: "Open canvas") { model.canvasPresented = true }
+                .fixedSize()
         }
     }
 
