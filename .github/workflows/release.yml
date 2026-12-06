@@ -1,0 +1,112 @@
+name: Release (macOS)
+
+# Builds the Mac app in Release configuration as a universal binary, checks
+# that it launches, and publishes it as a GitHub pre-release.
+#
+# The app is signed ad hoc ("sign to run locally"), not with a Developer ID,
+# and is not notarized. macOS will refuse to open a downloaded copy until the
+# quarantine flag is cleared; the release notes say how. The embedded tailnet
+# is not included: TailscaleKit is not vendored in this build.
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version to release, without the leading v
+        required: true
+        default: "0.1.0"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: macos-15
+    timeout-minutes: 30
+    env:
+      VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Generate project
+        run: |
+          brew install xcodegen
+          xcodegen generate
+
+      - name: Build
+        run: |
+          set -o pipefail
+          xcodebuild build -project Aegis.xcodeproj -scheme AegisMac -configuration Release \
+            -derivedDataPath build ARCHS="arm64 x86_64" ONLY_ACTIVE_ARCH=NO \
+            MARKETING_VERSION="$VERSION" CURRENT_PROJECT_VERSION="${GITHUB_RUN_NUMBER}" \
+            -quiet 2>&1 | tail -n 80
+
+      - name: Inspect
+        run: |
+          APP=build/Build/Products/Release/Aegis.app
+          lipo -archs "$APP/Contents/MacOS/Aegis"
+          codesign --verify --deep --strict --verbose=2 "$APP"
+          codesign -d --entitlements - "$APP" 2>/dev/null | head -n 30 || true
+          /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$APP/Contents/Info.plist"
+
+      - name: Smoke test (the release binary launches and shows a window)
+        run: |
+          APP=build/Build/Products/Release/Aegis.app
+          open -n "$APP" --args --demo
+          sleep 10
+          pgrep -x Aegis >/dev/null || { echo "Aegis is not running"; exit 1; }
+          cat > /tmp/window.swift <<'SWIFT'
+          import CoreGraphics
+          import Foundation
+          let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
+          let found = windows.contains { ($0[kCGWindowOwnerName as String] as? String) == "Aegis" && ($0[kCGWindowLayer as String] as? Int) == 0 }
+          print(found ? "window: yes" : "window: no")
+          exit(found ? 0 : 1)
+          SWIFT
+          swift /tmp/window.swift
+          pkill -x Aegis || true
+
+      - name: Package
+        run: |
+          APP=build/Build/Products/Release/Aegis.app
+          ZIP="Aegis-${VERSION}-macos.zip"
+          ditto -c -k --sequesterRsrc --keepParent "$APP" "$ZIP"
+          shasum -a 256 "$ZIP" | tee "$ZIP.sha256"
+          ls -la "$ZIP"
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ZIP="Aegis-${VERSION}-macos.zip"
+          cat > notes.md <<NOTES
+          First build to try. **Pre-release: it has only ever run in demo mode on a CI machine**, never against a real gateway.
+
+          ## Install
+
+          1. Download \`${ZIP}\` and unzip it.
+          2. This build is not notarized, so macOS will block it. Clear the download flag once:
+             \`\`\`
+             xattr -dr com.apple.quarantine ~/Downloads/Aegis.app
+             \`\`\`
+             (Or try to open it, then allow it under System Settings > Privacy & Security > Open Anyway.)
+          3. Open Aegis. It starts on the Configuration screen.
+
+          To look around with invented data and no gateway:
+          \`\`\`
+          open ~/Downloads/Aegis.app --args --demo
+          \`\`\`
+
+          ## What is in this build
+
+          - Universal (Apple silicon and Intel), macOS 14 or later, sandboxed, signed ad hoc.
+          - Chat, voice, canvas and widgets.
+          - **No embedded tailnet.** Turn "Reach the gateway through the embedded tailnet" off in Configuration. It can reach a gateway at \`http://localhost:<port>\` on this Mac, or any \`https://\` address.
+          - Canvas and widgets need the \`feat/aegis-surface\` branch of Conduit. Against Conduit \`main\`, chat works and the canvas stays empty.
+
+          Built from ${GITHUB_SHA}.
+          NOTES
+          sed -i '' 's/^          //' notes.md
+          gh release create "v${VERSION}" "$ZIP" "$ZIP.sha256" \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
+            --title "Aegis ${VERSION} (macOS, pre-release)" --notes-file notes.md
