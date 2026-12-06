@@ -4,9 +4,14 @@ A native macOS, iOS and watchOS client for [Conduit](https://github.com/jefflapl
 text and voice conversation, a canvas the agent draws on, and pinned widgets,
 reached privately over an embedded tailnet.
 
-> **Status: compiles, never run.** CI builds the package for macOS, iOS and
-> watchOS, runs the core unit tests, and can build the three app targets. Nobody has launched the app yet, so nothing visual
-> or behavioural has been observed. See [Verification](#verification).
+> **Status: early.** CI builds everything for macOS, iOS and watchOS and runs
+> the core unit tests. The Mac app and the iPhone app (simulator) have been
+> launched in demo mode only. No real device, voice, tailnet or live gateway
+> conversation has been observed yet. See [Verification](#verification).
+
+- [Install](#install): get it running on a Mac or an iPhone
+- [Build](#build): from source, tests, CI and releases
+- [Gateway setup](#gateway-setup)
 
 ## What it is
 
@@ -76,29 +81,37 @@ project.yml              XcodeGen spec (the .xcodeproj is generated, not committ
 scripts/build-tailscalekit.sh
 ```
 
-## Build
+## Install
 
-Requirements: Xcode 16.1+, [XcodeGen](https://github.com/yonaskolb/XcodeGen),
-and Go (only for the tailnet framework).
+### Mac: download a release
 
-```bash
-# 1. Optional but recommended: build the embedded tailnet framework (~5 min).
-#    Without it the app builds and runs, and reports "tailnet not in this build".
-./scripts/build-tailscalekit.sh
+1. Download `Aegis-<version>-macos.zip` from
+   [Releases](https://github.com/jefflaplante/aegis/releases) and unzip it.
+   It is a universal build (Apple silicon and Intel), macOS 14 or later.
+2. The build is ad hoc signed and not notarized, so macOS blocks the first
+   launch and the warning offers no Open button. Clear the quarantine flag:
 
-# 2. Generate the project and open it.
-xcodegen generate
-open Aegis.xcodeproj
+   ```bash
+   xattr -dr com.apple.quarantine ~/Downloads/Aegis.app
+   open ~/Downloads/Aegis.app
+   ```
 
-# Core logic tests (no Xcode project needed):
-swift test --package-path Packages/AegisKit
-```
+   Or, without Terminal: dismiss the warning, then System Settings >
+   Privacy & Security > Security > **Open Anyway**.
+3. To look around with no gateway, launch with invented content:
+   `open ~/Downloads/Aegis.app --args --demo`
+4. For real use, open **Config** and enter the gateway address and a token
+   (see [Gateway setup](#gateway-setup)).
 
-The macOS app is sandboxed with network client, network server (the tailnet
-node's loopback listener) and microphone entitlements, and is signed to run
-locally with no team.
+Release builds do not include the embedded tailnet; leave the tailnet switch
+off and reach the gateway at `http://localhost:<port>` or an `https://`
+address. Each release has a `.sha256` file to check the download against.
 
-### Install on your own iPhone (free Apple ID is enough)
+### iPhone and Apple Watch: build and install with Xcode
+
+iOS only runs apps signed for your Apple account, so there is no download
+for the phone. A free Apple ID is enough. You need a Mac with Xcode 16.1+
+and [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`).
 
 1. In `project.yml`, change `AEGIS_BUNDLE_PREFIX` from `dev.aegis` to
    something unique to you (for example `com.yourname.aegis`). Every bundle
@@ -106,16 +119,80 @@ locally with no team.
 2. `xcodegen generate && open Aegis.xcodeproj`
 3. Xcode > Settings > Accounts: add your Apple ID. Then pick that team under
    Signing & Capabilities for **AegisIOS** and **AegisWatch**.
-4. On the phone: Settings > Privacy & Security > Developer Mode, on (the
-   switch appears after the phone has been connected to Xcode once).
-5. Connect the phone, choose the **AegisIOS** scheme with the phone as the
-   destination, and Run.
+4. Connect the phone. On it: Settings > Privacy & Security > Developer Mode,
+   on (the switch appears after the phone has been connected to Xcode once,
+   and turning it on restarts the phone).
+5. Choose the **AegisIOS** scheme with the phone as the destination, and Run.
 6. First launch: Settings > General > VPN & Device Management, trust your
    developer profile.
+
+The watch app is embedded in the iPhone app and installs with it. If signing
+the watch target fails, remove the `- target: AegisWatch` line under
+`AegisIOS` in `project.yml`, regenerate, and install the phone app alone.
 
 With a free Apple ID the install stops opening after 7 days (Run again to
 renew) and at most three such apps can be installed at once. A paid
 membership lifts both limits and allows TestFlight.
+
+Without the embedded tailnet (see [Build](#build)), the phone reaches the
+gateway only on the same network or with the Tailscale app running.
+
+## Build
+
+Requirements: Xcode 16.1+, [XcodeGen](https://github.com/yonaskolb/XcodeGen),
+and Go (only for the tailnet framework).
+
+```bash
+# 1. Optional: build the embedded tailnet framework (~5 min). Without it the
+#    app builds and runs, and reports "tailnet not in this build".
+./scripts/build-tailscalekit.sh
+
+# 2. Generate the project and open it. The .xcodeproj is not committed;
+#    run this again after any change to project.yml.
+xcodegen generate
+open Aegis.xcodeproj
+```
+
+Schemes: **AegisMac** (runs on this Mac with no signing team) and
+**AegisIOS** (iPhone and iPad, with the watch app embedded).
+
+From the command line:
+
+```bash
+# Package build and core tests (no Xcode project needed)
+swift build --package-path Packages/AegisKit
+swift test  --package-path Packages/AegisKit
+
+# Mac app
+xcodebuild build -project Aegis.xcodeproj -scheme AegisMac \
+  -destination 'generic/platform=macOS'
+
+# Avatar renders as PNG files
+AEGIS_SNAPSHOT_DIR=out swift test --package-path Packages/AegisKit \
+  --filter AvatarSnapshotTests
+```
+
+Launch arguments: `--demo` fills the app with invented content and makes no
+network connection; `--demo-canvas` and `--demo-widgets` pick the pane shown
+on a narrow layout.
+
+The macOS app is sandboxed with network client, network server (the tailnet
+node's loopback listener) and microphone entitlements.
+
+### CI and releases
+
+GitHub Actions, all on a macOS runner:
+
+| Workflow | Trigger | What it does |
+|---|---|---|
+| CI | push, pull request | Builds the package, runs the tests, builds for iOS and watchOS |
+| CI, app targets job | manual | Generates the project and builds the Mac, iPhone and watch apps, unsigned |
+| Screenshots | manual | Launches the Mac and iPhone (simulator) apps in demo mode; captures go to the `ci-screenshots` branch |
+| Generate project | manual | Publishes a generated `Aegis.xcodeproj` to the `ci-project` branch |
+| Release | manual, input `version` | Universal Mac build, launch check, zip, pre-release `v<version>` |
+
+To cut a Mac release: Actions > Release > Run workflow, and enter the
+version (for example `0.2.0`).
 
 ## Gateway setup
 
@@ -162,9 +239,9 @@ Then in Aegis, open **Config** and enter the gateway address
 | Area | State |
 |---|---|
 | `AegisCore` (protocol, reducer, parser) | Unit tests pass in CI |
-| Networking, voice, UI | Compile for macOS and iOS in CI; never run |
+| Networking, voice, UI | Compile in CI; UI seen in demo mode only (Mac app, iPhone simulator); networking and voice never run |
 | Watch module and iPhone relay | Compile for watchOS and iOS in CI; never run on a watch |
-| App targets (`project.yml`) | Mac app and iPhone app with embedded watch app build in CI's manual job, unsigned |
+| App targets (`project.yml`) | Build in CI unsigned; the Mac release binary launches in CI. Signing and install on a real iPhone or watch untested |
 | TailscaleKit integration | Written against libtailscale `da5e102`; compiled out in CI, never linked |
 | WebSocket through the tailnet SOCKS proxy | Unverified; relies on `URLSessionConfiguration.proxyConfigurations` applying to WebSocket tasks |
 
