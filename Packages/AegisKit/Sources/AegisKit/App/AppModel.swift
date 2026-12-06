@@ -132,6 +132,14 @@ public final class AppModel: ObservableObject {
     public func makeTextSmaller() { setTextScale(TextScale.smaller(than: textScale)) }
     public func resetTextSize() { setTextScale(TextScale.standard) }
 
+    /// Shows a text size without saving it (the `--demo-text` launch
+    /// argument, for looking at a size in captures).
+    public func previewTextScale(_ value: Double) {
+        let step = TextScale.nearest(value)
+        Theme.textScale = CGFloat(step)
+        textScale = step
+    }
+
     private func setTextScale(_ value: Double) {
         guard value != textScale else { return }
         // Fonts read Theme.textScale when views are built, so it is set

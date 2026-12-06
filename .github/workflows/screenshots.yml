@@ -50,7 +50,8 @@ jobs:
           }
           SWIFT
           capture() { # name, extra launch argument
-            open -n build/Build/Products/Debug/Aegis.app --args --demo "$2"
+            # $2 may hold several arguments, so it is left unquoted on purpose.
+            open -n build/Build/Products/Debug/Aegis.app --args --demo $2
             sleep 10
             WINDOW=$(swift /tmp/window.swift || true)
             echo "$1 window id: ${WINDOW:-none}"
@@ -66,6 +67,8 @@ jobs:
           }
           capture macos-home --demo-home
           capture macos-canvas --demo-canvas
+          capture macos-text-large "--demo-home --demo-text 1.5"
+          capture macos-text-small "--demo-canvas --demo-text 0.85"
 
       - name: iPhone app in the simulator
         continue-on-error: true

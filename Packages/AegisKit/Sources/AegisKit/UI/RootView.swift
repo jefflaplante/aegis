@@ -57,6 +57,11 @@ public struct RootView: View {
                 // --demo-chat: the conversation on a narrow layout.
                 // Plain --demo opens the canvas on the Mac and the home
                 // screen on a phone.
+                // --demo-text 1.5: show a text size without saving it.
+                if let index = arguments.firstIndex(of: "--demo-text"), index + 1 < arguments.count,
+                   let scale = Double(arguments[index + 1]) {
+                    model.previewTextScale(scale)
+                }
                 if arguments.contains("--demo-chat") { pane = .chat }
                 if arguments.contains("--demo-canvas") {
                     model.canvasPresented = true
