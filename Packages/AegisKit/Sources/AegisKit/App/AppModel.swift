@@ -134,8 +134,8 @@ public final class AppModel: ObservableObject {
         connectTask = Task { [weak self] in
             var session = URLSession(configuration: .ephemeral)
             if endpoint.useTailnet {
-                await TailnetManager.shared.onStatus { status in
-                    Task { @MainActor [weak self] in self?.tailnet = status }
+                await TailnetManager.shared.onStatus { [weak self] status in
+                    Task { @MainActor in self?.tailnet = status }
                 }
                 do {
                     session = try await TailnetManager.shared.start(

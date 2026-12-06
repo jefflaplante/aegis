@@ -69,17 +69,28 @@ public final class GatewayConnection: @unchecked Sendable {
     public func send<T: Encodable>(_ message: T) async throws {
         let data = try WireCodec.encode(message)
         guard let text = String(data: data, encoding: .utf8) else { return }
-        lock.lock()
-        let current = task
-        lock.unlock()
-        guard let current else { throw URLError(.notConnectedToInternet) }
+        guard let current = currentTask() else { throw URLError(.notConnectedToInternet) }
         try await current.send(.string(text))
     }
 
     private var isStopped: Bool {
-        lock.lock()
-        defer { lock.unlock() }
-        return stopped
+        lock.withLock { stopped }
+    }
+
+    // The lock is only ever taken in these synchronous helpers, never
+    // across a suspension point.
+    private func currentTask() -> URLSessionWebSocketTask? {
+        lock.withLock { task }
+    }
+
+    private func setTask(_ socket: URLSessionWebSocketTask) {
+        lock.withLock { task = socket }
+    }
+
+    private func clearTask(ifStill socket: URLSessionWebSocketTask) {
+        lock.withLock {
+            if task === socket { task = nil }
+        }
     }
 
     private func run() async {
@@ -92,16 +103,12 @@ public final class GatewayConnection: @unchecked Sendable {
             let socket = session.webSocketTask(with: request)
             // Scene snapshots can be large; match the gateway's op budget.
             socket.maximumMessageSize = 4 * 1024 * 1024
-            lock.lock()
-            task = socket
-            lock.unlock()
+            setTask(socket)
             socket.resume()
 
             let outcome = await serve(socket)
 
-            lock.lock()
-            if task === socket { task = nil }
-            lock.unlock()
+            clearTask(ifStill: socket)
             if Task.isCancelled || isStopped { return }
 
             switch outcome {
