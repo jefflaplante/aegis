@@ -82,9 +82,11 @@ jobs:
           capture macos-canvas --demo-canvas
           capture macos-text-large "--demo-home --demo-text 1.5"
           capture macos-text-small "--demo-canvas --demo-text 0.85"
-          capture macos-kiosk "--demo-home --demo-wake --kiosk"
           capture macos-activity "--demo-home --demo-activity"
           capture macos-activity-large "--demo-home --demo-activity --demo-text 1.5"
+          # Kiosk goes last: it leaves the window full screen, and macOS
+          # restores that state into whatever launches next.
+          capture macos-kiosk "--demo-home --demo-wake --kiosk"
 
       - name: iPhone app in the simulator
         if: ${{ !inputs.mac_only }}
