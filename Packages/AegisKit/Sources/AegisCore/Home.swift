@@ -52,6 +52,40 @@ public enum HomeBoard {
             .map(\.tile)
     }
 
+    /// The home screen's widgets: the gateway's saved tiles, plus any
+    /// home-slot widgets on the session's own surface (a gateway from before
+    /// the saved home screen sends them that way). A saved tile wins an id
+    /// clash.
+    public static func merged(home: [SurfaceWidget], session: [SurfaceWidget]) -> [SurfaceWidget] {
+        var out = home.map { widget -> SurfaceWidget in
+            var tile = widget
+            tile.slot = slot
+            return tile
+        }
+        let taken = Set(out.map(\.id))
+        out += session.filter { $0.slot == slot && !taken.contains($0.id) }
+        return out
+    }
+
+    /// How long ago a tile changed, in a few characters ("now", "12m",
+    /// "3h", "2d"). Nil when the gateway sent no usable time.
+    public static func age(updatedAt: String?, now: Date) -> String? {
+        guard let updatedAt, !updatedAt.isEmpty else { return nil }
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime]
+        var date = formatter.date(from: updatedAt)
+        if date == nil {
+            formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+            date = formatter.date(from: updatedAt)
+        }
+        guard let date else { return nil }
+        let seconds = max(0, now.timeIntervalSince(date))
+        if seconds < 90 { return "now" }
+        if seconds < 3600 { return "\(Int(seconds / 60))m" }
+        if seconds < 86_400 { return "\(Int(seconds / 3600))h" }
+        return "\(Int(seconds / 86_400))d"
+    }
+
     /// Widgets pinned outside the home tiles.
     public static func pinned(widgets: [SurfaceWidget]) -> [SurfaceWidget] {
         widgets

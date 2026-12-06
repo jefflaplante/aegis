@@ -282,6 +282,39 @@ final class HomeBoardTests: XCTestCase {
         XCTAssertEqual(pinned.map(\.id), ["a", "b"])
     }
 
+    func testSavedHomeTilesMergeWithSessionOnes() {
+        let merged = HomeBoard.merged(
+            home: [widget("weather", slot: nil, title: "Saved")],
+            session: [widget("weather", title: "Session"), widget("extra"), widget("docked", slot: "dock")])
+        XCTAssertEqual(merged.map(\.id), ["weather", "extra"])
+        XCTAssertEqual(merged[0].title, "Saved")
+        XCTAssertEqual(merged[0].slot, "home")
+    }
+
+    func testTileAge() {
+        let now = ISO8601DateFormatter().date(from: "2026-01-02T12:00:00Z")!
+        XCTAssertEqual(HomeBoard.age(updatedAt: "2026-01-02T11:59:30Z", now: now), "now")
+        XCTAssertEqual(HomeBoard.age(updatedAt: "2026-01-02T11:48:00Z", now: now), "12m")
+        XCTAssertEqual(HomeBoard.age(updatedAt: "2026-01-02T09:00:00Z", now: now), "3h")
+        XCTAssertEqual(HomeBoard.age(updatedAt: "2025-12-31T12:00:00Z", now: now), "2d")
+        XCTAssertEqual(HomeBoard.age(updatedAt: "2026-01-02T11:48:00.250Z", now: now), "12m")
+        XCTAssertEqual(HomeBoard.age(updatedAt: "2026-01-02T13:00:00Z", now: now), "now") // clock skew
+        XCTAssertNil(HomeBoard.age(updatedAt: nil, now: now))
+        XCTAssertNil(HomeBoard.age(updatedAt: "yesterday", now: now))
+    }
+
+    func testHomeScopeOpAndSyncOnTheWire() throws {
+        let op = try JSONDecoder().decode(SurfaceOp.self, from: Data(#"{"type":"surface_op","session_key":"","scope":"home","op":"widget.put","rev":4,"widget":{"id":"weather","slot":"home","updated_at":"2026-01-02T11:48:00Z","refresh":{"every":"30m","instructions":"x"},"root":{"type":"divider"}}}"#.utf8))
+        XCTAssertEqual(op.scope, "home")
+        XCTAssertEqual(op.widget?.refresh?.every, "30m")
+        XCTAssertEqual(op.widget?.updatedAt, "2026-01-02T11:48:00Z")
+        let sync = try XCTUnwrap(String(data: JSONEncoder().encode(SurfaceSyncOut(sessionKey: nil, scope: "home")), encoding: .utf8))
+        XCTAssertTrue(sync.contains(#""scope":"home""#))
+        // A widget survives a round trip through the on-device cache.
+        let cached = try JSONDecoder().decode([SurfaceWidget].self, from: JSONEncoder().encode([try XCTUnwrap(op.widget)]))
+        XCTAssertEqual(cached.first, op.widget)
+    }
+
     func testWidgetDecodesOrderAndHidden() throws {
         let op = try JSONDecoder().decode(SurfaceOp.self, from: Data(#"{"op":"widget.put","rev":1,"widget":{"id":"news","slot":"home","order":3,"hidden":true,"root":{"type":"spacer","size":0}}}"#.utf8))
         XCTAssertEqual(op.widget?.order, 3)

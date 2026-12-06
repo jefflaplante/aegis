@@ -62,6 +62,9 @@ public final class AppModel: ObservableObject {
     @Published public private(set) var items: [ChatItem] = []
     @Published public private(set) var activity: [ToolActivity] = []
     @Published public private(set) var surface = SurfaceState()
+    /// The gateway's saved home screen. It belongs to no session, so it is
+    /// kept apart from `surface` and survives session changes.
+    @Published public private(set) var home = SurfaceState()
     @Published public private(set) var busy = false
     @Published public private(set) var hasToken: Bool
     @Published public var showSettings = false
@@ -86,8 +89,10 @@ public final class AppModel: ObservableObject {
     private var voiceCapabilities = VoiceCapabilities.none
     private var spokenRequests: Set<String> = []
     private var lastSyncRequest = Date.distantPast
+    private var lastHomeSyncRequest = Date.distantPast
 
     private static let sessionDefaultsKey = "aegis.session.v1"
+    private static let homeCacheKey = "aegis.home.cache.v1"
     private static let maxItems = 400
 
     public init(store: SettingsStore = .shared) {
@@ -97,6 +102,12 @@ public final class AppModel: ObservableObject {
         let saved = UserDefaults.standard.string(forKey: Self.sessionDefaultsKey)
         self.sessionBox = SessionBox(saved)
         self.sessionKey = saved
+        // Show the last home screen this device saw until the gateway sends
+        // the current one; each tile says how old it is.
+        if let data = UserDefaults.standard.data(forKey: Self.homeCacheKey),
+           let widgets = try? JSONDecoder().decode([SurfaceWidget].self, from: data), !widgets.isEmpty {
+            home.apply(SurfaceOp(scope: HomeBoard.slot, op: "snapshot", rev: 0, widgets: widgets))
+        }
         #if os(iOS)
         WatchRelay.shared.attach(self)
         #endif
@@ -109,6 +120,11 @@ public final class AppModel: ObservableObject {
     // MARK: Settings
 
     public func applySettings(_ next: AppSettings, token: String?, tailnetAuthKey: String?) {
+        if token != nil || next.endpoint.normalizedBase != settings.endpoint.normalizedBase {
+            // A different gateway or identity: its home screen is not ours.
+            home.reset()
+            UserDefaults.standard.removeObject(forKey: Self.homeCacheKey)
+        }
         settings = next
         store.save(next)
         if let token {
@@ -136,6 +152,9 @@ public final class AppModel: ObservableObject {
         var demo = SurfaceState()
         if let op = DemoContent.surface { demo.apply(op) }
         surface = demo
+        var demoHome = SurfaceState()
+        demoHome.apply(DemoContent.home(now: Date()))
+        home = demoHome
     }
 
     // MARK: Connection
@@ -183,7 +202,7 @@ public final class AppModel: ObservableObject {
             let link = GatewayConnection(url: url, token: token, session: session) {
                 ClientHello(
                     client: clientName, version: clientVersion,
-                    capabilities: [Capability.surfaceV1], sessionKey: box.value,
+                    capabilities: [Capability.surfaceV1, Capability.surfaceHomeV1], sessionKey: box.value,
                     templates: SceneTemplate.catalog)
             }
             self.gateway = link
@@ -330,7 +349,25 @@ public final class AppModel: ObservableObject {
         requestSurfaceSync(force: true)
     }
 
+    private func applyHome(_ op: SurfaceOp) {
+        var next = home
+        if next.apply(op) == .needsSync {
+            guard Date().timeIntervalSince(lastHomeSyncRequest) > 1 else { return }
+            lastHomeSyncRequest = Date()
+            Task { [gateway] in try? await gateway?.send(SurfaceSyncOut(sessionKey: nil, scope: HomeBoard.slot)) }
+            return
+        }
+        withAnimation(.easeInOut(duration: 0.25)) { home = next }
+        if let data = try? JSONEncoder().encode(next.widgets) {
+            UserDefaults.standard.set(data, forKey: Self.homeCacheKey)
+        }
+    }
+
     private func apply(_ op: SurfaceOp) {
+        if op.scope == HomeBoard.slot {
+            applyHome(op)
+            return
+        }
         if let key = op.sessionKey, !key.isEmpty, let current = sessionKey, key != current {
             return // an op for a session this window is not showing
         }

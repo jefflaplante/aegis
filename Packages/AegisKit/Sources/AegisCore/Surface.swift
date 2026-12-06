@@ -11,6 +11,17 @@ public struct SurfaceCanvas: Codable, Equatable, Sendable {
 }
 
 public struct SurfaceWidget: Codable, Equatable, Sendable, Identifiable {
+    /// How the gateway keeps a home tile up to date.
+    public struct Refresh: Codable, Equatable, Sendable {
+        public var every: String
+        public var instructions: String?
+
+        public init(every: String, instructions: String? = nil) {
+            self.every = every
+            self.instructions = instructions
+        }
+    }
+
     public var id: String
     public var title: String?
     public var slot: String?
@@ -18,17 +29,27 @@ public struct SurfaceWidget: Codable, Equatable, Sendable, Identifiable {
     public var order: Int?
     /// The agent asked for the tile with this id not to be shown.
     public var hidden: Bool?
+    public var refresh: Refresh?
+    /// When the content last changed (RFC 3339), stamped by the gateway.
+    public var updatedAt: String?
     public var root: JSONValue
+
+    enum CodingKeys: String, CodingKey {
+        case id, title, slot, order, hidden, refresh, root
+        case updatedAt = "updated_at"
+    }
 
     public init(
         id: String, title: String? = nil, slot: String? = nil, order: Int? = nil,
-        hidden: Bool? = nil, root: JSONValue
+        hidden: Bool? = nil, refresh: Refresh? = nil, updatedAt: String? = nil, root: JSONValue
     ) {
         self.id = id
         self.title = title
         self.slot = slot
         self.order = order
         self.hidden = hidden
+        self.refresh = refresh
+        self.updatedAt = updatedAt
         self.root = root
     }
 }
@@ -36,6 +57,9 @@ public struct SurfaceWidget: Codable, Equatable, Sendable, Identifiable {
 /// One surface mutation as sent by the gateway (`surface_op` frame).
 public struct SurfaceOp: Codable, Equatable, Sendable {
     public var sessionKey: String?
+    /// "home" for an op on the gateway's saved home screen, which has its
+    /// own revision sequence; nil for a session's surface.
+    public var scope: String?
     public var op: String
     public var rev: UInt64
     public var canvas: SurfaceCanvas?
@@ -47,18 +71,19 @@ public struct SurfaceOp: Codable, Equatable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case sessionKey = "session_key"
-        case op, rev, canvas, widget, widgets
+        case scope, op, rev, canvas, widget, widgets
         case widgetID = "widget_id"
         case nodeID = "node_id"
         case node
     }
 
     public init(
-        sessionKey: String? = nil, op: String, rev: UInt64, canvas: SurfaceCanvas? = nil,
+        sessionKey: String? = nil, scope: String? = nil, op: String, rev: UInt64, canvas: SurfaceCanvas? = nil,
         widget: SurfaceWidget? = nil, widgets: [SurfaceWidget]? = nil,
         widgetID: String? = nil, nodeID: String? = nil, node: JSONValue? = nil
     ) {
         self.sessionKey = sessionKey
+        self.scope = scope
         self.op = op
         self.rev = rev
         self.canvas = canvas

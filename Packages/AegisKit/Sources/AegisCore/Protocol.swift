@@ -6,6 +6,9 @@ import Foundation
 
 public enum Capability {
     public static let surfaceV1 = "surface.v1"
+    /// This client keeps the gateway's saved home screen apart from the
+    /// session's surface and wants ops whose scope is "home".
+    public static let surfaceHomeV1 = "surface.home.v1"
 }
 
 // MARK: Client -> gateway
@@ -58,13 +61,18 @@ public struct ChatMessageOut: Encodable, Sendable {
 public struct SurfaceSyncOut: Encodable, Sendable {
     public let type = "surface_sync"
     public var sessionKey: String?
+    /// "home" asks for the home screen instead of a session's surface.
+    public var scope: String?
 
     enum CodingKeys: String, CodingKey {
-        case type
+        case type, scope
         case sessionKey = "session_key"
     }
 
-    public init(sessionKey: String?) { self.sessionKey = sessionKey }
+    public init(sessionKey: String?, scope: String? = nil) {
+        self.sessionKey = sessionKey
+        self.scope = scope
+    }
 }
 
 public struct SurfaceEventOut: Encodable, Sendable {

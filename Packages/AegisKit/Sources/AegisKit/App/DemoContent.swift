@@ -17,6 +17,50 @@ enum DemoContent {
         ToolActivity(id: "demo-3", name: "Canvas", phase: .running),
     ]
 
+    /// The saved home screen, with update times set relative to `now` so the
+    /// tiles show plausible ages.
+    static func home(now: Date) -> SurfaceOp {
+        let widgets = (try? JSONDecoder().decode([SurfaceWidget].self, from: Data(homeJSON.utf8))) ?? []
+        let ages: [String: TimeInterval] = ["weather": 12 * 60, "calendar": 40, "markets": 4 * 60, "news": 3 * 3600]
+        let formatter = ISO8601DateFormatter()
+        let stamped = widgets.map { widget -> SurfaceWidget in
+            var tile = widget
+            tile.updatedAt = formatter.string(from: now.addingTimeInterval(-(ages[widget.id] ?? 0)))
+            return tile
+        }
+        return SurfaceOp(scope: HomeBoard.slot, op: "snapshot", rev: 12, widgets: stamped)
+    }
+
+    private static let homeJSON = #"""
+    [
+        {"id": "weather", "slot": "home", "title": "Weather", "refresh": {"every": "30m"}, "root": {"type": "stack", "axis": "v", "gap": 8, "children": [
+          {"type": "metric", "label": "Springfield", "value": "11", "unit": "°C", "delta": "light rain"},
+          {"type": "kv", "pairs": [
+            {"k": "Today", "v": "13° / 7°"},
+            {"k": "Tomorrow", "v": "10° / 4°, clearing"},
+            {"k": "Wind", "v": "18 km/h SW"}
+          ]}
+        ]}},
+        {"id": "calendar", "slot": "home", "title": "Calendar", "root": {"type": "timeline", "events": [
+          {"time": "09:30", "label": "Platform standup"},
+          {"time": "11:00", "label": "Capacity review", "detail": "Room 4"},
+          {"time": "14:00", "label": "Change board", "tone": "warn"},
+          {"time": "16:30", "label": "1:1"}
+        ]}},
+        {"id": "markets", "slot": "home", "title": "Markets", "refresh": {"every": "15m"}, "root": {"type": "table", "columns": ["Symbol", "Last", "Day"], "rows": [
+          ["ACME", "182.40", "+1.2%"],
+          ["GLBX", "64.05", "-0.4%"],
+          ["INTC0", "23.11", "+0.1%"],
+          ["Index A", "5,412", "+0.3%"]
+        ]}},
+        {"id": "news", "slot": "home", "title": "News", "root": {"type": "stack", "axis": "v", "gap": 8, "children": [
+          {"type": "text", "value": "Example Cloud reports regional storage latency resolved", "style": "body"},
+          {"type": "text", "value": "New kernel release lands with scheduler changes", "style": "body"},
+          {"type": "text", "value": "Sample Linux distribution ships its spring update", "style": "body", "tone": "muted"}
+        ]}}
+    ]
+    """#
+
     static var surface: SurfaceOp? {
         try? JSONDecoder().decode(SurfaceOp.self, from: Data(surfaceJSON.utf8))
     }
@@ -59,31 +103,6 @@ enum DemoContent {
         ]}
       },
       "widgets": [
-        {"id": "weather", "slot": "home", "title": "Weather", "root": {"type": "stack", "axis": "v", "gap": 8, "children": [
-          {"type": "metric", "label": "Springfield", "value": "11", "unit": "°C", "delta": "light rain"},
-          {"type": "kv", "pairs": [
-            {"k": "Today", "v": "13° / 7°"},
-            {"k": "Tomorrow", "v": "10° / 4°, clearing"},
-            {"k": "Wind", "v": "18 km/h SW"}
-          ]}
-        ]}},
-        {"id": "calendar", "slot": "home", "title": "Calendar", "root": {"type": "timeline", "events": [
-          {"time": "09:30", "label": "Platform standup"},
-          {"time": "11:00", "label": "Capacity review", "detail": "Room 4"},
-          {"time": "14:00", "label": "Change board", "tone": "warn"},
-          {"time": "16:30", "label": "1:1"}
-        ]}},
-        {"id": "markets", "slot": "home", "title": "Markets", "root": {"type": "table", "columns": ["Symbol", "Last", "Day"], "rows": [
-          ["ACME", "182.40", "+1.2%"],
-          ["GLBX", "64.05", "-0.4%"],
-          ["INTC0", "23.11", "+0.1%"],
-          ["Index A", "5,412", "+0.3%"]
-        ]}},
-        {"id": "news", "slot": "home", "title": "News", "root": {"type": "stack", "axis": "v", "gap": 8, "children": [
-          {"type": "text", "value": "Example Cloud reports regional storage latency resolved", "style": "body"},
-          {"type": "text", "value": "New kernel release lands with scheduler changes", "style": "body"},
-          {"type": "text", "value": "Sample Linux distribution ships its spring update", "style": "body", "tone": "muted"}
-        ]}},
         {"id": "rollout", "title": "Rollout", "root": {"type": "stack", "axis": "v", "gap": 6, "children": [
           {"type": "progress", "label": "3 of 8 pods", "value": 0.38},
           {"type": "text", "value": "canary healthy", "style": "caption", "tone": "ok"}

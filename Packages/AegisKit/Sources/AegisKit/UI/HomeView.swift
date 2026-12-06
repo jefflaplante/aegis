@@ -8,33 +8,38 @@ import SwiftUI
 struct HomeView: View {
     @ObservedObject var model: AppModel
 
-    private var tiles: [HomeTile] { HomeBoard.tiles(widgets: model.surface.widgets) }
+    private var tiles: [HomeTile] {
+        HomeBoard.tiles(widgets: HomeBoard.merged(home: model.home.widgets, session: model.surface.widgets))
+    }
     private var pinned: [SurfaceWidget] { HomeBoard.pinned(widgets: model.surface.widgets) }
 
     var body: some View {
-        ScrollView(.vertical, showsIndicators: false) {
-            VStack(alignment: .leading, spacing: 16) {
-                header
-                SpanGridLayout(wanted: nil, minCell: 250, cap: 6, spacing: 14, spans: []) {
-                    ForEach(tiles) { tile in
-                        tileView(tile)
-                            .transition(.opacity.combined(with: .scale(scale: 0.96)))
-                    }
-                }
-                if !pinned.isEmpty {
-                    HUDLabel(text: "Pinned", color: Theme.faint)
-                        .padding(.top, 4)
+        // Re-evaluated twice a minute so the clock and tile ages stay true.
+        TimelineView(.periodic(from: .now, by: 30)) { context in
+            ScrollView(.vertical, showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 16) {
+                    header(now: context.date)
                     SpanGridLayout(wanted: nil, minCell: 250, cap: 6, spacing: 14, spans: []) {
-                        ForEach(pinned) { widget in
-                            HUDPanel(title: widget.title ?? widget.id, padding: 12) {
-                                scene(widget)
+                        ForEach(tiles) { tile in
+                            tileView(tile, now: context.date)
+                                .transition(.opacity.combined(with: .scale(scale: 0.96)))
+                        }
+                    }
+                    if !pinned.isEmpty {
+                        HUDLabel(text: "Pinned", color: Theme.faint)
+                            .padding(.top, 4)
+                        SpanGridLayout(wanted: nil, minCell: 250, cap: 6, spacing: 14, spans: []) {
+                            ForEach(pinned) { widget in
+                                HUDPanel(title: widget.title ?? widget.id, padding: 12) {
+                                    scene(widget)
+                                }
+                                .transition(.opacity.combined(with: .scale(scale: 0.96)))
                             }
-                            .transition(.opacity.combined(with: .scale(scale: 0.96)))
                         }
                     }
                 }
+                .padding(.bottom, 12)
             }
-            .padding(.bottom, 12)
         }
         // Tiles are small: scenes inside them get at most two columns.
         .environment(\.sceneMaxColumns, 2)
@@ -42,34 +47,32 @@ struct HomeView: View {
 
     // MARK: Header
 
-    private var header: some View {
-        TimelineView(.periodic(from: .now, by: 20)) { context in
-            let time = Text(context.date, format: .dateTime.hour().minute())
-                .font(Theme.display(46))
-                .foregroundStyle(Theme.text)
-                .monospacedDigit()
-                .lineLimit(1)
-                .fixedSize()
-            let date = HUDLabel(
-                text: context.date.formatted(.dateTime.weekday(.wide).month(.wide).day()),
-                color: Theme.dim, size: 11)
-                .fixedSize()
-            // One line when it fits; on a phone the date drops under the time.
-            ViewThatFits(in: .horizontal) {
-                HStack(alignment: .lastTextBaseline, spacing: 14) {
+    private func header(now: Date) -> some View {
+        let time = Text(now, format: .dateTime.hour().minute())
+            .font(Theme.display(46))
+            .foregroundStyle(Theme.text)
+            .monospacedDigit()
+            .lineLimit(1)
+            .fixedSize()
+        let date = HUDLabel(
+            text: now.formatted(.dateTime.weekday(.wide).month(.wide).day()),
+            color: Theme.dim, size: 11)
+            .fixedSize()
+        // One line when it fits; on a phone the date drops under the time.
+        return ViewThatFits(in: .horizontal) {
+            HStack(alignment: .lastTextBaseline, spacing: 14) {
+                time
+                date
+                Spacer(minLength: 8)
+                canvasButton
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(alignment: .center, spacing: 12) {
                     time
-                    date
                     Spacer(minLength: 8)
                     canvasButton
                 }
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack(alignment: .center, spacing: 12) {
-                        time
-                        Spacer(minLength: 8)
-                        canvasButton
-                    }
-                    date
-                }
+                date
             }
         }
     }
@@ -84,8 +87,18 @@ struct HomeView: View {
 
     // MARK: Tiles
 
+    /// What a filled tile says about its freshness: how long ago it
+    /// changed and, when the gateway refreshes it, how often.
+    private func freshness(_ widget: SurfaceWidget, now: Date) -> String? {
+        let age = HomeBoard.age(updatedAt: widget.updatedAt, now: now)
+        guard let every = widget.refresh?.every, !every.isEmpty else { return age }
+        // An interval reads well as is; a cron expression does not.
+        let cadence = every.contains(" ") ? "auto" : "/ \(every)"
+        return [age, cadence].compactMap { $0 }.joined(separator: " ")
+    }
+
     @ViewBuilder
-    private func tileView(_ tile: HomeTile) -> some View {
+    private func tileView(_ tile: HomeTile, now: Date) -> some View {
         if tile.id == "system" {
             HUDPanel(title: tile.title, padding: 12) {
                 VStack(alignment: .leading, spacing: 10) {
@@ -97,10 +110,10 @@ struct HomeView: View {
                 }
             }
         } else if let widget = tile.widget {
-            HUDPanel(title: tile.title, padding: 12) { scene(widget) }
+            HUDPanel(title: tile.title, trailing: freshness(widget, now: now), padding: 12) { scene(widget) }
         } else {
             HUDPanel(title: tile.title, trailing: "empty", tint: Theme.dim, padding: 12) {
-                Text("Nothing here yet. Ask \(model.assistantName) to keep this tile up to date, or to replace it.")
+                Text("Nothing here yet. Ask \(model.assistantName) to fill this tile and keep it up to date, or to replace it.")
                     .font(Theme.body(12))
                     .foregroundStyle(Theme.faint)
                     .fixedSize(horizontal: false, vertical: true)
@@ -124,7 +137,7 @@ struct HomeView: View {
         VStack(alignment: .leading, spacing: 7) {
             systemRow("Gateway", gateway.text, gateway.color)
             systemRow("Tailnet", tailnet.text, tailnet.color)
-            systemRow("Surface", model.surface.rev == 0 ? "no updates yet" : "rev \(model.surface.rev)", Theme.dim)
+            systemRow("Home", homeStatus, Theme.dim)
         }
     }
 
@@ -139,6 +152,13 @@ struct HomeView: View {
                 .truncationMode(.tail)
         }
         .accessibilityElement(children: .combine)
+    }
+
+    /// Whether the tiles on screen are the gateway's current ones or the
+    /// copy this device kept from last time.
+    private var homeStatus: String {
+        if model.home.rev > 0 { return "in sync" }
+        return model.home.widgets.isEmpty ? "nothing saved yet" : "from last session"
     }
 
     private var gateway: (text: String, color: Color) {
