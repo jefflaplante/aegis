@@ -273,29 +273,35 @@ private struct StatusListView: View {
         }
     }
 
+    private func row(_ item: [String: JSONValue], state: String, tint: Color, showDetail: Bool) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 9) {
+            Rectangle()
+                .fill(tint)
+                .frame(width: 7, height: 7)
+                .rotationEffect(.degrees(45))
+                .shadow(color: tint.opacity(0.8), radius: 4)
+            Text(item["label"]?.stringValue ?? "")
+                .font(Theme.body(13)).foregroundStyle(Theme.text)
+                .lineLimit(1)
+            Spacer(minLength: 6)
+            if showDetail, let detail = item["detail"]?.stringValue {
+                Text(detail).font(Theme.mono(11)).foregroundStyle(Theme.dim).lineLimit(1).fixedSize()
+            }
+            HUDLabel(text: state, color: tint, size: 9).fixedSize()
+        }
+    }
+
     var body: some View {
         let items = node.objects("items")
         VStack(alignment: .leading, spacing: 7) {
             ForEach(Array(items.enumerated()), id: \.offset) { _, item in
                 let state = item["state"]?.stringValue ?? "unknown"
                 let tint = color(state)
-                HStack(alignment: .firstTextBaseline, spacing: 9) {
-                    Rectangle()
-                        .fill(tint)
-                        .frame(width: 7, height: 7)
-                        .rotationEffect(.degrees(45))
-                        .shadow(color: tint.opacity(0.8), radius: 4)
-                    // The name and the state must always be readable; the
-                    // detail is what gives way when space is short.
-                    Text(item["label"]?.stringValue ?? "")
-                        .font(Theme.body(13)).foregroundStyle(Theme.text)
-                        .lineLimit(1).layoutPriority(2)
-                    Spacer(minLength: 6)
-                    if let detail = item["detail"]?.stringValue {
-                        Text(detail).font(Theme.mono(11)).foregroundStyle(Theme.dim)
-                            .lineLimit(1).truncationMode(.tail)
-                    }
-                    HUDLabel(text: state, color: tint, size: 9).fixedSize().layoutPriority(1)
+                // With room, show the detail; without it, drop the detail
+                // rather than squeeze the name down to a letter.
+                ViewThatFits(in: .horizontal) {
+                    row(item, state: state, tint: tint, showDetail: true)
+                    row(item, state: state, tint: tint, showDetail: false)
                 }
                 .accessibilityElement(children: .combine)
             }

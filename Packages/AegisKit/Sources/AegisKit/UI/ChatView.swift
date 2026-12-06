@@ -114,6 +114,11 @@ struct ChatView: View {
             }
             // Open at the newest message, not the oldest.
             .defaultScrollAnchor(.bottom)
+            .onAppear {
+                // A transcript that already has content when it appears
+                // needs one explicit jump once layout has settled.
+                DispatchQueue.main.async { proxy.scrollTo("end", anchor: .bottom) }
+            }
             .onChange(of: model.items.last?.text) {
                 proxy.scrollTo("end", anchor: .bottom)
             }
