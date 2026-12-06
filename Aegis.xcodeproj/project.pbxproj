@@ -1,0 +1,588 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		02C68526033D0489FECE4CD7 /* AegisWatchApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5708CAB6FE606B7873D31AF5 /* AegisWatchApp.swift */; };
+		4247F32AA6E10DED2B886AE6 /* AegisIOSApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5CAF1CFCE05646E636C2E46A /* AegisIOSApp.swift */; };
+		6D1900D64E91345CB5CDC954 /* AegisMacApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F34CEB34A0416B5D8E8FB74 /* AegisMacApp.swift */; };
+		7E28869BD1A2DACF7399077C /* AegisWatchKit in Frameworks */ = {isa = PBXBuildFile; productRef = 4083A65F085010485893AE63 /* AegisWatchKit */; };
+		96A548C3BD4C48CF8EA6A56F /* AegisWatch.app in Embed Watch Content */ = {isa = PBXBuildFile; fileRef = DA809B11B255F0D2394B7D66 /* AegisWatch.app */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		A6D6BC1ED859FF585E9FF4C1 /* AegisKit in Frameworks */ = {isa = PBXBuildFile; productRef = FD02F8FE3DB79079E556BE82 /* AegisKit */; };
+		F05E330B0A3C58893DB2A995 /* AegisKit in Frameworks */ = {isa = PBXBuildFile; productRef = 0392A5E0E434AA84C0303345 /* AegisKit */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		B10D51E36D8F23FDBBCFB9A2 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 070B476F714B6395707EF14A /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 99A477EA4F04FF33B4086474;
+			remoteInfo = AegisWatch;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		28EDCDD89C12C33C6E13B842 /* Embed Watch Content */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "$(CONTENTS_FOLDER_PATH)/Watch";
+			dstSubfolderSpec = 16;
+			files = (
+				96A548C3BD4C48CF8EA6A56F /* AegisWatch.app in Embed Watch Content */,
+			);
+			name = "Embed Watch Content";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
+/* Begin PBXFileReference section */
+		2DDAED73B1294B7E31D87731 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		5708CAB6FE606B7873D31AF5 /* AegisWatchApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AegisWatchApp.swift; sourceTree = "<group>"; };
+		5B3AFA4231D49886425248FF /* AegisIOS.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = AegisIOS.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		5CAF1CFCE05646E636C2E46A /* AegisIOSApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AegisIOSApp.swift; sourceTree = "<group>"; };
+		7F34CEB34A0416B5D8E8FB74 /* AegisMacApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AegisMacApp.swift; sourceTree = "<group>"; };
+		9969708D92A5FE9CC6132924 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		99E61976DBFAC33E9030A229 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		C2C4F7B0E5F43F8DB33CBA41 /* AegisKit */ = {isa = PBXFileReference; lastKnownFileType = folder; name = AegisKit; path = Packages/AegisKit; sourceTree = SOURCE_ROOT; };
+		CD37FA199F60FC89AA7D0D78 /* Aegis.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Aegis.entitlements; sourceTree = "<group>"; };
+		DA809B11B255F0D2394B7D66 /* AegisWatch.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = AegisWatch.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		EEC9007A051B9878C0D59A76 /* AegisMac.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = AegisMac.app; sourceTree = BUILT_PRODUCTS_DIR; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		08E86CCA1BF55D9E1963973A /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				F05E330B0A3C58893DB2A995 /* AegisKit in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		58EC392A2EBA5759F79B06D3 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A6D6BC1ED859FF585E9FF4C1 /* AegisKit in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		E1106464DC2EC18F1DF88DA3 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				7E28869BD1A2DACF7399077C /* AegisWatchKit in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		0B2098C7A4B0615427BDC01F /* Apps */ = {
+			isa = PBXGroup;
+			children = (
+				A69564DFE0AF5DA6CB75E208 /* iOS */,
+				F40DE988B4B50705495413E7 /* macOS */,
+				AFF3189ACF4C90883239C85D /* watchOS */,
+			);
+			path = Apps;
+			sourceTree = "<group>";
+		};
+		50D0A2A1E229FE1B56E19372 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				5B3AFA4231D49886425248FF /* AegisIOS.app */,
+				EEC9007A051B9878C0D59A76 /* AegisMac.app */,
+				DA809B11B255F0D2394B7D66 /* AegisWatch.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		75D3091B55C949DC25CD1851 = {
+			isa = PBXGroup;
+			children = (
+				0B2098C7A4B0615427BDC01F /* Apps */,
+				AC6E95E89D98DBFB98CC4564 /* Packages */,
+				50D0A2A1E229FE1B56E19372 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		A69564DFE0AF5DA6CB75E208 /* iOS */ = {
+			isa = PBXGroup;
+			children = (
+				5CAF1CFCE05646E636C2E46A /* AegisIOSApp.swift */,
+				9969708D92A5FE9CC6132924 /* Info.plist */,
+			);
+			path = iOS;
+			sourceTree = "<group>";
+		};
+		AC6E95E89D98DBFB98CC4564 /* Packages */ = {
+			isa = PBXGroup;
+			children = (
+				C2C4F7B0E5F43F8DB33CBA41 /* AegisKit */,
+			);
+			path = Packages;
+			sourceTree = "<group>";
+		};
+		AFF3189ACF4C90883239C85D /* watchOS */ = {
+			isa = PBXGroup;
+			children = (
+				5708CAB6FE606B7873D31AF5 /* AegisWatchApp.swift */,
+				2DDAED73B1294B7E31D87731 /* Info.plist */,
+			);
+			path = watchOS;
+			sourceTree = "<group>";
+		};
+		F40DE988B4B50705495413E7 /* macOS */ = {
+			isa = PBXGroup;
+			children = (
+				CD37FA199F60FC89AA7D0D78 /* Aegis.entitlements */,
+				7F34CEB34A0416B5D8E8FB74 /* AegisMacApp.swift */,
+				99E61976DBFAC33E9030A229 /* Info.plist */,
+			);
+			path = macOS;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		814C216B61492905EDC242B8 /* AegisIOS */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 6664F9AD1AD479F6DAD3E759 /* Build configuration list for PBXNativeTarget "AegisIOS" */;
+			buildPhases = (
+				853AB4493764463D53199A49 /* Sources */,
+				08E86CCA1BF55D9E1963973A /* Frameworks */,
+				28EDCDD89C12C33C6E13B842 /* Embed Watch Content */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				77D136131EFDC41663A37B4E /* PBXTargetDependency */,
+			);
+			name = AegisIOS;
+			packageProductDependencies = (
+				0392A5E0E434AA84C0303345 /* AegisKit */,
+			);
+			productName = AegisIOS;
+			productReference = 5B3AFA4231D49886425248FF /* AegisIOS.app */;
+			productType = "com.apple.product-type.application";
+		};
+		99A477EA4F04FF33B4086474 /* AegisWatch */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 633CDD938ED66DB743C3F007 /* Build configuration list for PBXNativeTarget "AegisWatch" */;
+			buildPhases = (
+				6AA907CBB34EF3CB293E9D01 /* Sources */,
+				E1106464DC2EC18F1DF88DA3 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = AegisWatch;
+			packageProductDependencies = (
+				4083A65F085010485893AE63 /* AegisWatchKit */,
+			);
+			productName = AegisWatch;
+			productReference = DA809B11B255F0D2394B7D66 /* AegisWatch.app */;
+			productType = "com.apple.product-type.application";
+		};
+		9C62F21E0EACB77088443282 /* AegisMac */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 103BDF84C8F26A2772E91875 /* Build configuration list for PBXNativeTarget "AegisMac" */;
+			buildPhases = (
+				86A045E131822E9ABC821D21 /* Sources */,
+				58EC392A2EBA5759F79B06D3 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = AegisMac;
+			packageProductDependencies = (
+				FD02F8FE3DB79079E556BE82 /* AegisKit */,
+			);
+			productName = AegisMac;
+			productReference = EEC9007A051B9878C0D59A76 /* AegisMac.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		070B476F714B6395707EF14A /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 1600;
+				TargetAttributes = {
+					814C216B61492905EDC242B8 = {
+						DevelopmentTeam = "";
+						ProvisioningStyle = Automatic;
+					};
+					99A477EA4F04FF33B4086474 = {
+						DevelopmentTeam = "";
+						ProvisioningStyle = Automatic;
+					};
+					9C62F21E0EACB77088443282 = {
+						DevelopmentTeam = "";
+						ProvisioningStyle = Manual;
+					};
+				};
+			};
+			buildConfigurationList = 6A1C7E404BB2474D71BAA732 /* Build configuration list for PBXProject "Aegis" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				en,
+			);
+			mainGroup = 75D3091B55C949DC25CD1851;
+			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				AD820FB2E6882A3E99FD46DA /* XCLocalSwiftPackageReference "Packages/AegisKit" */,
+			);
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 50D0A2A1E229FE1B56E19372 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				9C62F21E0EACB77088443282 /* AegisMac */,
+				814C216B61492905EDC242B8 /* AegisIOS */,
+				99A477EA4F04FF33B4086474 /* AegisWatch */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXSourcesBuildPhase section */
+		6AA907CBB34EF3CB293E9D01 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				02C68526033D0489FECE4CD7 /* AegisWatchApp.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		853AB4493764463D53199A49 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				4247F32AA6E10DED2B886AE6 /* AegisIOSApp.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		86A045E131822E9ABC821D21 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				6D1900D64E91345CB5CDC954 /* AegisMacApp.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		77D136131EFDC41663A37B4E /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 99A477EA4F04FF33B4086474 /* AegisWatch */;
+			targetProxy = B10D51E36D8F23FDBBCFB9A2 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		23952BD878F60D40C4533238 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = Apps/macOS/Aegis.entitlements;
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Manual;
+				COMBINE_HIDPI_IMAGES = YES;
+				ENABLE_HARDENED_RUNTIME = YES;
+				INFOPLIST_FILE = Apps/macOS/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = dev.aegis.mac;
+				PRODUCT_NAME = Aegis;
+				SDKROOT = macosx;
+			};
+			name = Debug;
+		};
+		3A394CBCFCF95AF3E7802294 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				INFOPLIST_FILE = Apps/watchOS/Info.plist;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.aegis.ios.watchkitapp;
+				PRODUCT_NAME = Aegis;
+				SDKROOT = watchos;
+				SKIP_INSTALL = YES;
+				TARGETED_DEVICE_FAMILY = 4;
+			};
+			name = Release;
+		};
+		57A306347206290EE1D4F1E6 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGN_STYLE = Automatic;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				DEVELOPMENT_TEAM = "";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				MARKETING_VERSION = 0.1.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+				WATCHOS_DEPLOYMENT_TARGET = 10.0;
+			};
+			name = Release;
+		};
+		5C6937A7890310F8F6B96632 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = Apps/macOS/Aegis.entitlements;
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Manual;
+				COMBINE_HIDPI_IMAGES = YES;
+				ENABLE_HARDENED_RUNTIME = YES;
+				INFOPLIST_FILE = Apps/macOS/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = dev.aegis.mac;
+				PRODUCT_NAME = Aegis;
+				SDKROOT = macosx;
+			};
+			name = Release;
+		};
+		5EC24325B7D8C4403E0D7497 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGN_STYLE = Automatic;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				DEVELOPMENT_TEAM = "";
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				MARKETING_VERSION = 0.1.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+				WATCHOS_DEPLOYMENT_TARGET = 10.0;
+			};
+			name = Debug;
+		};
+		661B6086A61B944D7624F16D /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				INFOPLIST_FILE = Apps/iOS/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = dev.aegis.ios;
+				PRODUCT_NAME = Aegis;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		8402DE460C2A7DE1A6478856 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				INFOPLIST_FILE = Apps/iOS/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = dev.aegis.ios;
+				PRODUCT_NAME = Aegis;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		CDD14392D23A8F46506674C6 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				INFOPLIST_FILE = Apps/watchOS/Info.plist;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.aegis.ios.watchkitapp;
+				PRODUCT_NAME = Aegis;
+				SDKROOT = watchos;
+				SKIP_INSTALL = YES;
+				TARGETED_DEVICE_FAMILY = 4;
+			};
+			name = Debug;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		103BDF84C8F26A2772E91875 /* Build configuration list for PBXNativeTarget "AegisMac" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				23952BD878F60D40C4533238 /* Debug */,
+				5C6937A7890310F8F6B96632 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		633CDD938ED66DB743C3F007 /* Build configuration list for PBXNativeTarget "AegisWatch" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				CDD14392D23A8F46506674C6 /* Debug */,
+				3A394CBCFCF95AF3E7802294 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		6664F9AD1AD479F6DAD3E759 /* Build configuration list for PBXNativeTarget "AegisIOS" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				8402DE460C2A7DE1A6478856 /* Debug */,
+				661B6086A61B944D7624F16D /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		6A1C7E404BB2474D71BAA732 /* Build configuration list for PBXProject "Aegis" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				5EC24325B7D8C4403E0D7497 /* Debug */,
+				57A306347206290EE1D4F1E6 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		AD820FB2E6882A3E99FD46DA /* XCLocalSwiftPackageReference "Packages/AegisKit" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = Packages/AegisKit;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		0392A5E0E434AA84C0303345 /* AegisKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = AegisKit;
+		};
+		4083A65F085010485893AE63 /* AegisWatchKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = AegisWatchKit;
+		};
+		FD02F8FE3DB79079E556BE82 /* AegisKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = AegisKit;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = 070B476F714B6395707EF14A /* Project object */;
+}
