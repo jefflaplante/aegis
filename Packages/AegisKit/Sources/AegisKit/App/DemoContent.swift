@@ -74,6 +74,28 @@ enum DemoContent {
     ]
     """#
 
+    /// A written report: the canvas used for a long, formatted answer.
+    static var report: SurfaceOp? {
+        try? JSONDecoder().decode(SurfaceOp.self, from: Data(reportJSON.utf8))
+    }
+
+    static let reportReply = "Short version: the **worker** runs out of memory after `v2.4.1`. Two ways out:\n\n1. Roll back, low risk\n2. Raise the limit to `1 Gi`\n\nThe full write-up is on the canvas."
+
+    private static let reportJSON = #"""
+    {
+      "op": "snapshot", "rev": 8,
+      "canvas": {
+        "title": "Incident review",
+        "root": {"type": "stack", "axis": "v", "gap": 12, "children": [
+          {"type": "text", "value": "Worker crash loop", "style": "title", "size": "xl", "align": "center"},
+          {"type": "text", "value": "Service alpha, deploy v2.4.1", "style": "caption", "italic": true, "align": "center", "tone": "muted"},
+          {"type": "markdown", "value": "## What happened\n\nThe **worker** pod has been restarting since `19:44`, right after deploy *v2.4.1*. Each restart drops in-flight jobs, which is why p99 latency climbed while the API itself stayed healthy.\n\n## Why\n\n1. The memory limit is `512 Mi`\n2. The new build loads a larger cache at start\n   - about 640 Mi on a cold start\n   - about 410 Mi once warm\n3. The kernel kills the process before it finishes warming up\n\n> Rolling back clears it right away. Raising the limit keeps the release.\n\n## Options\n\n| Option | Effect | Risk |\n|---|---|---|\n| Roll back | Back to v2.4.0 | Low |\n| Raise limit to `1 Gi` | Keeps v2.4.1 | Medium |\n\n```bash\nkubectl rollout undo deploy/worker\n```\n\n---\n\nSee the [runbook](https://example.com/runbooks/worker) for the full procedure."}
+        ]}
+      },
+      "widgets": []
+    }
+    """#
+
     static var surface: SurfaceOp? {
         try? JSONDecoder().decode(SurfaceOp.self, from: Data(surfaceJSON.utf8))
     }
@@ -112,7 +134,7 @@ enum DemoContent {
               ]}
             ]}
           ]},
-          {"type": "markdown", "value": "## What happened\\n\\nThe **worker** pod has been restarting since `19:44`, right after deploy *v2.4.1*.\\n\\n1. Memory limit is `512 Mi`\\n2. The new build loads a larger cache\\n   - about 640 Mi at start\\n\\n> Rolling back clears it; raising the limit keeps the release.\\n\\n| Option | Risk |\\n|---|---|\\n| Roll back | Low |\\n| Raise limit | Medium |\\n\\n```bash\\nkubectl rollout undo deploy/worker\\n```"},
+          {"type": "markdown", "value": "## What happened\n\nThe **worker** pod has been restarting since `19:44`, right after deploy *v2.4.1*.\n\n1. Memory limit is `512 Mi`\n2. The new build loads a larger cache\n   - about 640 Mi at start\n\n> Rolling back clears it; raising the limit keeps the release.\n\n| Option | Risk |\n|---|---|\n| Roll back | Low |\n| Raise limit | Medium |\n\n```bash\nkubectl rollout undo deploy/worker\n```"},
           {"type": "action", "action_id": "restart-worker", "label": "Restart worker", "confirm": "restart worker?", "tone": "warn"}
         ]}
       },

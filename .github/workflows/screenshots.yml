@@ -99,6 +99,7 @@ jobs:
           }
           capture macos-home --demo-home
           capture macos-canvas --demo-canvas
+          capture macos-report --demo-report
           capture macos-text-large "--demo-home --demo-text=1.5"
           capture macos-text-small "--demo-canvas --demo-text=0.85"
           capture macos-activity "--demo-home --demo-activity"

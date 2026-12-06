@@ -279,6 +279,17 @@ public final class AppModel: ObservableObject {
         home = demoHome
     }
 
+    /// Demo only: swaps the canvas for a written report and the last
+    /// reply for one with Markdown in it.
+    public func loadDemoReport() {
+        var demo = SurfaceState()
+        if let op = DemoContent.report { demo.apply(op) }
+        surface = demo
+        busy = false
+        if !items.isEmpty { items.removeLast() }
+        items.append(ChatItem(role: .assistant, text: DemoContent.reportReply))
+    }
+
     // MARK: Connection
 
     public func connect() {

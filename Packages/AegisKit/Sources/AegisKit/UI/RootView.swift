@@ -82,7 +82,9 @@ public struct RootView: View {
                     pane = .activity
                 }
                 if arguments.contains("--demo-chat") { pane = .chat }
-                if arguments.contains("--demo-canvas") {
+                // --demo-report: a written, formatted answer on the canvas.
+                if arguments.contains("--demo-report") { model.loadDemoReport() }
+                if arguments.contains("--demo-canvas") || arguments.contains("--demo-report") {
                     model.canvasPresented = true
                 } else if arguments.contains("--demo-home") || arguments.contains("--demo-chat") {
                     model.canvasPresented = false
