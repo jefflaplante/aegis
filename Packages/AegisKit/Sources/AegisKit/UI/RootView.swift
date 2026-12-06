@@ -52,7 +52,10 @@ public struct RootView: View {
             }
         }
         .onChange(of: model.surface.canvas != nil) {
-            if model.surface.canvas != nil, pane == .chat { pane = .canvas }
+            // A new canvas pulls a narrow layout over to it. Demo mode picks
+            // its pane from the launch arguments instead.
+            let demo = ProcessInfo.processInfo.arguments.contains("--demo")
+            if !demo, model.surface.canvas != nil, pane == .chat { pane = .canvas }
         }
     }
 
