@@ -239,6 +239,12 @@ AEGIS_SNAPSHOT_DIR=out swift test --package-path Packages/AegisKit \
   --filter AvatarSnapshotTests
 ```
 
+Text size: Command-plus and Command-minus step through six sizes (85% to
+175%) and Command-0 returns to the designed size; on the Mac they are also in
+the View menu. The choice is saved on the device. Changing it rebuilds the
+interface, so scroll positions reset and unsaved edits in Config are lost;
+text being typed in the composer is kept.
+
 Launch arguments: `--demo` fills the app with invented content and makes no
 network connection. Add `--demo-home` for the home screen alone,
 `--demo-canvas` to open the canvas window, or `--demo-chat` for the

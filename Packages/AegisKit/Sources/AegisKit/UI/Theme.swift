@@ -48,20 +48,32 @@ public enum Theme {
         }
     }
 
+    /// Multiplier on every font size (and the few fixed boxes that hold
+    /// text), set from the user's text-size choice. Views are rebuilt when
+    /// it changes (see RootView), so reading it here is enough.
+    public static var textScale: CGFloat = 1
+
+    /// A length that should grow and shrink with the text.
+    public static func scaled(_ length: CGFloat) -> CGFloat { length * textScale }
+
     public static func label(_ size: CGFloat = 10) -> Font {
-        .system(size: size, weight: .medium, design: .monospaced)
+        .system(size: scaled(size), weight: .medium, design: .monospaced)
     }
 
     public static func body(_ size: CGFloat = 13) -> Font {
-        .system(size: size, weight: .regular, design: .default)
+        .system(size: scaled(size), weight: .regular, design: .default)
     }
 
     public static func mono(_ size: CGFloat = 12) -> Font {
-        .system(size: size, weight: .regular, design: .monospaced)
+        .system(size: scaled(size), weight: .regular, design: .monospaced)
     }
 
     public static func display(_ size: CGFloat = 30) -> Font {
-        .system(size: size, weight: .light, design: .rounded)
+        .system(size: scaled(size), weight: .light, design: .rounded)
+    }
+
+    public static func heading(_ size: CGFloat = 18) -> Font {
+        .system(size: scaled(size), weight: .semibold, design: .default)
     }
 }
 

@@ -68,6 +68,12 @@ public final class AppModel: ObservableObject {
     @Published public private(set) var busy = false
     @Published public private(set) var hasToken: Bool
     @Published public var showSettings = false
+    /// Text size as a multiple of the designed size, one of
+    /// `TextScale.steps`. Saved on this device.
+    @Published public private(set) var textScale: Double = TextScale.standard
+    /// What is typed but not sent, kept here so it survives the interface
+    /// being rebuilt. Not published: only the composer reads it.
+    public var unsentDraft = ""
     /// Whether the canvas window is open over the home screen. The agent
     /// opens it by drawing; the user can close and reopen it.
     @Published public var canvasPresented = false
@@ -102,6 +108,9 @@ public final class AppModel: ObservableObject {
         let saved = UserDefaults.standard.string(forKey: Self.sessionDefaultsKey)
         self.sessionBox = SessionBox(saved)
         self.sessionKey = saved
+        let storedScale = UserDefaults.standard.double(forKey: TextScale.defaultsKey)
+        self.textScale = storedScale > 0 ? TextScale.nearest(storedScale) : TextScale.standard
+        Theme.textScale = CGFloat(self.textScale)
         // Show the last home screen this device saw until the gateway sends
         // the current one; each tile says how old it is.
         if let data = UserDefaults.standard.data(forKey: Self.homeCacheKey),
@@ -115,6 +124,21 @@ public final class AppModel: ObservableObject {
 
     public var isConfigured: Bool {
         hasToken && settings.endpoint.normalizedBase != nil
+    }
+
+    // MARK: Text size
+
+    public func makeTextLarger() { setTextScale(TextScale.larger(than: textScale)) }
+    public func makeTextSmaller() { setTextScale(TextScale.smaller(than: textScale)) }
+    public func resetTextSize() { setTextScale(TextScale.standard) }
+
+    private func setTextScale(_ value: Double) {
+        guard value != textScale else { return }
+        // Fonts read Theme.textScale when views are built, so it is set
+        // before the published value changes and the interface rebuilds.
+        Theme.textScale = CGFloat(value)
+        UserDefaults.standard.set(value, forKey: TextScale.defaultsKey)
+        textScale = value
     }
 
     // MARK: Settings

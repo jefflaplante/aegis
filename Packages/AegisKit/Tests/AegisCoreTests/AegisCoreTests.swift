@@ -321,3 +321,22 @@ final class HomeBoardTests: XCTestCase {
         XCTAssertEqual(op.widget?.hidden, true)
     }
 }
+
+final class TextScaleTests: XCTestCase {
+    func testStepsUpAndDownAndStopsAtTheEnds() {
+        XCTAssertEqual(TextScale.larger(than: 1.0), 1.15)
+        XCTAssertEqual(TextScale.smaller(than: 1.0), 0.85)
+        XCTAssertEqual(TextScale.larger(than: 1.75), 1.75)
+        XCTAssertEqual(TextScale.smaller(than: 0.85), 0.85)
+        // Stepping up then down returns to where it started.
+        XCTAssertEqual(TextScale.smaller(than: TextScale.larger(than: 1.3)), 1.3)
+    }
+
+    func testOddStoredValuesLandOnAStep() {
+        XCTAssertEqual(TextScale.nearest(1.2), 1.15)
+        XCTAssertEqual(TextScale.nearest(9), 1.75)
+        XCTAssertEqual(TextScale.nearest(0), 0.85)
+        XCTAssertEqual(TextScale.nearest(.nan), 1.0)
+        XCTAssertTrue(TextScale.steps.contains(TextScale.standard))
+    }
+}

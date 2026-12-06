@@ -93,6 +93,10 @@ struct ChatView: View {
             if voice.isListening { listeningReadout }
             composer
         }
+        // The view is rebuilt when the text size changes; keep what was
+        // being typed.
+        .onAppear { if draft.isEmpty { draft = model.unsentDraft } }
+        .onChange(of: draft) { model.unsentDraft = draft }
     }
 
     private var transcript: some View {
@@ -137,7 +141,7 @@ struct ChatView: View {
                 }
             }
         }
-        .frame(height: 24)
+        .frame(height: Theme.scaled(24))
     }
 
     private var listeningReadout: some View {

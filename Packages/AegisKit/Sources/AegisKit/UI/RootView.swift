@@ -31,6 +31,8 @@ public struct RootView: View {
     public var body: some View {
         ZStack {
             Backdrop()
+            // Fonts are sized when a view is built, so a new text size
+            // rebuilds the interface (the identity changes with the scale).
             GeometryReader { geometry in
                 if geometry.size.width >= 900 {
                     wide
@@ -38,9 +40,12 @@ public struct RootView: View {
                     narrow
                 }
             }
+            .id(model.textScale)
             if model.showSettings {
                 SettingsView(model: model)
+                    .id(model.textScale)
             }
+            textSizeKeys
         }
         .animation(.easeInOut(duration: 0.2), value: model.showSettings)
         .preferredColorScheme(.dark)
@@ -70,6 +75,29 @@ public struct RootView: View {
                 model.showSettings = true
             }
         }
+    }
+
+    /// Keyboard shortcuts for text size that have no menu item. On the Mac
+    /// the View menu owns Command-plus, Command-minus and Command-0, and
+    /// this adds Command-= (plus without Shift). Elsewhere there is no menu,
+    /// so all of them live here for a hardware keyboard. Never visible.
+    private var textSizeKeys: some View {
+        ZStack {
+            Button("Make Text Bigger") { model.makeTextLarger() }
+                .keyboardShortcut("=", modifiers: .command)
+            #if !os(macOS)
+            Button("Make Text Bigger") { model.makeTextLarger() }
+                .keyboardShortcut("+", modifiers: .command)
+            Button("Make Text Smaller") { model.makeTextSmaller() }
+                .keyboardShortcut("-", modifiers: .command)
+            Button("Actual Size") { model.resetTextSize() }
+                .keyboardShortcut("0", modifiers: .command)
+            #endif
+        }
+        .buttonStyle(.plain)
+        .frame(width: 0, height: 0)
+        .opacity(0)
+        .accessibilityHidden(true)
     }
 
     // MARK: Layouts

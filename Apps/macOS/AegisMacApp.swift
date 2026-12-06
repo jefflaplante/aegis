@@ -12,5 +12,17 @@ struct AegisMacApp: App {
         }
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1320, height: 820)
+        .commands {
+            // View menu: the standard text-size shortcuts.
+            CommandGroup(after: .toolbar) {
+                Button("Make Text Bigger") { model.makeTextLarger() }
+                    .keyboardShortcut("+", modifiers: .command)
+                Button("Make Text Smaller") { model.makeTextSmaller() }
+                    .keyboardShortcut("-", modifiers: .command)
+                Button("Actual Size") { model.resetTextSize() }
+                    .keyboardShortcut("0", modifiers: .command)
+                Divider()
+            }
+        }
     }
 }

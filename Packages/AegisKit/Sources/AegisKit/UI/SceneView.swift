@@ -124,7 +124,7 @@ struct SceneNodeView: View {
         let font: Font
         switch node.string("style") ?? "body" {
         case "display": font = Theme.display(34)
-        case "title": font = .system(size: 18, weight: .semibold, design: .default)
+        case "title": font = Theme.heading(18)
         case "caption": font = Theme.body(11)
         case "mono": font = Theme.mono(12)
         case "label": font = Theme.label(10)
@@ -218,7 +218,7 @@ private struct GaugeView: View {
                 }
                 // A fixed square: a flexible one takes the height of
                 // whatever column it lands in and leaves the dial adrift.
-                .frame(width: 116, height: 116)
+                .frame(width: Theme.scaled(116), height: Theme.scaled(116))
                 .animation(.easeInOut(duration: 0.4), value: fraction)
                 if let label = node.string("label") { HUDLabel(text: label) }
             }
