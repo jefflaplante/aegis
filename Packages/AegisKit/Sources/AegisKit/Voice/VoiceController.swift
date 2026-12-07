@@ -43,7 +43,33 @@ public final class VoiceController: NSObject, ObservableObject {
     /// Input energy while listening, 0...1. Drives the core animation.
     @Published public internal(set) var level: Double = 0
 
-    let engine = AVAudioEngine()
+    /// Replaced before every capture (see `freshInput`).
+    var engine = AVAudioEngine()
+
+    /// A new engine, its input node and the format to tap it with.
+    ///
+    /// An engine remembers the input format it first saw. When the
+    /// microphone changes afterwards (lid closed, display asleep, headphones
+    /// connected or removed), tapping with the remembered format raises an
+    /// Objective-C exception, which Swift cannot catch and which ends the
+    /// app. A new engine reads the hardware as it is now. The checks below
+    /// cover the other two causes of that exception: no usable input, and a
+    /// tap that is already installed.
+    func freshInput() throws -> (AVAudioInputNode, AVAudioFormat) {
+        if engine.isRunning { engine.stop() }
+        engine.inputNode.removeTap(onBus: 0)
+        engine = AVAudioEngine()
+        let input = engine.inputNode
+        let format = input.outputFormat(forBus: 0)
+        let hardware = input.inputFormat(forBus: 0)
+        guard format.sampleRate > 0, format.channelCount > 0,
+              hardware.sampleRate > 0, hardware.channelCount > 0,
+              hardware.sampleRate == format.sampleRate else {
+            throw VoiceError.noMicrophone
+        }
+        input.removeTap(onBus: 0)
+        return (input, format)
+    }
     var recognitionRequest: SFSpeechAudioBufferRecognitionRequest?
     var recognitionTask: SFSpeechRecognitionTask?
     private var gotFinalResult = false
@@ -147,9 +173,7 @@ public final class VoiceController: NSObject, ObservableObject {
         try audioSession.setActive(true, options: .notifyOthersOnDeactivation)
         #endif
 
-        let input = engine.inputNode
-        let format = input.outputFormat(forBus: 0)
-        guard format.sampleRate > 0, format.channelCount > 0 else { throw VoiceError.noMicrophone }
+        let (input, format) = try freshInput()
 
         listenMode = mode
         partialTranscript = ""
@@ -204,6 +228,7 @@ public final class VoiceController: NSObject, ObservableObject {
         do {
             try engine.start()
         } catch {
+            input.removeTap(onBus: 0)
             cleanupListening()
             throw error
         }
