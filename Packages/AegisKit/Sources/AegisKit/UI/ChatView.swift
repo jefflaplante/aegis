@@ -140,7 +140,7 @@ struct ChatView: View {
             } else {
                 transcript
             }
-            if !model.activity.isEmpty { activityStrip }
+            if !model.activity.isEmpty, model.openSubAgent == nil { activityStrip }
             if voice.isListening { listeningReadout }
             if !readOnly, !model.pendingAttachments.isEmpty { attachmentStrip }
             if !readOnly, let open = menuView { open }

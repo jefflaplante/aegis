@@ -45,7 +45,7 @@ public struct RootView: View {
             // rebuilds the interface (the identity changes with the scale).
             GeometryReader { geometry in
                 if geometry.size.width >= 900 {
-                    wide(total: geometry.size.width)
+                    wide(total: geometry.size.width, height: geometry.size.height)
                 } else {
                     narrow
                 }
@@ -169,11 +169,12 @@ public struct RootView: View {
         return min(max(wanted, Self.sidebarMinimum), most)
     }
 
-    private func wide(total: CGFloat) -> some View {
+    private func wide(total: CGFloat, height: CGFloat) -> some View {
         let sidebar = sidebarWidth(total: total)
         return HStack(alignment: .top, spacing: 0) {
             VStack(spacing: 14) {
-                presence(coreSize: min(190, sidebar - 60))
+                // In a short window the avatar gives its height to the conversation.
+                presence(coreSize: min(190, sidebar - 60, max(96, height - 560)))
                 HUDPanel(title: "Conversation", trailing: model.busy ? "working" : nil) {
                     ChatView(model: model, readOnly: model.kiosk).id(model.activeThreadID)
                 }
