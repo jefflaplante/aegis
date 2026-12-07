@@ -50,10 +50,10 @@ public struct RootView: View {
                     narrow
                 }
             }
-            .id(model.textScale)
+            .id(RootView.buildIdentity(model))
             if model.showSettings {
                 SettingsView(model: model)
-                    .id(model.textScale)
+                    .id(RootView.buildIdentity(model))
             }
             textSizeKeys
         }
@@ -148,6 +148,12 @@ public struct RootView: View {
 
     /// The activity pane is never part of a wall display.
     private var activityShown: Bool { model.showActivity && !model.kiosk }
+
+    /// The interface is rebuilt when this changes: fonts are sized when a
+    /// view is built, and View > Refresh Display asks for a clean redraw.
+    static func buildIdentity(_ model: AppModel) -> String {
+        "\(model.textScale)-\(model.displayGeneration)"
+    }
 
     private func sidebarWidth(total: CGFloat) -> CGFloat {
         let pane = activityShown ? activityWidth(total: total) + 16 : 0

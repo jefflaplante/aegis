@@ -384,6 +384,20 @@ between the conversation and the home screen; double-click it to reset. The
 home screen and an open canvas re-lay themselves out as it moves. The width
 is saved on the device.
 
+### Mac shortcuts
+
+| Keys | Does |
+|---|---|
+| Shift-Command-C | Show or hide the canvas (when the agent has drawn one) |
+| Command-R | Refresh Display: rebuild the home screen and canvas, fetch images again and ask the gateway for fresh copies. For a bad render or something an animation left behind |
+| Shift-Command-A | Show or hide the Activity pane |
+| Command-period, Escape | Stop the running turn |
+| Command-V, Shift-Command-V | Paste an image into the message |
+| Command-plus, Command-minus, Command-0 | Text size |
+| Control-Command-K | Kiosk mode |
+
+All of them are in the View and Edit menus.
+
 Text size: Command-plus and Command-minus step through six sizes (85% to
 175%) and Command-0 returns to the designed size; on the Mac they are also in
 the View menu. The choice is saved on the device. Changing it rebuilds the

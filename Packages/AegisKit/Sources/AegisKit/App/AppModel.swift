@@ -98,6 +98,10 @@ public final class AppModel: ObservableObject {
     /// Whether the canvas window is open over the home screen. The agent
     /// opens it by drawing; the user can close and reopen it.
     @Published public var canvasPresented = false
+    /// Counts display refreshes. The interface is rebuilt when it changes,
+    /// which clears anything a bad render or an interrupted animation left
+    /// on screen.
+    @Published public private(set) var displayGeneration = 0
 
     public let voice = VoiceController()
 
@@ -620,6 +624,29 @@ public final class AppModel: ObservableObject {
             break
         }
         if op.op.hasPrefix("canvas.") || op.op == "snapshot" { scheduleCanvasAutoClose() }
+    }
+
+    /// Whether the agent has drawn a canvas that can be shown.
+    public var hasCanvas: Bool { surface.canvas != nil }
+
+    /// Opens or closes the canvas window. Does nothing when the agent has
+    /// not drawn one.
+    public func toggleCanvas() {
+        guard hasCanvas else { return }
+        withAnimation(.easeInOut(duration: 0.25)) { canvasPresented.toggle() }
+    }
+
+    /// Redraws the home screen and the canvas from scratch: the views are
+    /// rebuilt, images are fetched again, and the gateway is asked for
+    /// fresh copies of both surfaces in case this device missed a change.
+    public func refreshDisplay() {
+        mediaCache.removeAll()
+        mediaCacheOrder.removeAll()
+        displayGeneration += 1
+        guard connection == .online, !demoMode else { return }
+        requestSurfaceSync(force: true)
+        lastHomeSyncRequest = Date()
+        Task { [gateway] in try? await gateway?.send(SurfaceSyncOut(sessionKey: nil, scope: HomeBoard.slot)) }
     }
 
     private func requestSurfaceSync(force: Bool) {
