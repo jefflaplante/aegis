@@ -84,6 +84,7 @@ build: $(BUILD_DEPS) project ## Build the Mac app in Release
 		MARKETING_VERSION="$(VERSION)" CURRENT_PROJECT_VERSION="$(BUILD_NUMBER)" \
 		-quiet
 	@xattr -dr com.apple.quarantine "$(APP)" 2>/dev/null || true
+	@codesign --verify --deep --strict "$(APP)"
 	@echo "Built $(APP) ($(VERSION), build $(BUILD_NUMBER))"
 
 run: build ## Build, then open the app
