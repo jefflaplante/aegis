@@ -26,6 +26,11 @@ root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 work="$root/.build/libtailscale"
 out="$root/Packages/AegisKit/Vendor/TailscaleKit.xcframework"
 
+# libtailscale is built as its own Go module. A go.work file in any folder
+# above this checkout would otherwise claim the build and refuse it
+# ("contained in a module that is not one of the workspace modules").
+export GOWORK=off
+
 command -v go >/dev/null || { echo "error: Go is required (brew install go)" >&2; exit 1; }
 command -v xcodebuild >/dev/null || { echo "error: Xcode command line tools are required" >&2; exit 1; }
 
