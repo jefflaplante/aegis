@@ -10,6 +10,16 @@
 
 SHELL := /bin/bash
 
+# xcodebuild needs the full Xcode. When the active developer directory is
+# the Command Line Tools, use Xcode for these builds without changing the
+# system setting. XCODE_APP=/path/to/Xcode.app picks another copy.
+XCODE_APP ?= /Applications/Xcode.app
+ifeq ($(shell xcodebuild -version >/dev/null 2>&1 && echo ok),)
+ifneq ($(wildcard $(XCODE_APP)/Contents/Developer),)
+export DEVELOPER_DIR := $(XCODE_APP)/Contents/Developer
+endif
+endif
+
 FRAMEWORK := Packages/AegisKit/Vendor/TailscaleKit.xcframework
 # Rebuilt when the script (which pins the libtailscale commit) changes.
 FRAMEWORK_STAMP := Packages/AegisKit/Vendor/.tailscalekit.stamp
@@ -65,6 +75,7 @@ no-framework:
 
 project: ## Generate Aegis.xcodeproj from project.yml
 	@command -v xcodegen >/dev/null || { echo "error: XcodeGen is missing (make deps)"; exit 1; }
+	@xcodebuild -version >/dev/null 2>&1 || { echo "error: Xcode is required, not only the Command Line Tools (looked in $(XCODE_APP))"; exit 1; }
 	xcodegen generate
 
 build: $(BUILD_DEPS) project ## Build the Mac app in Release

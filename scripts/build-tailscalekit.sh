@@ -32,7 +32,20 @@ out="$root/Packages/AegisKit/Vendor/TailscaleKit.xcframework"
 export GOWORK=off
 
 command -v go >/dev/null || { echo "error: Go is required (brew install go)" >&2; exit 1; }
-command -v xcodebuild >/dev/null || { echo "error: Xcode command line tools are required" >&2; exit 1; }
+# xcodebuild needs the full Xcode. When the active developer directory is
+# the Command Line Tools, use Xcode for this build without changing the
+# system setting (that would need sudo xcode-select).
+if ! xcodebuild -version >/dev/null 2>&1; then
+  xcode_dir="${XCODE_APP:-/Applications/Xcode.app}/Contents/Developer"
+  if [ -d "$xcode_dir" ]; then
+    export DEVELOPER_DIR="$xcode_dir"
+    echo "Using Xcode at $DEVELOPER_DIR"
+  fi
+fi
+xcodebuild -version >/dev/null 2>&1 || {
+  echo "error: Xcode is required (not only the Command Line Tools). Install it from the App Store," >&2
+  echo "       or point at it: XCODE_APP=/path/to/Xcode.app $0" >&2
+  exit 1; }
 
 if [ ! -d "$work/.git" ]; then
   mkdir -p "$(dirname "$work")"
