@@ -74,6 +74,8 @@ struct SceneNodeView: View {
         case "text": text
         case "markdown":
             MarkdownView(text: node.string("value") ?? "", color: Theme.color(node.tone))
+        case "html": HTMLNodeView(node: node)
+        case "icon": IconNodeView(node: node)
         case "image": SceneImageView(node: node)
         case "link": LinkNodeView(node: node)
         case "metric": MetricView(node: node)
@@ -203,6 +205,11 @@ private struct MetricView: View {
         VStack(alignment: .leading, spacing: 4) {
             HUDLabel(text: node.string("label") ?? "")
             HStack(alignment: .firstTextBaseline, spacing: 5) {
+                if let symbol = WeatherIcon.symbol(node.string("icon")) {
+                    WeatherSymbol(symbol: symbol, points: 26, tone: nil)
+                        .padding(.trailing, 3)
+                        .accessibilityLabel(WeatherIcon.spoken(node.string("icon") ?? ""))
+                }
                 Text(node.string("value") ?? "–")
                     .font(Theme.display(30))
                     .foregroundStyle(tint)
@@ -221,6 +228,43 @@ private struct MetricView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// A weather symbol in its own colors (a yellow sun, a grey cloud, blue
+/// rain), or in one color when the agent gave the node a tone.
+struct WeatherSymbol: View {
+    let symbol: String
+    let points: Double
+    let tone: Tone?
+
+    var body: some View {
+        let image = Image(systemName: symbol)
+            .font(.system(size: Theme.scaled(CGFloat(points))))
+        if let tone {
+            image.symbolRenderingMode(.hierarchical).foregroundStyle(Theme.color(tone))
+        } else {
+            image.symbolRenderingMode(.multicolor).foregroundStyle(Theme.text)
+        }
+    }
+}
+
+/// An `icon` node: one symbol, with an optional caption under it.
+private struct IconNodeView: View {
+    let node: SceneNode
+
+    var body: some View {
+        let name = node.string("name") ?? ""
+        if let symbol = WeatherIcon.symbol(name) {
+            VStack(spacing: 4) {
+                WeatherSymbol(symbol: symbol, points: WeatherIcon.points(size: node.string("size")), tone: node.tone)
+                if let label = node.string("label"), !label.isEmpty {
+                    HUDLabel(text: label, color: Theme.dim, size: 9)
+                }
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(node.string("label") ?? WeatherIcon.spoken(name))
+        }
     }
 }
 
@@ -510,12 +554,22 @@ private struct KeyValueView: View {
 
     var body: some View {
         let pairs = node.objects("pairs")
+        let hasIcons = pairs.contains { WeatherIcon.symbol($0["icon"]?.stringValue) != nil }
         Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 6) {
             ForEach(Array(pairs.enumerated()), id: \.offset) { _, pair in
                 let href = pair["href"]?.stringValue
                 let linked = WebLink.url(href) != nil
                 GridRow {
                     HUDLabel(text: pair["k"]?.stringValue ?? "")
+                    if hasIcons {
+                        // One column for the symbols, so they line up.
+                        if let symbol = WeatherIcon.symbol(pair["icon"]?.stringValue) {
+                            WeatherSymbol(symbol: symbol, points: 14, tone: nil)
+                                .accessibilityLabel(WeatherIcon.spoken(pair["icon"]?.stringValue ?? ""))
+                        } else {
+                            Color.clear.frame(width: 1, height: 1)
+                        }
+                    }
                     Text(linked ? "\(pair["v"]?.stringValue ?? "") \u{2197}" : (pair["v"]?.stringValue ?? ""))
                         .font(Theme.mono(12))
                         .foregroundStyle(linked ? Theme.accent : Theme.color(pair["tone"]?.stringValue.flatMap(Tone.init(rawValue:))))

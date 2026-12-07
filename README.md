@@ -288,6 +288,38 @@ When the section is absent no display is watching, so a rule such as "put
 answers longer than a few sentences on the canvas" can be made conditional
 on it.
 
+### HTML
+
+An `html` node shows the agent's own HTML and CSS, for layouts and
+interactive screens the other nodes cannot express.
+
+- **Nothing is fetched from the network**, with or without scripts: no
+  external stylesheets, scripts, fonts or frames, no fetch or XHR. Forms do
+  not submit and the page cannot navigate.
+- **Pictures** come from the gateway's media store: the agent lists them on
+  the node and shows one with `<img src="media:NAME">`. Aegis answers that
+  address itself, with this device's token. Inline SVG and `data:` images
+  work too.
+- **Scripts** run only when the node sets `scripts`, and only inline ones
+  (no library can be loaded). That is enough for tabs, sorting, filtering,
+  hover details, animation, or a chart drawn in a `<canvas>`. A script
+  cannot reach the app, the agent, the camera or the microphone.
+- **Links** open in the browser. From a page with scripts Aegis asks first
+  and shows the whole address, because a script can follow a link by
+  itself.
+- The page starts with the app's text color, font and text size, and can
+  use its theme through CSS variables (`--accent`, `--ok`, `--warn`,
+  `--crit`, `--line`, ...). It is as tall as its content, or scrolls inside
+  the `height` the agent gives it. Not shown on the watch.
+
+### Weather icons
+
+An `icon` node draws a weather symbol by name (`clear-day`, `rain`,
+`thunderstorm`, `snow`, ... 28 in all, day and night forms where they
+differ) in its natural colors, or in one color when the agent sets a tone.
+A `metric` and the pairs of a `kv` take `icon` too. The agent picks the
+name; the artwork is the system's symbols.
+
 ## The watch app
 
 Tap the avatar, speak, tap again. The watch shows the reply and speaks it.

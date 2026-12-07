@@ -250,6 +250,102 @@ final class SceneLayoutTests: XCTestCase {
     }
 }
 
+final class WeatherIconTests: XCTestCase {
+    /// The gateway's list (surface.WeatherIcons). A name it accepts and
+    /// this app cannot draw would show nothing.
+    private static let gatewayNames = [
+        "clear-day", "clear-night", "partly-cloudy-day", "partly-cloudy-night",
+        "cloudy", "fog", "haze", "smoke",
+        "drizzle", "rain", "heavy-rain", "showers-day", "showers-night",
+        "thunderstorm", "snow", "sleet", "hail",
+        "wind", "tornado", "hurricane",
+        "hot", "cold", "sunrise", "sunset",
+        "humidity", "umbrella", "rainbow", "moon",
+    ]
+
+    func testEveryGatewayNameHasASymbol() {
+        for name in Self.gatewayNames {
+            XCTAssertNotNil(WeatherIcon.symbol(name), name)
+        }
+        XCTAssertEqual(Set(WeatherIcon.symbols.keys), Set(Self.gatewayNames))
+        XCTAssertNil(WeatherIcon.symbol("meteor-shower"))
+        XCTAssertNil(WeatherIcon.symbol(nil))
+    }
+
+    func testSizesAndSpokenNames() {
+        XCTAssertLessThan(WeatherIcon.points(size: "s"), WeatherIcon.points(size: nil))
+        XCTAssertLessThan(WeatherIcon.points(size: "l"), WeatherIcon.points(size: "xl"))
+        XCTAssertEqual(WeatherIcon.spoken("partly-cloudy-night"), "partly cloudy night")
+    }
+}
+
+final class HTMLPageTests: XCTestCase {
+    func testThePolicyComesBeforeTheMarkupAndAllowsNothingFromOutside() throws {
+        let markup = "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src *\"><script>alert(1)</script><p>Hello</p>"
+        let page = HTMLPage.document(markup: markup, textScale: 1.5)
+        let policy = HTMLPage.policy(scripts: false)
+        let policyAt = try XCTUnwrap(page.range(of: policy))
+        let markupAt = try XCTUnwrap(page.range(of: markup))
+        XCTAssertLessThan(policyAt.lowerBound, markupAt.lowerBound)
+        XCTAssertTrue(page.hasPrefix("<!doctype html>"))
+        // The text size follows the app's setting, and the theme is there.
+        XCTAssertTrue(page.contains("font:19.5px"))
+        XCTAssertTrue(page.contains("--accent:#5BE1FF"))
+        // The body contains its children's margins, so its measured height
+        // is the content's; a self-sized page shows no scroll bar.
+        XCTAssertTrue(page.contains("body{display:flow-root"))
+        XCTAssertTrue(page.contains("html{overflow:hidden}"))
+        XCTAssertFalse(HTMLPage.document(markup: markup, scrolls: true).contains("html{overflow:hidden}"))
+    }
+
+    func testNothingIsFetchedWithOrWithoutScripts() {
+        for scripts in [false, true] {
+            let policy = HTMLPage.policy(scripts: scripts)
+            XCTAssertTrue(policy.contains("default-src 'none'"))
+            XCTAssertTrue(policy.contains("img-src data: media:"))
+            XCTAssertTrue(policy.contains("form-action 'none'"))
+            XCTAssertTrue(policy.contains("base-uri 'none'"))
+            // No network source of any kind, and nothing that lets a script
+            // make a request.
+            XCTAssertFalse(policy.contains("http"))
+            XCTAssertFalse(policy.contains("*"))
+            XCTAssertFalse(policy.contains("connect-src"))
+            XCTAssertFalse(policy.contains("frame-src"))
+            XCTAssertFalse(policy.contains("unsafe-eval"))
+        }
+        // Scripts only when asked for, and then inline only.
+        XCTAssertFalse(HTMLPage.policy(scripts: false).contains("script-src"))
+        XCTAssertTrue(HTMLPage.policy(scripts: true).contains("script-src 'unsafe-inline'"))
+        XCTAssertTrue(HTMLPage.document(markup: "<p>x</p>", scripts: true).contains("script-src 'unsafe-inline'"))
+        XCTAssertFalse(HTMLPage.document(markup: "<p>x</p>").contains("script-src"))
+    }
+
+    func testMediaAddresses() {
+        XCTAssertEqual(HTMLPage.imageName(from: URL(string: "media:chart")), "chart")
+        XCTAssertEqual(HTMLPage.imageName(from: URL(string: "media://restarts.v2")), "restarts.v2")
+        XCTAssertEqual(HTMLPage.imageName(from: URL(string: "MEDIA:a_b-c?x=1")), "a_b-c")
+        XCTAssertNil(HTMLPage.imageName(from: URL(string: "https://example.com/chart")))
+        XCTAssertNil(HTMLPage.imageName(from: URL(string: "media:")))
+        XCTAssertNil(HTMLPage.imageName(from: URL(string: "media:../secret")))
+        XCTAssertNil(HTMLPage.imageName(from: URL(string: "media:a/b")))
+        XCTAssertNil(HTMLPage.imageName(from: nil))
+
+        let ids = HTMLPage.mediaIDs(images: [
+            ["name": .string("chart"), "media": .string("d0000000000000000000000000000002"), "media_type": .string("image/png")],
+            ["name": .string("unstored"), "path": .string("charts/a.png")],
+            ["media": .string("d0000000000000000000000000000001")],
+        ])
+        XCTAssertEqual(ids, ["chart": "d0000000000000000000000000000002"])
+    }
+
+    func testMeasuredHeightIsBounded() {
+        XCTAssertEqual(HTMLPage.clampedHeight(240), 240)
+        XCTAssertEqual(HTMLPage.clampedHeight(0), HTMLPage.minHeight)
+        XCTAssertEqual(HTMLPage.clampedHeight(1e9), HTMLPage.maxHeight)
+        XCTAssertEqual(HTMLPage.clampedHeight(.nan), HTMLPage.minHeight)
+    }
+}
+
 final class HomeBoardTests: XCTestCase {
     private func widget(_ id: String, slot: String? = "home", order: Int? = nil, hidden: Bool? = nil, title: String? = nil) -> SurfaceWidget {
         SurfaceWidget(id: id, title: title, slot: slot, order: order, hidden: hidden, root: .object(["type": .string("divider")]))
