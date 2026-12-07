@@ -69,12 +69,26 @@ struct SettingsView: View {
                                 Text("This build has no tailnet support. Run scripts/build-tailscalekit.sh, then rebuild.")
                                     .font(Theme.body(11)).foregroundStyle(Theme.warn)
                                     .fixedSize(horizontal: false, vertical: true)
+                            } else {
+                                Text("Aegis joins your tailnet as its own device. Use the gateway's tailnet address above, for example https://conduit.your-tailnet.ts.net. If the Tailscale app already runs on this device, you can leave this off and use the same address.")
+                                    .font(Theme.body(11)).foregroundStyle(Theme.dim)
+                                    .fixedSize(horizontal: false, vertical: true)
                             }
                             HUDField(label: "Device name", placeholder: "aegis", text: $draft.tailnet.hostName)
                             HUDField(label: "Auth key (optional)", placeholder: "Leave empty to sign in with a browser", text: $authKey, secure: true)
                             HUDField(label: "Control server (optional)", placeholder: "Tailscale", text: $draft.tailnet.controlURL)
                             if case .needsLogin(let url) = model.tailnet {
                                 HUDButton(title: "Approve this device", tint: Theme.warn, prominent: true) { openURL(url) }
+                            }
+                            if case .failed(let reason) = model.tailnet {
+                                Text(reason)
+                                    .font(Theme.body(11)).foregroundStyle(Theme.crit)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                            if TailnetManager.isSupported {
+                                // For a device that was removed from the
+                                // tailnet, or is stuck on an old key.
+                                HUDButton(title: "Forget this device's tailnet identity") { model.resetTailnet() }
                             }
                         }
                     }
