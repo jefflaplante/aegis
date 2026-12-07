@@ -147,12 +147,13 @@ struct HTMLWebView {
         var hasher = Hasher()
         hasher.combine(markup)
         hasher.combine(textScale)
+        hasher.combine(scrolls)
         let signature = hasher.finalize()
         if coordinator.loaded != signature {
             coordinator.loaded = signature
             coordinator.width = width
             coordinator.expectingLoad = true
-            view.loadHTMLString(HTMLPage.document(markup: markup, textScale: textScale), baseURL: nil)
+            view.loadHTMLString(HTMLPage.document(markup: markup, textScale: textScale, scrolls: scrolls), baseURL: nil)
         } else if abs(coordinator.width - width) > 0.5 {
             // The same page at a new width wraps differently.
             coordinator.width = width

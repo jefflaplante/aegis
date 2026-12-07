@@ -268,6 +268,11 @@ final class HTMLPageTests: XCTestCase {
         // The text size follows the app's setting, and the theme is there.
         XCTAssertTrue(page.contains("font:19.5px"))
         XCTAssertTrue(page.contains("--accent:#5BE1FF"))
+        // The body contains its children's margins, so its measured height
+        // is the content's; a self-sized page shows no scroll bar.
+        XCTAssertTrue(page.contains("body{display:flow-root"))
+        XCTAssertTrue(page.contains("html{overflow:hidden}"))
+        XCTAssertFalse(HTMLPage.document(markup: markup, scrolls: true).contains("html{overflow:hidden}"))
     }
 
     func testMeasuredHeightIsBounded() {
