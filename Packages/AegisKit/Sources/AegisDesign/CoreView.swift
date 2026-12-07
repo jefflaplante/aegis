@@ -331,6 +331,8 @@ public struct CoreView: View {
             var arcs = Path()
             for index in 0..<2 {
                 let from = time * 2.4 + Double(index) * Double.pi
+                // Start each arc afresh, or a straight line joins the two.
+                arcs.move(to: CGPoint(x: cx + cos(from) * radius, y: cy + sin(from) * radius))
                 arcs.addArc(
                     center: center, radius: CGFloat(radius),
                     startAngle: .radians(from), endAngle: .radians(from + 1.25), clockwise: false)
