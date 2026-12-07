@@ -351,7 +351,7 @@ scripts/build-tailscalekit.sh
 3. To look around with no gateway, launch with invented content:
    `open ~/Downloads/Aegis.app --args --demo` (add `--demo-home` to see the
    home screen without the canvas window)
-4. For real use, open **Config** and enter the gateway address and a token
+4. For real use, open **Config** (the gear in the upper right corner, or Command-comma) and enter the gateway address and a token
    (see [Gateway setup](#gateway-setup)).
 
 Release builds include the embedded tailnet by default, which makes them
@@ -462,7 +462,7 @@ Access (Settings > Accessibility) to pin the app. To start it at login on a
 Mac, add Aegis to Login Items with kiosk mode already switched on.
 
 Activity pane: the chips under the conversation name the tools in use. For
-the detail, open the Activity pane (the Activity button, a tap on the chips,
+the detail, open the Activity pane (the bolt in the upper right corner, a tap on the chips,
 or Shift-Command-A on the Mac). It lists each request, every tool call with
 its arguments, result and duration, and how each turn ended: model, tokens
 in and out, share of the context window, and cost. Long entries are folded;
