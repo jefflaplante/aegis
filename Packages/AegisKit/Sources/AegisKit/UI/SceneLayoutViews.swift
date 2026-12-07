@@ -233,3 +233,118 @@ struct TemplateView: View {
         }
     }
 }
+
+/// One view, no wider than `limit` and as tall as its content is at the
+/// width it ends up with.
+///
+/// `frame(maxWidth:)` with `fixedSize()` gets this wrong for text that
+/// wraps: the ideal height it reports is one line, the text then wraps to
+/// several, and the lines are drawn over whatever follows. This asks the
+/// view how tall it is at the capped width and reports that.
+struct CappedWidthLayout: Layout {
+    var limit: CGFloat
+
+    private func size(_ proposal: ProposedViewSize, _ subview: LayoutSubview) -> CGSize {
+        let natural = subview.sizeThatFits(.unspecified)
+        var width = min(natural.width, limit)
+        if let offered = proposal.width, offered.isFinite { width = min(width, max(0, offered)) }
+        let fitted = subview.sizeThatFits(ProposedViewSize(width: width, height: nil))
+        return CGSize(width: min(width, fitted.width), height: fitted.height)
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let subview = subviews.first else { return .zero }
+        return size(proposal, subview)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard let subview = subviews.first else { return }
+        subview.place(
+            at: bounds.origin, anchor: .topLeading,
+            proposal: ProposedViewSize(width: bounds.width, height: nil))
+    }
+}
+
+/// Rows of a key-value list: `columns` views per row, in order. The
+/// leading columns are as wide as their widest entry and the last one (the
+/// value) takes the rest and wraps. Every row is as tall as its tallest
+/// cell at those widths, and the same arithmetic measures and places, so
+/// the list always reports the height it draws at.
+struct KeyValueLayout: Layout {
+    var columns: Int
+    var horizontalSpacing: CGFloat = 14
+    var verticalSpacing: CGFloat = 6
+
+    private struct Arrangement {
+        var widths: [CGFloat]
+        var rowHeights: [CGFloat]
+        var cellHeights: [CGFloat]
+        var size: CGSize
+    }
+
+    private func arrange(width proposed: CGFloat?, subviews: Subviews) -> Arrangement {
+        let columns = max(1, self.columns)
+        let rows = (subviews.count + columns - 1) / columns
+        var leading = [Double](repeating: 0, count: columns - 1)
+        var valueNatural: CGFloat = 0
+        for (index, subview) in subviews.enumerated() {
+            let column = index % columns
+            let natural = subview.sizeThatFits(.unspecified).width
+            if column < columns - 1 {
+                leading[column] = max(leading[column], Double(natural))
+            } else {
+                valueNatural = max(valueNatural, natural)
+            }
+        }
+        // With no width on offer, the list is as wide as it would like.
+        let gaps = horizontalSpacing * CGFloat(columns - 1)
+        let width: CGFloat
+        if let proposed, proposed.isFinite {
+            width = max(0, proposed)
+        } else {
+            width = CGFloat(leading.reduce(0, +)) + gaps + valueNatural
+        }
+        let widths = SceneLayoutMath.keyValueColumns(
+            leading: leading, width: Double(width), spacing: Double(horizontalSpacing)
+        ).map { CGFloat($0) }
+
+        var rowHeights = [CGFloat](repeating: 0, count: rows)
+        var cellHeights = [CGFloat](repeating: 0, count: subviews.count)
+        for (index, subview) in subviews.enumerated() {
+            let fitted = subview.sizeThatFits(ProposedViewSize(width: widths[index % columns], height: nil))
+            cellHeights[index] = fitted.height
+            rowHeights[index / columns] = max(rowHeights[index / columns], fitted.height)
+        }
+        let height = rowHeights.reduce(0, +) + verticalSpacing * CGFloat(max(0, rows - 1))
+        return Arrangement(
+            widths: widths, rowHeights: rowHeights, cellHeights: cellHeights,
+            size: CGSize(width: width, height: height))
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard !subviews.isEmpty else { return .zero }
+        return arrange(width: proposal.width, subviews: subviews).size
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard !subviews.isEmpty else { return }
+        let columns = max(1, self.columns)
+        let arrangement = arrange(width: bounds.width, subviews: subviews)
+        var y = bounds.minY
+        for row in 0..<arrangement.rowHeights.count {
+            var x = bounds.minX
+            for column in 0..<columns {
+                let index = row * columns + column
+                guard index < subviews.count else { break }
+                // A short cell beside a tall one sits level with its first
+                // line; in a one-line row that centers it.
+                let slack = arrangement.rowHeights[row] - arrangement.cellHeights[index]
+                subviews[index].place(
+                    at: CGPoint(x: x, y: y + min(slack / 2, 3)), anchor: .topLeading,
+                    proposal: ProposedViewSize(width: arrangement.widths[column], height: nil))
+                x += arrangement.widths[column] + horizontalSpacing
+            }
+            y += arrangement.rowHeights[row] + verticalSpacing
+        }
+    }
+}

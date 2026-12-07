@@ -250,6 +250,25 @@ final class SceneLayoutTests: XCTestCase {
     }
 }
 
+final class KeyValueLayoutTests: XCTestCase {
+    func testKeysTakeWhatTheyNeedAndTheValueTakesTheRest() {
+        let widths = SceneLayoutMath.keyValueColumns(leading: [80], width: 600, spacing: 14)
+        XCTAssertEqual(widths, [80, 506])
+        // With a symbol column.
+        XCTAssertEqual(SceneLayoutMath.keyValueColumns(leading: [80, 16], width: 600, spacing: 14), [80, 16, 476])
+    }
+
+    func testLongKeysLeaveTheValueRoomToWrap() {
+        let widths = SceneLayoutMath.keyValueColumns(leading: [900], width: 414, spacing: 14)
+        XCTAssertEqual(widths.count, 2)
+        XCTAssertEqual(widths[0], 180, accuracy: 0.001) // 45% of the 400 left after the gap
+        XCTAssertEqual(widths[1], 220, accuracy: 0.001)
+        XCTAssertEqual(widths[0] + widths[1] + 14, 414, accuracy: 0.001)
+        // Nothing negative on a width too small for the gaps.
+        XCTAssertEqual(SceneLayoutMath.keyValueColumns(leading: [50, 10], width: 10, spacing: 14), [0, 0, 0])
+    }
+}
+
 final class WeatherIconTests: XCTestCase {
     /// The gateway's list (surface.WeatherIcons). A name it accepts and
     /// this app cannot draw would show nothing.

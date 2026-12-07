@@ -96,6 +96,21 @@ enum DemoContent {
             {"type": "image", "media": "d0000000000000000000000000000002", "media_type": "image/png", "w": 320, "h": 160, "alt": "Restarts per minute", "caption": "PNG: restarts per minute"}
           ]},
           {"type": "html", "scripts": true, "images": [{"name": "restarts", "media": "d0000000000000000000000000000002", "media_type": "image/png"}], "value": "<style>.row{display:flex;gap:10px}.card{flex:1;border:1px solid var(--line);background:var(--panel);padding:10px}.card b{display:block;font-size:1.6em}.bad{color:var(--crit)}.good{color:var(--ok)}img{height:44px;display:block}</style><div class=\"row\"><div class=\"card\"><span>Restarts</span><b class=\"bad\">14</b></div><div class=\"card\"><span>p99 latency</span><b>182 ms</b></div><div class=\"card\"><span>From the media store</span><img alt=\"\" src=\"media:restarts\"></div></div><p id=\"s\">HTML block: scripts are off.</p><script>document.getElementById('s').textContent='HTML block: the page script ran. See the runbook link below.'</script><p><a href=\"https://example.com/runbooks/worker\">Runbook</a></p>"},
+          {"type": "table", "columns": ["#", "Item", "Why it hurts", "Fix"], "rows": [
+            ["1", "Memory limit", "The new build loads a larger cache at start, about 640 Mi cold, and the kernel kills the process before it finishes warming up", "Raise the limit to 1 Gi or roll back; the rollback is the low-risk option"],
+            ["2", "No readiness gate", "Traffic reaches a pod that is still loading its cache", "Add a readiness probe on the cache"]
+          ]},
+          {"type": "grid", "columns": 2, "gap": 14, "children": [
+            {"type": "panel", "title": "Polish", "children": [{"type": "kv", "pairs": [
+              {"k": "Probe", "v": "one readiness check per pod"}
+            ]}]},
+            {"type": "panel", "title": "Add / delete", "children": [{"type": "kv", "pairs": [
+              {"k": "Add: alert", "v": "page when restarts exceed three in ten minutes, so the next crash loop is caught before latency moves"},
+              {"k": "Add: budget", "v": "a memory budget in the release checklist, with the cold-start figure and the limit side by side"},
+              {"k": "Delete: retry", "v": "the blanket job retry, which hid the first two crashes from everyone"}
+            ]}]}
+          ]},
+          {"type": "text", "value": "Receipts: review of deploy v2.4.1, service alpha.", "style": "caption", "tone": "muted"},
           {"type": "markdown", "value": "## What happened\n\nThe **worker** pod has been restarting since `19:44`, right after deploy *v2.4.1*. Each restart drops in-flight jobs, which is why p99 latency climbed while the API itself stayed healthy.\n\n## Why\n\n1. The memory limit is `512 Mi`\n2. The new build loads a larger cache at start\n   - about 640 Mi on a cold start\n   - about 410 Mi once warm\n3. The kernel kills the process before it finishes warming up\n\n> Rolling back clears it right away. Raising the limit keeps the release.\n\n## Options\n\n| Option | Effect | Risk |\n|---|---|---|\n| Roll back | Back to v2.4.0 | Low |\n| Raise limit to `1 Gi` | Keeps v2.4.1 | Medium |\n\n```bash\nkubectl rollout undo deploy/worker\n```\n\n---\n\nSee the [runbook](https://example.com/runbooks/worker) for the full procedure."}
         ]}
       },
