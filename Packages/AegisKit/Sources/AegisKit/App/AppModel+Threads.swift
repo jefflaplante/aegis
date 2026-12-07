@@ -35,6 +35,19 @@ struct Conversation: Identifiable {
     var awaitingSession = false
     /// The gateway has been asked for this session's history.
     var historyRequested = false
+    /// The gateway stops this thread's work when the app has been
+    /// disconnected for a while (AppModel+Reconnect.swift).
+    var stopOnDisconnect = false
+    /// Sub-agents the user closed: no longer listed.
+    var dismissedSubAgents: Set<String> = []
+    /// After a reconnect: the next history for this thread is merged into
+    /// what is on screen, and the next session info says whether a turn is
+    /// still running.
+    var mergeNextHistory = false
+    var adoptBusyFromInfo = false
+    /// The thread is waiting on a turn it is not receiving the stream of
+    /// (the app reconnected while it ran).
+    var reattached = false
 
     init(id: String, title: String, sessionKey: String? = nil) {
         self.id = id
@@ -81,7 +94,8 @@ extension AppModel {
     /// Sub-agents of the thread on screen: running ones first, then the
     /// most recently finished.
     public var subagents: [SessionSubAgent] {
-        let all = threads[scopeIndex].subagents
+        let hidden = threads[scopeIndex].dismissedSubAgents
+        let all = threads[scopeIndex].subagents.filter { !hidden.contains($0.id) }
         return all.filter(\.isRunning) + all.filter { !$0.isRunning }.reversed()
     }
 
@@ -199,7 +213,16 @@ extension AppModel {
             let waiting = threads[index].outbox
             threads[index].outbox = []
             for message in waiting { transmit(message, thread: threadID) }
+        case "watched":
+            // A thread reopened after a reconnect (AppModel+Reconnect).
+            guard let key = change.sessionKey,
+                  let index = threads.firstIndex(where: { $0.sessionKey == key }) else { return }
+            caughtUp(thread: threads[index].id, history: change.history ?? [])
         case "history":
+            if let request = change.requestID, request.hasPrefix(Self.catchUpPrefix) {
+                caughtUp(thread: String(request.dropFirst(Self.catchUpPrefix.count)), history: change.history ?? [])
+                return
+            }
             // A sub-agent's transcript, asked for by showSubAgent.
             guard var open = openSubAgent, open.agent.sessionKey == change.sessionKey else { return }
             open.items = Self.chatItems(from: change.history ?? [])
@@ -258,6 +281,14 @@ extension AppModel {
         send("/stop \(agent.sessionKey)")
     }
 
+    /// Closes a sub-agent: it is taken off the list, and stopped first if
+    /// it is still running. The gateway keeps its session.
+    public func closeSubAgent(_ agent: SessionSubAgent) {
+        if agent.isRunning, !demoMode { stopSubAgent(agent) }
+        if openSubAgent?.agent.id == agent.id { openSubAgent = nil }
+        threads[scopeIndex].dismissedSubAgents.insert(agent.id)
+    }
+
     /// The gateway sent a thread's sub-agent list. If the one whose
     /// transcript is open is in it, its status is brought up to date, and
     /// when it has just finished its transcript is fetched again: the
@@ -277,12 +308,9 @@ extension AppModel {
         for thread in threads where thread.id != Threads.mainID && thread.sessionKey == nil {
             requestSession(for: thread.id)
         }
-        // The hello named the active thread's session. Its history is
-        // wanted when nothing is on screen (a relaunch).
-        if let index = threads.firstIndex(where: { $0.id == activeThreadID }),
-           threads[index].items.isEmpty, threads[index].sessionKey != nil {
-            reopenSession(of: activeThreadID)
-        }
+        // Every thread with a session is opened on the new connection and
+        // brought up to date (AppModel+Reconnect.swift).
+        rejoinThreads()
     }
 
     // MARK: Opening, switching, closing
@@ -350,7 +378,9 @@ extension AppModel {
 
     func saveThreads() {
         guard !demoMode else { return }
-        let summaries = threads.map { ThreadSummary(id: $0.id, title: $0.title, sessionKey: $0.sessionKey) }
+        let summaries = threads.map {
+            ThreadSummary(id: $0.id, title: $0.title, sessionKey: $0.sessionKey, stopOnDisconnect: $0.stopOnDisconnect ? true : nil)
+        }
         if let data = try? JSONEncoder().encode(summaries) {
             UserDefaults.standard.set(data, forKey: Self.threadsDefaultsKey)
         }

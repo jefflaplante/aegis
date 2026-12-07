@@ -4,70 +4,63 @@ import SwiftUI
 ///
 /// Several hundred crooked fibres join clustered cell bodies of different
 /// sizes, with long fibres wandering across the mass and forking dendrites
-/// on every cell, so nothing about it is evenly spaced. The whole mass turns and writhes slowly, and
-/// cells fire at their own rhythms. How it moves is the status display.
+/// on every cell, so nothing about it is evenly spaced. The whole mass turns
+/// and writhes slowly, and cells fire at their own rhythms. Its color and
+/// the way it moves are the status display:
 ///
-/// - offline: dim, almost still, nothing fires
-/// - idle: slow turn, an occasional cell fires
-/// - listening: swells with the microphone level
-/// - thinking: spins up, cells fire in bursts, signals race along fibres
-/// - speaking: the mass beats outward with each phrase
+/// - offline: grey, almost still, nothing fires
+/// - connecting: dim, a dashed ring turning round it
+/// - idle: cyan, slow turn, an occasional cell fires
+/// - listening: green, swells with the microphone level
+/// - thinking: violet, spins up, cells fire in bursts
+/// - working (a tool is running): amber, fastest, two arcs sweep round it
+///   and signals race along the fibres
+/// - writing (the reply is arriving): blue, rings ripple outward
+/// - speaking: pink, the mass beats outward with each phrase
+/// - fault: red, it shudders
+///
+/// One state changes into the next over about half a second. Around it,
+/// one mote orbits for each piece of work going on elsewhere (a sub-agent,
+/// another thread), and a ring runs outward when something happens (a tool
+/// starts, a turn ends, the agent draws, something fails).
 public struct CoreView: View {
     let phase: CorePhase
     /// Microphone energy, 0...1 (used while listening).
     var level: Double
+    /// Work going on elsewhere: one orbiting mote each, up to six.
+    var satellites: Int
+    /// The last thing that happened, drawn as a ring running outward.
+    var pulse: CorePulse?
     /// When set, draws that single instant instead of animating (snapshots).
     var frozenTime: Double?
 
-    public init(phase: CorePhase, level: Double = 0, frozenAt frozenTime: Double? = nil) {
+    @State private var motion = CoreMotion()
+
+    public init(
+        phase: CorePhase, level: Double = 0, satellites: Int = 0, pulse: CorePulse? = nil,
+        frozenAt frozenTime: Double? = nil
+    ) {
         self.phase = phase
         self.level = level
+        self.satellites = max(0, min(6, satellites))
+        self.pulse = pulse
         self.frozenTime = frozenTime
     }
 
-    private var tint: Color {
-        switch phase {
-        case .offline: return Palette.ghost
-        case .idle: return Palette.accent
-        case .listening: return Palette.ok
-        case .thinking: return Palette.info
-        case .speaking: return Palette.warn
-        }
-    }
-
-    /// Radians per second around the vertical axis.
-    private var spin: Double {
-        switch phase {
-        case .offline: return 0.04
-        case .idle: return 0.16
-        case .listening: return 0.28
-        case .thinking: return 0.85
-        case .speaking: return 0.4
-        }
-    }
-
-    /// How often and how hard cells fire.
-    private var firing: (rate: Double, gain: Double) {
-        switch phase {
-        case .offline: return (0.2, 0)
-        case .idle: return (0.5, 0.55)
-        case .listening: return (1.1, 0.8)
-        case .thinking: return (3.2, 1)
-        case .speaking: return (1.8, 0.9)
-        }
-    }
-
     public var body: some View {
-        Group {
+        // Read here, where the view's state is valid, and handed to the
+        // drawing code: the clocks must be the same object every frame.
+        let clocks = motion
+        return Group {
             if let frozenTime {
                 Canvas { context, size in
-                    draw(in: &context, size: size, time: frozenTime)
+                    draw(in: &context, size: size, time: frozenTime, clocks: clocks)
                 }
             } else {
                 TimelineView(.animation(minimumInterval: Self.frameInterval)) { timeline in
                     let time = timeline.date.timeIntervalSinceReferenceDate
                     Canvas { context, size in
-                        draw(in: &context, size: size, time: time)
+                        draw(in: &context, size: size, time: time, clocks: clocks)
                     }
                 }
             }
@@ -75,7 +68,7 @@ public struct CoreView: View {
         .aspectRatio(1, contentMode: .fit)
         .accessibilityElement()
         .accessibilityLabel("Assistant status")
-        .accessibilityValue(statusText)
+        .accessibilityValue(phase.statusText)
     }
 
     /// The watch draws the same tangle at half the frame rate.
@@ -87,40 +80,35 @@ public struct CoreView: View {
         #endif
     }
 
-    private var statusText: String {
-        switch phase {
-        case .offline: return "Offline"
-        case .idle: return "Ready"
-        case .listening: return "Listening"
-        case .thinking: return "Working"
-        case .speaking: return "Speaking"
+    /// Moves the avatar's own clocks on to `time` and returns the look to
+    /// draw. The look eases toward the current phase's, and the turn and
+    /// the firing run on clocks that advance at the look's rates, so a
+    /// change of phase speeds the mass up or slows it down without a jump.
+    private func advance(_ state: CoreMotion, to time: Double) -> (look: CoreLook, yaw: Double, fire: Double, signal: Double) {
+        let target = CoreLook.of(phase)
+        guard frozenTime == nil else {
+            return (target, time * target.spin, time * target.rate, time * target.signalSpeed)
         }
+        let step = min(0.1, max(0, time - (state.last ?? time)))
+        state.last = time
+        let look = (state.look ?? target).eased(toward: target, by: 1 - exp(-step * 6))
+        state.look = look
+        state.yaw += step * look.spin
+        state.fire += step * look.rate
+        state.signal += step * look.signalSpeed
+        return (look, state.yaw, state.fire, state.signal)
     }
 
-    private func energyLevel(at time: Double) -> Double {
-        let breath = (sin(time * 1.4) + 1) / 2
-        switch phase {
-        case .offline: return 0.05
-        case .idle: return 0.18 + 0.12 * breath
-        case .listening: return 0.25 + 0.75 * level
-        case .thinking: return 0.55 + 0.25 * breath
-        case .speaking:
-            let beat = abs(sin(time * 6.5))
-            let phrase = 0.6 + 0.4 * sin(time * 2.3)
-            return 0.35 + 0.45 * beat * phrase
-        }
-    }
-
-    private func draw(in context: inout GraphicsContext, size: CGSize, time: Double) {
+    private func draw(in context: inout GraphicsContext, size: CGSize, time: Double, clocks: CoreMotion) {
+        let (look, yaw, fireClock, signalClock) = advance(clocks, to: time)
+        let tint = look.color
         // Geometry is computed in Double and converted at the edges.
-        let cx = Double(size.width) / 2
+        let extent = Double(min(size.width, size.height)) / 2
+        let cx = Double(size.width) / 2 + sin(time * 41) * extent * 0.014 * look.shake
         let cy = Double(size.height) / 2
         let center = CGPoint(x: cx, y: cy)
-        let extent = Double(min(size.width, size.height)) / 2
-        let energy = energyLevel(at: time)
-        let fire = firing
+        let energy = look.energy(at: time, level: level)
 
-        let yaw = time * spin
         let pitch = 0.38 + 0.2 * sin(time * 0.27)
         let globe = extent * (0.66 + 0.06 * energy)
         // Thin lines look heavy on a small avatar; scale strokes with size.
@@ -159,8 +147,8 @@ public struct CoreView: View {
                 y: cell.position.y + drift * wobbleY,
                 z: cell.position.z + drift * wobbleZ)
             let turned = NeuralGeometry.rotate(moved, yaw: yaw, pitch: pitch)
-            let spike = sin(time * fire.rate * cell.rate + cell.phase * 7)
-            let burst = spike > 0 ? pow(spike, 14) * fire.gain : 0
+            let spike = sin(fireClock * cell.rate + cell.phase * 7)
+            let burst = spike > 0 ? pow(spike, 14) * look.gain : 0
             placed.append(NeuralGeometry.project(turned, cx: cx, cy: cy, scale: globe, firing: burst, moved: moved))
         }
 
@@ -177,7 +165,6 @@ public struct CoreView: View {
         var nearFibres = Path()
         var hotFibres = Path()
         var pulses = Path()
-        let pulseSpeed = phase == .thinking ? 1.5 : 0.7
         for (index, fibre) in NeuralGeometry.fibres.enumerated() {
             let a = placed[fibre.a]
             let b = placed[fibre.b]
@@ -220,7 +207,7 @@ public struct CoreView: View {
                 hotFibres.move(to: start)
                 hotFibres.addCurve(to: end, control1: control1, control2: control2)
                 // A signal leaves the firing cell and runs down the fibre.
-                let raw = time * pulseSpeed * (0.7 + fibre.weight) + Double(index) * 0.61
+                let raw = signalClock * (0.7 + fibre.weight) + Double(index) * 0.61
                 let t = raw - raw.rounded(.down)
                 let along = a.firing >= b.firing ? t : 1 - t
                 let u = 1 - along
@@ -309,7 +296,7 @@ public struct CoreView: View {
         }
         context.fill(farCells, with: .color(tint.opacity(0.32)))
         // Offline, the cells go dark with everything else.
-        let live = phase != .offline
+        let live = look.live > 0.5
         let cellGlow = CGFloat(live ? 3.5 * stroke : 0.5)
         let cellColor = live ? Color.white.opacity(0.88) : tint.opacity(0.85)
         let cellHalo = live ? spark : tint.opacity(0.3)
@@ -323,6 +310,231 @@ public struct CoreView: View {
             layer.addFilter(.blur(radius: flareBlur))
             layer.fill(flares, with: .color(flareColor))
         }
+
+        drawSurroundings(in: &context, look: look, center: center, extent: extent, globe: globe, stroke: stroke, time: time)
+    }
+
+    /// What goes on around the mass: the sweep of a running tool, the
+    /// ripples of a reply being written, the dashed ring of a connection
+    /// being made, motes for work elsewhere, and the ring of an event.
+    private func drawSurroundings(
+        in context: inout GraphicsContext, look: CoreLook, center: CGPoint, extent: Double, globe: Double,
+        stroke: Double, time: Double
+    ) {
+        let cx = Double(center.x)
+        let cy = Double(center.y)
+        let tint = look.color
+
+        // A tool is running: two arcs sweep round the mass.
+        if look.sweep > 0.02 {
+            let radius = extent * 0.9
+            var arcs = Path()
+            for index in 0..<2 {
+                let from = time * 2.4 + Double(index) * Double.pi
+                arcs.addArc(
+                    center: center, radius: CGFloat(radius),
+                    startAngle: .radians(from), endAngle: .radians(from + 1.25), clockwise: false)
+            }
+            let glow = CGFloat(3 * stroke)
+            let color = tint.opacity(0.85 * look.sweep)
+            context.drawLayer { layer in
+                layer.addFilter(.shadow(color: color, radius: glow))
+                layer.stroke(arcs, with: .color(color), style: StrokeStyle(lineWidth: CGFloat(1.6 * stroke), lineCap: .round))
+            }
+        }
+
+        // The reply is arriving: rings run outward, one after another.
+        if look.ripple > 0.02 {
+            for index in 0..<3 {
+                let raw = time * 0.75 + Double(index) / 3
+                let along = raw - raw.rounded(.down)
+                let radius = globe * 0.72 + (extent * 0.97 - globe * 0.72) * along
+                let rect = CGRect(x: cx - radius, y: cy - radius, width: radius * 2, height: radius * 2)
+                context.stroke(
+                    Path(ellipseIn: rect), with: .color(tint.opacity(0.5 * (1 - along) * look.ripple)),
+                    lineWidth: CGFloat(1.1 * stroke))
+            }
+        }
+
+        // Connecting: a dashed ring turns slowly.
+        if look.dash > 0.02 {
+            let radius = extent * 0.88
+            let rect = CGRect(x: cx - radius, y: cy - radius, width: radius * 2, height: radius * 2)
+            let ring = Path(ellipseIn: rect)
+            context.stroke(
+                ring, with: .color(tint.opacity(0.7 * look.dash)),
+                style: StrokeStyle(
+                    lineWidth: CGFloat(1.1 * stroke), lineCap: .round,
+                    dash: [CGFloat(radius * 0.16), CGFloat(radius * 0.22)], dashPhase: CGFloat(time * radius * 0.35)))
+        }
+
+        // Work going on elsewhere: one mote each, on its own tilted orbit.
+        if satellites > 0 {
+            var motes = Path()
+            var tails = Path()
+            let orbit = extent * 0.9
+            for index in 0..<satellites {
+                let speed = 0.85 + 0.17 * Double(index)
+                let tilt = 0.45 + 1.05 * Double(index)
+                func point(_ angle: Double) -> CGPoint {
+                    let x = cos(angle) * orbit
+                    let y = sin(angle) * orbit * 0.36
+                    return CGPoint(x: cx + x * cos(tilt) - y * sin(tilt), y: cy + x * sin(tilt) + y * cos(tilt))
+                }
+                let angle = time * speed + Double(index) * 2.1
+                let at = point(angle)
+                let dot = 2.3 * stroke
+                motes.addEllipse(in: CGRect(x: Double(at.x) - dot, y: Double(at.y) - dot, width: dot * 2, height: dot * 2))
+                tails.move(to: point(angle - 0.55))
+                tails.addQuadCurve(to: at, control: point(angle - 0.27))
+            }
+            let moteColor = CoreLook.satellite
+            context.stroke(tails, with: .color(moteColor.opacity(0.4)), style: StrokeStyle(lineWidth: CGFloat(1.0 * stroke), lineCap: .round))
+            let glow = CGFloat(3.5 * stroke)
+            context.drawLayer { layer in
+                layer.addFilter(.shadow(color: moteColor, radius: glow))
+                layer.fill(motes, with: .color(.white.opacity(0.95)))
+            }
+        }
+
+        // Something just happened: one ring runs outward and fades.
+        if let pulse, frozenTime == nil || pulse.at <= time {
+            let age = time - pulse.at
+            if age >= 0, age < CorePulse.duration {
+                let along = age / CorePulse.duration
+                let eased = 1 - (1 - along) * (1 - along)
+                let radius = globe * 0.6 + (extent * 0.99 - globe * 0.6) * eased
+                let rect = CGRect(x: cx - radius, y: cy - radius, width: radius * 2, height: radius * 2)
+                let color = pulse.kind.color.opacity(0.95 * (1 - along))
+                let glow = CGFloat(4 * stroke)
+                let width = CGFloat((0.6 + 2.2 * (1 - along)) * stroke)
+                context.drawLayer { layer in
+                    layer.addFilter(.shadow(color: color, radius: glow))
+                    layer.stroke(Path(ellipseIn: rect), with: .color(color), lineWidth: width)
+                }
+            }
+        }
+    }
+}
+
+/// The avatar's clocks, kept between frames.
+private final class CoreMotion {
+    var last: Double?
+    var look: CoreLook?
+    var yaw = 0.0
+    var fire = 0.0
+    var signal = 0.0
+}
+
+/// Everything about how the avatar looks in one phase, as numbers, so one
+/// phase can be eased into the next.
+struct CoreLook: Equatable {
+    var red: Double
+    var green: Double
+    var blue: Double
+    /// Radians per second around the vertical axis.
+    var spin: Double
+    /// How often cells fire, and how hard.
+    var rate: Double
+    var gain: Double
+    /// How fast signals run along the fibres.
+    var signalSpeed: Double
+    /// Resting brightness, and how much it breathes.
+    var base: Double
+    var breath: Double
+    /// 0...1 each: follows the microphone, beats like speech, shudders,
+    /// shows the tool sweep, the writing ripples, the connecting ring.
+    var mic = 0.0
+    var beat = 0.0
+    var shake = 0.0
+    var sweep = 0.0
+    var ripple = 0.0
+    var dash = 0.0
+    /// 0 when the cells are dark (offline).
+    var live = 1.0
+
+    var color: Color { Color(.sRGB, red: red, green: green, blue: blue, opacity: 1) }
+
+    /// The motes that stand for work elsewhere keep one color whatever the
+    /// phase, so they read as something separate.
+    static let satellite = Color(hex: 0xC9D4FF)
+
+    init(
+        hex: UInt32, spin: Double, rate: Double, gain: Double, signalSpeed: Double = 0.7, base: Double,
+        breath: Double = 0
+    ) {
+        red = Double((hex >> 16) & 0xFF) / 255
+        green = Double((hex >> 8) & 0xFF) / 255
+        blue = Double(hex & 0xFF) / 255
+        self.spin = spin
+        self.rate = rate
+        self.gain = gain
+        self.signalSpeed = signalSpeed
+        self.base = base
+        self.breath = breath
+    }
+
+    func with(_ change: (inout CoreLook) -> Void) -> CoreLook {
+        var copy = self
+        change(&copy)
+        return copy
+    }
+
+    static func of(_ phase: CorePhase) -> CoreLook {
+        switch phase {
+        case .offline:
+            return CoreLook(hex: 0x3A4E5F, spin: 0.04, rate: 0.2, gain: 0, base: 0.05).with { $0.live = 0 }
+        case .connecting:
+            return CoreLook(hex: 0x4A93AD, spin: 0.1, rate: 0.4, gain: 0.35, base: 0.1, breath: 0.2).with { $0.dash = 1 }
+        case .idle:
+            return CoreLook(hex: 0x5BE1FF, spin: 0.16, rate: 0.5, gain: 0.55, base: 0.18, breath: 0.12)
+        case .listening:
+            return CoreLook(hex: 0x4FF2B8, spin: 0.28, rate: 1.1, gain: 0.8, base: 0.25).with { $0.mic = 1 }
+        case .thinking:
+            return CoreLook(hex: 0xB58CFF, spin: 0.85, rate: 3.2, gain: 1, signalSpeed: 1.5, base: 0.55, breath: 0.25)
+        case .working:
+            return CoreLook(hex: 0xFFB85C, spin: 1.3, rate: 4.4, gain: 1, signalSpeed: 2.4, base: 0.6, breath: 0.2)
+                .with { $0.sweep = 1 }
+        case .writing:
+            return CoreLook(hex: 0x6FA8FF, spin: 0.5, rate: 2.2, gain: 0.9, signalSpeed: 1.1, base: 0.45, breath: 0.15)
+                .with { $0.ripple = 1 }
+        case .speaking:
+            return CoreLook(hex: 0xFF8FD0, spin: 0.4, rate: 1.8, gain: 0.9, base: 0.35).with { $0.beat = 1 }
+        case .fault:
+            return CoreLook(hex: 0xFF5A78, spin: 0.1, rate: 0.9, gain: 0.7, base: 0.3, breath: 0.3).with { $0.shake = 1 }
+        }
+    }
+
+    /// This look moved `amount` (0...1) of the way toward `target`.
+    func eased(toward target: CoreLook, by amount: Double) -> CoreLook {
+        let k = min(1, max(0, amount))
+        func mix(_ a: Double, _ b: Double) -> Double { a + (b - a) * k }
+        var out = self
+        out.red = mix(red, target.red)
+        out.green = mix(green, target.green)
+        out.blue = mix(blue, target.blue)
+        out.spin = mix(spin, target.spin)
+        out.rate = mix(rate, target.rate)
+        out.gain = mix(gain, target.gain)
+        out.signalSpeed = mix(signalSpeed, target.signalSpeed)
+        out.base = mix(base, target.base)
+        out.breath = mix(breath, target.breath)
+        out.mic = mix(mic, target.mic)
+        out.beat = mix(beat, target.beat)
+        out.shake = mix(shake, target.shake)
+        out.sweep = mix(sweep, target.sweep)
+        out.ripple = mix(ripple, target.ripple)
+        out.dash = mix(dash, target.dash)
+        out.live = mix(live, target.live)
+        return out
+    }
+
+    /// Brightness at a moment, 0...1.
+    func energy(at time: Double, level: Double) -> Double {
+        let breathing = (sin(time * 1.4) + 1) / 2
+        let speech = abs(sin(time * 6.5)) * (0.6 + 0.4 * sin(time * 2.3))
+        let value = base + breath * breathing + mic * 0.75 * level + beat * 0.45 * speech
+        return min(1, max(0, value))
     }
 }
 

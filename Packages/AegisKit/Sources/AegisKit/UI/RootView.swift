@@ -29,9 +29,19 @@ public struct RootView: View {
     }
 
     private var phase: CorePhase {
-        CorePhase.resolve(
-            connection: model.connection, busy: model.busy,
-            listening: voice.isListening, speaking: voice.isSpeaking)
+        model.corePhase(listening: voice.isListening, speaking: voice.isSpeaking)
+    }
+
+    /// What the avatar is showing, in words.
+    private var presenceLine: String {
+        return model.presenceStatus(listening: voice.isListening, speaking: voice.isSpeaking)
+    }
+
+    private func avatar() -> CoreView {
+        CoreView(
+            phase: phase, level: voice.level,
+            satellites: model.presenceSatellites(listening: voice.isListening, speaking: voice.isSpeaking),
+            pulse: model.corePulse)
     }
 
     private var showsCanvas: Bool {
@@ -64,6 +74,8 @@ public struct RootView: View {
         #endif
         // Image nodes on the canvas and in tiles fetch their bytes here.
         .environment(\.mediaFetch, model.mediaFetcher)
+        // Links open the browser; not on a wall display.
+        .environment(\.sceneLinksEnabled, !model.kiosk)
         .animation(.easeInOut(duration: 0.2), value: model.showSettings)
         .preferredColorScheme(.dark)
         .modifier(KioskChrome(active: model.kiosk))
@@ -257,9 +269,10 @@ public struct RootView: View {
         ZStack {
             VStack(spacing: 12) {
                 HStack(spacing: 12) {
-                    CoreView(phase: phase, level: voice.level).frame(width: 64, height: 64)
+                    avatar().frame(width: 64, height: 64)
                     VStack(alignment: .leading, spacing: 6) {
                         HUDLabel(text: model.assistantName, color: Theme.text, size: 13)
+                        HUDLabel(text: presenceLine, color: phase.tint, size: 10)
                         statusPills
                     }
                     Spacer()
@@ -304,11 +317,14 @@ public struct RootView: View {
 
     private func presence(coreSize: CGFloat) -> some View {
         VStack(spacing: 10) {
-            CoreView(phase: phase, level: voice.level)
+            avatar()
                 .frame(width: coreSize, height: coreSize)
                 .contentShape(Rectangle())
                 .onLongPressGesture(minimumDuration: 1.5) { leaveKioskForConfig() }
             HUDLabel(text: model.assistantName, color: Theme.text, size: 14)
+            // What the avatar is showing, in words and in its color.
+            HUDLabel(text: presenceLine, color: phase.tint, size: 10)
+                .animation(.easeInOut(duration: 0.3), value: phase)
             statusPills
             if let hint = wakeHint { hint }
             if !model.kiosk {

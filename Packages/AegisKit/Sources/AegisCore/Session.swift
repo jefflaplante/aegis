@@ -56,6 +56,12 @@ public struct SessionInfo: Decodable, Equatable, Sendable {
     /// The session's sub-agents. Nil from a gateway that does not report
     /// them; an empty list means there are none.
     public var subagents: [SessionSubAgent]?
+    /// The gateway stops this session's work when no client has had it
+    /// open for a while (asked for by a client).
+    public var stopOnDisconnect: Bool?
+    /// Set once, after the gateway stopped the session's work for that
+    /// reason: when it did (RFC 3339).
+    public var disconnectStoppedAt: String?
 
     enum CodingKeys: String, CodingKey {
         case sessionKey = "session_key"
@@ -67,6 +73,8 @@ public struct SessionInfo: Decodable, Equatable, Sendable {
         case messageCount = "message_count"
         case sessionCost = "session_cost"
         case busy, models, commands, subagents
+        case stopOnDisconnect = "stop_on_disconnect"
+        case disconnectStoppedAt = "disconnect_stopped_at"
     }
 
     public init(

@@ -1,4 +1,5 @@
 import AegisKit
+import AppKit
 import SwiftUI
 
 @main
@@ -13,6 +14,18 @@ struct AegisMacApp: App {
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1320, height: 820)
         .commands {
+            CommandGroup(before: .appTermination) {
+                // Plain Quit leaves the agent working on the gateway; the
+                // replies are there on the next launch. This one stops
+                // every thread's work first.
+                Button("Quit and Stop Work") {
+                    Task { @MainActor in
+                        await model.stopAllWork()
+                        NSApplication.shared.terminate(nil)
+                    }
+                }
+                .keyboardShortcut("q", modifiers: [.command, .option])
+            }
             // View menu: the standard text-size shortcuts.
             CommandGroup(after: .pasteboard) {
                 // Takes the picture even when the clipboard also holds text
@@ -48,6 +61,9 @@ struct AegisMacApp: App {
                     .keyboardShortcut(".", modifiers: .command)
                     .disabled(!model.busy)
                 Button("Compact Context") { model.compactContext() }
+                Toggle("Stop This Thread's Work if Disconnected", isOn: Binding(
+                    get: { model.stopsOnDisconnect },
+                    set: { model.setStopsOnDisconnect($0) }))
                 Divider()
                 // The key is plain Tab, handled in the window (RootView), so
                 // it is named here and not registered as a menu shortcut:

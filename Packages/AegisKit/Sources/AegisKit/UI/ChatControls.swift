@@ -351,6 +351,8 @@ struct SubAgentStrip: View {
     /// The sub-agent whose transcript is open, if any.
     var openID: String?
     let onOpen: (SessionSubAgent) -> Void
+    /// Takes the sub-agent off the list (stopping it first if it runs).
+    var onClose: ((SessionSubAgent) -> Void)?
 
     private func color(_ status: String) -> Color {
         switch status {
@@ -366,19 +368,49 @@ struct SubAgentStrip: View {
             HStack(spacing: 6) {
                 HUDLabel(text: "Sub-agents", color: Theme.faint, size: 8).fixedSize()
                 ForEach(subagents.prefix(8)) { agent in
-                    StatusPill(
-                        label: agent.isRunning ? agent.name : "\(agent.name) \u{00B7} \(agent.status)",
-                        color: color(agent.status), pulsing: agent.isRunning)
-                        .overlay(ChamferedRect(cut: 5).strokeBorder(Theme.accent.opacity(openID == agent.id ? 0.9 : 0), lineWidth: 1))
-                        .help(agent.task ?? agent.name)
-                        .contentShape(Rectangle())
-                        .onTapGesture { onOpen(agent) }
-                        .accessibilityAddTraits(.isButton)
-                        .accessibilityHint("Opens this sub-agent's transcript")
+                    HStack(spacing: 0) {
+                        StatusPill(
+                            label: agent.isRunning ? agent.name : "\(agent.name) \u{00B7} \(agent.status)",
+                            color: color(agent.status), pulsing: agent.isRunning)
+                            .overlay(ChamferedRect(cut: 5).strokeBorder(Theme.accent.opacity(openID == agent.id ? 0.9 : 0), lineWidth: 1))
+                            .help(agent.task ?? agent.name)
+                            .contentShape(Rectangle())
+                            .onTapGesture { onOpen(agent) }
+                            .accessibilityAddTraits(.isButton)
+                            .accessibilityHint("Opens this sub-agent's transcript")
+                        if let onClose {
+                            SubAgentCloseMark(running: agent.isRunning, name: agent.name) { onClose(agent) }
+                        }
+                    }
                 }
             }
         }
         .frame(height: Theme.scaled(24))
+    }
+}
+
+/// The x beside a sub-agent: closes it, as the x on a thread chip closes a
+/// thread. A running sub-agent is stopped first.
+private struct SubAgentCloseMark: View {
+    let running: Bool
+    let name: String
+    let action: () -> Void
+
+    @State private var hovering = false
+
+    var body: some View {
+        Text("\u{00D7}")
+            .font(Theme.mono(12))
+            .foregroundStyle(hovering ? Theme.warn : Theme.faint)
+            .padding(.horizontal, 5)
+            .frame(minWidth: Theme.minTarget > 30 ? Theme.minTarget : 18, maxHeight: .infinity)
+            .contentShape(Rectangle())
+            .onHover { hovering = $0 }
+            .onTapGesture(perform: action)
+            .help(running ? "Stop \(name) and take it off the list" : "Take \(name) off the list")
+            .accessibilityElement()
+            .accessibilityLabel(running ? "Stop and close sub-agent \(name)" : "Close sub-agent \(name)")
+            .accessibilityAddTraits(.isButton)
     }
 }
 

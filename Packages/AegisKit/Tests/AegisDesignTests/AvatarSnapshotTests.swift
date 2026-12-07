@@ -15,20 +15,29 @@ final class AvatarSnapshotTests: XCTestCase {
         let out = URL(fileURLWithPath: directory, isDirectory: true)
         try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
 
-        let phases: [(phase: CorePhase, name: String)] = [
-            (.offline, "offline"), (.idle, "idle"), (.listening, "listening"),
-            (.thinking, "thinking"), (.speaking, "speaking"),
-        ]
-        let strip = HStack(spacing: 20) {
-            ForEach(0..<phases.count, id: \.self) { index in
-                VStack(spacing: 10) {
-                    CoreView(phase: phases[index].phase, level: 0.7, frozenAt: 40.25 + Double(index) * 3.1)
-                        .frame(width: 320, height: 320)
-                    Text(phases[index].name.uppercased())
-                        .font(.system(size: 13, weight: .medium, design: .monospaced))
-                        .foregroundColor(Palette.dim)
+        let phases = CorePhase.allCases
+        func row(_ slice: ArraySlice<CorePhase>) -> some View {
+            HStack(spacing: 20) {
+                ForEach(Array(slice.enumerated()), id: \.offset) { index, phase in
+                    VStack(spacing: 10) {
+                        CoreView(
+                            phase: phase, level: 0.7,
+                            // The idle one shows work going on elsewhere and
+                            // a turn that has just finished.
+                            satellites: phase == .idle ? 3 : 0,
+                            pulse: phase == .idle ? CorePulse(kind: .done, at: 39.85 + Double(index) * 3.1) : nil,
+                            frozenAt: 40.25 + Double(index) * 3.1)
+                            .frame(width: 280, height: 280)
+                        Text(phase.statusText.uppercased())
+                            .font(.system(size: 13, weight: .medium, design: .monospaced))
+                            .foregroundColor(phase.tint)
+                    }
                 }
             }
+        }
+        let strip = VStack(spacing: 24) {
+            row(phases.prefix(5))
+            row(phases.dropFirst(5))
         }
         .padding(24)
         .background(Palette.void)

@@ -9,15 +9,25 @@ public struct ThreadSummary: Codable, Identifiable, Equatable, Sendable {
     /// The gateway session behind the thread. Nil until the gateway has
     /// assigned one.
     public var sessionKey: String?
+    /// Ask the gateway to stop this thread's work when the app has been
+    /// disconnected for a while. Off (nil) by default: work carries on and
+    /// the reply is waiting when the app comes back.
+    public var stopOnDisconnect: Bool?
 
-    public init(id: String, title: String, sessionKey: String? = nil) {
+    public init(id: String, title: String, sessionKey: String? = nil, stopOnDisconnect: Bool? = nil) {
         self.id = id
         self.title = title
         self.sessionKey = sessionKey
+        self.stopOnDisconnect = stopOnDisconnect
     }
 }
 
 public enum Threads {
+    /// How long the gateway waits, after the last connection with a thread
+    /// open has gone, before it stops the thread's work. Long enough for a
+    /// network change or a short sleep.
+    public static let disconnectGraceSeconds = 60
+
     /// The thread the app starts with. It cannot be closed.
     public static let mainID = "main"
     public static let mainTitle = "Main"
@@ -153,16 +163,30 @@ public struct SessionSwitchOut: Encodable, Sendable {
     public var action: String
     public var sessionKey: String?
     public var requestID: String?
+    /// Action "policy": stop the session's work once no connection has
+    /// had it open for `graceSeconds`.
+    public var stopOnDisconnect: Bool?
+    public var graceSeconds: Int?
 
     enum CodingKeys: String, CodingKey {
         case type, action
         case sessionKey = "session_key"
         case requestID = "request_id"
+        case stopOnDisconnect = "stop_on_disconnect"
+        case graceSeconds = "grace_seconds"
     }
 
     public init(action: String, sessionKey: String? = nil, requestID: String? = nil) {
         self.action = action
         self.sessionKey = sessionKey
         self.requestID = requestID
+    }
+
+    /// The "policy" request for a session.
+    public static func policy(sessionKey: String, stopOnDisconnect: Bool, graceSeconds: Int) -> SessionSwitchOut {
+        var out = SessionSwitchOut(action: "policy", sessionKey: sessionKey)
+        out.stopOnDisconnect = stopOnDisconnect
+        out.graceSeconds = stopOnDisconnect ? graceSeconds : nil
+        return out
     }
 }

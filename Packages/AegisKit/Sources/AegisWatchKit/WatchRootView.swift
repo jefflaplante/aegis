@@ -66,9 +66,7 @@ public struct WatchRootView: View {
         switch model.phase {
         case .offline: return Palette.faint
         case .idle: return Palette.dim
-        case .listening: return Palette.ok
-        case .thinking: return Palette.info
-        case .speaking: return Palette.warn
+        default: return model.phase.tint
         }
     }
 }

@@ -91,6 +91,39 @@ Needs Conduit from `feat/aegis-surface` at or after the durable home
 screen change, and Aegis 0.2.1 or later. Aegis 0.2.0 does not ask for the
 saved home screen and shows its tiles empty against that gateway.
 
+## The avatar
+
+The ball of neurons is the status display. Its color and motion follow
+what the assistant is doing, one state easing into the next, and the line
+under it says the same in words ("Using Datadog", "2 sub-agents working").
+
+| State | Looks like |
+|---|---|
+| Offline | Grey, almost still |
+| Connecting | Dim, a dashed ring turning round it |
+| Ready | Cyan, slow |
+| Listening | Green, swells with your voice |
+| Thinking (nothing back from the model yet) | Violet, spinning, cells firing in bursts |
+| Working (a tool is running) | Amber, fastest, two arcs sweeping round it |
+| Writing (the reply is arriving) | Blue, rings rippling outward |
+| Speaking | Pink, beating with the speech |
+| Something failed | Red, shuddering, for a few seconds |
+
+Around it: one mote orbits for each sub-agent that is running and each
+other thread that is working. A ring runs outward when something happens:
+amber when a tool starts, green when a turn or a sub-agent finishes, cyan
+when the agent draws on the canvas, red on a failure.
+
+## Links
+
+Anything the agent shows can lead to a web page. A `link` node is a
+headline or reference (the news tile is a list of them); any other node,
+a timeline event, a status row, a key-value pair or a table row can carry
+an address too, marked with a small arrow. Clicking opens the page in the
+system browser. Only full `http` and `https` addresses are opened, the
+address shows on hover, and links are off in kiosk mode. Ask for it:
+"link each headline in the news tile to its story."
+
 ## Images
 
 **The agent can show pictures.** An `image` node on the canvas or in a
@@ -162,7 +195,30 @@ stored when it finishes, so while it runs the transcript shows its task;
 it is fetched again by itself when the sub-agent ends. `/stop <label>`
 typed in the thread does the same as Stop. `/stop` alone, or the Stop
 button in the session bar, stops the thread's turn and all of its
-sub-agents.
+sub-agents. The **x** beside a sub-agent closes it, as the x on a thread
+does: it is taken off the list, and stopped first if it is still running.
+
+### When the app goes away
+
+Quitting Aegis, a crash or a lost network does not stop the agent. Conduit
+keeps running the turn, its tools and its sub-agents, and stores the reply
+in the session. When Aegis is back it opens every thread again and reads
+what it missed: a reply that never arrived is added, one that was cut off
+midway is completed, and a thread whose turn is still running shows as
+working until the gateway says it is done, then shows the reply.
+
+To have it the other way:
+
+- **Quit and Stop Work** (Option-Command-Q, in the Aegis menu) stops the
+  work in every thread and then quits.
+- **Stop if disconnected**, per thread: the `on disconnect` row at the end
+  of the command menu (the `/` button), or View > Stop This Thread's Work
+  if Disconnected. The gateway then stops that thread's turn, queued turns
+  and sub-agents once no client has had the thread open for 60 seconds.
+  The wait is what makes it safe: a change of network or a short sleep
+  reconnects well inside it. The gateway enforces it, so it also covers a
+  crash. A thread stopped this way says so when you come back. The setting
+  is saved with the thread.
 
 Needs Conduit from `feat/aegis-surface` with multi-session connections.
 
@@ -431,6 +487,7 @@ is saved on the device.
 | Command-R | Refresh Display: rebuild the home screen and canvas, fetch images again and ask the gateway for fresh copies. For a bad render or something an animation left behind |
 | Shift-Command-A | Show or hide the Activity pane |
 | Command-period, Escape | Stop the running turn |
+| Option-Command-Q | Quit and stop the work in every thread (plain Command-Q leaves it running on the gateway) |
 | Command-V, Shift-Command-V | Paste an image into the message |
 | Command-plus, Command-minus, Command-0 | Text size |
 | Control-Command-K | Kiosk mode |
@@ -567,6 +624,11 @@ starts speaking as soon as its first sentence is synthesized. It is not
 byte-level streaming of one audio response: this way it also works with a
 speech server that only answers when a whole utterance is done, and it
 makes no assumption about the audio format.
+
+The avatar's states are rendered in CI (`avatar-phases.png`); the easing
+between them and the event rings are animation and have not been watched.
+Reconnect catch-up, stop-if-disconnected and Quit and Stop Work are
+unit-tested on both sides and have not been run against a live gateway.
 
 Known gaps: no voice interruption while the assistant speaks, Markdown images are not
 loaded, the scene `graph` uses a fixed ring layout, vertical `grow` is ignored (the canvas scrolls, so there is no spare height

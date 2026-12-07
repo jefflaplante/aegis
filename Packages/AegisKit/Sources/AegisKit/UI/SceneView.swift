@@ -36,7 +36,15 @@ struct SceneNodeView: View {
     }
 
     var body: some View {
-        content.modifier(NodeLayoutModifier(node: node))
+        if node.type == "link" {
+            // Draws its own arrow and handles its own address.
+            content.modifier(NodeLayoutModifier(node: node))
+        } else {
+            // Any node may carry an address: the whole node opens it.
+            content
+                .sceneLink(node.string("href"), marked: true)
+                .modifier(NodeLayoutModifier(node: node))
+        }
     }
 
     @ViewBuilder
@@ -67,6 +75,7 @@ struct SceneNodeView: View {
         case "markdown":
             MarkdownView(text: node.string("value") ?? "", color: Theme.color(node.tone))
         case "image": SceneImageView(node: node)
+        case "link": LinkNodeView(node: node)
         case "metric": MetricView(node: node)
         case "gauge": GaugeView(node: node)
         case "progress": ProgressBarView(node: node)
@@ -346,6 +355,7 @@ private struct StatusListView: View {
                 .font(Theme.body(13)).foregroundStyle(Theme.text)
                 .lineLimit(2)
                 .fixedSize(horizontal: false, vertical: true)
+            if WebLink.url(item["href"]?.stringValue) != nil { LinkMark() }
             Spacer(minLength: 6)
             if showDetail, let detail = item["detail"]?.stringValue {
                 Text(detail).font(Theme.mono(11)).foregroundStyle(Theme.dim).lineLimit(1).fixedSize()
@@ -367,6 +377,7 @@ private struct StatusListView: View {
                     row(item, state: state, tint: tint, showDetail: false)
                 }
                 .accessibilityElement(children: .combine)
+                .sceneLink(item["href"]?.stringValue)
             }
         }
     }
@@ -388,6 +399,7 @@ private struct TimelineListView: View {
                                 Text(time).font(Theme.mono(10)).foregroundStyle(Theme.dim)
                             }
                             Text(event["label"]?.stringValue ?? "").font(Theme.body(13)).foregroundStyle(Theme.text)
+                            if WebLink.url(event["href"]?.stringValue) != nil { LinkMark() }
                         }
                         if let detail = event["detail"]?.stringValue {
                             Text(detail).font(Theme.body(11)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
@@ -402,6 +414,7 @@ private struct TimelineListView: View {
                         Rectangle().fill(Theme.line).frame(width: 1).padding(.leading, 4).padding(.top, 14)
                     }
                 }
+                .sceneLink(event["href"]?.stringValue)
             }
         }
     }
@@ -461,6 +474,7 @@ private struct TableView: View {
     private var grid: some View {
         let columns = node.strings("columns")
         let rows = Array(node.rows("rows").prefix(200))
+        let links = node.strings("row_links")
         return Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 7) {
             GridRow {
                 ForEach(Array(columns.enumerated()), id: \.offset) { _, column in
@@ -468,15 +482,22 @@ private struct TableView: View {
                 }
             }
             Rectangle().fill(Theme.line).frame(height: 1).gridCellUnsizedAxes(.horizontal)
-            ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+            ForEach(Array(rows.enumerated()), id: \.offset) { rowIndex, row in
+                // A row with an address: every cell opens it, and the first
+                // one is marked.
+                let href = rowIndex < links.count ? links[rowIndex] : nil
+                let linked = WebLink.url(href) != nil
                 GridRow {
-                    ForEach(Array(row.enumerated()), id: \.offset) { _, cell in
+                    ForEach(Array(row.enumerated()), id: \.offset) { column, cell in
                         // Short values stay on one line; a long cell wraps
                         // inside a readable width.
-                        Text(cell).font(Theme.mono(12)).foregroundStyle(Theme.text)
+                        Text(linked && column == 0 ? "\(cell) \u{2197}" : cell)
+                            .font(Theme.mono(12))
+                            .foregroundStyle(linked && column == 0 ? Theme.accent : Theme.text)
                             .lineLimit(3)
                             .frame(maxWidth: Theme.scaled(240), alignment: .leading)
                             .fixedSize(horizontal: true, vertical: true)
+                            .sceneLink(href)
                     }
                 }
             }
@@ -491,12 +512,15 @@ private struct KeyValueView: View {
         let pairs = node.objects("pairs")
         Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 6) {
             ForEach(Array(pairs.enumerated()), id: \.offset) { _, pair in
+                let href = pair["href"]?.stringValue
+                let linked = WebLink.url(href) != nil
                 GridRow {
                     HUDLabel(text: pair["k"]?.stringValue ?? "")
-                    Text(pair["v"]?.stringValue ?? "")
+                    Text(linked ? "\(pair["v"]?.stringValue ?? "") \u{2197}" : (pair["v"]?.stringValue ?? ""))
                         .font(Theme.mono(12))
-                        .foregroundStyle(Theme.color(pair["tone"]?.stringValue.flatMap(Tone.init(rawValue:))))
+                        .foregroundStyle(linked ? Theme.accent : Theme.color(pair["tone"]?.stringValue.flatMap(Tone.init(rawValue:))))
                         .fixedSize(horizontal: false, vertical: true)
+                        .sceneLink(href)
                 }
             }
         }

@@ -99,6 +99,7 @@ struct ChatView: View {
     @FocusState private var composing: Bool
     /// Which list is open above the message box.
     private enum Menu { case commands, models, attach }
+    private static let disconnectRow = "aegis:on-disconnect"
     @State private var menu: Menu?
     /// Pickers for images to attach, and whether a drag is over the chat.
     @State private var pickingFiles = false
@@ -126,6 +127,8 @@ struct ChatView: View {
                 SubAgentStrip(subagents: model.subagents, openID: model.openSubAgent?.agent.id) { agent in
                     // A second tap on the open one goes back.
                     if model.openSubAgent?.agent.id == agent.id { model.closeSubAgent() } else { model.showSubAgent(agent) }
+                } onClose: { agent in
+                    model.closeSubAgent(agent)
                 }
             }
             if let open = model.openSubAgent {
@@ -324,12 +327,28 @@ struct ChatView: View {
         }
         let commands = menu == .commands ? model.commands : typedMatches
         guard !commands.isEmpty else { return nil }
-        let rows = commands.map { command in
+        var rows = commands.map { command in
             ChatMenuRow(
                 id: command.name, title: command.name, detail: command.description,
                 note: command.takesArguments ? command.args : nil, destructive: command.confirm == true)
         }
+        if menu == .commands {
+            // Not a gateway command: this thread's own setting for what
+            // happens to its work when the app goes away.
+            let stops = model.stopsOnDisconnect
+            rows.append(ChatMenuRow(
+                id: Self.disconnectRow, title: "on disconnect",
+                detail: stops
+                    ? "Work stops after \(Threads.disconnectGraceSeconds) s without Aegis. Tap to keep it running."
+                    : "Work keeps running without Aegis. Tap to stop it after \(Threads.disconnectGraceSeconds) s.",
+                note: stops ? "stops" : "keeps running", selected: stops))
+        }
         return ChatMenu(heading: "Commands", rows: rows, confirming: confirming) { row in
+            if row.id == Self.disconnectRow {
+                menu = nil
+                model.setStopsOnDisconnect(!model.stopsOnDisconnect)
+                return
+            }
             guard let command = commands.first(where: { $0.name == row.id }) else { return }
             pick(command)
         }

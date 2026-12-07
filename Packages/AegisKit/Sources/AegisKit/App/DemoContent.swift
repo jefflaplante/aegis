@@ -59,7 +59,7 @@ enum DemoContent {
         {"id": "calendar", "slot": "home", "title": "Calendar", "root": {"type": "timeline", "events": [
           {"time": "09:30", "label": "Platform standup, then the quarterly capacity walkthrough"},
           {"time": "11:00", "label": "Capacity review", "detail": "Room 4"},
-          {"time": "14:00", "label": "Change board", "tone": "warn"},
+          {"time": "14:00", "label": "Change board", "tone": "warn", "href": "https://changes.example.com/board"},
           {"time": "16:30", "label": "1:1"}
         ]}},
         {"id": "markets", "slot": "home", "title": "Markets", "span": 2, "refresh": {"every": "15m"}, "root": {"type": "table", "columns": ["Symbol", "Last", "Day", "State", "Note"], "rows": [
@@ -69,9 +69,9 @@ enum DemoContent {
           ["Index A", "5,412.80", "+0.3%", "closed", ""]
         ]}},
         {"id": "news", "slot": "home", "title": "News", "root": {"type": "stack", "axis": "v", "gap": 8, "children": [
-          {"type": "text", "value": "Example Cloud reports regional storage latency resolved", "style": "body"},
-          {"type": "text", "value": "New kernel release lands with scheduler changes", "style": "body"},
-          {"type": "text", "value": "Sample Linux distribution ships its spring update", "style": "body", "tone": "muted"}
+          {"type": "link", "label": "Example Cloud reports regional storage latency resolved", "href": "https://news.example.com/cloud-storage-latency", "detail": "Example News, 2 h ago"},
+          {"type": "link", "label": "New kernel release lands with scheduler changes", "href": "https://www.example.org/kernel-release"},
+          {"type": "link", "label": "Sample Linux distribution ships its spring update", "href": "https://distro.example.net/spring", "detail": "Distro Weekly, yesterday"}
         ]}}
     ]
     """#

@@ -30,15 +30,6 @@ public struct ToolActivity: Identifiable, Equatable, Sendable {
     public var phase: Phase
 }
 
-public extension CorePhase {
-    static func resolve(connection: ConnectionState, busy: Bool, listening: Bool, speaking: Bool) -> CorePhase {
-        if listening { return .listening }
-        if speaking { return .speaking }
-        if connection != .online { return .offline }
-        return busy ? .thinking : .idle
-    }
-}
-
 /// The session the window is showing, readable from the connection's
 /// reconnect path (which runs off the main actor).
 final class SessionBox: @unchecked Sendable {
@@ -141,6 +132,12 @@ public final class AppModel: ObservableObject {
     /// which clears anything a bad render or an interrupted animation left
     /// on screen.
     @Published public private(set) var displayGeneration = 0
+    /// The last thing that happened which the avatar marks with a ripple:
+    /// a turn finishing, a failure, a tool starting, the agent drawing.
+    @Published public internal(set) var corePulse: CorePulse?
+    /// True for a few seconds after something failed (the avatar is red).
+    @Published public internal(set) var faultShowing = false
+    var faultClear: Task<Void, Never>?
 
     public let voice = VoiceController()
 
@@ -196,7 +193,11 @@ public final class AppModel: ObservableObject {
                 sessionKey: UserDefaults.standard.string(forKey: Self.sessionDefaultsKey))]
         }
         self.sessionBox = SessionBox(restored.first { $0.id == Threads.mainID }?.sessionKey)
-        self.threads = restored.map { Conversation(id: $0.id, title: $0.title, sessionKey: $0.sessionKey) }
+        self.threads = restored.map {
+            var thread = Conversation(id: $0.id, title: $0.title, sessionKey: $0.sessionKey)
+            thread.stopOnDisconnect = $0.stopOnDisconnect == true
+            return thread
+        }
         let storedScale = UserDefaults.standard.double(forKey: TextScale.defaultsKey)
         self.textScale = storedScale > 0 ? TextScale.nearest(storedScale) : TextScale.standard
         Theme.textScale = CGFloat(self.textScale)
@@ -539,6 +540,7 @@ public final class AppModel: ObservableObject {
                 append(ChatItem(role: .assistant, text: end.content))
             }
             onReplyProgress?(end.requestID, finalText, true)
+            pulse(.done) // also for a background thread: something finished
             if scopeIsActive {
                 speakIfWanted(requestID: end.requestID, reply: end.content)
             } else {
@@ -558,9 +560,12 @@ public final class AppModel: ObservableObject {
             // Routed here by its session key, so it is this thread's.
             session.apply(info)
             if let subagents = info.subagents {
+                let wereRunning = threads[scopeIndex].subagents.filter(\.isRunning).count
                 threads[scopeIndex].subagents = subagents
                 subAgentsChanged(subagents)
+                if scopeIsActive, subagents.filter(\.isRunning).count < wereRunning { pulse(.done) }
             }
+            sessionStateArrived(info)
 
         case .error(let error):
             if error.code == "forbidden", let key = error.sessionKey, key == sessionKey {
@@ -574,8 +579,12 @@ public final class AppModel: ObservableObject {
                 if scopeThreadID != Threads.mainID { requestSession(for: scopeThreadID) }
                 return
             }
+            // A gateway older than this app does not know every session
+            // request the app makes; that is not the user's problem.
+            if error.message.hasPrefix("Unknown session action") { return }
             busy = false
             finishStreamingItems()
+            if scopeIsActive { pulse(.fault) }
             append(ChatItem(role: .fault, text: error.message))
             onTurnError?(error.message)
 
@@ -634,12 +643,14 @@ public final class AppModel: ObservableObject {
             args: event.args, result: event.result, error: event.error, duration: event.duration)
         switch event.eventType {
         case "start":
+            if scopeIsActive { pulse(.tool) }
             activity.append(ToolActivity(id: UUID().uuidString, name: event.toolName, phase: .running))
             if activity.count > 8 { activity.removeFirst(activity.count - 8) }
         case "complete", "error":
             if let index = activity.lastIndex(where: { $0.name == event.toolName && $0.phase == .running }) {
                 activity[index].phase = event.eventType == "error" ? .failed : .done
             }
+            if event.eventType == "error", scopeIsActive { pulse(.fault) }
         default:
             break
         }
@@ -702,6 +713,7 @@ public final class AppModel: ObservableObject {
         switch op.op {
         case "canvas.set":
             canvasPresented = true
+            pulse(.draw)
         case "canvas.clear":
             canvasPresented = false
         case "snapshot":

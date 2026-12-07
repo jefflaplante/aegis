@@ -907,3 +907,161 @@ final class ThreadTests: XCTestCase {
         XCTAssertNil(try WireCodec.decode(Data(#"{"type":"health_check"}"#.utf8)).sessionKey)
     }
 }
+
+final class WebLinkTests: XCTestCase {
+    func testOnlyFullWebAddressesOpen() {
+        XCTAssertEqual(WebLink.url("https://news.example.com/story?id=1#top")?.absoluteString, "https://news.example.com/story?id=1#top")
+        XCTAssertNotNil(WebLink.url("http://example.com"))
+        XCTAssertNotNil(WebLink.url("  HTTPS://Example.com/a  "))
+        for bad in [
+            "", "example.com", "/story", "file:///etc/passwd", "javascript:alert(1)", "myapp://open",
+            "ftp://example.com/x", "https://", "https://user:pw@example.com/", "https://example.com/a b",
+            "https://example.com/\"x", "mailto:a@example.com", "data:text/html,hi",
+        ] {
+            XCTAssertNil(WebLink.url(bad), bad)
+        }
+        XCTAssertNil(WebLink.url(nil))
+        XCTAssertNil(WebLink.url(String(repeating: "a", count: 2100)))
+    }
+
+    func testHostForDisplay() {
+        XCTAssertEqual(WebLink.host("https://www.example.org/kernel"), "example.org")
+        XCTAssertEqual(WebLink.host("https://news.example.com/x"), "news.example.com")
+        XCTAssertNil(WebLink.host("nope"))
+    }
+}
+
+final class CatchUpTests: XCTestCase {
+    private func u(_ text: String) -> CatchUp.Line { CatchUp.Line(role: "user", text: text) }
+    private func a(_ text: String) -> CatchUp.Line { CatchUp.Line(role: "assistant", text: text) }
+
+    func testAReplyThatWasNeverSeenIsAdded() {
+        let result = CatchUp.merge(
+            local: [u("first"), a("one"), u("check the logs")],
+            history: [u("first"), a("one"), u("check the logs"), a("The logs are clean.")])
+        XCTAssertEqual(result.append, [a("The logs are clean.")])
+        XCTAssertTrue(result.replace.isEmpty)
+    }
+
+    func testAReplyCutOffMidwayIsCompleted() {
+        let result = CatchUp.merge(
+            local: [u("check the logs"), a("The logs are")],
+            history: [u("check the logs"), a("The logs are clean.")])
+        XCTAssertEqual(result.replace, [1: "The logs are clean."])
+        XCTAssertTrue(result.append.isEmpty)
+    }
+
+    func testNothingChangesWhenUpToDateOrStillRunning() {
+        let both = [u("hello"), a("hi")]
+        XCTAssertTrue(CatchUp.merge(local: both, history: both).isEmpty)
+        // The turn is still running: no reply stored yet.
+        XCTAssertTrue(CatchUp.merge(local: [u("hello"), a("hi"), u("go")], history: [u("hello"), a("hi"), u("go")]).isEmpty)
+        // Whitespace differences are not differences.
+        XCTAssertTrue(CatchUp.merge(local: [u("go "), a("done\n")], history: [u("go"), a("done")]).isEmpty)
+    }
+
+    func testMessagesFromAnotherDeviceAreAdded() {
+        let result = CatchUp.merge(
+            local: [u("one"), a("1")],
+            history: [u("one"), a("1"), u("two"), a("2")])
+        XCTAssertEqual(result.append, [u("two"), a("2")])
+    }
+
+    func testACommandOnScreenDoesNotBlockTheMerge() {
+        // "/model opus" is on screen but is not stored as a message.
+        let result = CatchUp.merge(
+            local: [u("summarize"), a("Summary"), u("/model opus"), u("now the details")],
+            history: [u("summarize"), a("Summary"), u("now the details"), a("Details.")])
+        XCTAssertEqual(result.append, [a("Details.")])
+    }
+
+    func testTheSameQuestionAskedTwiceLinesUpOnTheLastOne() {
+        let result = CatchUp.merge(
+            local: [u("status?"), a("green"), u("status?")],
+            history: [u("status?"), a("green"), u("status?"), a("still green")])
+        XCTAssertEqual(result.append, [a("still green")])
+    }
+
+    func testNoCommonMessageMeansNoChange() {
+        XCTAssertTrue(CatchUp.merge(local: [u("alpha")], history: [u("beta"), a("b")]).isEmpty)
+        XCTAssertTrue(CatchUp.merge(local: [], history: [u("x")]).isEmpty)
+        XCTAssertTrue(CatchUp.merge(local: [u("x")], history: []).isEmpty)
+    }
+}
+
+final class PresenceTests: XCTestCase {
+    private func input(_ change: (inout Presence.Input) -> Void) -> Presence.Input {
+        var value = Presence.Input()
+        value.online = true
+        change(&value)
+        return value
+    }
+
+    func testPhaseFollowsWhatTheAgentIsDoing() {
+        XCTAssertEqual(Presence.phase(input { _ in }), .idle)
+        XCTAssertEqual(Presence.phase(input { $0.busy = true }), .thinking)
+        XCTAssertEqual(Presence.phase(input { $0.busy = true; $0.runningTools = ["Bash"] }), .working)
+        XCTAssertEqual(Presence.phase(input { $0.busy = true; $0.replyStarted = true }), .writing)
+        // A tool running wins over text that has started.
+        XCTAssertEqual(Presence.phase(input { $0.busy = true; $0.replyStarted = true; $0.runningTools = ["K8s"] }), .working)
+    }
+
+    func testVoiceConnectionAndFaultsComeFirst() {
+        XCTAssertEqual(Presence.phase(input { $0.busy = true; $0.listening = true }), .listening)
+        XCTAssertEqual(Presence.phase(input { $0.busy = true; $0.speaking = true }), .speaking)
+        XCTAssertEqual(Presence.phase(input { $0.online = false; $0.busy = true }), .offline)
+        XCTAssertEqual(Presence.phase(input { $0.online = false; $0.connecting = true }), .connecting)
+        XCTAssertEqual(Presence.phase(input { $0.busy = true; $0.recentFault = true }), .fault)
+    }
+
+    func testStatusLineAndSatellites() {
+        XCTAssertEqual(Presence.status(input { _ in }), "Ready")
+        XCTAssertEqual(Presence.status(input { $0.busy = true }), "Thinking")
+        XCTAssertEqual(Presence.status(input { $0.busy = true; $0.runningTools = ["google_workspace"] }), "Using Google Workspace")
+        XCTAssertEqual(Presence.status(input { $0.busy = true; $0.runningTools = ["Bash", "WebFetch"] }), "Using Web Fetch and 1 more")
+        XCTAssertEqual(Presence.status(input { $0.runningSubAgents = 2 }), "2 sub-agents working")
+        XCTAssertEqual(Presence.status(input { $0.busyElsewhere = 1 }), "1 other thread working")
+        XCTAssertEqual(Presence.status(input { $0.busy = true; $0.runningSubAgents = 1 }), "Thinking, 1 sub-agent working")
+        XCTAssertEqual(Presence.status(input { $0.online = false }), "Offline")
+
+        XCTAssertEqual(Presence.satellites(input { $0.runningSubAgents = 2; $0.busyElsewhere = 1 }), 3)
+        XCTAssertEqual(Presence.satellites(input { $0.online = false; $0.runningSubAgents = 2 }), 0)
+        XCTAssertEqual(Presence.toolName("k8s"), "K8s")
+        XCTAssertEqual(Presence.toolName("MemorySearch"), "Memory Search")
+        XCTAssertEqual(Presence.toolName(""), "a tool")
+    }
+}
+
+final class DisconnectPolicyTests: XCTestCase {
+    func testPolicyRequestAndSessionInfoFields() throws {
+        let on = try JSONSerialization.jsonObject(with: WireCodec.encode(
+            SessionSwitchOut.policy(sessionKey: "s1", stopOnDisconnect: true, graceSeconds: 60))) as? [String: Any]
+        XCTAssertEqual(on?["action"] as? String, "policy")
+        XCTAssertEqual(on?["session_key"] as? String, "s1")
+        XCTAssertEqual(on?["stop_on_disconnect"] as? Bool, true)
+        XCTAssertEqual(on?["grace_seconds"] as? Int, 60)
+
+        let off = try JSONSerialization.jsonObject(with: WireCodec.encode(
+            SessionSwitchOut.policy(sessionKey: "s1", stopOnDisconnect: false, graceSeconds: 60))) as? [String: Any]
+        XCTAssertEqual(off?["stop_on_disconnect"] as? Bool, false)
+        XCTAssertNil(off?["grace_seconds"])
+
+        // Other requests do not carry the policy fields.
+        let watch = try JSONSerialization.jsonObject(with: WireCodec.encode(
+            SessionSwitchOut(action: "watch", sessionKey: "s1"))) as? [String: Any]
+        XCTAssertNil(watch?["stop_on_disconnect"])
+
+        guard case .sessionInfo(let info) = try WireCodec.decode(Data(
+            #"{"type":"session_info","session_key":"s1","busy":true,"stop_on_disconnect":true,"disconnect_grace_seconds":60,"disconnect_stopped_at":"2026-01-01T00:00:00Z","subagents":[]}"#.utf8))
+        else { return XCTFail("not session_info") }
+        XCTAssertEqual(info.stopOnDisconnect, true)
+        XCTAssertEqual(info.busy, true)
+        XCTAssertEqual(info.disconnectStoppedAt, "2026-01-01T00:00:00Z")
+
+        // The setting is saved with the thread, and old saves still load.
+        let saved = try JSONEncoder().encode(ThreadSummary(id: "t2", title: "T", sessionKey: "s", stopOnDisconnect: true))
+        XCTAssertEqual(try JSONDecoder().decode(ThreadSummary.self, from: saved).stopOnDisconnect, true)
+        let old = try JSONDecoder().decode(ThreadSummary.self, from: Data(#"{"id":"t2","title":"T"}"#.utf8))
+        XCTAssertNil(old.stopOnDisconnect)
+    }
+}

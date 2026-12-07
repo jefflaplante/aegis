@@ -1,0 +1,180 @@
+import AegisCore
+import Foundation
+
+/// What happens around a lost connection.
+///
+/// Conduit does not stop a turn when the app goes away: the turn runs on,
+/// and its reply is stored in the session. So when the connection comes
+/// back the app opens every thread again, reads what it missed, and picks
+/// up a turn that is still running. Stopping work when the app goes away
+/// is a choice the user makes per thread; the gateway enforces it after a
+/// grace period, because an app that crashed cannot say goodbye.
+extension AppModel {
+    static let catchUpPrefix = "catch:"
+
+    // MARK: Coming back
+
+    /// Opens every thread's session on the new connection. The answer to
+    /// each carries the session's recent messages (merged into what is on
+    /// screen) and is followed by its state (is a turn still running?).
+    func rejoinThreads() {
+        guard connection == .online, let gateway, !demoMode else { return }
+        var requests: [SessionSwitchOut] = []
+        for index in threads.indices {
+            guard let key = threads[index].sessionKey else { continue }
+            threads[index].mergeNextHistory = true
+            threads[index].adoptBusyFromInfo = true
+            threads[index].historyRequested = true
+            requests.append(SessionSwitchOut(action: "watch", sessionKey: key))
+            if threads[index].stopOnDisconnect {
+                requests.append(.policy(sessionKey: key, stopOnDisconnect: true, graceSeconds: Threads.disconnectGraceSeconds))
+            }
+        }
+        let active = threads.first { $0.id == activeThreadID }?.sessionKey
+        Task {
+            for request in requests { try? await gateway.send(request) }
+            // The canvas of the thread on screen may have changed too.
+            if let active { try? await gateway.send(SurfaceSyncOut(sessionKey: active)) }
+        }
+    }
+
+    /// A thread's stored messages arrived after a reconnect. A thread with
+    /// nothing on screen takes them as they are; one showing a transcript
+    /// gets what it is missing.
+    func caughtUp(thread threadID: String, history: [SessionSwitchIn.Message]) {
+        guard let index = threads.firstIndex(where: { $0.id == threadID }) else { return }
+        let wanted = threads[index].mergeNextHistory
+        threads[index].mergeNextHistory = false
+        if threads[index].items.isEmpty {
+            threads[index].items = Self.chatItems(from: history.suffix(100))
+            return
+        }
+        guard wanted else { return }
+        // Line the transcript up with the stored messages.
+        let rows = threads[index].items.indices.filter {
+            threads[index].items[$0].role == .user || threads[index].items[$0].role == .assistant
+        }
+        let local = rows.map {
+            CatchUp.Line(role: threads[index].items[$0].role == .user ? "user" : "assistant", text: threads[index].items[$0].text)
+        }
+        let stored = history.compactMap { message -> CatchUp.Line? in
+            guard message.role == "user" || message.role == "assistant", !message.content.isEmpty else { return nil }
+            return CatchUp.Line(role: message.role, text: message.content)
+        }
+        let result = CatchUp.merge(local: local, history: stored)
+        guard !result.isEmpty else { return }
+        for (row, text) in result.replace where row < rows.count {
+            threads[index].items[rows[row]].text = text
+            threads[index].items[rows[row]].streaming = false
+        }
+        var gainedReply = false
+        for line in result.append {
+            threads[index].items.append(ChatItem(role: line.role == "user" ? .user : .assistant, text: line.text))
+            if line.role == "assistant" { gainedReply = true }
+        }
+        if (gainedReply || !result.replace.isEmpty), threadID != activeThreadID {
+            threads[index].unread = true
+        }
+    }
+
+    /// A thread's `session_info` arrived (the model is addressing that
+    /// thread). Right after a reconnect it says whether a turn is still
+    /// running there; later it says when that turn is over.
+    func sessionStateArrived(_ info: SessionInfo) {
+        let index = scopeIndex
+        if let on = info.stopOnDisconnect { threads[index].stopOnDisconnect = on } else if info.sessionKey != nil,
+            threads[index].stopOnDisconnect, !threads[index].adoptBusyFromInfo {
+            // The gateway no longer has the setting (it restarted): say it
+            // again.
+            sendDisconnectPolicy(for: threads[index].id)
+        }
+        if let stopped = info.disconnectStoppedAt, !stopped.isEmpty {
+            busy = false
+            threads[index].reattached = false
+            finishStreamingItems()
+            activity.removeAll()
+            append(ChatItem(
+                role: .notice,
+                text: "The work in this thread was stopped because Aegis had been disconnected for more than \(Threads.disconnectGraceSeconds) seconds. That is this thread's \"Stop if disconnected\" setting."))
+        }
+        if threads[index].adoptBusyFromInfo {
+            threads[index].adoptBusyFromInfo = false
+            if info.busy == true, !busy {
+                // A turn started before the connection dropped is still
+                // running. Its stream went to the old connection, so the
+                // reply is read from the session when the turn ends.
+                busy = true
+                threads[index].reattached = true
+                append(ChatItem(role: .notice, text: "Still working on this. The reply will appear here when it is done."))
+            }
+            return
+        }
+        if threads[index].reattached, info.busy != true {
+            threads[index].reattached = false
+            busy = false
+            activity.removeAll()
+            pulse(.done)
+            fetchMissed(thread: threads[index].id)
+        }
+    }
+
+    /// Reads a thread's stored messages and merges what is missing.
+    func fetchMissed(thread threadID: String) {
+        guard connection == .online, let gateway,
+              let index = threads.firstIndex(where: { $0.id == threadID }),
+              let key = threads[index].sessionKey else { return }
+        threads[index].mergeNextHistory = true
+        Task {
+            try? await gateway.send(SessionSwitchOut(action: "history", sessionKey: key, requestID: Self.catchUpPrefix + threadID))
+        }
+    }
+
+    // MARK: Stopping work when the app goes away
+
+    /// Whether the thread on screen asks the gateway to stop its work once
+    /// the app has been disconnected for a while.
+    public var stopsOnDisconnect: Bool {
+        threads.first { $0.id == activeThreadID }?.stopOnDisconnect ?? false
+    }
+
+    public func setStopsOnDisconnect(_ on: Bool) {
+        guard let index = threads.firstIndex(where: { $0.id == activeThreadID }) else { return }
+        threads[index].stopOnDisconnect = on
+        saveThreads()
+        sendDisconnectPolicy(for: activeThreadID)
+        withThread(activeThreadID) {
+            append(ChatItem(role: .notice, text: on
+                ? "If Aegis is disconnected for more than \(Threads.disconnectGraceSeconds) seconds, the gateway will stop the work in this thread."
+                : "Work in this thread carries on when Aegis is disconnected; the reply will be here when you come back."))
+        }
+    }
+
+    func sendDisconnectPolicy(for threadID: String) {
+        guard connection == .online, let gateway, !demoMode,
+              let index = threads.firstIndex(where: { $0.id == threadID }),
+              let key = threads[index].sessionKey else { return }
+        let on = threads[index].stopOnDisconnect
+        Task {
+            try? await gateway.send(SessionSwitchOut.policy(
+                sessionKey: key, stopOnDisconnect: on, graceSeconds: Threads.disconnectGraceSeconds))
+        }
+    }
+
+    /// True when a turn or a sub-agent is running in any thread.
+    public var hasRunningWork: Bool {
+        threads.contains { $0.busy || $0.subagents.contains(where: \.isRunning) }
+    }
+
+    /// Stops the work in every thread: running turns, queued turns and
+    /// sub-agents. Used by "Quit and Stop Work"; returns once the requests
+    /// have been handed to the connection.
+    public func stopAllWork() async {
+        guard connection == .online, let gateway else { return }
+        for thread in threads {
+            guard thread.busy || thread.subagents.contains(where: \.isRunning), let key = thread.sessionKey else { continue }
+            try? await gateway.send(ChatMessageOut(sessionKey: key, requestID: "req_\(UUID().uuidString)", text: "/stop"))
+        }
+        // Give the frames a moment to leave before the process does.
+        try? await Task.sleep(nanoseconds: 400_000_000)
+    }
+}
