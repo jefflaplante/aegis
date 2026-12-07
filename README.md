@@ -486,7 +486,8 @@ is saved on the device.
 | Command-1 to Command-9 | Go to a thread by position |
 | Shift-Command-W | Close the thread |
 | Command-R | Refresh Display: rebuild the home screen and canvas, fetch images again and ask the gateway for fresh copies. For a bad render or something an animation left behind |
-| Shift-Command-A | Show or hide the Activity pane |
+| Command-comma | Config (the gear in the upper right corner) |
+| Shift-Command-A | Show or hide the Activity pane (the bolt in the upper right corner) |
 | Command-period, Escape | Stop the running turn |
 | Option-Command-Q | Quit and stop the work in every thread (plain Command-Q leaves it running on the gateway) |
 | Command-V, Shift-Command-V | Paste an image into the message |

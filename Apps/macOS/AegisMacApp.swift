@@ -14,6 +14,11 @@ struct AegisMacApp: App {
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1320, height: 820)
         .commands {
+            // Aegis > Settings…, with the standard shortcut.
+            CommandGroup(replacing: .appSettings) {
+                Button("Settings\u{2026}") { model.showSettings = true }
+                    .keyboardShortcut(",", modifiers: .command)
+            }
             CommandGroup(before: .appTermination) {
                 // Plain Quit leaves the agent working on the gateway; the
                 // replies are there on the next launch. This one stops

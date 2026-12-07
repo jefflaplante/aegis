@@ -27,6 +27,41 @@ private struct PressAction: ViewModifier {
     }
 }
 
+/// A small square button that shows only a symbol: the corner controls.
+/// The label is what assistive technology reads and what the pointer shows.
+struct HUDIconButton: View {
+    let symbol: String
+    let label: String
+    var tint: Color = Theme.dim
+    var lit = false
+    let action: () -> Void
+
+    @State private var pressed = false
+    @State private var hovering = false
+
+    var body: some View {
+        let on = pressed || hovering || lit
+        Image(systemName: symbol)
+            .font(.system(size: Theme.scaled(12), weight: .semibold))
+            .foregroundStyle(tint)
+            .frame(
+                width: max(Theme.minTarget, Theme.scaled(30)),
+                height: max(Theme.minTarget, Theme.scaled(24)))
+            .background(ChamferedRect(cut: 6).fill(tint.opacity(on ? 0.18 : 0.06)))
+            .overlay(ChamferedRect(cut: 6).strokeBorder(tint.opacity(on ? 0.9 : 0.45), lineWidth: 1))
+            .shadow(color: tint.opacity(on ? 0.4 : 0), radius: 6)
+            .scaleEffect(pressed ? 0.95 : 1)
+            .animation(.easeOut(duration: 0.12), value: pressed)
+            .animation(.easeOut(duration: 0.15), value: hovering)
+            .onHover { hovering = $0 }
+            .modifier(PressAction(pressed: $pressed, enabled: true, action: action))
+            .help(label)
+            .accessibilityElement()
+            .accessibilityLabel(label)
+            .accessibilityAddTraits(.isButton)
+    }
+}
+
 struct HUDButton: View {
     let title: String
     var tint: Color = Theme.accent
