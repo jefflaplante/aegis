@@ -6,7 +6,18 @@
 # Requires: Xcode 16.1+, Go (version per libtailscale's go.mod), git.
 # The source is pinned to a commit so the binary you link is reproducible;
 # bump LIBTAILSCALE_REF deliberately.
+#
+#   ./scripts/build-tailscalekit.sh                    # macOS, iOS, iOS simulator
+#   PLATFORMS="macos" ./scripts/build-tailscalekit.sh  # only what you need (faster)
+#
+# What it produces, and what that means for the app:
+# - The macOS slice is Apple silicon only (libtailscale builds its archive
+#   for the host). An app that links it cannot be a universal binary.
+# - TailscaleKit needs macOS 15 and iOS 18.1. With the framework present the
+#   AegisKit package raises its own minimums to match (Package.swift).
 set -euo pipefail
+
+PLATFORMS="${PLATFORMS:-macos ios ios-sim}"
 
 LIBTAILSCALE_REPO="https://github.com/tailscale/libtailscale.git"
 LIBTAILSCALE_REF="${LIBTAILSCALE_REF:-da5e102031f151a30e3534766ac23a903cc6f79d}"
@@ -26,18 +37,28 @@ git -C "$work" fetch --quiet origin
 git -C "$work" checkout --quiet "$LIBTAILSCALE_REF"
 echo "libtailscale at $(git -C "$work" rev-parse --short HEAD)"
 
-make -C "$work/swift" macos
-make -C "$work/swift" ios
-make -C "$work/swift" ios-sim
-
 products="$work/swift/build/Build/Products"
+frameworks=()
+for platform in $PLATFORMS; do
+  case "$platform" in
+    macos)   dir="Release" ;;
+    ios)     dir="Release-iphoneos" ;;
+    ios-sim) dir="Release-iphonesimulator" ;;
+    *) echo "error: unknown platform '$platform' (macos, ios, ios-sim)" >&2; exit 2 ;;
+  esac
+  # A stale archive from another platform's build must not be reused.
+  make -C "$work/swift" "$platform"
+  [ -d "$products/$dir/TailscaleKit.framework" ] || {
+    echo "error: $platform build produced no framework in $products/$dir" >&2; exit 1; }
+  frameworks+=(-framework "$products/$dir/TailscaleKit.framework")
+done
+
 rm -rf "$out"
 mkdir -p "$(dirname "$out")"
-xcodebuild -create-xcframework \
-  -framework "$products/Release/TailscaleKit.framework" \
-  -framework "$products/Release-iphoneos/TailscaleKit.framework" \
-  -framework "$products/Release-iphonesimulator/TailscaleKit.framework" \
-  -output "$out"
+# The framework is built without library evolution (no .swiftinterface), so
+# it must be compiled by the same Xcode as the app. That is the case here:
+# it is built from source next to the app, never downloaded.
+xcodebuild -create-xcframework "${frameworks[@]}" -allow-internal-distribution -output "$out"
 
-echo "Wrote $out"
+echo "Wrote $out ($PLATFORMS)"
 echo "Now run: xcodegen generate   (and reopen the project so the package re-resolves)"

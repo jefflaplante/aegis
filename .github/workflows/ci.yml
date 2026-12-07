@@ -57,6 +57,41 @@ jobs:
           xcodebuild build -scheme AegisWatchKit -destination 'generic/platform=watchOS' \
             CODE_SIGNING_ALLOWED=NO -quiet 2>&1 | tail -n 200
 
+  # The same package with the embedded tailnet compiled in: builds
+  # TailscaleKit from source (cached by the pinned commit), then builds and
+  # tests AegisKit against it, so the `canImport(TailscaleKit)` code is
+  # compiled and linked on every change.
+  tailnet:
+    name: build and test with the embedded tailnet
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Cache TailscaleKit
+        id: tskit
+        uses: actions/cache@v4
+        with:
+          path: Packages/AegisKit/Vendor/TailscaleKit.xcframework
+          key: tailscalekit-macos-${{ hashFiles('scripts/build-tailscalekit.sh') }}-${{ runner.os }}-xcode16
+
+      - name: Set up Go
+        if: steps.tskit.outputs.cache-hit != 'true'
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.x'
+          cache: false
+
+      - name: Build TailscaleKit (macOS)
+        if: steps.tskit.outputs.cache-hit != 'true'
+        run: PLATFORMS="macos" ./scripts/build-tailscalekit.sh
+
+      - name: Build
+        run: swift build --package-path Packages/AegisKit
+
+      - name: Test
+        run: swift test --package-path Packages/AegisKit
+
   # Generates the Xcode project and builds the real app targets (the iPhone
   # app embeds the watch app). Slower, so it only runs when started by hand.
   apps:
