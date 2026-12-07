@@ -4,6 +4,25 @@ import Foundation
 /// UI framework, so the rules can be tested: how a grid with spans wraps,
 /// and how a row shares its width between weighted children.
 public enum SceneLayoutMath {
+    /// Column widths of a key-value list `width` wide. The leading columns
+    /// (keys, then symbols if any) are as wide as their widest entry, but
+    /// together never take more than `leadingShare` of the row, so the
+    /// value column always has room to wrap in. The last width is the
+    /// value column's.
+    public static func keyValueColumns(
+        leading: [Double], width: Double, spacing: Double, leadingShare: Double = 0.45
+    ) -> [Double] {
+        let gaps = spacing * Double(leading.count)
+        let room = max(0, width - gaps)
+        var widths = leading.map { max(0, $0) }
+        let wanted = widths.reduce(0, +)
+        let allowed = room * leadingShare
+        if wanted > allowed, wanted > 0 {
+            widths = widths.map { $0 * allowed / wanted }
+        }
+        return widths + [max(0, room - widths.reduce(0, +))]
+    }
+
     /// One grid item's place: which row, where it starts, how wide it is.
     public struct Cell: Equatable, Sendable {
         public var row: Int
