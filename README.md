@@ -288,6 +288,17 @@ When the section is absent no display is watching, so a rule such as "put
 answers longer than a few sentences on the canvas" can be made conditional
 on it.
 
+### HTML
+
+An `html` node shows the agent's own HTML and CSS, for layouts the other
+nodes cannot express. It is a static page: scripts do not run, nothing is
+fetched from the network (images only as `data:` URIs, inline SVG works),
+forms do not submit, and the page cannot navigate. A link opens in the
+browser like any other. The page starts with the app's text color, font and
+text size, and can use its theme through CSS variables (`--accent`, `--ok`,
+`--warn`, `--crit`, `--line`, ...). It is as tall as its content, or scrolls
+inside the `height` the agent gives it. Not shown on the watch.
+
 ## The watch app
 
 Tap the avatar, speak, tap again. The watch shows the reply and speaks it.

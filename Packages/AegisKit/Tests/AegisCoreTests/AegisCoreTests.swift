@@ -250,6 +250,34 @@ final class SceneLayoutTests: XCTestCase {
     }
 }
 
+final class HTMLPageTests: XCTestCase {
+    func testThePolicyComesBeforeTheMarkupAndAllowsNothingFromOutside() throws {
+        let markup = "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src *\"><script>alert(1)</script><p>Hello</p>"
+        let page = HTMLPage.document(markup: markup, textScale: 1.5)
+        let policyAt = try XCTUnwrap(page.range(of: HTMLPage.policy))
+        let markupAt = try XCTUnwrap(page.range(of: markup))
+        XCTAssertLessThan(policyAt.lowerBound, markupAt.lowerBound)
+        XCTAssertTrue(page.hasPrefix("<!doctype html>"))
+        // Nothing but inline styles and data: images and fonts.
+        XCTAssertTrue(HTMLPage.policy.contains("default-src 'none'"))
+        XCTAssertFalse(HTMLPage.policy.contains("script-src"))
+        XCTAssertFalse(HTMLPage.policy.contains("http"))
+        XCTAssertFalse(HTMLPage.policy.contains("*"))
+        XCTAssertTrue(HTMLPage.policy.contains("form-action 'none'"))
+        XCTAssertTrue(HTMLPage.policy.contains("base-uri 'none'"))
+        // The text size follows the app's setting, and the theme is there.
+        XCTAssertTrue(page.contains("font:19.5px"))
+        XCTAssertTrue(page.contains("--accent:#5BE1FF"))
+    }
+
+    func testMeasuredHeightIsBounded() {
+        XCTAssertEqual(HTMLPage.clampedHeight(240), 240)
+        XCTAssertEqual(HTMLPage.clampedHeight(0), HTMLPage.minHeight)
+        XCTAssertEqual(HTMLPage.clampedHeight(1e9), HTMLPage.maxHeight)
+        XCTAssertEqual(HTMLPage.clampedHeight(.nan), HTMLPage.minHeight)
+    }
+}
+
 final class HomeBoardTests: XCTestCase {
     private func widget(_ id: String, slot: String? = "home", order: Int? = nil, hidden: Bool? = nil, title: String? = nil) -> SurfaceWidget {
         SurfaceWidget(id: id, title: title, slot: slot, order: order, hidden: hidden, root: .object(["type": .string("divider")]))
