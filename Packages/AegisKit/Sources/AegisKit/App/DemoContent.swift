@@ -49,10 +49,10 @@ enum DemoContent {
     private static let homeJSON = #"""
     [
         {"id": "weather", "slot": "home", "title": "Weather", "refresh": {"every": "30m"}, "root": {"type": "stack", "axis": "v", "gap": 8, "children": [
-          {"type": "metric", "label": "Springfield", "value": "11", "unit": "°C", "delta": "light rain"},
+          {"type": "metric", "label": "Springfield", "value": "11", "unit": "°C", "delta": "light rain", "icon": "rain"},
           {"type": "kv", "pairs": [
-            {"k": "Today", "v": "13° / 7°"},
-            {"k": "Tomorrow", "v": "10° / 4°, clearing"},
+            {"k": "Today", "v": "13° / 7°", "icon": "rain"},
+            {"k": "Tomorrow", "v": "10° / 4°, clearing", "icon": "partly-cloudy-day"},
             {"k": "Wind", "v": "18 km/h SW"}
           ]}
         ]}},
@@ -95,7 +95,7 @@ enum DemoContent {
             {"type": "image", "media": "d0000000000000000000000000000001", "media_type": "image/svg+xml", "w": 320, "h": 160, "alt": "Memory use of the worker", "caption": "SVG: worker memory against its limit"},
             {"type": "image", "media": "d0000000000000000000000000000002", "media_type": "image/png", "w": 320, "h": 160, "alt": "Restarts per minute", "caption": "PNG: restarts per minute"}
           ]},
-          {"type": "html", "value": "<style>.row{display:flex;gap:10px}.card{flex:1;border:1px solid var(--line);background:var(--panel);padding:10px}.card b{display:block;font-size:1.6em}.bad{color:var(--crit)}.good{color:var(--ok)}</style><div class=\"row\"><div class=\"card\"><span>Restarts</span><b class=\"bad\">14</b></div><div class=\"card\"><span>p99 latency</span><b>182 ms</b></div><div class=\"card\"><span>API errors</span><b class=\"good\">0.0%</b></div></div><p>HTML block: see the <a href=\"https://example.com/runbooks/worker\">runbook</a>.</p>"},
+          {"type": "html", "scripts": true, "images": [{"name": "restarts", "media": "d0000000000000000000000000000002", "media_type": "image/png"}], "value": "<style>.row{display:flex;gap:10px}.card{flex:1;border:1px solid var(--line);background:var(--panel);padding:10px}.card b{display:block;font-size:1.6em}.bad{color:var(--crit)}.good{color:var(--ok)}img{height:44px;display:block}</style><div class=\"row\"><div class=\"card\"><span>Restarts</span><b class=\"bad\">14</b></div><div class=\"card\"><span>p99 latency</span><b>182 ms</b></div><div class=\"card\"><span>From the media store</span><img alt=\"\" src=\"media:restarts\"></div></div><p id=\"s\">HTML block: scripts are off.</p><script>document.getElementById('s').textContent='HTML block: the page script ran. See the runbook link below.'</script><p><a href=\"https://example.com/runbooks/worker\">Runbook</a></p>"},
           {"type": "markdown", "value": "## What happened\n\nThe **worker** pod has been restarting since `19:44`, right after deploy *v2.4.1*. Each restart drops in-flight jobs, which is why p99 latency climbed while the API itself stayed healthy.\n\n## Why\n\n1. The memory limit is `512 Mi`\n2. The new build loads a larger cache at start\n   - about 640 Mi on a cold start\n   - about 410 Mi once warm\n3. The kernel kills the process before it finishes warming up\n\n> Rolling back clears it right away. Raising the limit keeps the release.\n\n## Options\n\n| Option | Effect | Risk |\n|---|---|---|\n| Roll back | Back to v2.4.0 | Low |\n| Raise limit to `1 Gi` | Keeps v2.4.1 | Medium |\n\n```bash\nkubectl rollout undo deploy/worker\n```\n\n---\n\nSee the [runbook](https://example.com/runbooks/worker) for the full procedure."}
         ]}
       },
