@@ -60,10 +60,19 @@ in the `home` slot:
 | Fill or redesign a tile | `Widget put`, `slot: "home"`, the tile's id |
 | Add a tile | `Widget put`, `slot: "home"`, a new id |
 | Reorder | `order` on the widgets, lowest first |
+| Make a tile wider | `span` 2, 3 or 4 on the widget (columns of the board) |
 | Take a tile away | `Widget put` with `hidden: true` |
 | Restore a built-in tile | `Widget remove` |
 
 Widgets in any other slot appear under **Pinned** on the home screen.
+
+**Tile width.** The board shows as many 320-point columns as fit (the
+width grows with the text size), so a one-column tile holds a four-column
+table of short values or about forty characters a line. A tile is one
+column unless the agent gives it a `span`; a `put` without `span` keeps
+the width, and a board with fewer columns than the span shows the tile at
+full width. Tables size their columns to their content and scroll sideways
+when they still do not fit, so values are not cut off.
 
 **The home screen is saved on the gateway**, not in the conversation: it
 survives a gateway restart and a new session, and every device signed in
@@ -81,6 +90,31 @@ slower is cheaper. Details: `docs/rich-client.md` in Conduit.
 Needs Conduit from `feat/aegis-surface` at or after the durable home
 screen change, and Aegis 0.2.1 or later. Aegis 0.2.0 does not ask for the
 saved home screen and shows its tiles empty against that gateway.
+
+## Commands, model and context
+
+The line above the message box shows the model the conversation runs on
+and how full its context is (`42k / 200k`; it turns amber at 70% and red
+at 90%). From there:
+
+| To | Do |
+|---|---|
+| Switch model | Click the model name and pick one, or type `/model <alias>` |
+| See the commands | Click `/`, or type `/` and keep typing to narrow the list |
+| Clear the conversation | `/reset` (asks for a second tap from the menu) |
+| Free context | `/compact`, or View > Compact Context on the Mac |
+| Stop a running turn | The **Stop** button, Escape, Command-period, `/stop`, or say "stop" |
+| Steer a running turn | Just send another message while it works |
+
+These are Conduit's own slash commands, the same ones Telegram and the TUI
+use; Aegis sends them as chat text. A message sent while a turn is running
+is offered to that turn at its next step (the gateway answers "Got it",
+then "Folded into the current request"), or runs right after it.
+
+The model list, the command list and the context meter need Conduit from
+`feat/aegis-surface` with `session.info.v1`. Against an older gateway the
+commands still work when typed, the menu shows a built-in list, and the
+meter appears after the first reply.
 
 ## Canvas layout
 
@@ -433,6 +467,13 @@ Conduit with `-tags with_tailnet`, and use
 Unverified on the watch in particular: microphone capture, the file hand-off
 to the iPhone, how long iOS lets the relay run in the background, and speech
 output.
+
+Gateway speech is requested a sentence or two at a time and played in
+order, the next piece being fetched while one plays, so a long reply
+starts speaking as soon as its first sentence is synthesized. It is not
+byte-level streaming of one audio response: this way it also works with a
+speech server that only answers when a whole utterance is done, and it
+makes no assumption about the audio format.
 
 Known gaps: no voice interruption while the assistant speaks, no image attachments, no
 session picker (one conversation per device), Markdown images are not
