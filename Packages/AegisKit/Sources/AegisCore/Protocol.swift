@@ -157,6 +157,10 @@ public struct StreamEnd: Decodable, Equatable, Sendable {
     public var completionTokens: Int?
     public var totalTokens: Int?
     public var contextWindow: Int?
+    /// How much of the window the conversation occupies after this turn
+    /// (cached prompt included). `promptTokens` is not that: it is the
+    /// turn's uncached input, which stays small under prompt caching.
+    public var contextTokens: Int?
     public var requestCost: Double?
     public var sessionCost: Double?
 
@@ -168,6 +172,7 @@ public struct StreamEnd: Decodable, Equatable, Sendable {
         case completionTokens = "completion_tokens"
         case totalTokens = "total_tokens"
         case contextWindow = "context_window"
+        case contextTokens = "context_tokens"
         case requestCost = "request_cost"
         case sessionCost = "session_cost"
     }

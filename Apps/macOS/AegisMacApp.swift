@@ -14,6 +14,12 @@ struct AegisMacApp: App {
         .defaultSize(width: 1320, height: 820)
         .commands {
             // View menu: the standard text-size shortcuts.
+            CommandGroup(after: .pasteboard) {
+                // Takes the picture even when the clipboard also holds text
+                // (plain Command-V pastes the text in that case).
+                Button("Paste Image") { model.pasteImages(unlessText: false) }
+                    .keyboardShortcut("v", modifiers: [.command, .shift])
+            }
             CommandGroup(after: .toolbar) {
                 Button("Make Text Bigger") { model.makeTextLarger() }
                     .keyboardShortcut("+", modifiers: .command)

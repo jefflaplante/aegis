@@ -164,6 +164,10 @@ struct ChatView: View {
                 }
             }
         }
+        #if os(macOS)
+        // Command-V in the message box attaches an image on the clipboard.
+        .modifier(ImagePasteMonitor(active: !readOnly && !model.showSettings) { model.pasteImages(unlessText: true) })
+        #endif
         .animation(.easeOut(duration: 0.15), value: model.pendingAttachments.count)
         .animation(.easeOut(duration: 0.15), value: menu)
         .animation(.easeOut(duration: 0.15), value: typedMatches.count)
@@ -257,13 +261,20 @@ struct ChatView: View {
     /// commands matching a typed slash.
     private var menuView: ChatMenu? {
         if menu == .attach {
-            let rows = [
+            var rows = [
                 ChatMenuRow(id: "photos", title: "Photos", detail: "Pick from the photo library"),
                 ChatMenuRow(id: "files", title: "Files", detail: "Pick image files"),
             ]
+            if model.clipboardHasImage {
+                rows.insert(ChatMenuRow(id: "paste", title: "Paste", detail: "Attach the image on the clipboard"), at: 0)
+            }
             return ChatMenu(heading: "Attach an image", rows: rows) { row in
                 menu = nil
-                if row.id == "photos" { pickingPhotos = true } else { pickingFiles = true }
+                switch row.id {
+                case "paste": model.pasteImages(unlessText: false)
+                case "photos": pickingPhotos = true
+                default: pickingFiles = true
+                }
             }
         }
         if menu == .models {
@@ -534,3 +545,40 @@ private struct AttachmentChip: View {
         .accessibilityAction(.default, onRemove)
     }
 }
+
+#if os(macOS)
+/// Watches for Command-V while the conversation is on screen. A SwiftUI
+/// text field pastes text only and gives the app no say, so the key is
+/// looked at before the field sees it: when `paste` attaches an image the
+/// keystroke is consumed, otherwise it goes on to the field as usual.
+private struct ImagePasteMonitor: ViewModifier {
+    let active: Bool
+    let paste: () -> Bool
+
+    @State private var monitor: Any?
+
+    func body(content: Content) -> some View {
+        content
+            .onAppear { install() }
+            .onDisappear { remove() }
+            .onChange(of: active) { active ? install() : remove() }
+    }
+
+    private func install() {
+        guard active, monitor == nil else { return }
+        let paste = self.paste
+        monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            let modifiers = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+            guard modifiers == .command, event.charactersIgnoringModifiers?.lowercased() == "v" else { return event }
+            // Local monitors run on the main thread.
+            let attached = MainActor.assumeIsolated { paste() }
+            return attached ? nil : event
+        }
+    }
+
+    private func remove() {
+        if let monitor { NSEvent.removeMonitor(monitor) }
+        monitor = nil
+    }
+}
+#endif

@@ -449,12 +449,12 @@ public final class AppModel: ObservableObject {
 
         case .streamEnd(let end):
             busy = false
-            session.apply(turnModel: end.model, promptTokens: end.promptTokens, contextWindow: end.contextWindow)
+            session.apply(turnModel: end.model, contextTokens: end.contextTokens, contextWindow: end.contextWindow)
             activity.removeAll { $0.phase != .running }
             Trace.settle(&trace, requestID: end.requestID)
             let closing = Trace.summary(
                 model: end.model, promptTokens: end.promptTokens, completionTokens: end.completionTokens,
-                totalTokens: end.totalTokens, contextWindow: end.contextWindow,
+                totalTokens: end.totalTokens, contextTokens: end.contextTokens, contextWindow: end.contextWindow,
                 requestCost: end.requestCost, sessionCost: end.sessionCost)
             Trace.append(&trace, TraceEntry(
                 kind: .summary, requestID: end.requestID, title: "Turn finished",

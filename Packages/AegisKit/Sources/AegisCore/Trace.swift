@@ -145,7 +145,7 @@ public enum Trace {
     /// context window, cost. Parts the gateway did not report are left out.
     public static func summary(
         model: String?, promptTokens: Int?, completionTokens: Int?, totalTokens: Int?,
-        contextWindow: Int?, requestCost: Double?, sessionCost: Double?
+        contextTokens: Int? = nil, contextWindow: Int?, requestCost: Double?, sessionCost: Double?
     ) -> String {
         var parts: [String] = []
         if let model, !model.isEmpty { parts.append(model) }
@@ -154,8 +154,11 @@ public enum Trace {
         } else if let totalTokens, totalTokens > 0 {
             parts.append("\(count(totalTokens)) tokens")
         }
-        if let promptTokens, let contextWindow, contextWindow > 0, promptTokens > 0 {
-            parts.append("\(Int((Double(promptTokens) / Double(contextWindow) * 100).rounded()))% of context")
+        // The share of the window comes from the occupancy the gateway
+        // reports, never from the prompt-token count: with prompt caching
+        // that is only the uncached part.
+        if let contextTokens, let contextWindow, contextWindow > 0, contextTokens > 0 {
+            parts.append("\(Int((Double(contextTokens) / Double(contextWindow) * 100).rounded()))% of context")
         }
         if let requestCost, requestCost > 0 { parts.append(String(format: "$%.4f", requestCost)) }
         if let sessionCost, sessionCost > 0 { parts.append(String(format: "session $%.2f", sessionCost)) }

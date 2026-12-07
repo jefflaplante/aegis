@@ -492,8 +492,12 @@ final class TraceTests: XCTestCase {
 
     func testSummaryLeavesOutWhatWasNotReported() {
         XCTAssertEqual(
-            Trace.summary(model: "model-x", promptTokens: 12000, completionTokens: 340, totalTokens: 12340, contextWindow: 200_000, requestCost: 0.0412, sessionCost: 1.5),
-            "model-x · 12,000 in, 340 out · 6% of context · $0.0412 · session $1.50")
+            Trace.summary(model: "model-x", promptTokens: 12000, completionTokens: 340, totalTokens: 12340, contextTokens: 52_000, contextWindow: 200_000, requestCost: 0.0412, sessionCost: 1.5),
+            "model-x · 12,000 in, 340 out · 26% of context · $0.0412 · session $1.50")
+        // No occupancy reported: no share is claimed.
+        XCTAssertEqual(
+            Trace.summary(model: "model-x", promptTokens: 12, completionTokens: 340, totalTokens: 352, contextWindow: 200_000, requestCost: nil, sessionCost: nil),
+            "model-x · 12 in, 340 out")
         XCTAssertEqual(Trace.summary(model: nil, promptTokens: nil, completionTokens: nil, totalTokens: 900, contextWindow: nil, requestCost: nil, sessionCost: nil), "900 tokens")
         XCTAssertEqual(Trace.summary(model: nil, promptTokens: nil, completionTokens: nil, totalTokens: nil, contextWindow: nil, requestCost: nil, sessionCost: nil), "")
     }
@@ -598,15 +602,33 @@ final class SessionTests: XCTestCase {
         XCTAssertEqual(status.commands[1].confirm, true)
 
         // A finished turn on another model moves the marker and the meter.
-        status.apply(turnModel: "claude-haiku-4-5-20251001", promptTokens: 185_000, contextWindow: 200_000)
+        status.apply(turnModel: "claude-haiku-4-5-20251001", contextTokens: 185_000, contextWindow: 200_000)
         XCTAssertEqual(status.modelLabel, "default")
         XCTAssertEqual(status.contextPressure, 2)
         // A turn that reports nothing changes nothing.
-        status.apply(turnModel: nil, promptTokens: nil, contextWindow: nil)
+        status.apply(turnModel: nil, contextTokens: nil, contextWindow: nil)
         XCTAssertEqual(status.contextTokens, 185_000)
 
         status.contextCleared()
         XCTAssertEqual(status.contextLabel, "0 / 200k")
+    }
+
+    func testStreamEndCarriesContextOccupancySeparatelyFromPromptTokens() throws {
+        // Prompt caching: 12 uncached input tokens, 41k in the window.
+        let json = #"{"type":"stream_end","session_key":"s","request_id":"r","content":"ok","prompt_tokens":12,"context_tokens":41250,"context_window":200000}"#
+        guard case .streamEnd(let end) = try WireCodec.decode(Data(json.utf8)) else { return XCTFail("decode") }
+        XCTAssertEqual(end.promptTokens, 12)
+        XCTAssertEqual(end.contextTokens, 41250)
+        var status = SessionStatus(contextTokens: 30_000, contextWindow: 200_000)
+        status.apply(turnModel: end.model, contextTokens: end.contextTokens, contextWindow: end.contextWindow)
+        XCTAssertEqual(status.contextLabel, "41k / 200k")
+
+        // An older gateway sends no occupancy: the meter keeps its value
+        // instead of dropping to the uncached count.
+        let old = #"{"type":"stream_end","session_key":"s","request_id":"r","content":"ok","prompt_tokens":12}"#
+        guard case .streamEnd(let before) = try WireCodec.decode(Data(old.utf8)) else { return XCTFail("decode") }
+        status.apply(turnModel: before.model, contextTokens: before.contextTokens, contextWindow: before.contextWindow)
+        XCTAssertEqual(status.contextTokens, 41250)
     }
 
     func testModelLabelsAndTokenCounts() {

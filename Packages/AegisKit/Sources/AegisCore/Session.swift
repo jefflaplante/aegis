@@ -120,15 +120,18 @@ public struct SessionStatus: Equatable, Sendable {
     }
 
     /// Takes one finished turn's numbers. Fields the gateway left out keep
-    /// their value.
-    public mutating func apply(turnModel: String?, promptTokens: Int?, contextWindow window: Int?) {
+    /// their value. `contextTokens` is the occupancy the gateway reports;
+    /// a turn's prompt-token count is not passed here, because with prompt
+    /// caching it is only the uncached part and does not grow with the
+    /// conversation.
+    public mutating func apply(turnModel: String?, contextTokens occupied: Int?, contextWindow window: Int?) {
         if let turnModel, !turnModel.isEmpty {
             model = turnModel
             for index in models.indices {
                 models[index].current = models[index].model == turnModel
             }
         }
-        if let promptTokens, promptTokens > 0 { contextTokens = promptTokens }
+        if let occupied, occupied > 0 { contextTokens = occupied }
         if let window, window > 0 { contextWindow = window }
     }
 

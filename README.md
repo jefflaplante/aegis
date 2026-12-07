@@ -107,8 +107,16 @@ certificate pin). Aegis is never sent to an address the agent chose.
   and `fit: cover` crops instead of letterboxing.
 
 **You can send pictures.** Drag images onto the conversation (from the
-Finder, Files, Photos or a browser), or use the **+** control: the file
-panel on the Mac, the photo library or Files on iPhone and iPad. Up to six
+Finder, Files, Photos or a browser), paste one, or use the **+** control:
+the file panel on the Mac, the photo library or Files on iPhone and iPad.
+
+Pasting: on the Mac, Command-V in the message box attaches an image on the
+clipboard (a screenshot, an image copied in a browser, image files copied
+in the Finder). If the clipboard also holds text, Command-V pastes the
+text, because apps such as spreadsheets copy a picture of the text along
+with it; Edit > Paste Image (Shift-Command-V) takes the picture anyway. On
+iPhone and iPad, **+** shows a Paste row when the clipboard holds an
+image; iOS may ask you to allow the paste. Up to six
 per message; they wait above the message box (tap one to remove it) and go
 with the next message, with or without text.
 
@@ -507,7 +515,7 @@ byte-level streaming of one audio response: this way it also works with a
 speech server that only answers when a whole utterance is done, and it
 makes no assumption about the audio format.
 
-Known gaps: no voice interruption while the assistant speaks, no pasting an image from the clipboard, no
+Known gaps: no voice interruption while the assistant speaks, no
 session picker (one conversation per device), Markdown images are not
 loaded, the scene `graph` uses a fixed ring layout, vertical `grow` is ignored (the canvas scrolls, so there is no spare height
 to share), and charts have a height ceiling a larger `height` will not

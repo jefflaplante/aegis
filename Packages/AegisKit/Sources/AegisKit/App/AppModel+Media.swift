@@ -2,6 +2,11 @@ import AegisCore
 import Foundation
 import SwiftUI
 import UniformTypeIdentifiers
+#if os(macOS)
+import AppKit
+#else
+import UIKit
+#endif
 
 /// An image picked or dropped into the conversation, waiting to be sent.
 public struct PendingAttachment: Identifiable, Equatable, Sendable {
@@ -123,6 +128,64 @@ extension AppModel {
         }
         return accepted
     }
+
+    // MARK: Clipboard
+
+    #if os(macOS)
+    /// Attaches the image on the clipboard: image files copied in the
+    /// Finder, or image data (a screenshot, "Copy Image" in a browser).
+    /// Returns whether anything was attached.
+    ///
+    /// `unlessText` is for plain Command-V in the message box: when the
+    /// clipboard also holds text, the text is what gets pasted (a
+    /// spreadsheet or a word processor puts a picture of the text beside
+    /// the text itself), and this returns false. The Paste Image command
+    /// passes false and takes the picture regardless.
+    @discardableResult
+    public func pasteImages(unlessText: Bool) -> Bool {
+        let board = NSPasteboard.general
+        let files = (board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []
+        let imageFiles = files.filter { UTType(filenameExtension: $0.pathExtension)?.conforms(to: .image) == true }
+        if !imageFiles.isEmpty {
+            imageFiles.forEach { attach(fileAt: $0) }
+            return true
+        }
+        // Copied files that are not images: leave them to the text field.
+        if !files.isEmpty { return false }
+        if unlessText, let text = board.string(forType: .string), !text.isEmpty { return false }
+        let types = board.types ?? []
+        // PNG first when the clipboard offers several encodings.
+        let ordered = types.filter { $0 == .png } + types.filter { $0 != .png }
+        for type in ordered {
+            guard let kind = UTType(type.rawValue), kind.conforms(to: .image), let data = board.data(forType: type) else { continue }
+            attach(data: data, name: nil)
+            return true
+        }
+        return false
+    }
+
+    /// Whether the clipboard holds something `pasteImages` would attach.
+    public var clipboardHasImage: Bool {
+        let board = NSPasteboard.general
+        let files = (board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []
+        if files.contains(where: { UTType(filenameExtension: $0.pathExtension)?.conforms(to: .image) == true }) { return true }
+        return (board.types ?? []).contains { UTType($0.rawValue)?.conforms(to: .image) == true }
+    }
+    #else
+    /// Whether the clipboard holds an image. Asking this does not read the
+    /// clipboard's contents, so iOS shows no paste notice for it.
+    public var clipboardHasImage: Bool { UIPasteboard.general.hasImages }
+
+    /// Attaches the images on the clipboard. iOS may ask the user to allow
+    /// the paste, since the content comes from another app.
+    @discardableResult
+    public func pasteImages(unlessText: Bool = false) -> Bool {
+        let board = UIPasteboard.general
+        guard board.hasImages else { return false }
+        if unlessText, board.hasStrings { return false }
+        return attach(providers: board.itemProviders)
+    }
+    #endif
 
     public func removeAttachment(_ id: String) {
         pendingAttachments.removeAll { $0.id == id }
