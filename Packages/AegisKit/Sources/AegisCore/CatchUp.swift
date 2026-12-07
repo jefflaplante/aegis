@@ -79,6 +79,33 @@ public enum CatchUp {
         return result
     }
 
+    /// A stored user message as the person wrote it. The gateway stores a
+    /// message that came with pictures as "[Photo] <text>" (or "[Sent a
+    /// photo]" when there was no text) followed by one "[Attached image:
+    /// ...]" line per picture; a transcript shows what was typed.
+    public static func displayText(ofStoredUserMessage stored: String) -> String {
+        var lines = stored.components(separatedBy: "\n")
+        while let last = lines.last,
+              last.hasPrefix("[Attached image:") || last.trimmingCharacters(in: .whitespaces).isEmpty {
+            lines.removeLast()
+        }
+        var text = lines.joined(separator: "\n")
+        if text.hasPrefix("[Photo] ") {
+            text = String(text.dropFirst("[Photo] ".count))
+        } else if text == "[Sent a photo]" || text == "[Photo]" {
+            text = ""
+        } else {
+            // Not a message with pictures: leave it exactly as stored.
+            return stored
+        }
+        return text
+    }
+
+    /// How many pictures a stored user message came with.
+    public static func attachmentCount(ofStoredUserMessage stored: String) -> Int {
+        stored.components(separatedBy: "\n").filter { $0.hasPrefix("[Attached image:") }.count
+    }
+
     private static func same(_ a: String, _ b: String) -> Bool {
         a.trimmingCharacters(in: .whitespacesAndNewlines) == b.trimmingCharacters(in: .whitespacesAndNewlines)
     }

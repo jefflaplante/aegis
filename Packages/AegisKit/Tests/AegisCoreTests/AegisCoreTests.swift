@@ -1065,3 +1065,32 @@ final class DisconnectPolicyTests: XCTestCase {
         XCTAssertNil(old.stopOnDisconnect)
     }
 }
+
+final class StoredMessageTests: XCTestCase {
+    func testAMessageWithPicturesReadsAsItWasTyped() {
+        let stored = "[Photo] Is this the restart graph?\n[Attached image: restarts.png, image/png, saved at uploads/2026-01-01/abc.png]"
+        XCTAssertEqual(CatchUp.displayText(ofStoredUserMessage: stored), "Is this the restart graph?")
+        XCTAssertEqual(CatchUp.attachmentCount(ofStoredUserMessage: stored), 1)
+
+        let bare = "[Sent a photo]\n[Attached image: a.png, image/png]\n[Attached image: b.png, image/png]"
+        XCTAssertEqual(CatchUp.displayText(ofStoredUserMessage: bare), "")
+        XCTAssertEqual(CatchUp.attachmentCount(ofStoredUserMessage: bare), 2)
+
+        // Anything else is left exactly as stored.
+        XCTAssertEqual(CatchUp.displayText(ofStoredUserMessage: "plain text\nsecond line"), "plain text\nsecond line")
+        XCTAssertEqual(CatchUp.displayText(ofStoredUserMessage: "[Attached image: is how I begin"), "[Attached image: is how I begin")
+        XCTAssertEqual(CatchUp.attachmentCount(ofStoredUserMessage: "plain"), 0)
+    }
+
+    func testCatchUpLinesUpOnAMessageThatCameWithAPicture() {
+        let stored = "[Photo] Is this the restart graph?\n[Attached image: restarts.png, image/png]"
+        let history = [
+            CatchUp.Line(role: "user", text: CatchUp.displayText(ofStoredUserMessage: stored)),
+            CatchUp.Line(role: "assistant", text: "Yes, that is the one."),
+        ]
+        let result = CatchUp.merge(
+            local: [CatchUp.Line(role: "user", text: "Is this the restart graph?")], history: history)
+        XCTAssertEqual(result.append, [CatchUp.Line(role: "assistant", text: "Yes, that is the one.")])
+        XCTAssertTrue(result.replace.isEmpty)
+    }
+}

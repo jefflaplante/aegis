@@ -245,7 +245,14 @@ extension AppModel {
     static func chatItems(from history: some Sequence<SessionSwitchIn.Message>) -> [ChatItem] {
         history.compactMap { message in
             switch message.role {
-            case "user": return ChatItem(role: .user, text: message.content)
+            case "user":
+                // Shown as it was typed; a message that came with pictures
+                // says how many instead of showing the gateway's notes.
+                let text = CatchUp.displayText(ofStoredUserMessage: message.content)
+                let pictures = CatchUp.attachmentCount(ofStoredUserMessage: message.content)
+                if pictures == 0 { return ChatItem(role: .user, text: text) }
+                let note = pictures == 1 ? "[1 image]" : "[\(pictures) images]"
+                return ChatItem(role: .user, text: text.isEmpty ? note : "\(text)\n\(note)")
             case "assistant": return message.content.isEmpty ? nil : ChatItem(role: .assistant, text: message.content)
             default: return nil
             }

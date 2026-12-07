@@ -59,7 +59,11 @@ extension AppModel {
         }
         let stored = history.compactMap { message -> CatchUp.Line? in
             guard message.role == "user" || message.role == "assistant", !message.content.isEmpty else { return nil }
-            return CatchUp.Line(role: message.role, text: message.content)
+            // Compare what was typed with what was typed: the gateway
+            // stores a message with pictures in a longer form.
+            let text = message.role == "user"
+                ? CatchUp.displayText(ofStoredUserMessage: message.content) : message.content
+            return CatchUp.Line(role: message.role, text: text)
         }
         let result = CatchUp.merge(local: local, history: stored)
         guard !result.isEmpty else { return }
