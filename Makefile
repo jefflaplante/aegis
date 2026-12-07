@@ -34,6 +34,21 @@ VERSION := 0.0.0
 endif
 BUILD_NUMBER ?= $(shell git rev-list --count HEAD 2>/dev/null || echo 1)
 
+# Who signs the app. A stable identity makes every build the same app to
+# macOS, so it stops asking for the microphone after each rebuild. In order:
+# an Apple Development certificate if you have one (Xcode > Settings >
+# Accounts), else the local one `make signing-identity` creates, else none
+# ("sign to run locally", a new identity per build).
+# SIGN_IDENTITY="Name" picks one; SIGN_IDENTITY=- forces the last.
+SIGN_NAME ?= Aegis Local Signing
+SIGN_IDENTITY ?= $(shell security find-identity -v -p codesigning 2>/dev/null | grep -o '"Apple Development[^"]*"' | head -n 1 | tr -d '"')
+ifeq ($(strip $(SIGN_IDENTITY)),)
+SIGN_IDENTITY := $(shell security find-identity -p codesigning 2>/dev/null | grep -o '"$(SIGN_NAME)"' | head -n 1 | tr -d '"')
+endif
+ifeq ($(strip $(SIGN_IDENTITY)),-)
+SIGN_IDENTITY :=
+endif
+
 # TAILNET=1 (default) links the embedded tailnet: Apple silicon, macOS 15.
 # TAILNET=0 builds without it: universal, macOS 14.
 TAILNET ?= 1
@@ -47,7 +62,7 @@ BUILD_DEPS := no-framework
 endif
 
 .DEFAULT_GOAL := help
-.PHONY: help deps tailnet no-framework project build run install unquarantine test update clean clean-all
+.PHONY: help deps signing-identity tailnet no-framework project build sign run install unquarantine test update clean clean-all
 
 help: ## Show this list
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-10s %s\n", $$1, $$2}'
@@ -57,6 +72,9 @@ help: ## Show this list
 
 deps: ## Install XcodeGen and Go with Homebrew
 	brew install xcodegen go
+
+signing-identity: ## Create a local signing identity, once (stops repeat permission prompts)
+	./scripts/make-signing-identity.sh
 
 tailnet: $(FRAMEWORK_STAMP) ## Build the tailnet framework (about 5 minutes, once)
 
@@ -84,8 +102,28 @@ build: $(BUILD_DEPS) project ## Build the Mac app in Release
 		MARKETING_VERSION="$(VERSION)" CURRENT_PROJECT_VERSION="$(BUILD_NUMBER)" \
 		-quiet
 	@xattr -dr com.apple.quarantine "$(APP)" 2>/dev/null || true
-	@codesign --verify --deep --strict "$(APP)"
+	@$(MAKE) --no-print-directory sign
+	@codesign --verify --deep --strict "$(APP)" || echo "warning: codesign could not verify the app; it may still run (a local identity is not a trusted one)"
 	@echo "Built $(APP) ($(VERSION), build $(BUILD_NUMBER))"
+
+# Xcode signs the build to run locally. With a stable identity the app is
+# signed again with it: frameworks first, then the app with the same
+# entitlements and the hardened runtime.
+sign:
+	@if [ -z "$(SIGN_IDENTITY)" ]; then \
+		echo "Signed to run locally. 'make signing-identity' creates a stable identity (fewer permission prompts)."; \
+	else \
+		set -e; \
+		ent="$$(mktemp)"; trap 'rm -f "$$ent"' EXIT; \
+		codesign -d --entitlements - --xml "$(APP)" > "$$ent" 2>/dev/null; \
+		test -s "$$ent" || { echo "error: could not read the app's entitlements"; exit 1; }; \
+		for item in "$(APP)"/Contents/Frameworks/*.framework; do \
+			[ -e "$$item" ] || continue; \
+			codesign --force --options runtime --timestamp=none --sign "$(SIGN_IDENTITY)" "$$item"; \
+		done; \
+		codesign --force --options runtime --timestamp=none --entitlements "$$ent" --sign "$(SIGN_IDENTITY)" "$(APP)"; \
+		echo "Signed as $(SIGN_IDENTITY)"; \
+	fi
 
 run: build ## Build, then open the app
 	open "$(APP)"

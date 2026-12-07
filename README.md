@@ -417,6 +417,12 @@ make           # list every target
 
 `TAILNET=0 make build` builds without the embedded tailnet.
 
+A build signed "to run locally" is a different app to macOS every time, so
+it asks for the microphone again after each rebuild. `make signing-identity`
+(once) creates a self-signed certificate in your login keychain, and builds
+are then signed with it; macOS asks once to use the key (choose Always
+Allow). An Apple Development certificate, if you have one, is used instead.
+
 Schemes: **AegisMac** (runs on this Mac with no signing team) and
 **AegisIOS** (iPhone and iPad, with the watch app embedded).
 
