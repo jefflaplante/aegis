@@ -92,6 +92,14 @@ private struct GlyphButton<Glyph: Shape>: View {
 struct ChatView: View {
     @ObservedObject var model: AppModel
     @ObservedObject var voice: VoiceController
+
+    /// The empty message box: who it goes to and, while wake listening
+    /// works, what to say instead of typing.
+    private var messageHint: String {
+        let typed = "Message \(model.assistantName)"
+        guard voice.wakeArmed, voice.wakeProblem == nil, let phrase = model.wakePhrase else { return typed }
+        return "\(typed) or say \u{201C}\(phrase)\u{201D}"
+    }
     /// Kiosk mode: the transcript without the composer.
     var readOnly = false
 
@@ -431,8 +439,10 @@ struct ChatView: View {
                 if draft.isEmpty {
                     // A message sent while a turn runs is folded into it
                     // (or follows it), so the box stays open.
-                    Text(model.busy ? "Add to this request" : "Message \(model.assistantName)")
+                    Text(model.busy ? "Add to this request" : messageHint)
                         .lineLimit(1)
+                        .minimumScaleFactor(0.85)
+                        .truncationMode(.tail)
                         .font(Theme.body(14))
                         .foregroundStyle(Theme.faint)
                         .allowsHitTesting(false)

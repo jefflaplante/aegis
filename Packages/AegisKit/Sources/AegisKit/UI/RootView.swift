@@ -184,9 +184,12 @@ public struct RootView: View {
     private func wide(total: CGFloat, height: CGFloat) -> some View {
         let sidebar = sidebarWidth(total: total)
         return HStack(alignment: .top, spacing: 0) {
-            VStack(spacing: 14) {
-                // In a short window the avatar gives its height to the conversation.
-                presence(coreSize: min(190, sidebar - 60, max(96, height - 560)))
+            VStack(spacing: 10) {
+                // The avatar takes the room the name, status chips and hint
+                // used to: only its state line sits under it. In a short
+                // window it gives its height to the conversation.
+                presence(coreSize: min(260, sidebar - 40, max(110, height - 500)))
+                identityRow
                 HUDPanel(title: "Conversation", trailing: model.busy ? "working" : nil) {
                     ChatView(model: model, readOnly: model.kiosk).id(model.activeThreadID)
                 }
@@ -290,7 +293,7 @@ public struct RootView: View {
                 }
                 .contentShape(Rectangle())
                 .onLongPressGesture(minimumDuration: 1.5) { leaveKioskForConfig() }
-                if let hint = wakeHint { hint }
+                if let notice = wakeNotice { notice }
                 if model.kiosk {
                     // A wall display shows the home screen; requests are spoken.
                     HomeView(model: model)
@@ -329,14 +332,24 @@ public struct RootView: View {
                 .frame(width: coreSize, height: coreSize)
                 .contentShape(Rectangle())
                 .onLongPressGesture(minimumDuration: 1.5) { leaveKioskForConfig() }
-            HUDLabel(text: model.assistantName, color: Theme.text, size: 14)
             // What the avatar is showing, in words and in its color.
             HUDLabel(text: presenceLine, color: phase.tint, size: 10)
                 .animation(.easeInOut(duration: 0.3), value: phase)
-            statusPills
-            if let hint = wakeHint { hint }
+            if let notice = wakeNotice { notice }
         }
         .frame(maxWidth: .infinity)
+    }
+
+    /// Who this is and whether it is reachable, on one line above the
+    /// conversation.
+    private var identityRow: some View {
+        HStack(alignment: .center, spacing: 8) {
+            HUDLabel(text: model.assistantName, color: Theme.text, size: 13)
+                .layoutPriority(1)
+            Spacer(minLength: 6)
+            HStack(spacing: 6) { statusPillItems }
+        }
+        .padding(.horizontal, 2)
     }
 
     /// Config (a gear) and Activity (a bolt): the window's upper right
@@ -362,13 +375,15 @@ public struct RootView: View {
         model.showSettings = true
     }
 
-    /// What to say to be heard, or why wake listening is not working.
-    private var wakeHint: Text? {
+    /// Why wake listening is not working, when it is not. What to say to
+    /// be heard is the message box's hint (ChatView); a wall display has no
+    /// message box, so it is shown here there.
+    private var wakeNotice: Text? {
         guard voice.wakeArmed else { return nil }
         if let problem = voice.wakeProblem {
             return Text(problem).font(Theme.body(11)).foregroundColor(Theme.warn)
         }
-        guard let phrase = model.wakePhrase else { return nil }
+        guard model.kiosk, let phrase = model.wakePhrase else { return nil }
         return Text("Say \u{201C}\(phrase)\u{201D}").font(Theme.body(12)).foregroundColor(Theme.dim)
     }
 

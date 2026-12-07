@@ -17,61 +17,69 @@ struct HomeView: View {
         // the time changes exactly when the minute does. Tile ages are
         // recomputed on the same tick.
         TimelineView(.everyMinute) { context in
-            ScrollView(.vertical, showsIndicators: false) {
-                VStack(alignment: .leading, spacing: 16) {
-                    header(now: context.date)
-                    if let undo = model.homeUndo {
-                        HStack(spacing: 10) {
-                            HUDLabel(
-                                text: undo.returns ? "Closed \(undo.title) until its next update" : "Closed \(undo.title)",
-                                color: Theme.dim, size: 10)
-                            HUDButton(title: "Undo") { model.undoHomeClose() }
-                                .fixedSize()
-                            Spacer(minLength: 0)
+            // The time and date stay put; only the tiles scroll under them.
+            VStack(alignment: .leading, spacing: 16) {
+                header(now: context.date)
+                homeUndoBar
+                ScrollView(.vertical, showsIndicators: false) {
+                    VStack(alignment: .leading, spacing: 16) {
+                        // As many columns as fit at a width that shows a small
+                        // table or a few lines without cutting them off; a
+                        // tile takes the columns the agent gave it. No gaps:
+                        // a row that is not full is widened to the edge, and
+                        // every tile is as tall as the tallest in its row.
+                        SpanGridLayout(
+                            wanted: nil, minCell: Theme.scaled(CGFloat(HomeBoard.minTileWidth)), cap: 12, spacing: 14,
+                            spans: tiles.map { Optional($0.span) }
+                        ) {
+                            ForEach(tiles) { tile in
+                                tileView(tile, now: context.date)
+                                    // Scenes inside a tile get two columns per
+                                    // column of the board the tile covers.
+                                    .environment(\.sceneMaxColumns, 2 * tile.span)
+                                    .transition(.opacity.combined(with: .scale(scale: 0.96)))
+                            }
                         }
-                        .transition(.opacity)
-                    }
-                    // As many columns as fit at a width that shows a small
-                    // table or a few lines without cutting them off; a
-                    // tile takes the columns the agent gave it. No gaps:
-                    // a row that is not full is widened to the edge, and
-                    // every tile is as tall as the tallest in its row.
-                    SpanGridLayout(
-                        wanted: nil, minCell: Theme.scaled(CGFloat(HomeBoard.minTileWidth)), cap: 12, spacing: 14,
-                        spans: tiles.map { Optional($0.span) }
-                    ) {
-                        ForEach(tiles) { tile in
-                            tileView(tile, now: context.date)
-                                // Scenes inside a tile get two columns per
-                                // column of the board the tile covers.
-                                .environment(\.sceneMaxColumns, 2 * tile.span)
-                                .transition(.opacity.combined(with: .scale(scale: 0.96)))
+                        if !model.homeDismissedBuiltIns.isEmpty, !model.kiosk {
+                            HUDButton(title: "Show closed tiles (\(model.homeDismissedBuiltIns.count))", tint: Theme.dim) {
+                                model.restoreDismissedHomeTiles()
+                            }
+                            .fixedSize()
                         }
-                    }
-                    if !model.homeDismissedBuiltIns.isEmpty, !model.kiosk {
-                        HUDButton(title: "Show closed tiles (\(model.homeDismissedBuiltIns.count))", tint: Theme.dim) {
-                            model.restoreDismissedHomeTiles()
-                        }
-                        .fixedSize()
-                    }
-                    if !pinned.isEmpty {
-                        HUDLabel(text: "Pinned", color: Theme.faint)
-                            .padding(.top, 4)
-                        SpanGridLayout(wanted: nil, minCell: 250, cap: 6, spacing: 14, spans: []) {
-                            ForEach(pinned) { widget in
-                                HUDPanel(title: widget.title ?? widget.id, padding: 12, fillHeight: true) {
-                                    scene(widget)
+                        if !pinned.isEmpty {
+                            HUDLabel(text: "Pinned", color: Theme.faint)
+                                .padding(.top, 4)
+                            SpanGridLayout(wanted: nil, minCell: 250, cap: 6, spacing: 14, spans: []) {
+                                ForEach(pinned) { widget in
+                                    HUDPanel(title: widget.title ?? widget.id, padding: 12, fillHeight: true) {
+                                        scene(widget)
+                                    }
+                                    .transition(.opacity.combined(with: .scale(scale: 0.96)))
                                 }
-                                .transition(.opacity.combined(with: .scale(scale: 0.96)))
                             }
                         }
                     }
+                    .padding(.bottom, 12)
                 }
-                .padding(.bottom, 12)
             }
         }
         // Pinned widgets are small: scenes inside them get two columns.
         .environment(\.sceneMaxColumns, 2)
+    }
+
+    @ViewBuilder
+    private var homeUndoBar: some View {
+        if let undo = model.homeUndo {
+            HStack(spacing: 10) {
+                HUDLabel(
+                    text: undo.returns ? "Closed \(undo.title) until its next update" : "Closed \(undo.title)",
+                    color: Theme.dim, size: 10)
+                HUDButton(title: "Undo") { model.undoHomeClose() }
+                    .fixedSize()
+                Spacer(minLength: 0)
+            }
+            .transition(.opacity)
+        }
     }
 
     // MARK: Header
