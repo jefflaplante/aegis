@@ -233,22 +233,25 @@ struct ThreadBar: View {
     let onAdd: () -> Void
 
     var body: some View {
-        ScrollViewReader { proxy in
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 6) {
-                    ForEach(threads) { thread in
-                        ThreadChip(
-                            thread: thread, active: thread.id == active,
-                            onSelect: { onSelect(thread.id) }, onClose: { onClose(thread.id) })
-                            .id(thread.id)
+        HStack(spacing: 6) {
+            ScrollViewReader { proxy in
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(threads) { thread in
+                            ThreadChip(
+                                thread: thread, active: thread.id == active,
+                                onSelect: { onSelect(thread.id) }, onClose: { onClose(thread.id) })
+                                .id(thread.id)
+                        }
                     }
-                    if canAdd {
-                        ThreadAddChip(action: onAdd)
-                    }
+                    .padding(.vertical, 1)
                 }
-                .padding(.vertical, 1)
+                .onChange(of: active) { withAnimation(.easeOut(duration: 0.15)) { proxy.scrollTo(active, anchor: .center) } }
             }
-            .onChange(of: active) { withAnimation(.easeOut(duration: 0.15)) { proxy.scrollTo(active, anchor: .center) } }
+            // Outside the scrolling row, so it is always within reach.
+            if canAdd {
+                ThreadAddChip(action: onAdd)
+            }
         }
     }
 }

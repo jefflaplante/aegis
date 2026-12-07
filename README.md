@@ -131,6 +131,35 @@ Needs Conduit from `feat/aegis-surface` with images (`media: true` in
 `/api/voice/capabilities`) and an owner token. Against an older gateway
 the message is not sent and Aegis says why.
 
+## Threads
+
+Aegis can keep several conversations going at once, so you do not wait on
+one that is working. Each thread has its own session on the gateway, and
+turns in different threads run side by side; only messages in the same
+thread queue behind each other (or steer the running turn).
+
+- The bar above the conversation lists the threads. **+** opens a new one;
+  the **×** on the thread you are in closes it (the main thread stays). A
+  pulsing dot means a thread is working, a solid one that it has a reply
+  you have not seen.
+- A thread that is not on screen keeps receiving: its transcript, canvas,
+  model and context meter are current when you come back. Its replies are
+  not spoken.
+- A new thread is named after the first thing you say in it.
+- Threads and their sessions are saved on the device. After a relaunch a
+  thread asks the gateway for its recent messages when you open it.
+- Closing a thread stops a turn still running in it. The session stays on
+  the gateway; Aegis only lets go of it.
+- Up to 12 threads.
+
+**Sub-agents.** When the agent in a thread spawns sub-agents (ask it to:
+"spawn a sub-agent to survey the logs"), they are listed under the thread
+bar with their status, and the list follows them as they start and end.
+`/stop` or the Stop button in the thread stops them along with its turn.
+Stopping one sub-agent by itself is not available from Aegis yet.
+
+Needs Conduit from `feat/aegis-surface` with multi-session connections.
+
 ## Commands, model and context
 
 The line above the message box shows the model the conversation runs on
@@ -388,7 +417,11 @@ is saved on the device.
 
 | Keys | Does |
 |---|---|
-| Shift-Command-C | Show or hide the canvas (when the agent has drawn one) |
+| Tab | Show or hide the canvas (when the agent has drawn one; not while Config is open) |
+| Command-T | New thread |
+| Shift-Command-] and Shift-Command-[ | Next and previous thread |
+| Command-1 to Command-9 | Go to a thread by position |
+| Shift-Command-W | Close the thread |
 | Command-R | Refresh Display: rebuild the home screen and canvas, fetch images again and ask the gateway for fresh copies. For a bad render or something an animation left behind |
 | Shift-Command-A | Show or hide the Activity pane |
 | Command-period, Escape | Stop the running turn |
@@ -529,8 +562,7 @@ byte-level streaming of one audio response: this way it also works with a
 speech server that only answers when a whole utterance is done, and it
 makes no assumption about the audio format.
 
-Known gaps: no voice interruption while the assistant speaks, no
-session picker (one conversation per device), Markdown images are not
+Known gaps: no voice interruption while the assistant speaks, Markdown images are not
 loaded, the scene `graph` uses a fixed ring layout, vertical `grow` is ignored (the canvas scrolls, so there is no spare height
 to share), and charts have a height ceiling a larger `height` will not
 exceed.
