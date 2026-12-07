@@ -235,6 +235,7 @@ public enum Inbound: Equatable, Sendable {
     case toolEvent(ToolEvent)
     case commandResponse(CommandResponse)
     case sessionInfo(SessionInfo)
+    case sessionSwitch(SessionSwitchIn)
     case error(ErrorResponse)
     case surfaceOp(SurfaceOp)
     /// Plain notices such as "Gateway is restarting".
@@ -242,6 +243,37 @@ public enum Inbound: Equatable, Sendable {
     case healthCheck
     /// A frame type this build does not handle. Ignored, never fatal.
     case unknown(String)
+}
+
+extension Inbound {
+    /// The session the frame is about, when it names one.
+    public var sessionKey: String? {
+        switch self {
+        case .streamStart(let f): return f.sessionKey
+        case .streamDelta(let f): return f.sessionKey
+        case .streamEnd(let f): return f.sessionKey
+        case .toolEvent(let f): return f.sessionKey
+        case .commandResponse(let f): return f.sessionKey
+        case .sessionInfo(let f): return f.sessionKey
+        case .sessionSwitch(let f): return f.sessionKey
+        case .error(let f): return f.sessionKey
+        case .surfaceOp(let f): return f.scope == nil ? f.sessionKey : nil
+        case .gatewayInfo, .system, .healthCheck, .unknown: return nil
+        }
+    }
+
+    /// The request the frame answers, when it names one.
+    public var requestID: String? {
+        switch self {
+        case .streamStart(let f): return f.requestID
+        case .streamDelta(let f): return f.requestID
+        case .streamEnd(let f): return f.requestID
+        case .toolEvent(let f): return f.requestID
+        case .commandResponse(let f): return f.requestID
+        case .sessionSwitch(let f): return f.requestID
+        default: return nil
+        }
+    }
 }
 
 public enum WireCodec {
@@ -261,6 +293,7 @@ public enum WireCodec {
         case "tool_event": return .toolEvent(try decoder.decode(ToolEvent.self, from: data))
         case "command_response": return .commandResponse(try decoder.decode(CommandResponse.self, from: data))
         case "session_info": return .sessionInfo(try decoder.decode(SessionInfo.self, from: data))
+        case "session_switch": return .sessionSwitch(try decoder.decode(SessionSwitchIn.self, from: data))
         case "error_response": return .error(try decoder.decode(ErrorResponse.self, from: data))
         case "surface_op": return .surfaceOp(try decoder.decode(SurfaceOp.self, from: data))
         case "system": return .system(envelope.content ?? "")

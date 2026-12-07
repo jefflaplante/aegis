@@ -220,3 +220,153 @@ private struct MenuRowView: View {
         .accessibilityAction { if row.enabled { action() } }
     }
 }
+
+/// The open threads, above the conversation: one chip each, the one on
+/// screen lit. A pulsing dot means the thread is working, a solid one that
+/// it has an answer you have not seen.
+struct ThreadBar: View {
+    let threads: [ThreadInfo]
+    let active: String
+    let canAdd: Bool
+    let onSelect: (String) -> Void
+    let onClose: (String) -> Void
+    let onAdd: () -> Void
+
+    var body: some View {
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(threads) { thread in
+                        ThreadChip(
+                            thread: thread, active: thread.id == active,
+                            onSelect: { onSelect(thread.id) }, onClose: { onClose(thread.id) })
+                            .id(thread.id)
+                    }
+                    if canAdd {
+                        ThreadAddChip(action: onAdd)
+                    }
+                }
+                .padding(.vertical, 1)
+            }
+            .onChange(of: active) { withAnimation(.easeOut(duration: 0.15)) { proxy.scrollTo(active, anchor: .center) } }
+        }
+    }
+}
+
+private struct ThreadChip: View {
+    let thread: ThreadInfo
+    let active: Bool
+    let onSelect: () -> Void
+    let onClose: () -> Void
+
+    @State private var hovering = false
+
+    private var marker: Color? {
+        if thread.busy || thread.runningSubAgents > 0 { return Theme.info }
+        if thread.unread { return Theme.ok }
+        return nil
+    }
+
+    var body: some View {
+        let tint = active ? Theme.accent : Theme.dim
+        HStack(spacing: 6) {
+            if let marker {
+                TimelineView(.animation(minimumInterval: 1.0 / 20, paused: !thread.busy)) { timeline in
+                    let phase = thread.busy ? (sin(timeline.date.timeIntervalSinceReferenceDate * 4) + 1) / 2 : 1
+                    Circle().fill(marker).frame(width: 6, height: 6)
+                        .opacity(0.45 + 0.55 * phase)
+                        .shadow(color: marker.opacity(0.8), radius: 3)
+                }
+            }
+            Text(thread.title)
+                .font(Theme.label(10))
+                .tracking(0.6)
+                .foregroundStyle(active ? Theme.text : Theme.dim)
+                .lineLimit(1)
+                .frame(maxWidth: Theme.scaled(150))
+                .fixedSize()
+            // The thread on screen can be closed from its own chip; the
+            // main thread never.
+            if active, !thread.isMain {
+                Text("\u{00D7}")
+                    .font(Theme.mono(12))
+                    .foregroundStyle(hovering ? Theme.warn : Theme.faint)
+                    .padding(.horizontal, 2)
+                    .contentShape(Rectangle())
+                    .onTapGesture(perform: onClose)
+                    .accessibilityLabel("Close thread \(thread.title)")
+                    .accessibilityAddTraits(.isButton)
+            }
+        }
+        .padding(.horizontal, 9)
+        .padding(.vertical, 5)
+        .frame(minHeight: max(Theme.scaled(24), Theme.minTarget))
+        .background(ChamferedRect(cut: 5).fill(tint.opacity(active ? 0.16 : (hovering ? 0.1 : 0.04))))
+        .overlay(ChamferedRect(cut: 5).strokeBorder(tint.opacity(active ? 0.8 : 0.3), lineWidth: 1))
+        .contentShape(Rectangle())
+        .onHover { hovering = $0 }
+        .onTapGesture(perform: onSelect)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(label)
+        .accessibilityAddTraits(active ? [.isButton, .isSelected] : .isButton)
+    }
+
+    private var label: String {
+        var parts = ["Thread \(thread.title)"]
+        if thread.busy { parts.append("working") }
+        if thread.unread { parts.append("new reply") }
+        return parts.joined(separator: ", ")
+    }
+}
+
+private struct ThreadAddChip: View {
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Text("+")
+            .font(Theme.mono(13))
+            .foregroundStyle(Theme.accent)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 4)
+            .frame(minHeight: max(Theme.scaled(24), Theme.minTarget))
+            .background(ChamferedRect(cut: 5).fill(Theme.accent.opacity(hovering ? 0.18 : 0.06)))
+            .overlay(ChamferedRect(cut: 5).strokeBorder(Theme.accent.opacity(0.4), lineWidth: 1))
+            .contentShape(Rectangle())
+            .onHover { hovering = $0 }
+            .onTapGesture(perform: action)
+            .accessibilityElement()
+            .accessibilityLabel("New thread")
+            .accessibilityAddTraits(.isButton)
+    }
+}
+
+/// The sub-agents the thread on screen has spawned: running ones pulse,
+/// finished ones show how they ended.
+struct SubAgentStrip: View {
+    let subagents: [SessionSubAgent]
+
+    private func color(_ status: String) -> Color {
+        switch status {
+        case "running": return Theme.info
+        case "completed": return Theme.ok
+        case "failed": return Theme.crit
+        default: return Theme.dim // canceled
+        }
+    }
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                HUDLabel(text: "Sub-agents", color: Theme.faint, size: 8).fixedSize()
+                ForEach(subagents.prefix(8)) { agent in
+                    StatusPill(
+                        label: agent.isRunning ? agent.name : "\(agent.name) \u{00B7} \(agent.status)",
+                        color: color(agent.status), pulsing: agent.isRunning)
+                        .help(agent.task ?? agent.name)
+                }
+            }
+        }
+        .frame(height: Theme.scaled(24))
+    }
+}

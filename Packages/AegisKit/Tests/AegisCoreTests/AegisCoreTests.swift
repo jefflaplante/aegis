@@ -816,3 +816,94 @@ final class ImageTests: XCTestCase {
         XCTAssertEqual(object?["type"] as? String, "chat_message")
     }
 }
+
+final class ThreadTests: XCTestCase {
+    private let threads = [
+        ThreadSummary(id: Threads.mainID, title: "Main", sessionKey: "s-main"),
+        ThreadSummary(id: "t2", title: "Thread 2", sessionKey: "s-two"),
+        ThreadSummary(id: "t3", title: "Thread 3", sessionKey: nil),
+    ]
+
+    func testFramesFindTheirThread() {
+        let owners = ["req-9": "t3", "req-gone": "closed"]
+        // By session.
+        XCTAssertEqual(Threads.route(sessionKey: "s-two", requestID: nil, threads: threads, requestOwners: owners, active: "main"), "t2")
+        // By the request it answers, even with a session nobody knows yet:
+        // that is how a thread learns its session.
+        XCTAssertEqual(Threads.route(sessionKey: "s-new", requestID: "req-9", threads: threads, requestOwners: owners, active: "main"), "t3")
+        // The request wins over the session (a topic switch moves a thread).
+        XCTAssertEqual(Threads.route(sessionKey: "s-main", requestID: "req-9", threads: threads, requestOwners: owners, active: "main"), "t3")
+        // No session at all: the thread on screen.
+        XCTAssertEqual(Threads.route(sessionKey: nil, requestID: nil, threads: threads, requestOwners: owners, active: "t2"), "t2")
+        XCTAssertEqual(Threads.route(sessionKey: "", requestID: "", threads: threads, requestOwners: owners, active: "t2"), "t2")
+        // A session nobody has, and a request from a thread since closed.
+        XCTAssertNil(Threads.route(sessionKey: "s-other", requestID: nil, threads: threads, requestOwners: owners, active: "main"))
+        XCTAssertNil(Threads.route(sessionKey: "s-other", requestID: "req-gone", threads: threads, requestOwners: owners, active: "main"))
+
+        // Before the main thread has a session, an unknown one is its.
+        let fresh = [ThreadSummary(id: Threads.mainID, title: "Main"), ThreadSummary(id: "t2", title: "Thread 2", sessionKey: "s-two")]
+        XCTAssertEqual(Threads.route(sessionKey: "s-first", requestID: nil, threads: fresh, requestOwners: [:], active: "t2"), Threads.mainID)
+        XCTAssertEqual(Threads.route(sessionKey: "s-two", requestID: nil, threads: fresh, requestOwners: [:], active: "main"), "t2")
+    }
+
+    func testTitles() {
+        XCTAssertEqual(Threads.nextTitle(existing: ["Main"]), "Thread 2")
+        XCTAssertEqual(Threads.nextTitle(existing: ["Main", "Thread 2", "Thread 4"]), "Thread 3")
+        XCTAssertTrue(Threads.isPlaceholder("Thread 7"))
+        XCTAssertFalse(Threads.isPlaceholder("Thread safety review"))
+        XCTAssertFalse(Threads.isPlaceholder("Main"))
+
+        XCTAssertEqual(Threads.title(fromFirstMessage: "Survey the logs"), "Survey the logs")
+        XCTAssertEqual(Threads.title(fromFirstMessage: "  Survey the alpha logs for the last day\nand report"), "Survey the alpha logs for\u{2026}")
+        XCTAssertEqual(Threads.title(fromFirstMessage: "Supercalifragilisticexpialidocious and more"), "Supercalifragilisticexpial\u{2026}")
+        XCTAssertNil(Threads.title(fromFirstMessage: "/model sonnet"))
+        XCTAssertNil(Threads.title(fromFirstMessage: "  \n "))
+    }
+
+    func testNeighborsWrap() {
+        let ids = ["main", "t2", "t3"]
+        XCTAssertEqual(Threads.neighbor(of: "t3", in: ids, forward: true), "main")
+        XCTAssertEqual(Threads.neighbor(of: "main", in: ids, forward: false), "t3")
+        XCTAssertEqual(Threads.neighbor(of: "t2", in: ids, forward: true), "t3")
+        XCTAssertNil(Threads.neighbor(of: "main", in: ["main"], forward: true))
+        XCTAssertNil(Threads.neighbor(of: "gone", in: ids, forward: true))
+    }
+
+    func testSessionSwitchAndSubAgentsDecode() throws {
+        let created = #"{"type":"session_switch","action":"created","session_key":"s-9","request_id":"t-abc"}"#
+        guard case .sessionSwitch(let change) = try WireCodec.decode(Data(created.utf8)) else { return XCTFail("decode") }
+        XCTAssertEqual(change.action, "created")
+        XCTAssertEqual(change.sessionKey, "s-9")
+        XCTAssertEqual(change.requestID, "t-abc")
+
+        let switched = #"{"type":"session_switch","action":"switched","session_key":"s-9","history":[{"role":"user","content":"hi","timestamp":"2026-01-01T00:00:00Z"},{"role":"assistant","content":"hello","timestamp":"2026-01-01T00:00:01Z"}]}"#
+        guard case .sessionSwitch(let back) = try WireCodec.decode(Data(switched.utf8)) else { return XCTFail("decode") }
+        XCTAssertEqual(back.history?.map(\.role), ["user", "assistant"])
+
+        let info = #"{"type":"session_info","session_key":"s-9","subagents":[{"session_key":"sub-1","label":"survey","task":"Survey the alpha logs","status":"running","started_at":"2026-01-01T00:00:00Z"},{"session_key":"sub-2","task":"Compare the error rates of both builds","status":"failed"}]}"#
+        guard case .sessionInfo(let state) = try WireCodec.decode(Data(info.utf8)) else { return XCTFail("decode") }
+        XCTAssertEqual(state.subagents?.count, 2)
+        XCTAssertEqual(state.subagents?[0].name, "survey")
+        XCTAssertTrue(state.subagents?[0].isRunning ?? false)
+        XCTAssertEqual(state.subagents?[1].name, "Compare the error\u{2026}")
+        // An older gateway sends no list at all, which is not "none".
+        guard case .sessionInfo(let old) = try WireCodec.decode(Data(#"{"type":"session_info","session_key":"s-9"}"#.utf8)) else { return XCTFail("decode") }
+        XCTAssertNil(old.subagents)
+
+        let out = try WireCodec.encode(SessionSwitchOut(action: "create", requestID: "t-abc"))
+        let object = try JSONSerialization.jsonObject(with: out) as? [String: Any]
+        XCTAssertEqual(object?["type"] as? String, "session_switch")
+        XCTAssertEqual(object?["action"] as? String, "create")
+        XCTAssertNil(object?["session_key"])
+    }
+
+    func testFramesNameTheirSessionAndRequest() throws {
+        let end = try WireCodec.decode(Data(#"{"type":"stream_end","session_key":"s","request_id":"r","content":"ok"}"#.utf8))
+        XCTAssertEqual(end.sessionKey, "s")
+        XCTAssertEqual(end.requestID, "r")
+        // A home-screen op belongs to no session.
+        let home = try WireCodec.decode(Data(#"{"type":"surface_op","scope":"home","op":"snapshot","rev":1,"widgets":[]}"#.utf8))
+        XCTAssertNil(home.sessionKey)
+        XCTAssertNil(try WireCodec.decode(Data(#"{"type":"health_check"}"#.utf8)).sessionKey)
+    }
+}

@@ -57,6 +57,11 @@ public struct RootView: View {
             }
             textSizeKeys
         }
+        #if os(macOS)
+        // Tab shows or hides the canvas. Not while Config is open, where
+        // Tab moves between its fields.
+        .modifier(CanvasTabKey(active: !model.showSettings) { model.toggleCanvasFromKey() })
+        #endif
         // Image nodes on the canvas and in tiles fetch their bytes here.
         .environment(\.mediaFetch, model.mediaFetcher)
         .animation(.easeInOut(duration: 0.2), value: model.showSettings)
@@ -168,7 +173,7 @@ public struct RootView: View {
             VStack(spacing: 14) {
                 presence(coreSize: min(190, sidebar - 60))
                 HUDPanel(title: "Conversation", trailing: model.busy ? "working" : nil) {
-                    ChatView(model: model, readOnly: model.kiosk)
+                    ChatView(model: model, readOnly: model.kiosk).id(model.activeThreadID)
                 }
             }
             .frame(width: sidebar)
@@ -277,7 +282,7 @@ public struct RootView: View {
                     case .home:
                         HomeView(model: model)
                     case .chat:
-                        ChatView(model: model)
+                        ChatView(model: model).id(model.activeThreadID)
                     case .activity:
                         ActivityView(model: model)
                     }
@@ -365,3 +370,39 @@ public struct RootView: View {
         }
     }
 }
+
+#if os(macOS)
+/// Plain Tab toggles the canvas. The key is looked at before the message
+/// box sees it; when there is no canvas to show it is passed on untouched.
+private struct CanvasTabKey: ViewModifier {
+    let active: Bool
+    let toggle: () -> Bool
+
+    @State private var monitor: Any?
+
+    func body(content: Content) -> some View {
+        content
+            .onAppear { install() }
+            .onDisappear { remove() }
+            .onChange(of: active) { active ? install() : remove() }
+    }
+
+    private func install() {
+        guard active, monitor == nil else { return }
+        let toggle = self.toggle
+        monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            // 48 is the Tab key. With any modifier it keeps its usual
+            // meaning (Shift-Tab, Control-Tab, Command-Tab).
+            let modifiers = event.modifierFlags.intersection([.command, .option, .control, .shift])
+            guard event.keyCode == 48, modifiers.isEmpty else { return event }
+            let handled = MainActor.assumeIsolated { toggle() }
+            return handled ? nil : event
+        }
+    }
+
+    private func remove() {
+        if let monitor { NSEvent.removeMonitor(monitor) }
+        monitor = nil
+    }
+}
+#endif

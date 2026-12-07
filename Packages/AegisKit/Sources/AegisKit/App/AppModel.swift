@@ -62,25 +62,62 @@ public final class AppModel: ObservableObject {
     @Published public private(set) var connection: ConnectionState = .idle
     @Published public private(set) var tailnet: TailnetStatus = .off
     @Published public private(set) var assistantName = "Aegis"
-    @Published public private(set) var items: [ChatItem] = []
-    @Published public private(set) var activity: [ToolActivity] = []
+    /// The conversations the app keeps open, each with its own session on
+    /// the gateway (AppModel+Threads.swift). `items`, `activity`, `trace`,
+    /// `surface`, `session` and `busy` below are the state of one of them:
+    /// the thread on screen, except while a frame for another thread is
+    /// being handled.
+    @Published var threads: [Conversation] = [Conversation(id: Threads.mainID, title: Threads.mainTitle)]
+    /// The thread on screen.
+    @Published public internal(set) var activeThreadID = Threads.mainID
+    /// The thread the conversation properties address right now. It equals
+    /// `activeThreadID` except inside `withThread`.
+    var scopeThreadID = Threads.mainID
+    /// Which thread sent each request, so its answer finds its way back.
+    var requestOwners: [String: String] = [:]
+    var requestOrder: [String] = []
+
+    var scopeIndex: Int { threads.firstIndex { $0.id == scopeThreadID } ?? 0 }
+    /// True while the conversation properties address the thread on screen.
+    var scopeIsActive: Bool { scopeThreadID == activeThreadID }
+
+    public internal(set) var items: [ChatItem] {
+        get { threads[scopeIndex].items }
+        set { threads[scopeIndex].items = newValue }
+    }
+    public internal(set) var activity: [ToolActivity] {
+        get { threads[scopeIndex].activity }
+        set { threads[scopeIndex].activity = newValue }
+    }
     /// The detailed log behind the activity chips: each request, every tool
     /// call with its arguments and result, and how each turn ended.
-    @Published public private(set) var trace: [TraceEntry] = []
+    public internal(set) var trace: [TraceEntry] {
+        get { threads[scopeIndex].trace }
+        set { threads[scopeIndex].trace = newValue }
+    }
     /// Whether the activity pane is open. Saved on this device.
     @Published public var showActivity = UserDefaults.standard.bool(forKey: "aegis.showActivity.v1") {
         didSet { UserDefaults.standard.set(showActivity, forKey: "aegis.showActivity.v1") }
     }
-    @Published public private(set) var surface = SurfaceState()
+    public internal(set) var surface: SurfaceState {
+        get { threads[scopeIndex].surface }
+        set { threads[scopeIndex].surface = newValue }
+    }
     /// The gateway's saved home screen. It belongs to no session, so it is
     /// kept apart from `surface` and survives session changes.
     @Published public private(set) var home = SurfaceState()
-    @Published public private(set) var busy = false
+    public internal(set) var busy: Bool {
+        get { threads[scopeIndex].busy }
+        set { threads[scopeIndex].busy = newValue }
+    }
     /// Images picked or dropped for the message being written.
     @Published public internal(set) var pendingAttachments: [PendingAttachment] = []
     /// The model the conversation runs on, how full its context is, the
     /// models that can be switched to and the gateway's slash commands.
-    @Published public private(set) var session = SessionStatus()
+    public internal(set) var session: SessionStatus {
+        get { threads[scopeIndex].session }
+        set { threads[scopeIndex].session = newValue }
+    }
     @Published public private(set) var hasToken: Bool
     @Published public var showSettings = false
     /// Text size as a multiple of the designed size, one of
@@ -112,20 +149,29 @@ public final class AppModel: ObservableObject {
     public var onTurnError: ((String) -> Void)?
 
     private let store: SettingsStore
-    private var gateway: GatewayConnection?
+    var gateway: GatewayConnection?
     private var httpSession: URLSession?
     private var connectTask: Task<Void, Never>?
-    private var sessionKey: String? { didSet { sessionBox.value = sessionKey } }
-    private let sessionBox: SessionBox
+    /// The gateway session of the thread being addressed. The hello frame
+    /// names the session of the thread on screen (`sessionBox`).
+    var sessionKey: String? {
+        get { threads[scopeIndex].sessionKey }
+        set {
+            threads[scopeIndex].sessionKey = newValue
+            if scopeIsActive { sessionBox.value = newValue }
+            saveThreads()
+        }
+    }
+    let sessionBox: SessionBox
     private var voiceCapabilities = VoiceCapabilities.none
     /// Images fetched from the gateway, by media id (AppModel+Media.swift).
     var mediaCache: [String: (data: Data, mediaType: String)] = [:]
     var mediaCacheOrder: [String] = []
-    private var spokenRequests: Set<String> = []
-    private var lastSyncRequest = Date.distantPast
+    var spokenRequests: Set<String> = []
+    var lastSyncRequest = Date.distantPast
     private var lastHomeSyncRequest = Date.distantPast
     private var canvasAutoClose: Task<Void, Never>?
-    private var demoMode = false
+    var demoMode = false
 
     /// In kiosk mode nobody is there to close the canvas window, so it
     /// closes by itself this long after the agent last drew on it.
@@ -139,9 +185,16 @@ public final class AppModel: ObservableObject {
         self.store = store
         self.settings = store.load()
         self.hasToken = !(Keychain.read(.gatewayToken) ?? "").isEmpty
-        let saved = UserDefaults.standard.string(forKey: Self.sessionDefaultsKey)
-        self.sessionBox = SessionBox(saved)
-        self.sessionKey = saved
+        // Threads from last time (titles and sessions; transcripts are
+        // not kept). The main thread's session used to be saved by itself.
+        var restored = Self.loadThreads()
+        if restored.isEmpty {
+            restored = [ThreadSummary(
+                id: Threads.mainID, title: Threads.mainTitle,
+                sessionKey: UserDefaults.standard.string(forKey: Self.sessionDefaultsKey))]
+        }
+        self.sessionBox = SessionBox(restored.first { $0.id == Threads.mainID }?.sessionKey)
+        self.threads = restored.map { Conversation(id: $0.id, title: $0.title, sessionKey: $0.sessionKey) }
         let storedScale = UserDefaults.standard.double(forKey: TextScale.defaultsKey)
         self.textScale = storedScale > 0 ? TextScale.nearest(storedScale) : TextScale.standard
         Theme.textScale = CGFloat(self.textScale)
@@ -285,6 +338,7 @@ public final class AppModel: ObservableObject {
         items = DemoContent.conversation
         activity = DemoContent.activity
         loadDemoSession()
+        loadDemoThreads()
         busy = true
         var demo = SurfaceState()
         if let op = DemoContent.surface { demo.apply(op) }
@@ -422,24 +476,34 @@ public final class AppModel: ObservableObject {
             connection = state
             if state == .online {
                 refreshVoiceCapabilities(endpoint: endpoint, token: token)
+                threadsCameOnline()
             } else {
                 if busy { onTurnError?("The connection to the gateway dropped.") }
-                busy = false
-                Trace.settle(&trace, requestID: nil)
-                finishStreamingItems()
+                // Whatever was running in any thread is lost with the
+                // connection.
+                for id in threads.map(\.id) {
+                    withThread(id) {
+                        busy = false
+                        Trace.settle(&trace, requestID: nil)
+                        finishStreamingItems()
+                    }
+                }
             }
         case .frame(let frame):
-            handle(frame)
+            route(frame)
         }
     }
 
-    private func handle(_ frame: Inbound) {
+    func handle(_ frame: Inbound) {
         switch frame {
         case .gatewayInfo(let info):
             if !info.assistantName.isEmpty, info.assistantName != assistantName {
                 assistantName = info.assistantName
                 refreshWake() // the default wake phrase follows the name
             }
+
+        case .sessionSwitch(let change):
+            handle(change)
 
         case .streamStart(let start):
             adopt(sessionKey: start.sessionKey)
@@ -473,7 +537,14 @@ public final class AppModel: ObservableObject {
                 append(ChatItem(role: .assistant, text: end.content))
             }
             onReplyProgress?(end.requestID, finalText, true)
-            speakIfWanted(requestID: end.requestID, reply: end.content)
+            if scopeIsActive {
+                speakIfWanted(requestID: end.requestID, reply: end.content)
+            } else {
+                // A reply in a thread that is not on screen: mark it, and
+                // do not talk over whatever the user is doing.
+                spokenRequests.remove(end.requestID)
+                if !finalText.isEmpty { threads[scopeIndex].unread = true }
+            }
 
         case .toolEvent(let event):
             record(event)
@@ -482,18 +553,20 @@ public final class AppModel: ObservableObject {
             handle(response)
 
         case .sessionInfo(let info):
-            // Info about another session (a topic switched elsewhere) is
-            // not this window's.
-            if let key = info.sessionKey, !key.isEmpty, let current = sessionKey, key != current { return }
+            // Routed here by its session key, so it is this thread's.
             session.apply(info)
+            if let subagents = info.subagents { threads[scopeIndex].subagents = subagents }
 
         case .error(let error):
             if error.code == "forbidden", let key = error.sessionKey, key == sessionKey {
                 // The session we tried to resume is gone or is not ours
                 // (for example after the token changed). Start fresh.
                 sessionKey = nil
-                UserDefaults.standard.removeObject(forKey: Self.sessionDefaultsKey)
                 surface.reset()
+                // A thread other than the main one needs a new session
+                // made for it; the main one gets its own with its next
+                // message.
+                if scopeThreadID != Threads.mainID { requestSession(for: scopeThreadID) }
                 return
             }
             busy = false
@@ -523,7 +596,7 @@ public final class AppModel: ObservableObject {
             finishStreamingItems()
             activity.removeAll()
             Trace.settle(&trace, requestID: nil)
-            voice.stopSpeaking()
+            if scopeIsActive { voice.stopSpeaking() }
         case "/reset", "/new":
             // The gateway cleared the conversation; a transcript of
             // messages the model no longer has would mislead.
@@ -538,12 +611,12 @@ public final class AppModel: ObservableObject {
         if !response.response.isEmpty { append(ChatItem(role: .notice, text: response.response)) }
     }
 
-    private func append(_ item: ChatItem) {
+    func append(_ item: ChatItem) {
         items.append(item)
         if items.count > Self.maxItems { items.removeFirst(items.count - Self.maxItems) }
     }
 
-    private func finishStreamingItems() {
+    func finishStreamingItems() {
         for index in items.indices where items[index].streaming {
             items[index].streaming = false
         }
@@ -572,7 +645,6 @@ public final class AppModel: ObservableObject {
     private func adopt(sessionKey key: String) {
         guard !key.isEmpty, key != sessionKey else { return }
         sessionKey = key
-        UserDefaults.standard.set(key, forKey: Self.sessionDefaultsKey)
         surface.reset()
         requestSurfaceSync(force: true)
     }
@@ -597,7 +669,20 @@ public final class AppModel: ObservableObject {
             return
         }
         if let key = op.sessionKey, !key.isEmpty, let current = sessionKey, key != current {
-            return // an op for a session this window is not showing
+            return // an op for a session this thread does not have
+        }
+        // A thread that is not on screen keeps its canvas up to date and
+        // remembers whether to open it; nothing on screen changes.
+        guard scopeIsActive else {
+            var next = surface
+            if next.apply(op) == .needsSync { return } // synced when the thread is opened
+            surface = next
+            switch op.op {
+            case "canvas.set": threads[scopeIndex].canvasOpen = true
+            case "canvas.clear": threads[scopeIndex].canvasOpen = false
+            default: break
+            }
+            return
         }
         let hadCanvas = surface.canvas != nil
         var next = surface
@@ -636,6 +721,14 @@ public final class AppModel: ObservableObject {
         withAnimation(.easeInOut(duration: 0.25)) { canvasPresented.toggle() }
     }
 
+    /// The Tab key: toggles the canvas and says whether it did, so the key
+    /// is left alone when there is no canvas.
+    public func toggleCanvasFromKey() -> Bool {
+        guard hasCanvas else { return false }
+        toggleCanvas()
+        return true
+    }
+
     /// Redraws the home screen and the canvas from scratch: the views are
     /// rebuilt, images are fetched again, and the gateway is asked for
     /// fresh copies of both surfaces in case this device missed a change.
@@ -649,7 +742,7 @@ public final class AppModel: ObservableObject {
         Task { [gateway] in try? await gateway?.send(SurfaceSyncOut(sessionKey: nil, scope: HomeBoard.slot)) }
     }
 
-    private func requestSurfaceSync(force: Bool) {
+    func requestSurfaceSync(force: Bool) {
         // A burst of out-of-order ops needs one snapshot, not one each.
         guard force || Date().timeIntervalSince(lastSyncRequest) > 1 else { return }
         lastSyncRequest = Date()
@@ -661,6 +754,7 @@ public final class AppModel: ObservableObject {
     public func activate(actionID: String, widgetID: String?) {
         guard connection == .online else { return }
         let requestID = "act_\(UUID().uuidString)"
+        own(requestID)
         let key = sessionKey
         Task { [gateway] in
             try? await gateway?.send(SurfaceEventOut(sessionKey: key, requestID: requestID, actionID: actionID, widgetID: widgetID))
@@ -712,26 +806,17 @@ public final class AppModel: ObservableObject {
                 kind: .request, requestID: requestID,
                 title: busy ? "Sent while working" : (spoken ? "Spoken request" : "Request"), detail: trimmed))
         }
-        let key = sessionKey ?? ""
-        Task { [weak self] in
-            do {
-                var ids: [String] = []
-                if !attachments.isEmpty {
-                    guard let self else { return }
-                    do {
-                        ids = try await self.upload(attachments)
-                    } catch {
-                        self.append(ChatItem(role: .fault, text: "The image could not be uploaded, so the message was not sent. \(error.localizedDescription)"))
-                        self.onTurnError?("The image could not be uploaded.")
-                        return
-                    }
-                }
-                try await gateway.send(ChatMessageOut(sessionKey: key, requestID: requestID, text: trimmed, attachments: ids))
-            } catch {
-                self?.append(ChatItem(role: .fault, text: "The message could not be sent."))
-                self?.onTurnError?("The message could not be sent.")
-            }
+        own(requestID)
+        nameThread(after: trimmed)
+        // A thread whose session the gateway has not created yet holds its
+        // messages until it has one; sending now would land in the main
+        // thread's session.
+        if scopeThreadID != Threads.mainID, sessionKey == nil {
+            threads[scopeIndex].outbox.append(Conversation.Outgoing(requestID: requestID, text: trimmed, attachments: attachments))
+            requestSession(for: scopeThreadID)
+            return true
         }
+        transmit(Conversation.Outgoing(requestID: requestID, text: trimmed, attachments: attachments), thread: scopeThreadID)
         return true
     }
 

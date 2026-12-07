@@ -20,6 +20,22 @@ struct AegisMacApp: App {
                 Button("Paste Image") { model.pasteImages(unlessText: false) }
                     .keyboardShortcut("v", modifiers: [.command, .shift])
             }
+            CommandGroup(after: .newItem) {
+                Button("New Thread") { model.newThread() }
+                    .keyboardShortcut("t", modifiers: .command)
+                    .disabled(!model.canAddThread)
+                Button("Close Thread") { model.closeThread(model.activeThreadID) }
+                    .keyboardShortcut("w", modifiers: [.command, .shift])
+                    .disabled(model.activeThreadID == "main")
+                Button("Next Thread") { model.cycleThread(forward: true) }
+                    .keyboardShortcut("]", modifiers: [.command, .shift])
+                Button("Previous Thread") { model.cycleThread(forward: false) }
+                    .keyboardShortcut("[", modifiers: [.command, .shift])
+                ForEach(1..<10) { number in
+                    Button("Thread \(number)") { model.selectThread(number: number) }
+                        .keyboardShortcut(KeyEquivalent(Character("\(number)")), modifiers: .command)
+                }
+            }
             CommandGroup(after: .toolbar) {
                 Button("Make Text Bigger") { model.makeTextLarger() }
                     .keyboardShortcut("+", modifiers: .command)
@@ -33,8 +49,10 @@ struct AegisMacApp: App {
                     .disabled(!model.busy)
                 Button("Compact Context") { model.compactContext() }
                 Divider()
-                Button(model.canvasPresented ? "Hide Canvas" : "Show Canvas") { model.toggleCanvas() }
-                    .keyboardShortcut("c", modifiers: [.command, .shift])
+                // The key is plain Tab, handled in the window (RootView), so
+                // it is named here and not registered as a menu shortcut:
+                // a menu shortcut would take Tab away from Config's fields.
+                Button(model.canvasPresented ? "Hide Canvas  (Tab)" : "Show Canvas  (Tab)") { model.toggleCanvas() }
                     .disabled(!model.hasCanvas)
                 Button(model.showActivity ? "Hide Activity" : "Show Activity") { model.showActivity.toggle() }
                     .keyboardShortcut("a", modifiers: [.command, .shift])

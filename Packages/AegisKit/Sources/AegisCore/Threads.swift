@@ -1,0 +1,168 @@
+import Foundation
+
+/// One conversation the app keeps open. Each has its own session on the
+/// gateway, so turns in different threads run side by side. This is the
+/// part that is saved on the device; the transcript is not.
+public struct ThreadSummary: Codable, Identifiable, Equatable, Sendable {
+    public var id: String
+    public var title: String
+    /// The gateway session behind the thread. Nil until the gateway has
+    /// assigned one.
+    public var sessionKey: String?
+
+    public init(id: String, title: String, sessionKey: String? = nil) {
+        self.id = id
+        self.title = title
+        self.sessionKey = sessionKey
+    }
+}
+
+public enum Threads {
+    /// The thread the app starts with. It cannot be closed.
+    public static let mainID = "main"
+    public static let mainTitle = "Main"
+    /// More than this is clutter, and the gateway keeps 16 sessions open
+    /// per connection.
+    public static let limit = 12
+
+    /// "Thread 2", "Thread 3", ...: the lowest number not in use.
+    public static func nextTitle(existing: [String]) -> String {
+        var number = 2
+        while existing.contains("Thread \(number)") { number += 1 }
+        return "Thread \(number)"
+    }
+
+    /// True for a title the app made up, which the first message replaces.
+    public static func isPlaceholder(_ title: String) -> Bool {
+        guard title.hasPrefix("Thread ") else { return false }
+        return Int(title.dropFirst("Thread ".count)) != nil
+    }
+
+    /// A short title from the first thing said in a thread: its first
+    /// line, cut at a word boundary. Nil when there is nothing to name it
+    /// after (an empty message, a slash command).
+    public static func title(fromFirstMessage text: String, limit: Int = 26) -> String? {
+        let line = text.split(whereSeparator: \.isNewline).first.map(String.init) ?? ""
+        let trimmed = line.trimmingCharacters(in: .whitespaces)
+        guard !trimmed.isEmpty, !trimmed.hasPrefix("/") else { return nil }
+        guard trimmed.count > limit else { return trimmed }
+        let head = trimmed.prefix(limit)
+        if let space = head.lastIndex(of: " "), head.distance(from: head.startIndex, to: space) >= limit / 2 {
+            return String(head[..<space]) + "\u{2026}"
+        }
+        return String(head) + "\u{2026}"
+    }
+
+    /// Which thread a frame from the gateway belongs to.
+    ///
+    /// - A frame answering a request goes to the thread that sent it, even
+    ///   when its session key is new to the app: that is how a thread
+    ///   learns its key, and how it follows a topic switch.
+    /// - Otherwise the session key decides.
+    /// - A frame with no session at all (a notice, an error about the
+    ///   connection) goes to the thread on screen.
+    /// - A frame for a session no thread has belongs to the main thread
+    ///   while that has no session yet, and otherwise to nobody: nil.
+    public static func route(
+        sessionKey: String?, requestID: String?, threads: [ThreadSummary],
+        requestOwners: [String: String], active: String
+    ) -> String? {
+        if let requestID, !requestID.isEmpty, let owner = requestOwners[requestID],
+           threads.contains(where: { $0.id == owner }) {
+            return owner
+        }
+        guard let sessionKey, !sessionKey.isEmpty else { return active }
+        if let match = threads.first(where: { $0.sessionKey == sessionKey }) { return match.id }
+        // The main thread learns its session from the gateway's first
+        // answer; until then a session nobody has is taken to be its.
+        if let main = threads.first(where: { $0.id == mainID }), main.sessionKey == nil { return mainID }
+        return nil
+    }
+
+    /// The thread after (or before) `active` in the list, wrapping round.
+    public static func neighbor(of active: String, in ids: [String], forward: Bool) -> String? {
+        guard ids.count > 1, let index = ids.firstIndex(of: active) else { return nil }
+        let next = (index + (forward ? 1 : ids.count - 1)) % ids.count
+        return ids[next]
+    }
+}
+
+/// A sub-agent a session spawned, as `session_info` lists it.
+public struct SessionSubAgent: Decodable, Equatable, Sendable, Identifiable {
+    public var sessionKey: String
+    public var label: String?
+    public var task: String?
+    public var model: String?
+    /// running, completed, failed or canceled.
+    public var status: String
+    public var startedAt: String?
+    public var endedAt: String?
+
+    public var id: String { sessionKey }
+    public var isRunning: Bool { status == "running" }
+    /// What to call it: its label, else the start of its task.
+    public var name: String {
+        if let label, !label.isEmpty { return label }
+        if let task, !task.isEmpty { return Threads.title(fromFirstMessage: task, limit: 22) ?? "sub-agent" }
+        return "sub-agent"
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case sessionKey = "session_key"
+        case label, task, model, status
+        case startedAt = "started_at"
+        case endedAt = "ended_at"
+    }
+
+    public init(sessionKey: String, label: String? = nil, task: String? = nil, model: String? = nil,
+                status: String, startedAt: String? = nil, endedAt: String? = nil) {
+        self.sessionKey = sessionKey
+        self.label = label
+        self.task = task
+        self.model = model
+        self.status = status
+        self.startedAt = startedAt
+        self.endedAt = endedAt
+    }
+}
+
+/// `session_switch` from the gateway: a session was created for a thread,
+/// or one was reopened and here is its recent history.
+public struct SessionSwitchIn: Decodable, Equatable, Sendable {
+    public struct Message: Decodable, Equatable, Sendable {
+        public var role: String
+        public var content: String
+    }
+
+    public var action: String
+    public var sessionKey: String?
+    public var requestID: String?
+    public var history: [Message]?
+
+    enum CodingKeys: String, CodingKey {
+        case action, history
+        case sessionKey = "session_key"
+        case requestID = "request_id"
+    }
+}
+
+/// Asks the gateway to create a session for a new thread, or to reopen an
+/// existing one (which also returns its recent messages).
+public struct SessionSwitchOut: Encodable, Sendable {
+    public let type = "session_switch"
+    public var action: String
+    public var sessionKey: String?
+    public var requestID: String?
+
+    enum CodingKeys: String, CodingKey {
+        case type, action
+        case sessionKey = "session_key"
+        case requestID = "request_id"
+    }
+
+    public init(action: String, sessionKey: String? = nil, requestID: String? = nil) {
+        self.action = action
+        self.sessionKey = sessionKey
+        self.requestID = requestID
+    }
+}

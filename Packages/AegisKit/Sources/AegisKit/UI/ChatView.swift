@@ -116,6 +116,13 @@ struct ChatView: View {
 
     var body: some View {
         VStack(spacing: 10) {
+            if !readOnly {
+                ThreadBar(
+                    threads: model.threadList, active: model.activeThreadID, canAdd: model.canAddThread,
+                    onSelect: { model.selectThread($0) }, onClose: { model.closeThread($0) }, onAdd: { model.newThread() })
+                    .layoutPriority(1)
+            }
+            if !model.subagents.isEmpty { SubAgentStrip(subagents: model.subagents) }
             transcript
             if !model.activity.isEmpty { activityStrip }
             if voice.isListening { listeningReadout }

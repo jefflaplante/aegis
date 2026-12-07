@@ -53,6 +53,9 @@ public struct SessionInfo: Decodable, Equatable, Sendable {
     public var busy: Bool?
     public var models: [SessionModel]?
     public var commands: [SessionCommand]?
+    /// The session's sub-agents. Nil from a gateway that does not report
+    /// them; an empty list means there are none.
+    public var subagents: [SessionSubAgent]?
 
     enum CodingKeys: String, CodingKey {
         case sessionKey = "session_key"
@@ -63,14 +66,16 @@ public struct SessionInfo: Decodable, Equatable, Sendable {
         case contextTokens = "context_tokens"
         case messageCount = "message_count"
         case sessionCost = "session_cost"
-        case busy, models, commands
+        case busy, models, commands, subagents
     }
 
     public init(
         sessionKey: String? = nil, model: String? = nil, modelIsDefault: Bool? = nil, provider: String? = nil,
         contextWindow: Int? = nil, contextTokens: Int? = nil, messageCount: Int? = nil, sessionCost: Double? = nil,
-        busy: Bool? = nil, models: [SessionModel]? = nil, commands: [SessionCommand]? = nil
+        busy: Bool? = nil, models: [SessionModel]? = nil, commands: [SessionCommand]? = nil,
+        subagents: [SessionSubAgent]? = nil
     ) {
+        self.subagents = subagents
         self.sessionKey = sessionKey
         self.model = model
         self.modelIsDefault = modelIsDefault

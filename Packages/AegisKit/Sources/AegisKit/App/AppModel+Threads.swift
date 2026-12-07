@@ -1,0 +1,328 @@
+import AegisCore
+import Foundation
+import SwiftUI
+
+/// Everything that belongs to one thread: its conversation, what the agent
+/// drew for it, and what its session is running on. The model's `items`,
+/// `surface`, `busy` and the rest are views onto one of these.
+struct Conversation: Identifiable {
+    /// A message waiting for the thread's session to exist.
+    struct Outgoing {
+        var requestID: String
+        var text: String
+        var attachments: [PendingAttachment]
+    }
+
+    let id: String
+    var title: String
+    var sessionKey: String?
+    var items: [ChatItem] = []
+    var activity: [ToolActivity] = []
+    var trace: [TraceEntry] = []
+    var surface = SurfaceState()
+    var session = SessionStatus()
+    var busy = false
+    /// A reply arrived while the thread was not on screen.
+    var unread = false
+    /// Whether the canvas window was open when the thread was last on
+    /// screen, or the agent drew on it since.
+    var canvasOpen = false
+    /// What was typed but not sent.
+    var draft = ""
+    var subagents: [SessionSubAgent] = []
+    var outbox: [Outgoing] = []
+    /// A session has been asked for and not yet answered.
+    var awaitingSession = false
+    /// The gateway has been asked for this session's history.
+    var historyRequested = false
+
+    init(id: String, title: String, sessionKey: String? = nil) {
+        self.id = id
+        self.title = title
+        self.sessionKey = sessionKey
+    }
+}
+
+/// A thread as the interface lists it.
+public struct ThreadInfo: Identifiable, Equatable, Sendable {
+    public let id: String
+    public var title: String
+    public var busy: Bool
+    public var unread: Bool
+    public var isMain: Bool
+    /// Sub-agents of the thread that are still running.
+    public var runningSubAgents: Int
+}
+
+extension AppModel {
+    static let threadsDefaultsKey = "aegis.threads.v1"
+
+    // MARK: What the interface shows
+
+    /// The open threads, in order.
+    public var threadList: [ThreadInfo] {
+        threads.map {
+            ThreadInfo(
+                id: $0.id, title: $0.title, busy: $0.busy, unread: $0.unread, isMain: $0.id == Threads.mainID,
+                runningSubAgents: $0.subagents.filter(\.isRunning).count)
+        }
+    }
+
+    public var canAddThread: Bool { threads.count < Threads.limit }
+
+    /// Sub-agents of the thread on screen: running ones first, then the
+    /// most recently finished.
+    public var subagents: [SessionSubAgent] {
+        let all = threads[scopeIndex].subagents
+        return all.filter(\.isRunning) + all.filter { !$0.isRunning }.reversed()
+    }
+
+    // MARK: Scope
+
+    /// Runs `body` with the conversation properties (`items`, `busy`,
+    /// `surface`, ...) addressing thread `id`, then points them back. This
+    /// is how a frame for a thread that is not on screen is handled by the
+    /// same code as one for the thread that is. `body` must not suspend.
+    func withThread(_ id: String, _ body: () -> Void) {
+        guard threads.contains(where: { $0.id == id }) else { return }
+        let previous = scopeThreadID
+        scopeThreadID = id
+        defer { scopeThreadID = previous }
+        body()
+    }
+
+    /// Delivers a frame to the thread it belongs to.
+    func route(_ frame: Inbound) {
+        if case .sessionSwitch(let change) = frame {
+            handle(change)
+            return
+        }
+        let summaries = threads.map { ThreadSummary(id: $0.id, title: $0.title, sessionKey: $0.sessionKey) }
+        guard let target = Threads.route(
+            sessionKey: frame.sessionKey, requestID: frame.requestID, threads: summaries,
+            requestOwners: requestOwners, active: activeThreadID)
+        else { return } // a session no thread here has
+        withThread(target) { handle(frame) }
+    }
+
+    /// Remembers which thread sent a request.
+    func own(_ requestID: String) {
+        requestOwners[requestID] = scopeThreadID
+        requestOrder.append(requestID)
+        while requestOrder.count > 300 {
+            requestOwners.removeValue(forKey: requestOrder.removeFirst())
+        }
+    }
+
+    /// Names a thread after the first thing said in it.
+    func nameThread(after text: String) {
+        let index = scopeIndex
+        guard threads[index].id != Threads.mainID, Threads.isPlaceholder(threads[index].title),
+              let title = Threads.title(fromFirstMessage: text) else { return }
+        threads[index].title = title
+        saveThreads()
+    }
+
+    // MARK: Sending
+
+    /// Uploads a message's images and sends it in the thread's session.
+    func transmit(_ message: Conversation.Outgoing, thread threadID: String) {
+        guard let gateway, let index = threads.firstIndex(where: { $0.id == threadID }) else { return }
+        let key = threads[index].sessionKey ?? ""
+        Task { [weak self] in
+            // A failure is reported in the thread the message was sent
+            // from, wherever the user is by then.
+            func fail(_ text: String) {
+                guard let self else { return }
+                self.withThread(threadID) { self.append(ChatItem(role: .fault, text: text)) }
+                self.onTurnError?(text)
+            }
+            var ids: [String] = []
+            if !message.attachments.isEmpty {
+                guard let self else { return }
+                do {
+                    ids = try await self.upload(message.attachments)
+                } catch {
+                    fail("The image could not be uploaded, so the message was not sent. \(error.localizedDescription)")
+                    return
+                }
+            }
+            do {
+                try await gateway.send(ChatMessageOut(sessionKey: key, requestID: message.requestID, text: message.text, attachments: ids))
+            } catch {
+                fail("The message could not be sent.")
+            }
+        }
+    }
+
+    // MARK: Sessions
+
+    /// Asks the gateway to create a session for a thread. The answer names
+    /// the thread by its id.
+    func requestSession(for threadID: String) {
+        guard connection == .online, let gateway,
+              let index = threads.firstIndex(where: { $0.id == threadID }),
+              threads[index].sessionKey == nil, !threads[index].awaitingSession else { return }
+        threads[index].awaitingSession = true
+        Task { try? await gateway.send(SessionSwitchOut(action: "create", requestID: threadID)) }
+    }
+
+    /// Reopens a thread's session on this connection, so its canvas and
+    /// session info keep arriving, and asks for its recent messages when
+    /// the thread has none on screen (after a relaunch).
+    func reopenSession(of threadID: String) {
+        guard connection == .online, let gateway,
+              let index = threads.firstIndex(where: { $0.id == threadID }),
+              let key = threads[index].sessionKey else { return }
+        threads[index].historyRequested = true
+        Task {
+            try? await gateway.send(SessionSwitchOut(action: "switch", sessionKey: key))
+            try? await gateway.send(SurfaceSyncOut(sessionKey: key))
+        }
+    }
+
+    func handle(_ change: SessionSwitchIn) {
+        switch change.action {
+        case "created":
+            guard let threadID = change.requestID, let key = change.sessionKey, !key.isEmpty,
+                  let index = threads.firstIndex(where: { $0.id == threadID }) else { return }
+            threads[index].awaitingSession = false
+            withThread(threadID) { sessionKey = key }
+            let waiting = threads[index].outbox
+            threads[index].outbox = []
+            for message in waiting { transmit(message, thread: threadID) }
+        case "switched":
+            guard let key = change.sessionKey,
+                  let index = threads.firstIndex(where: { $0.sessionKey == key }) else { return }
+            // History fills a thread that has nothing on screen. One that
+            // already shows its conversation keeps what it has.
+            guard threads[index].items.isEmpty, let history = change.history else { return }
+            threads[index].items = history.suffix(100).compactMap { message in
+                switch message.role {
+                case "user": return ChatItem(role: .user, text: message.content)
+                case "assistant": return message.content.isEmpty ? nil : ChatItem(role: .assistant, text: message.content)
+                default: return nil
+                }
+            }
+        default:
+            break
+        }
+    }
+
+    /// The connection is up: threads still waiting for a session ask
+    /// again, and the thread on screen is reopened if the hello did not
+    /// already name it.
+    func threadsCameOnline() {
+        for index in threads.indices { threads[index].awaitingSession = false }
+        for thread in threads where thread.id != Threads.mainID && thread.sessionKey == nil {
+            requestSession(for: thread.id)
+        }
+        // The hello named the active thread's session. Its history is
+        // wanted when nothing is on screen (a relaunch).
+        if let index = threads.firstIndex(where: { $0.id == activeThreadID }),
+           threads[index].items.isEmpty, threads[index].sessionKey != nil {
+            reopenSession(of: activeThreadID)
+        }
+    }
+
+    // MARK: Opening, switching, closing
+
+    /// Starts a new thread and shows it. Its session is made on the
+    /// gateway right away when connected, or with the next connection.
+    public func newThread() {
+        guard canAddThread else { return }
+        let thread = Conversation(id: "t-\(UUID().uuidString)", title: Threads.nextTitle(existing: threads.map(\.title)))
+        threads.append(thread)
+        saveThreads()
+        selectThread(thread.id)
+        requestSession(for: thread.id)
+    }
+
+    /// Shows another thread. The one left behind keeps running.
+    public func selectThread(_ id: String) {
+        guard id != activeThreadID, let next = threads.firstIndex(where: { $0.id == id }) else { return }
+        if let current = threads.firstIndex(where: { $0.id == activeThreadID }) {
+            threads[current].draft = unsentDraft
+            threads[current].canvasOpen = canvasPresented
+        }
+        voice.stopSpeaking()
+        activeThreadID = id
+        scopeThreadID = id
+        sessionBox.value = threads[next].sessionKey
+        threads[next].unread = false
+        unsentDraft = threads[next].draft
+        canvasPresented = threads[next].canvasOpen && threads[next].surface.canvas != nil
+        // Reopen it on the gateway: this connection's active session moves
+        // with the thread on screen, and a thread with nothing on screen
+        // gets its history.
+        reopenSession(of: id)
+    }
+
+    /// Shows the next or previous thread.
+    public func cycleThread(forward: Bool) {
+        if let id = Threads.neighbor(of: activeThreadID, in: threads.map(\.id), forward: forward) { selectThread(id) }
+    }
+
+    /// Shows the thread at a position in the list (1 is the first).
+    public func selectThread(number: Int) {
+        guard number >= 1, number <= threads.count else { return }
+        selectThread(threads[number - 1].id)
+    }
+
+    /// Closes a thread. A turn still running in it is stopped. Its session
+    /// stays on the gateway; only this app lets go of it. The main thread
+    /// cannot be closed.
+    public func closeThread(_ id: String) {
+        guard id != Threads.mainID, let index = threads.firstIndex(where: { $0.id == id }) else { return }
+        if threads[index].busy, let key = threads[index].sessionKey, let gateway, connection == .online {
+            Task { try? await gateway.send(ChatMessageOut(sessionKey: key, requestID: "req_\(UUID().uuidString)", text: "/stop")) }
+        }
+        if activeThreadID == id {
+            let fallback = index > 0 ? threads[index - 1].id : Threads.mainID
+            selectThread(fallback)
+        }
+        threads.removeAll { $0.id == id }
+        saveThreads()
+    }
+
+    // MARK: Saved on the device
+
+    func saveThreads() {
+        guard !demoMode else { return }
+        let summaries = threads.map { ThreadSummary(id: $0.id, title: $0.title, sessionKey: $0.sessionKey) }
+        if let data = try? JSONEncoder().encode(summaries) {
+            UserDefaults.standard.set(data, forKey: Self.threadsDefaultsKey)
+        }
+    }
+
+    static func loadThreads() -> [ThreadSummary] {
+        guard let data = UserDefaults.standard.data(forKey: threadsDefaultsKey),
+              var saved = try? JSONDecoder().decode([ThreadSummary].self, from: data) else { return [] }
+        // The main thread is always there and always first.
+        if !saved.contains(where: { $0.id == Threads.mainID }) {
+            saved.insert(ThreadSummary(id: Threads.mainID, title: Threads.mainTitle), at: 0)
+        }
+        return Array(saved.prefix(Threads.limit))
+    }
+
+    // MARK: Demo
+
+    /// Demo only: a second thread working in the background with a
+    /// sub-agent, and a third with an unread reply.
+    func loadDemoThreads() {
+        var survey = Conversation(id: "t-demo-1", title: "Survey the alpha logs", sessionKey: "demo-1")
+        survey.busy = true
+        survey.items = [
+            ChatItem(role: .user, text: "Survey the alpha logs for the last day and tell me what stands out."),
+            ChatItem(role: .assistant, text: "Reading the logs", streaming: true),
+        ]
+        var notes = Conversation(id: "t-demo-2", title: "Draft the release note", sessionKey: "demo-2")
+        notes.unread = true
+        notes.items = [ChatItem(role: .assistant, text: "The draft is ready: three changes, one known issue.")]
+        threads = [threads[0], survey, notes]
+        threads[0].subagents = [
+            SessionSubAgent(sessionKey: "sub-1", label: "rollout-history", task: "Collect the rollout history", status: "running"),
+            SessionSubAgent(sessionKey: "sub-2", label: "error-rates", task: "Compare error rates", status: "completed"),
+        ]
+    }
+}
