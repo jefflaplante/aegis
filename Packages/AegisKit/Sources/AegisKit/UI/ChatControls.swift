@@ -348,6 +348,9 @@ private struct ThreadAddChip: View {
 /// finished ones show how they ended.
 struct SubAgentStrip: View {
     let subagents: [SessionSubAgent]
+    /// The sub-agent whose transcript is open, if any.
+    var openID: String?
+    let onOpen: (SessionSubAgent) -> Void
 
     private func color(_ status: String) -> Color {
         switch status {
@@ -366,10 +369,86 @@ struct SubAgentStrip: View {
                     StatusPill(
                         label: agent.isRunning ? agent.name : "\(agent.name) \u{00B7} \(agent.status)",
                         color: color(agent.status), pulsing: agent.isRunning)
+                        .overlay(ChamferedRect(cut: 5).strokeBorder(Theme.accent.opacity(openID == agent.id ? 0.9 : 0), lineWidth: 1))
                         .help(agent.task ?? agent.name)
+                        .contentShape(Rectangle())
+                        .onTapGesture { onOpen(agent) }
+                        .accessibilityAddTraits(.isButton)
+                        .accessibilityHint("Opens this sub-agent's transcript")
                 }
             }
         }
         .frame(height: Theme.scaled(24))
+    }
+}
+
+/// A sub-agent's own conversation, shown in place of the thread's while
+/// it is open: what it was asked, what it has answered, and controls to
+/// stop it, fetch it again or go back.
+struct SubAgentPanel<Rows: View>: View {
+    let transcript: SubAgentTranscript
+    let onStop: () -> Void
+    let onRefresh: () -> Void
+    let onClose: () -> Void
+    @ViewBuilder var rows: () -> Rows
+
+    private var statusColor: Color {
+        switch transcript.agent.status {
+        case "running": return Theme.info
+        case "completed": return Theme.ok
+        case "failed": return Theme.crit
+        default: return Theme.dim
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) { title; Spacer(minLength: 4); controls }
+                VStack(alignment: .leading, spacing: 6) { title; controls }
+            }
+            ScrollView(.vertical, showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 14) {
+                    if transcript.items.isEmpty {
+                        HUDLabel(
+                            text: transcript.loading ? "Fetching the transcript" : "Nothing stored yet",
+                            color: Theme.faint)
+                    }
+                    rows()
+                    if transcript.agent.isRunning {
+                        // A sub-agent's answer is stored when it finishes.
+                        Text("Still working. Its answer appears here when it finishes.")
+                            .font(Theme.body(11))
+                            .foregroundStyle(Theme.faint)
+                    }
+                }
+                .padding(.vertical, 6)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .defaultScrollAnchor(.bottom)
+        }
+        .padding(8)
+        .background(ChamferedRect(cut: 8).fill(Theme.void.opacity(0.35)))
+        .overlay(ChamferedRect(cut: 8).strokeBorder(statusColor.opacity(0.45), lineWidth: 1))
+    }
+
+    private var title: some View {
+        HStack(spacing: 8) {
+            StatusPill(label: transcript.agent.status, color: statusColor, pulsing: transcript.agent.isRunning)
+            Text(transcript.agent.name)
+                .font(Theme.label(11))
+                .foregroundStyle(Theme.text)
+                .lineLimit(1)
+        }
+    }
+
+    private var controls: some View {
+        HStack(spacing: 6) {
+            if transcript.agent.isRunning {
+                BarChip(title: "Stop", tint: Theme.crit, accessibilityName: "Stop this sub-agent", action: onStop)
+            }
+            BarChip(title: "Refresh", accessibilityName: "Fetch the transcript again", action: onRefresh)
+            BarChip(title: "Back", accessibilityName: "Back to the conversation", action: onClose)
+        }
     }
 }

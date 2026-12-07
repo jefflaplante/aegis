@@ -89,6 +89,8 @@ public struct RootView: View {
                     pane = .activity
                 }
                 if arguments.contains("--demo-chat") { pane = .chat }
+                // --demo-subagent: a sub-agent's transcript open.
+                if arguments.contains("--demo-subagent") { model.loadDemoSubAgent() }
                 // --demo-report: a written, formatted answer on the canvas.
                 if arguments.contains("--demo-report") { model.loadDemoReport() }
                 if arguments.contains("--demo-canvas") || arguments.contains("--demo-report") {

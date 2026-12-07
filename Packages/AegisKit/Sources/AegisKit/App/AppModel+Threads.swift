@@ -43,6 +43,14 @@ struct Conversation: Identifiable {
     }
 }
 
+/// A sub-agent's own conversation, opened from the thread that spawned it.
+public struct SubAgentTranscript: Equatable {
+    public var agent: SessionSubAgent
+    public var items: [ChatItem]
+    /// The gateway has been asked and has not answered yet.
+    public var loading: Bool
+}
+
 /// A thread as the interface lists it.
 public struct ThreadInfo: Identifiable, Equatable, Sendable {
     public let id: String
@@ -191,22 +199,74 @@ extension AppModel {
             let waiting = threads[index].outbox
             threads[index].outbox = []
             for message in waiting { transmit(message, thread: threadID) }
+        case "history":
+            // A sub-agent's transcript, asked for by showSubAgent.
+            guard var open = openSubAgent, open.agent.sessionKey == change.sessionKey else { return }
+            open.items = Self.chatItems(from: change.history ?? [])
+            open.loading = false
+            openSubAgent = open
         case "switched":
             guard let key = change.sessionKey,
                   let index = threads.firstIndex(where: { $0.sessionKey == key }) else { return }
             // History fills a thread that has nothing on screen. One that
             // already shows its conversation keeps what it has.
             guard threads[index].items.isEmpty, let history = change.history else { return }
-            threads[index].items = history.suffix(100).compactMap { message in
-                switch message.role {
-                case "user": return ChatItem(role: .user, text: message.content)
-                case "assistant": return message.content.isEmpty ? nil : ChatItem(role: .assistant, text: message.content)
-                default: return nil
-                }
-            }
+            threads[index].items = Self.chatItems(from: history.suffix(100))
         default:
             break
         }
+    }
+
+    /// Stored messages as conversation rows: what was asked and what was
+    /// answered. Other roles (tool records, system notes) are left out.
+    static func chatItems(from history: some Sequence<SessionSwitchIn.Message>) -> [ChatItem] {
+        history.compactMap { message in
+            switch message.role {
+            case "user": return ChatItem(role: .user, text: message.content)
+            case "assistant": return message.content.isEmpty ? nil : ChatItem(role: .assistant, text: message.content)
+            default: return nil
+            }
+        }
+    }
+
+    // MARK: Sub-agents
+
+    /// Opens a sub-agent's transcript in place of the conversation and asks
+    /// the gateway for it. A sub-agent has its own session; reading it does
+    /// not move this connection there.
+    public func showSubAgent(_ agent: SessionSubAgent) {
+        openSubAgent = SubAgentTranscript(agent: agent, items: openSubAgent?.agent.id == agent.id ? openSubAgent?.items ?? [] : [], loading: true)
+        guard connection == .online, let gateway, !demoMode else {
+            openSubAgent?.loading = false
+            return
+        }
+        let key = agent.sessionKey
+        Task { try? await gateway.send(SessionSwitchOut(action: "history", sessionKey: key, requestID: "sub:\(key)")) }
+    }
+
+    /// Asks again for the open sub-agent's transcript.
+    public func refreshSubAgent() {
+        if let agent = openSubAgent?.agent { showSubAgent(agent) }
+    }
+
+    public func closeSubAgent() { openSubAgent = nil }
+
+    /// Stops one sub-agent of the thread on screen (and any it spawned),
+    /// leaving the thread's own turn and its other sub-agents running.
+    public func stopSubAgent(_ agent: SessionSubAgent) {
+        guard agent.isRunning else { return }
+        send("/stop \(agent.sessionKey)")
+    }
+
+    /// The gateway sent a thread's sub-agent list. If the one whose
+    /// transcript is open is in it, its status is brought up to date, and
+    /// when it has just finished its transcript is fetched again: the
+    /// result is stored when the sub-agent ends.
+    func subAgentsChanged(_ list: [SessionSubAgent]) {
+        guard let open = openSubAgent, let current = list.first(where: { $0.id == open.agent.id }) else { return }
+        let finished = open.agent.isRunning && !current.isRunning
+        openSubAgent?.agent = current
+        if finished { showSubAgent(current) }
     }
 
     /// The connection is up: threads still waiting for a session ask
@@ -246,6 +306,7 @@ extension AppModel {
             threads[current].canvasOpen = canvasPresented
         }
         voice.stopSpeaking()
+        openSubAgent = nil
         activeThreadID = id
         scopeThreadID = id
         sessionBox.value = threads[next].sessionKey
@@ -324,5 +385,14 @@ extension AppModel {
             SessionSubAgent(sessionKey: "sub-1", label: "rollout-history", task: "Collect the rollout history", status: "running"),
             SessionSubAgent(sessionKey: "sub-2", label: "error-rates", task: "Compare error rates", status: "completed"),
         ]
+    }
+
+    /// Demo only: a running sub-agent's transcript open.
+    public func loadDemoSubAgent() {
+        guard let agent = threads[0].subagents.first else { return }
+        openSubAgent = SubAgentTranscript(agent: agent, items: [
+            ChatItem(role: .user, text: "Collect the rollout history of the worker deployment for the last day and list each revision with its image."),
+            ChatItem(role: .assistant, text: "Revisions so far:\n\n1. `41` at 19:12, image `v2.4.1`\n2. `40` at 09:03, image `v2.4.0`\n\nStill reading the events for revision 39."),
+        ], loading: false)
     }
 }

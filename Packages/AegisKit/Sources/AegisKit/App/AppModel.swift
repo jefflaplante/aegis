@@ -70,6 +70,8 @@ public final class AppModel: ObservableObject {
     @Published var threads: [Conversation] = [Conversation(id: Threads.mainID, title: Threads.mainTitle)]
     /// The thread on screen.
     @Published public internal(set) var activeThreadID = Threads.mainID
+    /// The sub-agent whose transcript is open in place of the conversation.
+    @Published public internal(set) var openSubAgent: SubAgentTranscript?
     /// The thread the conversation properties address right now. It equals
     /// `activeThreadID` except inside `withThread`.
     var scopeThreadID = Threads.mainID
@@ -555,7 +557,10 @@ public final class AppModel: ObservableObject {
         case .sessionInfo(let info):
             // Routed here by its session key, so it is this thread's.
             session.apply(info)
-            if let subagents = info.subagents { threads[scopeIndex].subagents = subagents }
+            if let subagents = info.subagents {
+                threads[scopeIndex].subagents = subagents
+                subAgentsChanged(subagents)
+            }
 
         case .error(let error):
             if error.code == "forbidden", let key = error.sessionKey, key == sessionKey {

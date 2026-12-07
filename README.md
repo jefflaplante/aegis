@@ -155,8 +155,14 @@ thread queue behind each other (or steer the running turn).
 **Sub-agents.** When the agent in a thread spawns sub-agents (ask it to:
 "spawn a sub-agent to survey the logs"), they are listed under the thread
 bar with their status, and the list follows them as they start and end.
-`/stop` or the Stop button in the thread stops them along with its turn.
-Stopping one sub-agent by itself is not available from Aegis yet.
+Tap one to open its own conversation in place of the thread's: what it was
+asked and what it answered, with **Stop** (that sub-agent and any it
+spawned, nothing else), **Refresh** and **Back**. A sub-agent's answer is
+stored when it finishes, so while it runs the transcript shows its task;
+it is fetched again by itself when the sub-agent ends. `/stop <label>`
+typed in the thread does the same as Stop. `/stop` alone, or the Stop
+button in the session bar, stops the thread's turn and all of its
+sub-agents.
 
 Needs Conduit from `feat/aegis-surface` with multi-session connections.
 

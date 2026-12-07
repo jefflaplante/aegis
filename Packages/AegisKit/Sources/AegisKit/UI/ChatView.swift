@@ -122,8 +122,24 @@ struct ChatView: View {
                     onSelect: { model.selectThread($0) }, onClose: { model.closeThread($0) }, onAdd: { model.newThread() })
                     .layoutPriority(1)
             }
-            if !model.subagents.isEmpty { SubAgentStrip(subagents: model.subagents) }
-            transcript
+            if !model.subagents.isEmpty {
+                SubAgentStrip(subagents: model.subagents, openID: model.openSubAgent?.agent.id) { agent in
+                    // A second tap on the open one goes back.
+                    if model.openSubAgent?.agent.id == agent.id { model.closeSubAgent() } else { model.showSubAgent(agent) }
+                }
+            }
+            if let open = model.openSubAgent {
+                SubAgentPanel(
+                    transcript: open,
+                    onStop: { model.stopSubAgent(open.agent) },
+                    onRefresh: { model.refreshSubAgent() },
+                    onClose: { model.closeSubAgent() }
+                ) {
+                    ForEach(open.items) { item in ChatRow(item: item) }
+                }
+            } else {
+                transcript
+            }
             if !model.activity.isEmpty { activityStrip }
             if voice.isListening { listeningReadout }
             if !readOnly, !model.pendingAttachments.isEmpty { attachmentStrip }
