@@ -115,6 +115,16 @@ struct SessionBar: View {
     }
 }
 
+extension ChatMenu {
+    fileprivate var list: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(rows) { row in
+                MenuRowView(row: row, confirming: confirming == row.id) { onPick(row) }
+            }
+        }
+    }
+}
+
 /// One row of a chat menu.
 struct ChatMenuRow: Identifiable, Equatable {
     var id: String
@@ -140,15 +150,13 @@ struct ChatMenu: View {
                 .padding(.horizontal, 10)
                 .padding(.top, 8)
                 .padding(.bottom, 4)
-            ScrollView(.vertical, showsIndicators: false) {
-                VStack(alignment: .leading, spacing: 0) {
-                    ForEach(rows) { row in
-                        MenuRowView(row: row, confirming: confirming == row.id) { onPick(row) }
-                    }
-                }
+            // As tall as its rows when there is room; otherwise it scrolls
+            // in whatever height the conversation can spare.
+            ViewThatFits(in: .vertical) {
+                list
+                ScrollView(.vertical, showsIndicators: true) { list }
             }
-            .frame(maxHeight: Theme.scaled(232))
-            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxHeight: Theme.scaled(260))
         }
         .padding(.bottom, 4)
         .frame(maxWidth: .infinity, alignment: .leading)

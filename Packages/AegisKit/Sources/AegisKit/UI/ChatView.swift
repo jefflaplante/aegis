@@ -105,7 +105,10 @@ struct ChatView: View {
                 status: model.session, busy: model.busy, readOnly: readOnly,
                 modelsOpen: menu == .models, commandsOpen: menu == .commands || !typedMatches.isEmpty,
                 onModels: { toggle(.models) }, onCommands: { toggle(.commands) }, onStop: { model.stop() })
-            if !readOnly { composer }
+                // The bar and the message box keep their height; the
+                // transcript and an open menu share what is left.
+                .layoutPriority(1)
+            if !readOnly { composer.layoutPriority(1) }
         }
         .animation(.easeOut(duration: 0.15), value: menu)
         .animation(.easeOut(duration: 0.15), value: typedMatches.count)
@@ -286,7 +289,8 @@ struct ChatView: View {
                 if draft.isEmpty {
                     // A message sent while a turn runs is folded into it
                     // (or follows it), so the box stays open.
-                    Text(model.busy ? "Add to this request, or / for commands" : "Message \(model.assistantName), or / for commands")
+                    Text(model.busy ? "Add to this request" : "Message \(model.assistantName)")
+                        .lineLimit(1)
                         .font(Theme.body(14))
                         .foregroundStyle(Theme.faint)
                         .allowsHitTesting(false)
