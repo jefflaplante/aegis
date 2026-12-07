@@ -124,6 +124,8 @@ struct HUDPanel<Content: View>: View {
     var trailing: String?
     var tint: Color = Theme.accent
     var padding: CGFloat = 14
+    /// Take all the height offered, so panels sharing a row end level.
+    var fillHeight = false
     @ViewBuilder var content: () -> Content
 
     var body: some View {
@@ -139,7 +141,7 @@ struct HUDPanel<Content: View>: View {
             content()
         }
         .padding(padding)
-        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .frame(maxWidth: .infinity, maxHeight: fillHeight ? .infinity : nil, alignment: .topLeading)
         .background(
             ChamferedRect(cut: 12)
                 .fill(Theme.deep.opacity(0.72))

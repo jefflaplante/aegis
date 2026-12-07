@@ -32,14 +32,13 @@ public enum HomeBoard {
 
     /// Where each tile goes on a board `width` wide. Tiles keep their order
     /// and wrap; a tile wider than the board takes the whole row; a row left
-    /// short is not stretched, so one-column tiles are the same width
-    /// everywhere on the board.
+    /// short is widened to the board's edge in proportion to its tiles'
+    /// spans, so the board has no empty cells.
     public static func layout(spans: [Int], width: Double, textScale: Double = 1, spacing: Double = 14)
         -> [SceneLayoutMath.Cell] {
         SceneLayoutMath.grid(
             spans: spans.map { Optional(max(1, min(maxSpan, $0))) }, wanted: nil,
-            minCell: minTileWidth * max(0.5, textScale), cap: 12, width: width, spacing: spacing,
-            stretchShortRows: false)
+            minCell: minTileWidth * max(0.5, textScale), cap: 12, width: width, spacing: spacing)
     }
 
     public static let builtIns: [(id: String, title: String)] = [

@@ -680,16 +680,22 @@ final class HomeLayoutTests: XCTestCase {
         XCTAssertEqual(decoded.span, 3)
     }
 
-    func testBoardLayoutWrapsAndNeverStretches() {
+    func testBoardLayoutWrapsAndFillsEveryRow() {
         // 1400 wide: four 320-point columns fit.
         let cells = HomeBoard.layout(spans: [1, 2, 2, 1, 1], width: 1400)
         let unit = (1400.0 - 14 * 3) / 4
         XCTAssertEqual(cells.map(\.row), [0, 0, 1, 1, 1])
-        XCTAssertEqual(cells[0].width, unit, accuracy: 0.01)
-        XCTAssertEqual(cells[1].width, unit * 2 + 14, accuracy: 0.01)
-        // Row 0 holds three of four columns: nothing is stretched to fill.
-        XCTAssertEqual(cells[1].x + cells[1].width, unit * 3 + 28, accuracy: 0.01)
+        // Row 0 holds three of four columns: its tiles widen to the edge,
+        // two to one like their spans.
+        XCTAssertEqual(cells[0].width, (1400.0 - 14) / 3, accuracy: 0.01)
+        XCTAssertEqual(cells[1].width, (1400.0 - 14) * 2 / 3, accuracy: 0.01)
+        XCTAssertEqual(cells[1].x + cells[1].width, 1400, accuracy: 0.01)
+        // Row 1 is full: plain column widths.
+        XCTAssertEqual(cells[2].width, unit * 2 + 14, accuracy: 0.01)
         XCTAssertEqual(cells[3].width, unit, accuracy: 0.01)
+        XCTAssertEqual(cells[4].x + cells[4].width, 1400, accuracy: 0.01)
+        // A tile alone on the last row takes the whole width.
+        XCTAssertEqual(HomeBoard.layout(spans: [2, 2, 1], width: 1400).last?.width ?? 0, 1400, accuracy: 0.01)
 
         // A phone: one column, and a wide tile is simply full width.
         let narrow = HomeBoard.layout(spans: [1, 3], width: 380)

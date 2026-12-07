@@ -24,10 +24,12 @@ struct HomeView: View {
                     header(now: context.date)
                     // As many columns as fit at a width that shows a small
                     // table or a few lines without cutting them off; a
-                    // tile takes the columns the agent gave it.
+                    // tile takes the columns the agent gave it. No gaps:
+                    // a row that is not full is widened to the edge, and
+                    // every tile is as tall as the tallest in its row.
                     SpanGridLayout(
                         wanted: nil, minCell: Theme.scaled(CGFloat(HomeBoard.minTileWidth)), cap: 12, spacing: 14,
-                        spans: tiles.map { Optional($0.span) }, stretchShortRows: false
+                        spans: tiles.map { Optional($0.span) }
                     ) {
                         ForEach(tiles) { tile in
                             tileView(tile, now: context.date)
@@ -42,7 +44,7 @@ struct HomeView: View {
                             .padding(.top, 4)
                         SpanGridLayout(wanted: nil, minCell: 250, cap: 6, spacing: 14, spans: []) {
                             ForEach(pinned) { widget in
-                                HUDPanel(title: widget.title ?? widget.id, padding: 12) {
+                                HUDPanel(title: widget.title ?? widget.id, padding: 12, fillHeight: true) {
                                     scene(widget)
                                 }
                                 .transition(.opacity.combined(with: .scale(scale: 0.96)))
@@ -120,7 +122,7 @@ struct HomeView: View {
     @ViewBuilder
     private func tileView(_ tile: HomeTile, now: Date) -> some View {
         if tile.id == "system" {
-            HUDPanel(title: tile.title, padding: 12) {
+            HUDPanel(title: tile.title, padding: 12, fillHeight: true) {
                 VStack(alignment: .leading, spacing: 10) {
                     systemRows
                     if let widget = tile.widget {
@@ -130,9 +132,9 @@ struct HomeView: View {
                 }
             }
         } else if let widget = tile.widget {
-            HUDPanel(title: tile.title, trailing: freshness(widget, now: now), padding: 12) { scene(widget) }
+            HUDPanel(title: tile.title, trailing: freshness(widget, now: now), padding: 12, fillHeight: true) { scene(widget) }
         } else {
-            HUDPanel(title: tile.title, trailing: "empty", tint: Theme.dim, padding: 12) {
+            HUDPanel(title: tile.title, trailing: "empty", tint: Theme.dim, padding: 12, fillHeight: true) {
                 Text("Nothing here yet. Ask \(model.assistantName) to fill this tile and keep it up to date, or to replace it.")
                     .font(Theme.body(12))
                     .foregroundStyle(Theme.faint)
