@@ -59,6 +59,12 @@ targets:
         com.apple.security.device.audio-input: true
         # Reading image files the user picks to attach to a message.
         com.apple.security.files.user-selected.read-only: true
+        # The app is signed without a developer team ("Sign to Run
+        # Locally"), so it and the embedded TailscaleKit framework have no
+        # Team ID in common. The hardened runtime then refuses to load the
+        # framework at launch ("different Team IDs") unless library
+        # validation is off. Remove this when signing with a real team.
+        com.apple.security.cs.disable-library-validation: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(AEGIS_BUNDLE_PREFIX).mac
