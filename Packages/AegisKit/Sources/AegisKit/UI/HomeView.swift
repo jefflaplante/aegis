@@ -8,9 +8,7 @@ import SwiftUI
 struct HomeView: View {
     @ObservedObject var model: AppModel
 
-    private var tiles: [HomeTile] {
-        HomeBoard.tiles(widgets: HomeBoard.merged(home: model.home.widgets, session: model.surface.widgets))
-    }
+    private var tiles: [HomeTile] { model.homeTiles }
     private var pinned: [SurfaceWidget] { HomeBoard.pinned(widgets: model.surface.widgets) }
 
     var body: some View {
@@ -22,6 +20,15 @@ struct HomeView: View {
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 16) {
                     header(now: context.date)
+                    if let undo = model.homeUndo {
+                        HStack(spacing: 10) {
+                            HUDLabel(text: "Closed \(undo.title)", color: Theme.dim, size: 10)
+                            HUDButton(title: "Undo") { model.undoHomeClose() }
+                                .fixedSize()
+                            Spacer(minLength: 0)
+                        }
+                        .transition(.opacity)
+                    }
                     // As many columns as fit at a width that shows a small
                     // table or a few lines without cutting them off; a
                     // tile takes the columns the agent gave it. No gaps:
@@ -38,6 +45,12 @@ struct HomeView: View {
                                 .environment(\.sceneMaxColumns, 2 * tile.span)
                                 .transition(.opacity.combined(with: .scale(scale: 0.96)))
                         }
+                    }
+                    if !model.homeDismissedBuiltIns.isEmpty, !model.kiosk {
+                        HUDButton(title: "Show closed tiles (\(model.homeDismissedBuiltIns.count))", tint: Theme.dim) {
+                            model.restoreDismissedHomeTiles()
+                        }
+                        .fixedSize()
                     }
                     if !pinned.isEmpty {
                         HUDLabel(text: "Pinned", color: Theme.faint)
@@ -132,9 +145,12 @@ struct HomeView: View {
                 }
             }
         } else if let widget = tile.widget {
-            HUDPanel(title: tile.title, trailing: freshness(widget, now: now), padding: 12, fillHeight: true) { scene(widget) }
+            HUDPanel(
+                title: tile.title, trailing: freshness(widget, now: now), padding: 12, fillHeight: true,
+                onClose: closer(tile)
+            ) { scene(widget) }
         } else {
-            HUDPanel(title: tile.title, trailing: "empty", tint: Theme.dim, padding: 12, fillHeight: true) {
+            HUDPanel(title: tile.title, trailing: "empty", tint: Theme.dim, padding: 12, fillHeight: true, onClose: closer(tile)) {
                 Text("Nothing here yet. Ask \(model.assistantName) to fill this tile and keep it up to date, or to replace it.")
                     .font(Theme.body(12))
                     .foregroundStyle(Theme.faint)
@@ -142,6 +158,13 @@ struct HomeView: View {
                     .frame(maxWidth: .infinity, minHeight: 54, alignment: .topLeading)
             }
         }
+    }
+
+    /// The x on a tile. None in kiosk mode, which has no controls, and
+    /// none on the tile that always stays.
+    private func closer(_ tile: HomeTile) -> (() -> Void)? {
+        guard !model.kiosk, HomeBoard.canDismiss(tile) else { return nil }
+        return { model.closeHomeTile(tile) }
     }
 
     @ViewBuilder

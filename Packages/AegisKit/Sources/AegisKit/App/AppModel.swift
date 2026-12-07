@@ -99,6 +99,18 @@ public final class AppModel: ObservableObject {
     /// The gateway's saved home screen. It belongs to no session, so it is
     /// kept apart from `surface` and survives session changes.
     @Published public private(set) var home = SurfaceState()
+    /// Home tiles the user closed (see AppModel+Home). `homeClosing` are
+    /// within their undo window; `homeAwaiting` have been sent to the
+    /// gateway and not confirmed yet. Neither is shown.
+    @Published var homeClosing: Set<String> = []
+    @Published var homeAwaiting: Set<String> = []
+    /// Built-in tiles closed on this device (saved).
+    @Published var homeDismissedBuiltIns: Set<String> =
+        Set(UserDefaults.standard.stringArray(forKey: AppModel.homeDismissedKey) ?? [])
+    /// The close that can still be undone: what the bar on the home
+    /// screen offers.
+    @Published var homeUndo: HomeUndo?
+    var homeCloseTimers: [String: Task<Void, Never>] = [:]
     public internal(set) var busy: Bool {
         get { threads[scopeIndex].busy }
         set { threads[scopeIndex].busy = newValue }
@@ -684,6 +696,11 @@ public final class AppModel: ObservableObject {
         requestSurfaceSync(force: true)
     }
 
+    /// Demo mode has no gateway to confirm a closed tile: take it away here.
+    func removeHomeTileLocally(_ id: String) {
+        home.apply(SurfaceOp(scope: HomeBoard.slot, op: "widget.remove", rev: home.rev &+ 1, widgetID: id))
+    }
+
     private func applyHome(_ op: SurfaceOp) {
         var next = home
         if next.apply(op) == .needsSync {
@@ -693,6 +710,7 @@ public final class AppModel: ObservableObject {
             return
         }
         withAnimation(.easeInOut(duration: 0.25)) { home = next }
+        homeTilesChanged(by: op)
         if let data = try? JSONEncoder().encode(next.widgets) {
             UserDefaults.standard.set(data, forKey: Self.homeCacheKey)
         }

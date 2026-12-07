@@ -49,6 +49,29 @@ public enum HomeBoard {
         ("system", "System"),
     ]
 
+    /// The tile that always stays: it shows this device's own state.
+    public static let fixedTile = "system"
+
+    /// Whether the user can close this tile. Every tile but the fixed one.
+    public static func canDismiss(_ tile: HomeTile) -> Bool { tile.id != fixedTile }
+
+    /// - Parameters:
+    ///   - closing: tiles the user has just closed. They are not shown
+    ///     whatever the gateway holds, until it confirms or the close is
+    ///     undone.
+    ///   - dismissedBuiltIns: built-in tiles the user closed on this
+    ///     device. One stays away while it is empty and comes back when
+    ///     the agent next puts something in it.
+    public static func tiles(
+        widgets: [SurfaceWidget], closing: Set<String> = [], dismissedBuiltIns: Set<String> = []
+    ) -> [HomeTile] {
+        tiles(widgets: widgets).filter { tile in
+            if tile.id == fixedTile { return true }
+            if closing.contains(tile.id) { return false }
+            return !(tile.builtIn && tile.widget == nil && dismissedBuiltIns.contains(tile.id))
+        }
+    }
+
     public static func tiles(widgets: [SurfaceWidget]) -> [HomeTile] {
         let home = widgets.filter { $0.slot == slot }
         var byID: [String: SurfaceWidget] = [:]

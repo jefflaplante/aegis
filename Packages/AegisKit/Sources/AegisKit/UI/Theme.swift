@@ -126,16 +126,19 @@ struct HUDPanel<Content: View>: View {
     var padding: CGFloat = 14
     /// Take all the height offered, so panels sharing a row end level.
     var fillHeight = false
+    /// Shows an x in the header that closes the panel.
+    var onClose: (() -> Void)?
     @ViewBuilder var content: () -> Content
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            if title != nil || trailing != nil {
+            if title != nil || trailing != nil || onClose != nil {
                 HStack(spacing: 8) {
                     Rectangle().fill(tint).frame(width: 3, height: 10)
                     if let title { HUDLabel(text: title, color: tint.opacity(0.9)) }
                     Spacer(minLength: 8)
                     if let trailing { HUDLabel(text: trailing, color: Theme.faint, size: 9) }
+                    if let onClose { PanelCloseMark(name: title ?? "tile", action: onClose) }
                 }
             }
             content()
@@ -154,6 +157,28 @@ struct HUDPanel<Content: View>: View {
                         startPoint: .topLeading, endPoint: .bottomTrailing),
                     lineWidth: 1)
         )
+    }
+}
+
+/// The x in a panel's header, like the one on a thread chip.
+struct PanelCloseMark: View {
+    let name: String
+    let action: () -> Void
+
+    @State private var hovering = false
+
+    var body: some View {
+        Text("\u{00D7}")
+            .font(Theme.mono(13))
+            .foregroundStyle(hovering ? Theme.warn : Theme.faint)
+            .frame(minWidth: Theme.minTarget > 30 ? Theme.minTarget : 18, minHeight: Theme.minTarget > 30 ? Theme.minTarget : 14)
+            .contentShape(Rectangle())
+            .onHover { hovering = $0 }
+            .onTapGesture(perform: action)
+            .help("Close \(name)")
+            .accessibilityElement()
+            .accessibilityLabel("Close \(name)")
+            .accessibilityAddTraits(.isButton)
     }
 }
 
