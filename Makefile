@@ -62,7 +62,7 @@ BUILD_DEPS := no-framework
 endif
 
 .DEFAULT_GOAL := help
-.PHONY: help deps signing-identity tailnet no-framework project build sign run install unquarantine test update clean clean-all
+.PHONY: help deps signing-identity tailnet tailnet-ios no-framework project ios-project build sign run install unquarantine test update clean clean-all
 
 help: ## Show this list
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-10s %s\n", $$1, $$2}'
@@ -95,6 +95,35 @@ project: ## Generate Aegis.xcodeproj from project.yml
 	@command -v xcodegen >/dev/null || { echo "error: XcodeGen is missing (make deps)"; exit 1; }
 	@xcodebuild -version >/dev/null 2>&1 || { echo "error: Xcode is required, not only the Command Line Tools (looked in $(XCODE_APP))"; exit 1; }
 	xcodegen generate
+
+# The iPhone app has to be signed for your own Apple account, under a
+# bundle identifier nobody else has registered. This writes your team and
+# prefix to project.local.yml (not tracked), generates the project from it
+# and opens Xcode; the Mac app's identifier is left alone.
+#   make ios-project IOS_BUNDLE_PREFIX=com.yourname.aegis [TEAM=ABCDE12345]
+IOS_BUNDLE_PREFIX ?=
+TEAM ?=
+ios-project: ## Set up and open the project for your iPhone (IOS_BUNDLE_PREFIX=com.you.aegis)
+	@command -v xcodegen >/dev/null || { echo "error: XcodeGen is missing (make deps)"; exit 1; }
+	@if [ -z "$(IOS_BUNDLE_PREFIX)" ] && [ ! -f project.local.yml ]; then \
+		echo "error: say which bundle prefix is yours, for example:"; \
+		echo "       make ios-project IOS_BUNDLE_PREFIX=com.yourname.aegis"; exit 1; fi
+	@if [ -n "$(IOS_BUNDLE_PREFIX)" ]; then \
+		{ echo "# Written by make ios-project. Not tracked."; \
+		  echo "include:"; echo "  - project.yml"; \
+		  echo "settings:"; echo "  base:"; \
+		  echo "    AEGIS_IOS_BUNDLE_PREFIX: $(IOS_BUNDLE_PREFIX)"; \
+		  if [ -n "$(TEAM)" ]; then echo "    DEVELOPMENT_TEAM: $(TEAM)"; fi; \
+		  if ls -d $(FRAMEWORK)/ios-* >/dev/null 2>&1; then echo "    IPHONEOS_DEPLOYMENT_TARGET: \"18.1\""; fi; \
+		} > project.local.yml; \
+	fi
+	xcodegen generate --spec project.local.yml
+	@echo "Opening Xcode: pick the AegisIOS scheme and your phone, then Run."
+	open Aegis.xcodeproj
+
+tailnet-ios: ## Also build the tailnet framework for iPhone (needs iOS 18.1; untested)
+	PLATFORMS="macos ios ios-sim" ./scripts/build-tailscalekit.sh
+	@touch $(FRAMEWORK_STAMP)
 
 build: $(BUILD_DEPS) project ## Build the Mac app in Release
 	set -o pipefail; xcodebuild build -project Aegis.xcodeproj -scheme AegisMac -configuration Release \

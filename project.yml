@@ -22,6 +22,10 @@ settings:
     # own devices, change it to something unique to you (for example
     # com.yourname.aegis), then run `xcodegen generate` again.
     AEGIS_BUNDLE_PREFIX: dev.aegis
+    # The iPhone and watch apps can take their own prefix, so installing on
+    # your phone does not rename the Mac app (and lose its settings and
+    # permissions). `make ios-project` sets this and the team for you.
+    AEGIS_IOS_BUNDLE_PREFIX: $(AEGIS_BUNDLE_PREFIX)
     # Each app folder has Assets.xcassets/AppIcon (scripts/make-app-icons.py).
     ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
     CODE_SIGN_STYLE: Automatic
@@ -108,7 +112,7 @@ targets:
           NSAllowsLocalNetworking: true
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: $(AEGIS_BUNDLE_PREFIX).ios
+        PRODUCT_BUNDLE_IDENTIFIER: $(AEGIS_IOS_BUNDLE_PREFIX).ios
         PRODUCT_NAME: Aegis
         TARGETED_DEVICE_FAMILY: "1,2"
   AegisWatch:
@@ -128,11 +132,11 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         WKApplication: true
-        WKCompanionAppBundleIdentifier: $(AEGIS_BUNDLE_PREFIX).ios
+        WKCompanionAppBundleIdentifier: $(AEGIS_IOS_BUNDLE_PREFIX).ios
         NSMicrophoneUsageDescription: Aegis records your question when you tap the avatar.
     settings:
       base:
         # Must be prefixed by the iPhone app's bundle identifier.
-        PRODUCT_BUNDLE_IDENTIFIER: $(AEGIS_BUNDLE_PREFIX).ios.watchkitapp
+        PRODUCT_BUNDLE_IDENTIFIER: $(AEGIS_IOS_BUNDLE_PREFIX).ios.watchkitapp
         PRODUCT_NAME: Aegis
         TARGETED_DEVICE_FAMILY: "4"

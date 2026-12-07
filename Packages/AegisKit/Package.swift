@@ -15,6 +15,11 @@ import PackageDescription
 let vendoredTailscale = "Vendor/TailscaleKit.xcframework"
 let packageRoot = URL(fileURLWithPath: #filePath).deletingLastPathComponent().path
 let hasTailscale = FileManager.default.fileExists(atPath: packageRoot + "/" + vendoredTailscale)
+// The framework may have been built for the Mac only (`make build` does
+// that). The iPhone app then builds without the tailnet instead of failing
+// to link a slice that is not there.
+let tailscaleSlices = (try? FileManager.default.contentsOfDirectory(atPath: packageRoot + "/" + vendoredTailscale)) ?? []
+let hasTailscaleForIOS = tailscaleSlices.contains { $0.hasPrefix("ios-") }
 
 var kitDependencies: [Target.Dependency] = ["AegisCore", "AegisDesign"]
 var targets: [Target] = [
@@ -26,15 +31,19 @@ var targets: [Target] = [
 ]
 if hasTailscale {
     targets.append(.binaryTarget(name: "TailscaleKit", path: vendoredTailscale))
-    kitDependencies.append("TailscaleKit")
+    kitDependencies.append(hasTailscaleForIOS
+        ? "TailscaleKit"
+        : .target(name: "TailscaleKit", condition: .when(platforms: [.macOS])))
 }
 targets.append(.target(name: "AegisKit", dependencies: kitDependencies))
 
 // TailscaleKit itself needs macOS 15 and iOS 18.1, so a build that links it
 // cannot run on anything older.
-let platforms: [SupportedPlatform] = hasTailscale
-    ? [.macOS("15.0"), .iOS("18.1"), .watchOS(.v10)]
-    : [.macOS(.v14), .iOS(.v17), .watchOS(.v10)]
+let platforms: [SupportedPlatform] = [
+    hasTailscale ? .macOS("15.0") : .macOS(.v14),
+    hasTailscaleForIOS ? .iOS("18.1") : .iOS(.v17),
+    .watchOS(.v10),
+]
 
 let package = Package(
     name: "AegisKit",

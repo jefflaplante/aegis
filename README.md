@@ -405,18 +405,29 @@ iOS only runs apps signed for your Apple account, so there is no download
 for the phone. A free Apple ID is enough. You need a Mac with Xcode 16.1+
 and [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`).
 
-1. In `project.yml`, change `AEGIS_BUNDLE_PREFIX` from `dev.aegis` to
-   something unique to you (for example `com.yourname.aegis`). Every bundle
-   identifier, including the watch app's, is derived from it.
-2. `xcodegen generate && open Aegis.xcodeproj`
-3. Xcode > Settings > Accounts: add your Apple ID. Then pick that team under
-   Signing & Capabilities for **AegisIOS** and **AegisWatch**.
-4. Connect the phone. On it: Settings > Privacy & Security > Developer Mode,
-   on (the switch appears after the phone has been connected to Xcode once,
-   and turning it on restarts the phone).
+1. Xcode > Settings > Accounts: add your Apple ID (once).
+2. Generate the project with a bundle prefix that is yours alone; iOS
+   refuses an identifier another account has registered:
+
+   ```bash
+   make ios-project IOS_BUNDLE_PREFIX=com.yourname.aegis
+   ```
+
+   This writes `project.local.yml` (not tracked), leaves the Mac app's
+   identifier alone, and opens Xcode. Later, plain `make ios-project`
+   reuses it.
+3. In Xcode, select the **AegisIOS** target > Signing & Capabilities and
+   pick your team; do the same for **AegisWatch**. (Or pass `TEAM=<id>` to
+   `make ios-project` once you know your team id.)
+4. Connect the phone by cable and unlock it. On it: Settings > Privacy &
+   Security > Developer Mode, on (the switch appears after the phone has
+   been connected to Xcode once, and turning it on restarts the phone).
 5. Choose the **AegisIOS** scheme with the phone as the destination, and Run.
 6. First launch: Settings > General > VPN & Device Management, trust your
    developer profile.
+
+A project generated with plain `xcodegen generate` or `make build` drops
+those settings again; run `make ios-project` before working on the phone.
 
 The watch app is embedded in the iPhone app and installs with it. If signing
 the watch target fails, remove the `- target: AegisWatch` line under
@@ -426,8 +437,11 @@ With a free Apple ID the install stops opening after 7 days (Run again to
 renew) and at most three such apps can be installed at once. A paid
 membership lifts both limits and allows TestFlight.
 
-Without the embedded tailnet (see [Build](#build)), the phone reaches the
-gateway only on the same network or with the Tailscale app running.
+The phone app is built **without the embedded tailnet** unless the
+framework has an iPhone slice: `make build` makes the Mac slice only. So the
+phone reaches the gateway on the same network, or anywhere with the
+Tailscale app running on it. `make tailnet-ios` builds the iPhone slices
+too (the app then needs iOS 18.1); that path has never been run.
 
 ## Build
 
