@@ -33,7 +33,7 @@ targets.append(.target(name: "AegisKit", dependencies: kitDependencies))
 // TailscaleKit itself needs macOS 15 and iOS 18.1, so a build that links it
 // cannot run on anything older.
 let platforms: [SupportedPlatform] = hasTailscale
-    ? [.macOS(.v15), .iOS("18.1"), .watchOS(.v10)]
+    ? [.macOS("15.0"), .iOS("18.1"), .watchOS(.v10)]
     : [.macOS(.v14), .iOS(.v17), .watchOS(.v10)]
 
 let package = Package(
