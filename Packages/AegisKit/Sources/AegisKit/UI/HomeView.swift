@@ -22,7 +22,9 @@ struct HomeView: View {
                     header(now: context.date)
                     if let undo = model.homeUndo {
                         HStack(spacing: 10) {
-                            HUDLabel(text: "Closed \(undo.title)", color: Theme.dim, size: 10)
+                            HUDLabel(
+                                text: undo.returns ? "Closed \(undo.title) until its next update" : "Closed \(undo.title)",
+                                color: Theme.dim, size: 10)
                             HUDButton(title: "Undo") { model.undoHomeClose() }
                                 .fixedSize()
                             Spacer(minLength: 0)

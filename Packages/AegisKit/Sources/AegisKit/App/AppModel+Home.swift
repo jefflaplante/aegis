@@ -6,15 +6,19 @@ import SwiftUI
 struct HomeUndo: Equatable {
     var id: String
     var title: String
+    /// The tile refreshes on a schedule, so it comes back by itself.
+    var returns: Bool
 }
 
 /// Closing home tiles from the device, without an agent turn.
 ///
 /// The x on a tile hides it at once and offers Undo for a few seconds.
-/// After that the close is carried out: a tile the gateway holds is removed
-/// there (`surface_dismiss`: the tile and its refresh schedule go, on every
-/// device), and a built-in tile is remembered as closed on this device, so
-/// its empty placeholder stays away until the agent puts something in it.
+/// After that the close is carried out. For a tile the gateway holds,
+/// `surface_dismiss` is sent: a tile with a refresh schedule keeps it and
+/// stays hidden, on every device, until its next refresh; a tile without
+/// one is removed. A built-in tile is also remembered as closed on this
+/// device, so its empty placeholder stays away until the agent puts
+/// something in it.
 extension AppModel {
     static let homeDismissedKey = "aegis.home.dismissed.v1"
     static let homeUndoWindow: TimeInterval = 6
@@ -33,7 +37,9 @@ extension AppModel {
         guard HomeBoard.canDismiss(tile), !homeClosing.contains(tile.id) else { return }
         withAnimation(.easeInOut(duration: 0.2)) {
             homeClosing.insert(tile.id)
-            homeUndo = HomeUndo(id: tile.id, title: tile.title)
+            homeUndo = HomeUndo(
+                id: tile.id, title: tile.title,
+                returns: !(tile.widget?.refresh?.every ?? "").isEmpty)
         }
         let id = tile.id
         let builtIn = tile.builtIn

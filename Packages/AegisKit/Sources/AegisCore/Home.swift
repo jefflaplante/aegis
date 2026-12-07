@@ -81,14 +81,14 @@ public enum HomeBoard {
         var entries: [(order: Int, rank: Int, tile: HomeTile)] = []
         for (index, builtIn) in builtIns.enumerated() {
             let widget = byID.removeValue(forKey: builtIn.id)
-            if widget?.hidden == true { continue }
+            if widget?.hidden == true || widget?.dismissed == true { continue }
             let title = widget?.title.flatMap { $0.isEmpty ? nil : $0 } ?? builtIn.title
             entries.append((
                 widget?.order ?? (index + 1) * 10, index,
                 HomeTile(id: builtIn.id, title: title, widget: widget, builtIn: true)))
         }
         let extras = byID.values.sorted { $0.id < $1.id }
-        for (index, widget) in extras.enumerated() where widget.hidden != true {
+        for (index, widget) in extras.enumerated() where widget.hidden != true && widget.dismissed != true {
             let title = widget.title.flatMap { $0.isEmpty ? nil : $0 } ?? widget.id
             entries.append((
                 widget.order ?? 1000, builtIns.count + index,

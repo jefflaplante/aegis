@@ -29,6 +29,9 @@ public struct SurfaceWidget: Codable, Equatable, Sendable, Identifiable {
     public var order: Int?
     /// The agent asked for the tile with this id not to be shown.
     public var hidden: Bool?
+    /// The user closed this tile and the gateway kept it for its refresh
+    /// schedule: not shown until its content next changes.
+    public var dismissed: Bool?
     public var refresh: Refresh?
     /// Home tiles: columns of the home grid the tile takes (nil = one).
     public var span: Int?
@@ -37,7 +40,7 @@ public struct SurfaceWidget: Codable, Equatable, Sendable, Identifiable {
     public var root: JSONValue
 
     enum CodingKeys: String, CodingKey {
-        case id, title, slot, order, hidden, refresh, root, span
+        case id, title, slot, order, hidden, dismissed, refresh, root, span
         case updatedAt = "updated_at"
     }
 

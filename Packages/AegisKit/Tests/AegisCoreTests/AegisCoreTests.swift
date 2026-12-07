@@ -274,6 +274,19 @@ final class HomeBoardTests: XCTestCase {
         XCTAssertEqual(
             HomeBoard.tiles(widgets: filled, dismissedBuiltIns: ["weather", "news"]).map(\.id),
             ["weather", "calendar", "markets", "system", "briefing"])
+        // Closed by the user and kept by the gateway for its schedule: not
+        // shown, built-in or not, until the gateway sends it without the flag.
+        var kept = widget("briefing")
+        kept.dismissed = true
+        var keptBuiltIn = widget("weather")
+        keptBuiltIn.dismissed = true
+        XCTAssertEqual(
+            HomeBoard.tiles(widgets: [kept, keptBuiltIn]).map(\.id),
+            ["calendar", "markets", "news", "system"])
+        let wire = try? JSONDecoder().decode(
+            SurfaceWidget.self,
+            from: Data(#"{"id":"briefing","slot":"home","dismissed":true,"root":{"type":"divider"}}"#.utf8))
+        XCTAssertEqual(wire?.dismissed, true)
         // The system tile cannot be closed.
         let all = HomeBoard.tiles(widgets: [], closing: ["system"], dismissedBuiltIns: ["system"])
         XCTAssertTrue(all.contains { $0.id == "system" })
