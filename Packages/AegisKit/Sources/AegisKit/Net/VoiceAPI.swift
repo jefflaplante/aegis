@@ -6,12 +6,17 @@ public struct VoiceCapabilities: Decodable, Equatable, Sendable {
     public var ttsFormat: String?
     public var maxAudioBytes: Int?
     public var maxTextChars: Int?
+    /// The gateway stores images: it serves pictures the agent shows and
+    /// takes uploads. Absent on a gateway from before images.
+    public var media: Bool?
+    public var maxImageBytes: Int?
 
     enum CodingKeys: String, CodingKey {
-        case stt, tts
+        case stt, tts, media
         case ttsFormat = "tts_format"
         case maxAudioBytes = "max_audio_bytes"
         case maxTextChars = "max_text_chars"
+        case maxImageBytes = "max_image_bytes"
     }
 
     public static let none = VoiceCapabilities(stt: false, tts: false)

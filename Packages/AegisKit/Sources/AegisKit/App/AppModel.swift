@@ -10,12 +10,15 @@ public struct ChatItem: Identifiable, Equatable, Sendable {
     public var role: Role
     public var text: String
     public var streaming: Bool
+    /// Pictures sent with a user message.
+    public var images: [ChatImage]
 
-    public init(id: String = UUID().uuidString, role: Role, text: String, streaming: Bool = false) {
+    public init(id: String = UUID().uuidString, role: Role, text: String, streaming: Bool = false, images: [ChatImage] = []) {
         self.id = id
         self.role = role
         self.text = text
         self.streaming = streaming
+        self.images = images
     }
 }
 
@@ -73,6 +76,8 @@ public final class AppModel: ObservableObject {
     /// kept apart from `surface` and survives session changes.
     @Published public private(set) var home = SurfaceState()
     @Published public private(set) var busy = false
+    /// Images picked or dropped for the message being written.
+    @Published public internal(set) var pendingAttachments: [PendingAttachment] = []
     /// The model the conversation runs on, how full its context is, the
     /// models that can be switched to and the gateway's slash commands.
     @Published public private(set) var session = SessionStatus()
@@ -109,6 +114,9 @@ public final class AppModel: ObservableObject {
     private var sessionKey: String? { didSet { sessionBox.value = sessionKey } }
     private let sessionBox: SessionBox
     private var voiceCapabilities = VoiceCapabilities.none
+    /// Images fetched from the gateway, by media id (AppModel+Media.swift).
+    var mediaCache: [String: (data: Data, mediaType: String)] = [:]
+    var mediaCacheOrder: [String] = []
     private var spokenRequests: Set<String> = []
     private var lastSyncRequest = Date.distantPast
     private var lastHomeSyncRequest = Date.distantPast
@@ -291,7 +299,14 @@ public final class AppModel: ObservableObject {
         surface = demo
         busy = false
         if !items.isEmpty { items.removeLast() }
+        // A message that went out with a picture, and one waiting to go.
+        let preview = DemoContent.demoPNG.flatMap { try? ImagePrep.prepare($0, maxBytes: 20 << 20).thumbnail }
+        items.append(ChatItem(
+            role: .user, text: "Is this the restart graph you mean?",
+            images: [ChatImage(id: "demo-sent", name: "restarts.png", thumbnail: preview)]))
         items.append(ChatItem(role: .assistant, text: DemoContent.reportReply))
+        pendingAttachments = [PendingAttachment(
+            id: "demo-pending", name: "worker-memory.png", data: Data(), mediaType: "image/png", thumbnail: preview)]
     }
 
     // MARK: Connection
@@ -633,7 +648,10 @@ public final class AppModel: ObservableObject {
     @discardableResult
     public func send(_ text: String, spoken: Bool = false, requestID suppliedID: String? = nil) -> Bool {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return false }
+        // Pictures go with what is typed, not with a command or with
+        // something said aloud.
+        let attachments = (spoken || SlashCommands.isCommand(trimmed)) ? [] : pendingAttachments
+        guard !trimmed.isEmpty || !attachments.isEmpty else { return false }
         // Said aloud while a turn is running, "stop" means stop.
         if spoken, busy, SlashCommands.isSpokenStop(trimmed) {
             stop()
@@ -641,10 +659,20 @@ public final class AppModel: ObservableObject {
         }
         // What was typed or said goes in the transcript first, so it is on
         // screen even when it cannot be sent.
-        append(ChatItem(role: .user, text: trimmed))
+        append(ChatItem(
+            role: .user, text: trimmed,
+            images: attachments.map { ChatImage(id: $0.id, name: $0.name, thumbnail: $0.thumbnail) }))
         guard connection == .online, let gateway else {
             append(ChatItem(role: .fault, text: "Not connected to the gateway, so that was not sent."))
             return false
+        }
+        if !attachments.isEmpty {
+            guard mediaCapable else {
+                // Kept in the message box so nothing has to be picked again.
+                append(ChatItem(role: .fault, text: "This gateway does not take images, so that was not sent. Update Conduit and turn the surface on."))
+                return false
+            }
+            pendingAttachments.removeAll()
         }
         voice.stopSpeaking()
         let requestID = suppliedID ?? "req_\(UUID().uuidString)"
@@ -657,10 +685,21 @@ public final class AppModel: ObservableObject {
                 kind: .request, requestID: requestID,
                 title: busy ? "Sent while working" : (spoken ? "Spoken request" : "Request"), detail: trimmed))
         }
-        let message = ChatMessageOut(sessionKey: sessionKey ?? "", requestID: requestID, text: trimmed)
+        let key = sessionKey ?? ""
         Task { [weak self] in
             do {
-                try await gateway.send(message)
+                var ids: [String] = []
+                if !attachments.isEmpty {
+                    guard let self else { return }
+                    do {
+                        ids = try await self.upload(attachments)
+                    } catch {
+                        self.append(ChatItem(role: .fault, text: "The image could not be uploaded, so the message was not sent. \(error.localizedDescription)"))
+                        self.onTurnError?("The image could not be uploaded.")
+                        return
+                    }
+                }
+                try await gateway.send(ChatMessageOut(sessionKey: key, requestID: requestID, text: trimmed, attachments: ids))
             } catch {
                 self?.append(ChatItem(role: .fault, text: "The message could not be sent."))
                 self?.onTurnError?("The message could not be sent.")
@@ -736,7 +775,24 @@ public final class AppModel: ObservableObject {
         Task { [weak self] in
             let capabilities = (try? await api.capabilities()) ?? .none
             self?.voiceCapabilities = capabilities
+            // Whether images can be attached depends on this answer.
+            self?.objectWillChange.send()
         }
+    }
+
+    var mediaAPI: MediaAPI? {
+        guard let session = httpSession, let token = Keychain.read(.gatewayToken) else { return nil }
+        return MediaAPI(endpoint: settings.endpoint, token: token, session: session)
+    }
+
+    /// True when the gateway said it stores images.
+    var mediaCapable: Bool { voiceCapabilities.media == true }
+    /// The largest image the gateway accepts.
+    var maxImageBytes: Int { voiceCapabilities.maxImageBytes ?? (20 << 20) }
+    var demoActive: Bool { demoMode }
+
+    func appendNotice(fault text: String) {
+        append(ChatItem(role: .fault, text: text))
     }
 
     private var voiceAPI: VoiceAPI? {

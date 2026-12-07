@@ -57,6 +57,8 @@ public struct RootView: View {
             }
             textSizeKeys
         }
+        // Image nodes on the canvas and in tiles fetch their bytes here.
+        .environment(\.mediaFetch, model.mediaFetcher)
         .animation(.easeInOut(duration: 0.2), value: model.showSettings)
         .preferredColorScheme(.dark)
         .modifier(KioskChrome(active: model.kiosk))

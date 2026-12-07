@@ -66,6 +66,7 @@ struct SceneNodeView: View {
         case "text": text
         case "markdown":
             MarkdownView(text: node.string("value") ?? "", color: Theme.color(node.tone))
+        case "image": SceneImageView(node: node)
         case "metric": MetricView(node: node)
         case "gauge": GaugeView(node: node)
         case "progress": ProgressBarView(node: node)

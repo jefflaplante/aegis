@@ -736,3 +736,61 @@ final class SpeechSegmentTests: XCTestCase {
         XCTAssertEqual(SpeechSegments.split("One."), ["One."])
     }
 }
+
+final class ImageTests: XCTestCase {
+    func testSniffNamesTheSupportedTypes() {
+        XCTAssertEqual(ImageKind.sniff(Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0])), .png)
+        XCTAssertEqual(ImageKind.sniff(Data([0xFF, 0xD8, 0xFF, 0xE0])), .jpeg)
+        XCTAssertEqual(ImageKind.sniff(Data("GIF89a....".utf8)), .gif)
+        XCTAssertEqual(ImageKind.sniff(Data("RIFF\u{10}\u{0}\u{0}\u{0}WEBPVP8 ".utf8)), .webp)
+        XCTAssertEqual(ImageKind.sniff(Data([0x49, 0x49, 0x2A, 0x00, 8, 0, 0, 0])), .tiff)
+        XCTAssertEqual(ImageKind.sniff(Data([0x4D, 0x4D, 0x00, 0x2A, 0, 0, 0, 8])), .tiff)
+        XCTAssertEqual(ImageKind.sniff(Data(#"<svg xmlns="http://www.w3.org/2000/svg"/>"#.utf8)), .svg)
+        XCTAssertEqual(ImageKind.sniff(Data("\u{FEFF}<?xml version=\"1.0\"?>\n<!-- c -->\n<!DOCTYPE svg>\n<SVG width='4'>".utf8)), .svg)
+
+        for other in ["<html><svg></svg></html>", "<svgx>", "hello", "%PDF-1.7", "see <svg>", "<?xml version", ""] {
+            XCTAssertNil(ImageKind.sniff(Data(other.utf8)), other)
+        }
+        XCTAssertNil(ImageKind.sniff(Data("RIFF\u{10}\u{0}\u{0}\u{0}WAVEfmt ".utf8)))
+    }
+
+    func testMediaTypesAndIDs() {
+        XCTAssertEqual(ImageKind(mediaType: "image/svg+xml; charset=utf-8"), .svg)
+        XCTAssertEqual(ImageKind(mediaType: "IMAGE/JPEG"), .jpeg)
+        XCTAssertNil(ImageKind(mediaType: "text/html"))
+        XCTAssertEqual(ImageKind.jpeg.fileExtension, "jpg")
+        XCTAssertTrue(ImageKind.png.isRaster)
+        XCTAssertFalse(ImageKind.svg.isRaster)
+        XCTAssertFalse(ImageKind.gif.isRaster)
+
+        XCTAssertTrue(MediaID.isValid("0123456789abcdef0123456789abcdef"))
+        for bad in ["", "0123", "0123456789ABCDEF0123456789ABCDEF", "../../etc/passwd", "0123456789abcdef0123456789abcde/", "0123456789abcdef0123456789abcdefa"] {
+            XCTAssertFalse(MediaID.isValid(bad), bad)
+        }
+    }
+
+    func testSizing() {
+        XCTAssertTrue(ImageSizing.fitted(width: 4000, height: 3000, maxDimension: 2048) == (2048, 1536))
+        XCTAssertTrue(ImageSizing.fitted(width: 300, height: 4096, maxDimension: 2048) == (150, 2048))
+        // Never enlarged, never zero.
+        XCTAssertTrue(ImageSizing.fitted(width: 640, height: 480, maxDimension: 2048) == (640, 480))
+        XCTAssertTrue(ImageSizing.fitted(width: 10000, height: 1, maxDimension: 100) == (100, 1))
+        XCTAssertTrue(ImageSizing.fitted(width: 0, height: 10, maxDimension: 100) == (0, 0))
+
+        XCTAssertEqual(ImageSizing.aspectRatio(width: 1600, height: 900), 16.0 / 9.0, accuracy: 0.001)
+        XCTAssertEqual(ImageSizing.aspectRatio(width: nil, height: 900), 4.0 / 3.0, accuracy: 0.001)
+        XCTAssertEqual(ImageSizing.aspectRatio(width: 10000, height: 1), 8, accuracy: 0.001)
+        XCTAssertEqual(ImageSizing.aspectRatio(width: 1, height: 10000), 0.2, accuracy: 0.001)
+    }
+
+    func testChatMessageCarriesAttachmentsOnlyWhenThereAreSome() throws {
+        let plain = try WireCodec.encode(ChatMessageOut(sessionKey: "s", requestID: "r", text: "hi"))
+        XCTAssertFalse(String(decoding: plain, as: UTF8.self).contains("attachments"))
+        let empty = try WireCodec.encode(ChatMessageOut(sessionKey: "s", requestID: "r", text: "hi", attachments: []))
+        XCTAssertFalse(String(decoding: empty, as: UTF8.self).contains("attachments"))
+        let with = try WireCodec.encode(ChatMessageOut(sessionKey: "s", requestID: "r", text: "", attachments: ["0123456789abcdef0123456789abcdef"]))
+        let object = try JSONSerialization.jsonObject(with: with) as? [String: Any]
+        XCTAssertEqual(object?["attachments"] as? [String], ["0123456789abcdef0123456789abcdef"])
+        XCTAssertEqual(object?["type"] as? String, "chat_message")
+    }
+}

@@ -123,10 +123,11 @@ struct NodeLayoutModifier: ViewModifier {
     let node: SceneNode
 
     func body(content: Content) -> some View {
-        // `path` uses width and height for its own drawing box.
+        // `path` uses width and height for its own drawing box, and an
+        // `image` fits itself into its height instead of scrolling in it.
         let sized = node.type != "path"
         let width = sized ? node.number("width").map { CGFloat($0) } : nil
-        let height = sized ? node.number("height").map { CGFloat($0) } : nil
+        let height = sized && node.type != "image" ? node.number("height").map { CGFloat($0) } : nil
         let place = node.string("place")
         let alignment: Alignment = {
             switch place {

@@ -1,5 +1,7 @@
 import AegisCore
+import PhotosUI
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// Arrow used on the send control.
 private struct SendGlyph: Shape {
@@ -10,6 +12,18 @@ private struct SendGlyph: Shape {
         path.move(to: CGPoint(x: rect.maxX - rect.width * 0.4, y: rect.minY + rect.height * 0.15))
         path.addLine(to: CGPoint(x: rect.maxX, y: rect.midY))
         path.addLine(to: CGPoint(x: rect.maxX - rect.width * 0.4, y: rect.maxY - rect.height * 0.15))
+        return path
+    }
+}
+
+/// Plus sign used on the attach control.
+private struct PlusGlyph: Shape {
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        path.move(to: CGPoint(x: rect.midX, y: rect.minY + rect.height * 0.1))
+        path.addLine(to: CGPoint(x: rect.midX, y: rect.maxY - rect.height * 0.1))
+        path.move(to: CGPoint(x: rect.minX + rect.width * 0.1, y: rect.midY))
+        path.addLine(to: CGPoint(x: rect.maxX - rect.width * 0.1, y: rect.midY))
         return path
     }
 }
@@ -84,8 +98,13 @@ struct ChatView: View {
     @State private var draft = ""
     @FocusState private var composing: Bool
     /// Which list is open above the message box.
-    private enum Menu { case commands, models }
+    private enum Menu { case commands, models, attach }
     @State private var menu: Menu?
+    /// Pickers for images to attach, and whether a drag is over the chat.
+    @State private var pickingFiles = false
+    @State private var pickingPhotos = false
+    @State private var pickedPhotos: [PhotosPickerItem] = []
+    @State private var dropTargeted = false
     /// The command waiting for a second tap before it is sent.
     @State private var confirming: String?
 
@@ -100,6 +119,7 @@ struct ChatView: View {
             transcript
             if !model.activity.isEmpty { activityStrip }
             if voice.isListening { listeningReadout }
+            if !readOnly, !model.pendingAttachments.isEmpty { attachmentStrip }
             if !readOnly, let open = menuView { open }
             SessionBar(
                 status: model.session, busy: model.busy, readOnly: readOnly,
@@ -110,6 +130,41 @@ struct ChatView: View {
                 .layoutPriority(1)
             if !readOnly { composer.layoutPriority(1) }
         }
+        // Images can be dragged onto the conversation from the Finder,
+        // Files, Photos or a browser.
+        .overlay {
+            if dropTargeted {
+                ChamferedRect(cut: 10)
+                    .strokeBorder(Theme.accent, style: StrokeStyle(lineWidth: 1.5, dash: [6, 4]))
+                    .background(ChamferedRect(cut: 10).fill(Theme.accent.opacity(0.08)))
+                    .overlay(HUDLabel(text: "Drop images to attach", color: Theme.accent))
+                    .allowsHitTesting(false)
+            }
+        }
+        .onDrop(of: readOnly ? [] : [UTType.image, UTType.fileURL], isTargeted: $dropTargeted) { providers in
+            model.attach(providers: providers)
+        }
+        .fileImporter(isPresented: $pickingFiles, allowedContentTypes: [.image], allowsMultipleSelection: true) { result in
+            if case .success(let urls) = result {
+                for url in urls { model.attach(fileAt: url) }
+            }
+        }
+        .photosPicker(
+            isPresented: $pickingPhotos, selection: $pickedPhotos,
+            maxSelectionCount: AppModel.maxAttachments, matching: .images)
+        .onChange(of: pickedPhotos) {
+            let items = pickedPhotos
+            guard !items.isEmpty else { return }
+            pickedPhotos = []
+            for item in items {
+                Task {
+                    if let data = try? await item.loadTransferable(type: Data.self) {
+                        model.attach(data: data, name: nil)
+                    }
+                }
+            }
+        }
+        .animation(.easeOut(duration: 0.15), value: model.pendingAttachments.count)
         .animation(.easeOut(duration: 0.15), value: menu)
         .animation(.easeOut(duration: 0.15), value: typedMatches.count)
         #if os(macOS)
@@ -201,6 +256,16 @@ struct ChatView: View {
     /// The open list, if any: models, the full command list, or the
     /// commands matching a typed slash.
     private var menuView: ChatMenu? {
+        if menu == .attach {
+            let rows = [
+                ChatMenuRow(id: "photos", title: "Photos", detail: "Pick from the photo library"),
+                ChatMenuRow(id: "files", title: "Files", detail: "Pick image files"),
+            ]
+            return ChatMenu(heading: "Attach an image", rows: rows) { row in
+                menu = nil
+                if row.id == "photos" { pickingPhotos = true } else { pickingFiles = true }
+            }
+        }
         if menu == .models {
             let rows = model.session.models.map { choice in
                 ChatMenuRow(
@@ -254,6 +319,20 @@ struct ChatView: View {
         model.send(command.name)
     }
 
+    /// Images waiting to go with the next message. Tap one to remove it.
+    private var attachmentStrip: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(model.pendingAttachments) { attachment in
+                    AttachmentChip(name: attachment.name, thumbnail: attachment.thumbnail) {
+                        model.removeAttachment(attachment.id)
+                    }
+                }
+            }
+        }
+        .frame(height: Theme.scaled(52))
+    }
+
     private var activityStrip: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 6) {
@@ -285,6 +364,16 @@ struct ChatView: View {
 
     private var composer: some View {
         HStack(alignment: .bottom, spacing: 8) {
+            GlyphButton(glyph: PlusGlyph(), label: "Attach an image", active: menu == .attach) {
+                confirming = nil
+                #if os(macOS)
+                // On the Mac, straight to the file panel. (Dragging images
+                // onto the conversation works as well.)
+                pickingFiles = true
+                #else
+                menu = menu == .attach ? nil : .attach
+                #endif
+            }
             ZStack(alignment: .topLeading) {
                 if draft.isEmpty {
                     // A message sent while a turn runs is folded into it
@@ -318,7 +407,8 @@ struct ChatView: View {
             }
             GlyphButton(
                 glyph: SendGlyph(), label: "Send",
-                enabled: !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, action: submit)
+                enabled: !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !model.pendingAttachments.isEmpty,
+                action: submit)
         }
     }
 
@@ -339,14 +429,26 @@ private struct ChatRow: View {
         case .user:
             HStack {
                 Spacer(minLength: 40)
-                Text(item.text)
-                    .font(Theme.body(14))
-                    .foregroundStyle(Theme.text)
-                    .textSelection(.enabled)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
-                    .background(ChamferedRect(cut: 8).fill(Theme.accent.opacity(0.09)))
-                    .overlay(ChamferedRect(cut: 8).strokeBorder(Theme.accent.opacity(0.4), lineWidth: 1))
+                VStack(alignment: .trailing, spacing: 6) {
+                    if !item.images.isEmpty {
+                        HStack(spacing: 6) {
+                            ForEach(item.images) { image in
+                                Thumbnail(data: image.thumbnail, side: 72)
+                                    .accessibilityLabel("Image: \(image.name)")
+                            }
+                        }
+                    }
+                    if !item.text.isEmpty {
+                        Text(item.text)
+                            .font(Theme.body(14))
+                            .foregroundStyle(Theme.text)
+                            .textSelection(.enabled)
+                    }
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .background(ChamferedRect(cut: 8).fill(Theme.accent.opacity(0.09)))
+                .overlay(ChamferedRect(cut: 8).strokeBorder(Theme.accent.opacity(0.4), lineWidth: 1))
             }
         case .assistant:
             HStack(alignment: .top, spacing: 10) {
@@ -368,5 +470,67 @@ private struct ChatRow: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+    }
+}
+
+/// A small square preview of an image. An image with no preview (an SVG)
+/// shows a labelled tile instead.
+private struct Thumbnail: View {
+    let data: Data?
+    let side: CGFloat
+
+    var body: some View {
+        let size = Theme.scaled(side)
+        Group {
+            if let data, let image = ImagePrep.decode(data, maxSide: 256) {
+                Image(decorative: image, scale: 1)
+                    .resizable()
+                    .aspectRatio(contentMode: .fill)
+            } else {
+                ZStack {
+                    Theme.void.opacity(0.6)
+                    HUDLabel(text: "SVG", color: Theme.dim, size: 9)
+                }
+            }
+        }
+        .frame(width: size, height: size)
+        .clipShape(ChamferedRect(cut: 6))
+        .overlay(ChamferedRect(cut: 6).strokeBorder(Theme.line, lineWidth: 1))
+        .accessibilityElement()
+        .accessibilityAddTraits(.isImage)
+    }
+}
+
+/// An image waiting to be sent: its preview and name. Tapping removes it.
+private struct AttachmentChip: View {
+    let name: String
+    let thumbnail: Data?
+    let onRemove: () -> Void
+
+    @State private var hovering = false
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Thumbnail(data: thumbnail, side: 40)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(name)
+                    .font(Theme.body(11))
+                    .foregroundStyle(Theme.text)
+                    .lineLimit(1)
+                    .frame(maxWidth: Theme.scaled(120), alignment: .leading)
+                HUDLabel(text: "Remove", color: hovering ? Theme.warn : Theme.faint, size: 8)
+            }
+        }
+        .padding(.horizontal, 6)
+        .padding(.vertical, 4)
+        .background(ChamferedRect(cut: 6).fill(Theme.accent.opacity(hovering ? 0.14 : 0.06)))
+        .overlay(ChamferedRect(cut: 6).strokeBorder(Theme.accent.opacity(0.35), lineWidth: 1))
+        .contentShape(Rectangle())
+        .onHover { hovering = $0 }
+        .onTapGesture(perform: onRemove)
+        .accessibilityElement()
+        .accessibilityLabel("Attached image \(name). Remove")
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction(.default, onRemove)
     }
 }

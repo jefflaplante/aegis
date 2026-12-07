@@ -57,6 +57,8 @@ targets:
         # The embedded tailnet node listens on loopback for this app only.
         com.apple.security.network.server: true
         com.apple.security.device.audio-input: true
+        # Reading image files the user picks to attach to a message.
+        com.apple.security.files.user-selected.read-only: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(AEGIS_BUNDLE_PREFIX).mac

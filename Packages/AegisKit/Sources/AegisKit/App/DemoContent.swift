@@ -1,5 +1,7 @@
 import AegisCore
+import CoreGraphics
 import Foundation
+import ImageIO
 
 /// Invented content for `--demo`: a conversation, some tool activity, a
 /// canvas, home tiles and three pinned widgets. Nothing here comes from a real system.
@@ -89,12 +91,66 @@ enum DemoContent {
         "root": {"type": "stack", "axis": "v", "gap": 12, "children": [
           {"type": "text", "value": "Worker crash loop", "style": "title", "size": "xl", "align": "center"},
           {"type": "text", "value": "Service alpha, deploy v2.4.1", "style": "caption", "italic": true, "align": "center", "tone": "muted"},
+          {"type": "grid", "columns": 2, "gap": 14, "children": [
+            {"type": "image", "media": "d0000000000000000000000000000001", "media_type": "image/svg+xml", "w": 320, "h": 160, "alt": "Memory use of the worker", "caption": "SVG: worker memory against its limit"},
+            {"type": "image", "media": "d0000000000000000000000000000002", "media_type": "image/png", "w": 320, "h": 160, "alt": "Restarts per minute", "caption": "PNG: restarts per minute"}
+          ]},
           {"type": "markdown", "value": "## What happened\n\nThe **worker** pod has been restarting since `19:44`, right after deploy *v2.4.1*. Each restart drops in-flight jobs, which is why p99 latency climbed while the API itself stayed healthy.\n\n## Why\n\n1. The memory limit is `512 Mi`\n2. The new build loads a larger cache at start\n   - about 640 Mi on a cold start\n   - about 410 Mi once warm\n3. The kernel kills the process before it finishes warming up\n\n> Rolling back clears it right away. Raising the limit keeps the release.\n\n## Options\n\n| Option | Effect | Risk |\n|---|---|---|\n| Roll back | Back to v2.4.0 | Low |\n| Raise limit to `1 Gi` | Keeps v2.4.1 | Medium |\n\n```bash\nkubectl rollout undo deploy/worker\n```\n\n---\n\nSee the [runbook](https://example.com/runbooks/worker) for the full procedure."}
         ]}
       },
       "widgets": []
     }
     """#
+
+    // MARK: Demo images (drawn here; nothing is fetched)
+
+    static let demoSVGID = "d0000000000000000000000000000001"
+    static let demoPNGID = "d0000000000000000000000000000002"
+
+    /// The bytes behind the demo canvas's image nodes.
+    static func media(_ id: String) -> (data: Data, mediaType: String)? {
+        switch id {
+        case demoSVGID: return (Data(demoSVG.utf8), "image/svg+xml")
+        case demoPNGID: return demoPNG.map { ($0, "image/png") }
+        default: return nil
+        }
+    }
+
+    /// A line chart as an SVG, with a script that must never run.
+    private static let demoSVG = """
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 160">
+      <script>document.body.innerHTML = 'script ran'</script>
+      <rect width="320" height="160" fill="#07121c"/>
+      <line x1="0" y1="48" x2="320" y2="48" stroke="#ff6b6b" stroke-width="1.5" stroke-dasharray="6 4"/>
+      <text x="8" y="40" fill="#ff6b6b" font-family="Menlo, monospace" font-size="11">limit 512 Mi</text>
+      <polyline fill="none" stroke="#4fd8ff" stroke-width="2.5"
+        points="0,130 40,124 80,118 120,100 160,92 200,70 240,52 250,140 280,96 310,50 320,140"/>
+      <circle cx="240" cy="52" r="4" fill="#ffb547"/><circle cx="310" cy="50" r="4" fill="#ffb547"/>
+    </svg>
+    """
+
+    /// A bar chart drawn into a bitmap and encoded as PNG.
+    static let demoPNG: Data? = {
+        let width = 640, height = 320
+        guard let context = CGContext(
+            data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        else { return nil }
+        context.setFillColor(red: 0.03, green: 0.07, blue: 0.11, alpha: 1)
+        context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        let values: [CGFloat] = [1, 1, 2, 1, 3, 5, 8, 6, 9, 11, 10, 12]
+        let slot = CGFloat(width) / CGFloat(values.count)
+        for (index, value) in values.enumerated() {
+            let warm = value >= 8
+            context.setFillColor(red: warm ? 1 : 0.31, green: warm ? 0.71 : 0.85, blue: warm ? 0.28 : 1, alpha: 1)
+            context.fill(CGRect(x: CGFloat(index) * slot + 8, y: 16, width: slot - 16, height: value / 12 * CGFloat(height - 48)))
+        }
+        guard let image = context.makeImage() else { return nil }
+        let out = NSMutableData()
+        guard let destination = CGImageDestinationCreateWithData(out, "public.png" as CFString, 1, nil) else { return nil }
+        CGImageDestinationAddImage(destination, image, nil)
+        return CGImageDestinationFinalize(destination) ? out as Data : nil
+    }()
 
     static var surface: SurfaceOp? {
         try? JSONDecoder().decode(SurfaceOp.self, from: Data(surfaceJSON.utf8))

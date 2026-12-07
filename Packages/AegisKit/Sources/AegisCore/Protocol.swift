@@ -47,17 +47,21 @@ public struct ChatMessageOut: Encodable, Sendable {
     public var sessionKey: String
     public var requestID: String
     public var text: String
+    /// Ids of images uploaded to the gateway to go with this message.
+    /// Left out of the frame when there are none.
+    public var attachments: [String]?
 
     enum CodingKeys: String, CodingKey {
-        case type, text
+        case type, text, attachments
         case sessionKey = "session_key"
         case requestID = "request_id"
     }
 
-    public init(sessionKey: String, requestID: String, text: String) {
+    public init(sessionKey: String, requestID: String, text: String, attachments: [String]? = nil) {
         self.sessionKey = sessionKey
         self.requestID = requestID
         self.text = text
+        self.attachments = (attachments ?? []).isEmpty ? nil : attachments
     }
 }
 
