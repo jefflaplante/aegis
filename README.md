@@ -91,6 +91,38 @@ Needs Conduit from `feat/aegis-surface` at or after the durable home
 screen change, and Aegis 0.2.1 or later. Aegis 0.2.0 does not ask for the
 saved home screen and shows its tiles empty against that gateway.
 
+## Images
+
+**The agent can show pictures.** An `image` node on the canvas or in a
+tile draws a PNG, JPEG, GIF, WebP, TIFF or SVG. The agent names a file in
+its workspace or a web address; Conduit stores the bytes and Aegis fetches
+them from the gateway over its own connection (same token, same
+certificate pin). Aegis is never sent to an address the agent chose.
+
+- PNG, JPEG, TIFF and WebP are decoded with ImageIO.
+- SVG and GIF are drawn by WebKit as an `<img>`, with JavaScript off and a
+  page policy that allows nothing but that one inline picture. An SVG shown
+  this way cannot run scripts or load anything, and a GIF keeps moving.
+- A picture is never drawn larger than its own pixels; `height` bounds it
+  and `fit: cover` crops instead of letterboxing.
+
+**You can send pictures.** Drag images onto the conversation (from the
+Finder, Files, Photos or a browser), or use the **+** control: the file
+panel on the Mac, the photo library or Files on iPhone and iPad. Up to six
+per message; they wait above the message box (tap one to remove it) and go
+with the next message, with or without text.
+
+Before upload a picture is turned upright, scaled so its long side is at
+most 2048 pixels and re-encoded (PNG if it has transparency, otherwise
+JPEG), which is also how a TIFF or HEIC becomes something the model can
+look at. SVG and GIF go as they are. On the gateway each upload is also
+saved under `uploads/` in the workspace, so the agent can open or convert
+the file as well as look at it. An SVG reaches the agent as a file only.
+
+Needs Conduit from `feat/aegis-surface` with images (`media: true` in
+`/api/voice/capabilities`) and an owner token. Against an older gateway
+the message is not sent and Aegis says why.
+
 ## Commands, model and context
 
 The line above the message box shows the model the conversation runs on
@@ -475,7 +507,7 @@ byte-level streaming of one audio response: this way it also works with a
 speech server that only answers when a whole utterance is done, and it
 makes no assumption about the audio format.
 
-Known gaps: no voice interruption while the assistant speaks, no image attachments, no
+Known gaps: no voice interruption while the assistant speaks, no pasting an image from the clipboard, no
 session picker (one conversation per device), Markdown images are not
 loaded, the scene `graph` uses a fixed ring layout, vertical `grow` is ignored (the canvas scrolls, so there is no spare height
 to share), and charts have a height ceiling a larger `height` will not
