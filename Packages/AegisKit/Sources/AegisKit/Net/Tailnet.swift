@@ -33,11 +33,17 @@ public enum TailnetError: LocalizedError {
 /// WireGuard), so it needs no VPN profile and does not use the system VPN
 /// slot: only this app's traffic to the gateway goes through it. Requests
 /// use a URLSession whose proxy is the node's loopback SOCKS5 listener.
+///
+/// One node runs at a time. Asking for it again with the same device name
+/// and control server reuses it; asking with different ones replaces it.
 public actor TailnetManager {
     public static let shared = TailnetManager()
 
     private var statusHandler: (@Sendable (TailnetStatus) -> Void)?
-    private var session: URLSession?
+    /// What the running node was started with.
+    private var running: (hostName: String, controlURL: String)?
+    /// The loopback proxy settings of the running node.
+    private var proxied: URLSessionConfiguration?
 
     public static var isSupported: Bool {
         #if canImport(TailscaleKit)
@@ -77,10 +83,17 @@ public actor TailnetManager {
     private var watcher: BusWatcher?
 
     /// Joins the tailnet (or reuses the running node) and returns a
-    /// URLSession that dials through it. Suspends until the node is up,
-    /// which includes waiting for a browser login when no auth key is set.
-    public func start(hostName: String, controlURL: String, authKey: String?) async throws -> URLSession {
-        if let session { return session }
+    /// URLSession configuration that dials through it: the caller makes
+    /// the session, so it can attach its own delegate (the certificate
+    /// pin). Suspends until the node is up, which includes waiting for a
+    /// browser login when no auth key is set.
+    public func start(hostName: String, controlURL: String, authKey: String?) async throws -> URLSessionConfiguration {
+        if let proxied, let running, running.hostName == hostName, running.controlURL == controlURL {
+            return Self.copy(proxied)
+        }
+        // A node started with other settings (or one that failed half way)
+        // is replaced, not reused.
+        await teardown()
         publish(.starting)
         do {
             let dir = try Self.stateDirectory()
@@ -103,15 +116,18 @@ public actor TailnetManager {
 
             try await node.up()
 
-            let (sessionConfig, _) = try await URLSessionConfiguration.tailscaleSession(node)
+            // Ephemeral: nothing about gateway traffic is written to disk,
+            // as on the direct path.
+            let sessionConfig = URLSessionConfiguration.ephemeral
+            try await sessionConfig.proxyVia(node)
             sessionConfig.waitsForConnectivity = false
             sessionConfig.timeoutIntervalForRequest = 30
-            let session = URLSession(configuration: sessionConfig)
-            self.session = session
+            self.proxied = sessionConfig
+            self.running = (hostName, controlURL)
 
             let addresses = try? await node.addrs()
             publish(.running(address: addresses?.ip4 ?? addresses?.ip6))
-            return session
+            return Self.copy(sessionConfig)
         } catch {
             await teardown()
             publish(.failed(error.localizedDescription))
@@ -124,15 +140,34 @@ public actor TailnetManager {
         publish(.off)
     }
 
+    /// Stops the node and forgets its identity on this device: the next
+    /// start registers as a new device (and needs approving again). For a
+    /// node that was removed from the tailnet, or one stuck on a bad key.
+    public func reset() async throws {
+        await teardown()
+        publish(.off)
+        let dir = try Self.stateDirectory()
+        for entry in (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? [] {
+            try FileManager.default.removeItem(at: entry)
+        }
+    }
+
     private func teardown() async {
         await processor?.cancel()
         processor = nil
         watcher = nil
         localAPI = nil
-        session?.invalidateAndCancel()
-        session = nil
-        // Releasing the node closes it (TailscaleNode.deinit).
+        proxied = nil
+        running = nil
+        // Close explicitly: the sessions made from the proxy settings must
+        // not keep dialing a listener that is going away.
+        try? await node?.close()
         node = nil
+    }
+
+    private static func copy(_ configuration: URLSessionConfiguration) -> URLSessionConfiguration {
+        // swiftlint:disable:next force_cast
+        configuration.copy() as! URLSessionConfiguration
     }
 
     private static var defaultHostName: String {
@@ -143,12 +178,16 @@ public actor TailnetManager {
         #endif
     }
     #else
-    public func start(hostName: String, controlURL: String, authKey: String?) async throws -> URLSession {
+    public func start(hostName: String, controlURL: String, authKey: String?) async throws -> URLSessionConfiguration {
         publish(.unavailable)
         throw TailnetError.unavailable
     }
 
     public func stop() async {
+        publish(.off)
+    }
+
+    public func reset() async throws {
         publish(.off)
     }
     #endif

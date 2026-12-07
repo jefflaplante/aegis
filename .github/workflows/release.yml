@@ -1,12 +1,15 @@
 name: Release (macOS)
 
-# Builds the Mac app in Release configuration as a universal binary, checks
-# that it launches, and publishes it as a GitHub pre-release.
+# Builds the Mac app in Release configuration, checks that it launches, and
+# publishes it as a GitHub pre-release.
+#
+# With the tailnet (the default) the app embeds TailscaleKit, built here from
+# source: that build is Apple silicon only and needs macOS 15. Without it the
+# app is universal and runs on macOS 14.
 #
 # The app is signed ad hoc ("sign to run locally"), not with a Developer ID,
 # and is not notarized. macOS will refuse to open a downloaded copy until the
-# quarantine flag is cleared; the release notes say how. The embedded tailnet
-# is not included: TailscaleKit is not vendored in this build.
+# quarantine flag is cleared; the release notes say how.
 
 on:
   workflow_dispatch:
@@ -15,6 +18,10 @@ on:
         description: Version to release, without the leading v
         required: true
         default: "0.1.0"
+      tailnet:
+        description: Include the embedded tailnet (Apple silicon, macOS 15)
+        type: boolean
+        default: true
 
 permissions:
   contents: write
@@ -28,6 +35,25 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
+      - name: Cache TailscaleKit
+        if: inputs.tailnet
+        id: tskit
+        uses: actions/cache@v4
+        with:
+          path: Packages/AegisKit/Vendor/TailscaleKit.xcframework
+          key: tailscalekit-macos-${{ hashFiles('scripts/build-tailscalekit.sh') }}-${{ runner.os }}-xcode16
+
+      - name: Set up Go
+        if: inputs.tailnet && steps.tskit.outputs.cache-hit != 'true'
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.x'
+          cache: false
+
+      - name: Build TailscaleKit (macOS)
+        if: inputs.tailnet && steps.tskit.outputs.cache-hit != 'true'
+        run: PLATFORMS="macos" ./scripts/build-tailscalekit.sh
+
       - name: Generate project
         run: |
           brew install xcodegen
@@ -36,8 +62,13 @@ jobs:
       - name: Build
         run: |
           set -o pipefail
+          if [ "${{ inputs.tailnet }}" = "true" ]; then
+            ARCH_ARGS=(ARCHS=arm64 MACOSX_DEPLOYMENT_TARGET=15.0)
+          else
+            ARCH_ARGS=(ARCHS="arm64 x86_64")
+          fi
           xcodebuild build -project Aegis.xcodeproj -scheme AegisMac -configuration Release \
-            -derivedDataPath build ARCHS="arm64 x86_64" ONLY_ACTIVE_ARCH=NO \
+            -derivedDataPath build "${ARCH_ARGS[@]}" ONLY_ACTIVE_ARCH=NO \
             MARKETING_VERSION="$VERSION" CURRENT_PROJECT_VERSION="${GITHUB_RUN_NUMBER}" \
             -quiet 2>&1 | tail -n 80
 
@@ -45,6 +76,9 @@ jobs:
         run: |
           APP=build/Build/Products/Release/Aegis.app
           lipo -archs "$APP/Contents/MacOS/Aegis"
+          if [ "${{ inputs.tailnet }}" = "true" ]; then
+            test -d "$APP/Contents/Frameworks/TailscaleKit.framework"
+          fi
           # About Aegis must show the released version, and the app must
           # carry its icon. Fail the release if either is missing.
           SHOWN=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$APP/Contents/Info.plist")
@@ -86,6 +120,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           ZIP="Aegis-${VERSION}-macos.zip"
+          if [ "${{ inputs.tailnet }}" = "true" ]; then
+            BUILD_LINE="Apple silicon, macOS 15 or later, sandboxed, signed ad hoc."
+            TAILNET_LINE="**Embedded tailnet included**: Aegis can join your tailnet as its own device (Configuration > Tailnet) and reach the gateway at its tailnet address. First use opens a Tailscale approval page, or paste an auth key."
+          else
+            BUILD_LINE="Universal (Apple silicon and Intel), macOS 14 or later, sandboxed, signed ad hoc."
+            TAILNET_LINE="**No embedded tailnet.** Turn \"Reach the gateway through the embedded tailnet\" off in Configuration. It can reach a gateway at \`http://localhost:<port>\` on this Mac, or any \`https://\` address."
+          fi
           cat > notes.md <<NOTES
           First build to try. **Pre-release: it has only ever run in demo mode on a CI machine**, never against a real gateway.
 
@@ -106,9 +147,9 @@ jobs:
 
           ## What is in this build
 
-          - Universal (Apple silicon and Intel), macOS 14 or later, sandboxed, signed ad hoc.
+          - ${BUILD_LINE}
           - Chat, voice, canvas and widgets.
-          - **No embedded tailnet.** Turn "Reach the gateway through the embedded tailnet" off in Configuration. It can reach a gateway at \`http://localhost:<port>\` on this Mac, or any \`https://\` address.
+          - ${TAILNET_LINE}
           - Canvas and widgets need the \`feat/aegis-surface\` branch of Conduit. Against Conduit \`main\`, chat works and the canvas stays empty.
 
           Built from ${GITHUB_SHA}.

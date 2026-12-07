@@ -6,8 +6,8 @@ reached privately over an embedded tailnet.
 
 > **Status: early.** CI builds everything for macOS, iOS and watchOS and runs
 > the core unit tests. The Mac app and the iPhone app (simulator) have been
-> launched in demo mode only. No real device, voice, tailnet or live gateway
-> conversation has been observed yet. See [Verification](#verification).
+> launched in demo mode only. The embedded tailnet is compiled, linked and
+> launch-tested in CI, but no join to a real tailnet has been observed yet. See [Verification](#verification).
 
 - [Home screen](#home-screen) and [Canvas layout](#canvas-layout): what the agent controls
 - [Install](#install): get it running on a Mac or an iPhone
@@ -354,9 +354,10 @@ scripts/build-tailscalekit.sh
 4. For real use, open **Config** and enter the gateway address and a token
    (see [Gateway setup](#gateway-setup)).
 
-Release builds do not include the embedded tailnet; leave the tailnet switch
-off and reach the gateway at `http://localhost:<port>` or an `https://`
-address. Each release has a `.sha256` file to check the download against.
+Release builds include the embedded tailnet by default, which makes them
+Apple silicon only and macOS 15 or later (TailscaleKit's own minimum). The
+release workflow can also build without it: universal, macOS 14, tailnet
+switch off. Each release has a `.sha256` file to check the download against.
 
 ### iPhone and Apple Watch: build and install with Xcode
 
@@ -575,9 +576,38 @@ Aegis needs the `feat/aegis-surface` branch of Conduit (see
 Ports: 18789 is Conduit's plain listener, which TLS confines to the gateway
 machine itself; 18790 is the TLS listener. Both are configurable in Conduit.
 
-With the embedded tailnet instead of TLS, add a `tailnet` section, build
-Conduit with `-tags with_tailnet`, and use
-`https://conduit.<your-tailnet>.ts.net`.
+### Over the tailnet
+
+Both ends become their own Tailscale devices; nothing is exposed to the
+internet and neither needs the Tailscale app.
+
+1. Gateway: build Conduit with the tailnet (`make build-full`, or
+   `make build-custom TOOLS="tailnet"`) and add to its config:
+
+   ```json
+   "tailnet": {
+     "enabled": true,
+     "hostname": "conduit",
+     "auth_key": "${TS_AUTHKEY}",
+     "allowed_logins": ["owner@example.com"]
+   }
+   ```
+
+   Then `conduit config accept` and restart. Without an auth key the log
+   prints a login link on first start. HTTPS certificates must be enabled
+   for the tailnet (Tailscale admin console, DNS).
+2. Aegis: in **Config**, turn the tailnet switch on, set the address to
+   `https://conduit.<your-tailnet>.ts.net`, and connect. With no auth key,
+   **Approve this device** opens the Tailscale login page; the connection
+   continues once the device is approved.
+3. If the gateway sets `allowed_logins`, it must name the account Aegis's
+   device was approved under. A refused device gets HTTP 403 before the
+   token is looked at.
+
+Changing the device name or control server restarts the node. **Forget this
+device's tailnet identity** deletes the node key, for a device removed from
+the tailnet. If the Tailscale app already runs on the device, the switch can
+stay off: the same address works through the system's tailnet.
 
 ## Security model
 

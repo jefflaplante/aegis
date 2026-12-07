@@ -394,13 +394,13 @@ public final class AppModel: ObservableObject {
         untrustedCertificate = nil
         let trust = CertificateTrust(pin: CertificateFingerprint.normalize(endpoint.pinnedFingerprint))
         connectTask = Task { [weak self] in
-            var session = URLSession(configuration: .ephemeral, delegate: trust, delegateQueue: nil)
+            var configuration = URLSessionConfiguration.ephemeral
             if endpoint.useTailnet {
                 await TailnetManager.shared.onStatus { [weak self] status in
                     Task { @MainActor in self?.tailnet = status }
                 }
                 do {
-                    session = try await TailnetManager.shared.start(
+                    configuration = try await TailnetManager.shared.start(
                         hostName: tailnetSettings.hostName,
                         controlURL: tailnetSettings.controlURL,
                         authKey: Keychain.read(.tailnetAuthKey))
@@ -409,8 +409,16 @@ public final class AppModel: ObservableObject {
                     self.connection = .failed(reason: error.localizedDescription)
                     return
                 }
+            } else {
+                // The switch is off: a node left from an earlier connection
+                // is stopped, so the device leaves the tailnet too.
+                await TailnetManager.shared.stop()
+                await MainActor.run { [weak self] in self?.tailnet = .off }
             }
             guard let self, !Task.isCancelled else { return }
+            // Made here, with the trust delegate, for both paths: a pinned
+            // certificate is checked through the tailnet as well.
+            let session = URLSession(configuration: configuration, delegate: trust, delegateQueue: nil)
 
             let box = self.sessionBox
             let clientName = Self.clientName
@@ -442,6 +450,17 @@ public final class AppModel: ObservableObject {
                 }
                 self.handle(event, endpoint: endpoint, token: token)
             }
+        }
+    }
+
+    /// Forgets this device's tailnet identity and connects again, which
+    /// registers it as a new device.
+    public func resetTailnet() {
+        disconnect()
+        Task { [weak self] in
+            try? await TailnetManager.shared.reset()
+            self?.tailnet = .off
+            self?.connect()
         }
     }
 
