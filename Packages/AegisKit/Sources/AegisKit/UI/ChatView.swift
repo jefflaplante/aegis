@@ -122,7 +122,14 @@ struct ChatView: View {
         #endif
         // The view is rebuilt when the text size changes; keep what was
         // being typed.
-        .onAppear { if draft.isEmpty { draft = model.unsentDraft } }
+        .onAppear {
+            if draft.isEmpty { draft = model.unsentDraft }
+            // Captures: --demo-menu=commands or --demo-menu=models opens
+            // that list.
+            let arguments = ProcessInfo.processInfo.arguments
+            if arguments.contains("--demo-menu=commands") { menu = .commands }
+            if arguments.contains("--demo-menu=models") { menu = .models }
+        }
         .onChange(of: draft) { model.unsentDraft = draft }
     }
 
