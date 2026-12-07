@@ -105,6 +105,24 @@ public struct SurfaceEventOut: Encodable, Sendable {
     }
 }
 
+/// The user closed a home tile. The gateway removes the tile and its
+/// refresh schedule at once, without an agent turn, and tells every client
+/// that shows the home screen.
+public struct SurfaceDismissOut: Encodable, Sendable {
+    public let type = "surface_dismiss"
+    public var scope = "home"
+    public var widgetID: String
+
+    enum CodingKeys: String, CodingKey {
+        case type, scope
+        case widgetID = "widget_id"
+    }
+
+    public init(widgetID: String) {
+        self.widgetID = widgetID
+    }
+}
+
 public struct HealthCheckOut: Encodable, Sendable {
     public let type = "health_check"
     public init() {}

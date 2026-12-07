@@ -49,6 +49,29 @@ public enum HomeBoard {
         ("system", "System"),
     ]
 
+    /// The tile that always stays: it shows this device's own state.
+    public static let fixedTile = "system"
+
+    /// Whether the user can close this tile. Every tile but the fixed one.
+    public static func canDismiss(_ tile: HomeTile) -> Bool { tile.id != fixedTile }
+
+    /// - Parameters:
+    ///   - closing: tiles the user has just closed. They are not shown
+    ///     whatever the gateway holds, until it confirms or the close is
+    ///     undone.
+    ///   - dismissedBuiltIns: built-in tiles the user closed on this
+    ///     device. One stays away while it is empty and comes back when
+    ///     the agent next puts something in it.
+    public static func tiles(
+        widgets: [SurfaceWidget], closing: Set<String> = [], dismissedBuiltIns: Set<String> = []
+    ) -> [HomeTile] {
+        tiles(widgets: widgets).filter { tile in
+            if tile.id == fixedTile { return true }
+            if closing.contains(tile.id) { return false }
+            return !(tile.builtIn && tile.widget == nil && dismissedBuiltIns.contains(tile.id))
+        }
+    }
+
     public static func tiles(widgets: [SurfaceWidget]) -> [HomeTile] {
         let home = widgets.filter { $0.slot == slot }
         var byID: [String: SurfaceWidget] = [:]
@@ -58,14 +81,14 @@ public enum HomeBoard {
         var entries: [(order: Int, rank: Int, tile: HomeTile)] = []
         for (index, builtIn) in builtIns.enumerated() {
             let widget = byID.removeValue(forKey: builtIn.id)
-            if widget?.hidden == true { continue }
+            if widget?.hidden == true || widget?.dismissed == true { continue }
             let title = widget?.title.flatMap { $0.isEmpty ? nil : $0 } ?? builtIn.title
             entries.append((
                 widget?.order ?? (index + 1) * 10, index,
                 HomeTile(id: builtIn.id, title: title, widget: widget, builtIn: true)))
         }
         let extras = byID.values.sorted { $0.id < $1.id }
-        for (index, widget) in extras.enumerated() where widget.hidden != true {
+        for (index, widget) in extras.enumerated() where widget.hidden != true && widget.dismissed != true {
             let title = widget.title.flatMap { $0.isEmpty ? nil : $0 } ?? widget.id
             entries.append((
                 widget.order ?? 1000, builtIns.count + index,
