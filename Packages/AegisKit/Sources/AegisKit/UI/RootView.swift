@@ -195,26 +195,33 @@ public struct RootView: View {
 
             sidebarHandle(current: sidebar)
 
-            // The canvas covers the home screen, not the conversation, so
-            // the user can keep talking about what is on it. Both follow the
-            // divider: the canvas re-lays itself out for the width it gets.
-            ZStack {
-                HomeView(model: model)
-                if showsCanvas {
-                    CanvasOverlay(model: model)
-                        .transition(.opacity)
-                }
-            }
+            VStack(alignment: .trailing, spacing: 6) {
+                // The corner controls get a row of their own, so nothing
+                // below (the canvas, the activity pane) can cover them.
+                if !model.kiosk { cornerControls(activity: true) }
+                HStack(alignment: .top, spacing: 0) {
+                    // The canvas covers the home screen, not the conversation, so
+                    // the user can keep talking about what is on it. Both follow the
+                    // divider: the canvas re-lays itself out for the width it gets.
+                    ZStack {
+                        HomeView(model: model)
+                        if showsCanvas {
+                            CanvasOverlay(model: model)
+                                .transition(.opacity)
+                        }
+                    }
 
-            if activityShown {
-                // A column of its own: the home screen and canvas give up
-                // the room and re-lay themselves out.
-                HUDPanel(title: "Activity", trailing: "\(model.trace.count)", tint: Theme.info) {
-                    ActivityView(model: model)
+                    if activityShown {
+                        // A column of its own: the home screen and canvas give up
+                        // the room and re-lay themselves out.
+                        HUDPanel(title: "Activity", trailing: "\(model.trace.count)", tint: Theme.info) {
+                            ActivityView(model: model)
+                        }
+                        .frame(width: activityWidth(total: total))
+                        .padding(.leading, 16)
+                        .transition(.move(edge: .trailing).combined(with: .opacity))
+                    }
                 }
-                .frame(width: activityWidth(total: total))
-                .padding(.leading, 16)
-                .transition(.move(edge: .trailing).combined(with: .opacity))
             }
         }
         .padding(18)
@@ -277,7 +284,8 @@ public struct RootView: View {
                     }
                     Spacer()
                     if !model.kiosk {
-                        HUDButton(title: "Config", tint: Theme.dim) { model.showSettings = true }
+                        // Activity is one of the tabs below on this layout.
+                        cornerControls(activity: false)
                     }
                 }
                 .contentShape(Rectangle())
@@ -327,16 +335,23 @@ public struct RootView: View {
                 .animation(.easeInOut(duration: 0.3), value: phase)
             statusPills
             if let hint = wakeHint { hint }
-            if !model.kiosk {
-                HStack(spacing: 8) {
-                    HUDButton(title: "Config", tint: Theme.dim) { model.showSettings = true }
-                    HUDButton(title: "Activity", tint: model.showActivity ? Theme.info : Theme.dim) {
-                        model.showActivity.toggle()
-                    }
-                }
-            }
         }
         .frame(maxWidth: .infinity)
+    }
+
+    /// Config (a gear) and Activity (a bolt): the window's upper right
+    /// corner. Not on a wall display.
+    private func cornerControls(activity: Bool) -> some View {
+        HStack(spacing: 6) {
+            if activity {
+                HUDIconButton(
+                    symbol: "bolt.fill",
+                    label: model.showActivity ? "Hide Activity (Shift-Command-A)" : "Show Activity (Shift-Command-A)",
+                    tint: model.showActivity ? Theme.info : Theme.dim, lit: model.showActivity
+                ) { model.showActivity.toggle() }
+            }
+            HUDIconButton(symbol: "gearshape.fill", label: "Config (Command-comma)") { model.showSettings = true }
+        }
     }
 
     /// In kiosk mode there is no Config button. Holding the avatar for a
