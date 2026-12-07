@@ -120,9 +120,7 @@ extension VoiceController {
         try audioSession.setActive(true, options: .notifyOthersOnDeactivation)
         #endif
 
-        let input = engine.inputNode
-        let format = input.outputFormat(forBus: 0)
-        guard format.sampleRate > 0, format.channelCount > 0 else { throw VoiceError.noMicrophone }
+        let (input, format) = try freshInput()
 
         let request = SFSpeechAudioBufferRecognitionRequest()
         request.shouldReportPartialResults = true
