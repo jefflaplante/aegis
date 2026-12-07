@@ -41,7 +41,7 @@ public extension CorePhase {
 
 /// The session the window is showing, readable from the connection's
 /// reconnect path (which runs off the main actor).
-private final class SessionBox: @unchecked Sendable {
+final class SessionBox: @unchecked Sendable {
     private let lock = NSLock()
     private var key: String?
 

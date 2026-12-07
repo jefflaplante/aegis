@@ -130,29 +130,29 @@ extension AppModel {
         guard let gateway, let index = threads.firstIndex(where: { $0.id == threadID }) else { return }
         let key = threads[index].sessionKey ?? ""
         Task { [weak self] in
-            // A failure is reported in the thread the message was sent
-            // from, wherever the user is by then.
-            func fail(_ text: String) {
-                guard let self else { return }
-                self.withThread(threadID) { self.append(ChatItem(role: .fault, text: text)) }
-                self.onTurnError?(text)
-            }
             var ids: [String] = []
             if !message.attachments.isEmpty {
                 guard let self else { return }
                 do {
                     ids = try await self.upload(message.attachments)
                 } catch {
-                    fail("The image could not be uploaded, so the message was not sent. \(error.localizedDescription)")
+                    self.sendFailed("The image could not be uploaded, so the message was not sent. \(error.localizedDescription)", thread: threadID)
                     return
                 }
             }
             do {
                 try await gateway.send(ChatMessageOut(sessionKey: key, requestID: message.requestID, text: message.text, attachments: ids))
             } catch {
-                fail("The message could not be sent.")
+                self?.sendFailed("The message could not be sent.", thread: threadID)
             }
         }
+    }
+
+    /// Reports a failed send in the thread the message was sent from,
+    /// wherever the user is by then.
+    private func sendFailed(_ text: String, thread threadID: String) {
+        withThread(threadID) { append(ChatItem(role: .fault, text: text)) }
+        onTurnError?(text)
     }
 
     // MARK: Sessions
