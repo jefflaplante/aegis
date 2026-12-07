@@ -312,6 +312,14 @@ interactive screens the other nodes cannot express.
   `--crit`, `--line`, ...). It is as tall as its content, or scrolls inside
   the `height` the agent gives it. Not shown on the watch.
 
+### To-do lists
+
+A `checklist` node is a list with a checkbox per item. On a home tile you
+tick items off yourself: the box changes at once, the gateway records it
+without involving the agent, and every device showing the home screen
+follows. The agent writes the list and reads it back when it next updates
+the tile. On the canvas a checklist is shown but cannot be ticked.
+
 ### Weather icons
 
 An `icon` node draws a weather symbol by name (`clear-day`, `rain`,

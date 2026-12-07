@@ -183,6 +183,10 @@ struct HomeView: View {
             SceneNodeView(node: root) { actionID in
                 model.activate(actionID: actionID, widgetID: widget.id)
             }
+            // Checklists can be ticked on the gateway's home tiles.
+            .environment(\.sceneCheck, model.home.widgets.contains { $0.id == widget.id }
+                ? { itemID, done in model.checkHomeItem(widgetID: widget.id, itemID: itemID, done: done) }
+                : nil)
         }
     }
 
