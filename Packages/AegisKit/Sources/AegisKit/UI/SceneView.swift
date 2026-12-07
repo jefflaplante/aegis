@@ -6,6 +6,22 @@ import SwiftUI
 // how it is laid out (nesting, span, grow, size); never colors or code. Unknown node types render as a small placeholder so
 // a newer gateway cannot break an older client.
 
+/// Ticks a checklist item: (item id, done) -> whether it was sent. Set
+/// where ticking works (home tiles); nil elsewhere, and the list is then
+/// shown without working boxes.
+typealias SceneCheck = (String, Bool) -> Bool
+
+private struct SceneCheckKey: EnvironmentKey {
+    static let defaultValue: SceneCheck? = nil
+}
+
+extension EnvironmentValues {
+    var sceneCheck: SceneCheck? {
+        get { self[SceneCheckKey.self] }
+        set { self[SceneCheckKey.self] = newValue }
+    }
+}
+
 private struct SceneMaxColumnsKey: EnvironmentKey {
     static let defaultValue = 6
 }
@@ -74,6 +90,7 @@ struct SceneNodeView: View {
         case "text": text
         case "markdown":
             MarkdownView(text: node.string("value") ?? "", color: Theme.color(node.tone))
+        case "checklist": ChecklistView(node: node)
         case "html": HTMLNodeView(node: node)
         case "icon": IconNodeView(node: node)
         case "image": SceneImageView(node: node)
@@ -228,6 +245,62 @@ private struct MetricView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// A to-do list. On a home tile each row is a checkbox the user ticks; the
+/// box changes at once and the gateway confirms by sending the tile back.
+private struct ChecklistView: View {
+    let node: SceneNode
+
+    @Environment(\.sceneCheck) private var check
+    /// Ticks made here that the gateway has not sent back yet.
+    @State private var pending: [String: Bool] = [:]
+
+    var body: some View {
+        let items = node.objects("items")
+        VStack(alignment: .leading, spacing: 7) {
+            ForEach(Array(items.enumerated()), id: \.offset) { _, item in
+                let id = item["id"]?.stringValue ?? ""
+                let stored: Bool = { if case .bool(let on)? = item["done"] { return on } else { return false } }()
+                let done = pending[id] ?? stored
+                HStack(alignment: .firstTextBaseline, spacing: 9) {
+                    Image(systemName: done ? "checkmark.square.fill" : "square")
+                        .font(.system(size: Theme.scaled(14)))
+                        .foregroundStyle(done ? Theme.ok : (check == nil ? Theme.faint : Theme.accent))
+                        .frame(minWidth: Theme.minTarget > 30 ? Theme.minTarget : nil, minHeight: Theme.minTarget > 30 ? Theme.minTarget : nil)
+                        .contentShape(Rectangle())
+                        .onTapGesture { toggle(id, to: !done) }
+                        .accessibilityLabel(done ? "Done: \(item["label"]?.stringValue ?? "")" : "Not done: \(item["label"]?.stringValue ?? "")")
+                        .accessibilityAddTraits(.isButton)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(item["label"]?.stringValue ?? "")
+                            .font(Theme.body(13))
+                            .strikethrough(done, color: Theme.dim)
+                            .foregroundStyle(done ? Theme.dim : Theme.text)
+                            .fixedSize(horizontal: false, vertical: true)
+                        if let detail = item["detail"]?.stringValue, !detail.isEmpty {
+                            Text(detail).font(Theme.mono(11)).foregroundStyle(Theme.faint)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    .sceneLink(item["href"]?.stringValue)
+                    Spacer(minLength: 0)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        // What the gateway sends back is the truth: drop the local ticks.
+        .onChange(of: items) { _, _ in pending = [:] }
+    }
+
+    private func toggle(_ id: String, to done: Bool) {
+        guard let check, !id.isEmpty else { return }
+        withAnimation(.easeInOut(duration: 0.15)) { pending[id] = done }
+        if !check(id, done) {
+            // Not sent (offline): the box goes back.
+            withAnimation(.easeInOut(duration: 0.15)) { pending[id] = nil }
+        }
     }
 }
 

@@ -116,3 +116,19 @@ extension AppModel {
         }
     }
 }
+
+// MARK: Checklists
+
+extension AppModel {
+    /// Ticks or unticks a checklist item on a home tile. The gateway
+    /// stores it and sends the tile back; nothing is asked of the agent.
+    /// Returns false when it could not be sent (offline), so the view can
+    /// put the box back.
+    @discardableResult
+    func checkHomeItem(widgetID: String, itemID: String, done: Bool) -> Bool {
+        if demoMode { return true }
+        guard connection == .online, let gateway else { return false }
+        Task { try? await gateway.send(SurfaceCheckOut(widgetID: widgetID, itemID: itemID, done: done)) }
+        return true
+    }
+}

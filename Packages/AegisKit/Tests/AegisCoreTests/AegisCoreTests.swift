@@ -409,6 +409,16 @@ final class HomeBoardTests: XCTestCase {
         XCTAssertTrue(HomeBoard.canDismiss(all.first { $0.id == "weather" }!))
     }
 
+    func testCheckFrame() throws {
+        let frame = try XCTUnwrap(String(
+            data: JSONEncoder().encode(SurfaceCheckOut(widgetID: "todo", itemID: "milk", done: true)), encoding: .utf8))
+        XCTAssertTrue(frame.contains("\"type\":\"surface_check\""))
+        XCTAssertTrue(frame.contains("\"scope\":\"home\""))
+        XCTAssertTrue(frame.contains("\"widget_id\":\"todo\""))
+        XCTAssertTrue(frame.contains("\"item_id\":\"milk\""))
+        XCTAssertTrue(frame.contains("\"done\":true"))
+    }
+
     func testDismissFrame() throws {
         let frame = try XCTUnwrap(String(data: JSONEncoder().encode(SurfaceDismissOut(widgetID: "briefing")), encoding: .utf8))
         XCTAssertTrue(frame.contains("\"type\":\"surface_dismiss\""))

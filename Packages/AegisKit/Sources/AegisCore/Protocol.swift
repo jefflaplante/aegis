@@ -123,6 +123,28 @@ public struct SurfaceDismissOut: Encodable, Sendable {
     }
 }
 
+/// The user ticked or unticked an item of a checklist on a home tile. The
+/// gateway stores it at once, without an agent turn.
+public struct SurfaceCheckOut: Encodable, Sendable {
+    public let type = "surface_check"
+    public var scope = "home"
+    public var widgetID: String
+    public var itemID: String
+    public var done: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case type, scope, done
+        case widgetID = "widget_id"
+        case itemID = "item_id"
+    }
+
+    public init(widgetID: String, itemID: String, done: Bool) {
+        self.widgetID = widgetID
+        self.itemID = itemID
+        self.done = done
+    }
+}
+
 public struct HealthCheckOut: Encodable, Sendable {
     public let type = "health_check"
     public init() {}

@@ -56,6 +56,11 @@ enum DemoContent {
             {"k": "Wind", "v": "18 km/h SW"}
           ]}
         ]}},
+        {"id": "todo", "slot": "home", "title": "To do", "order": 15, "root": {"type": "checklist", "items": [
+          {"id": "a", "label": "Review the capacity plan", "detail": "before the 11:00 review"},
+          {"id": "b", "label": "Renew the staging certificate", "done": true},
+          {"id": "c", "label": "Reply to the change board"}
+        ]}},
         {"id": "calendar", "slot": "home", "title": "Calendar", "root": {"type": "timeline", "events": [
           {"time": "09:30", "label": "Platform standup, then the quarterly capacity walkthrough"},
           {"time": "11:00", "label": "Capacity review", "detail": "Room 4"},
