@@ -28,6 +28,8 @@ struct BarChip: View {
                     .foregroundStyle(active ? Theme.void.opacity(0.8) : tint.opacity(0.7))
             }
         }
+        // A chip is never squeezed: the bar drops the meter first.
+        .fixedSize()
         .padding(.horizontal, 9)
         .padding(.vertical, 5)
         .frame(minHeight: max(Theme.scaled(24), Theme.minTarget))
@@ -72,16 +74,28 @@ struct SessionBar: View {
         }
     }
 
+    private enum Detail { case full, numbers, none }
+
     var body: some View {
+        // A narrow column or large text: keep the controls, shed the meter
+        // (first its bar, then its numbers).
+        ViewThatFits(in: .horizontal) {
+            row(.full)
+            row(.numbers)
+            row(.none)
+        }
+    }
+
+    private func row(_ detail: Detail) -> some View {
         HStack(spacing: 8) {
             if readOnly {
-                HUDLabel(text: status.modelLabel, color: Theme.dim, size: 9)
+                HUDLabel(text: status.modelLabel, color: Theme.dim, size: 9).fixedSize()
             } else {
                 BarChip(
                     title: status.modelLabel, detail: "\u{25BE}", active: modelsOpen,
                     accessibilityName: "Model: \(status.modelLabel). Change model", action: onModels)
             }
-            meter
+            if detail != .none { meter(bar: detail == .full) }
             Spacer(minLength: 4)
             if !readOnly {
                 if busy {
@@ -95,11 +109,13 @@ struct SessionBar: View {
     /// Context use: a bar and "42k / 200k". Before the gateway has said
     /// anything there is nothing to show.
     @ViewBuilder
-    private var meter: some View {
+    private func meter(bar: Bool) -> some View {
         if let fraction = status.contextFraction {
             HStack(spacing: 7) {
-                SegmentedBar(fraction: fraction, tint: meterTint, cells: 14)
-                    .frame(width: Theme.scaled(64), height: 6)
+                if bar {
+                    SegmentedBar(fraction: fraction, tint: meterTint, cells: 14)
+                        .frame(width: Theme.scaled(64), height: 6)
+                }
                 Text(status.contextLabel)
                     .font(Theme.mono(10))
                     .foregroundStyle(status.contextPressure > 0 ? meterTint : Theme.dim)
