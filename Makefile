@@ -1,0 +1,96 @@
+# Builds Aegis on this Mac, without waiting for a CI runner.
+#
+#   make            show the targets
+#   make build      build the Mac app (with the tailnet when its framework is built)
+#   make run        build, then open the app
+#   make update     pull main, then build and open
+#
+# Needs Xcode 16.1+, XcodeGen and, for the tailnet framework, Go 1.27+
+# (`make deps` installs the last two with Homebrew).
+
+SHELL := /bin/bash
+
+FRAMEWORK := Packages/AegisKit/Vendor/TailscaleKit.xcframework
+# Rebuilt when the script (which pins the libtailscale commit) changes.
+FRAMEWORK_STAMP := Packages/AegisKit/Vendor/.tailscalekit.stamp
+DERIVED := build
+APP := $(DERIVED)/Build/Products/Release/Aegis.app
+INSTALL_DIR ?= /Applications
+
+# The newest release tag, so About Aegis shows what this build is based on.
+VERSION ?= $(shell git tag --list 'v*' --sort=-v:refname 2>/dev/null | head -n 1 | sed 's/^v//')
+ifeq ($(strip $(VERSION)),)
+VERSION := 0.0.0
+endif
+BUILD_NUMBER ?= $(shell git rev-list --count HEAD 2>/dev/null || echo 1)
+
+# TAILNET=1 (default) links the embedded tailnet: Apple silicon, macOS 15.
+# TAILNET=0 builds without it: universal, macOS 14.
+TAILNET ?= 1
+
+ifeq ($(TAILNET),1)
+ARCH_ARGS := ARCHS=arm64 MACOSX_DEPLOYMENT_TARGET=15.0
+BUILD_DEPS := $(FRAMEWORK_STAMP)
+else
+ARCH_ARGS := ARCHS="arm64 x86_64"
+BUILD_DEPS := no-framework
+endif
+
+.DEFAULT_GOAL := help
+.PHONY: help deps tailnet no-framework project build run install test update clean clean-all
+
+help: ## Show this list
+	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-10s %s\n", $$1, $$2}'
+	@echo
+	@echo "  TAILNET=0 make build    build without the embedded tailnet (universal, macOS 14)"
+	@echo "  VERSION=1.2.3 make build    set the version shown in About Aegis (now: $(VERSION))"
+
+deps: ## Install XcodeGen and Go with Homebrew
+	brew install xcodegen go
+
+tailnet: $(FRAMEWORK_STAMP) ## Build the tailnet framework (about 5 minutes, once)
+
+$(FRAMEWORK_STAMP): scripts/build-tailscalekit.sh
+	PLATFORMS="macos" ./scripts/build-tailscalekit.sh
+	@touch $@
+
+# The package links the framework whenever it is present, so a build
+# without the tailnet has to move it out of the way first.
+no-framework:
+	@if [ -d "$(FRAMEWORK)" ]; then \
+		echo "error: $(FRAMEWORK) is present, so the tailnet would be linked."; \
+		echo "       Run 'make clean-all' first, or build with TAILNET=1."; \
+		exit 1; \
+	fi
+
+project: ## Generate Aegis.xcodeproj from project.yml
+	@command -v xcodegen >/dev/null || { echo "error: XcodeGen is missing (make deps)"; exit 1; }
+	xcodegen generate
+
+build: $(BUILD_DEPS) project ## Build the Mac app in Release
+	set -o pipefail; xcodebuild build -project Aegis.xcodeproj -scheme AegisMac -configuration Release \
+		-derivedDataPath $(DERIVED) $(ARCH_ARGS) ONLY_ACTIVE_ARCH=NO \
+		MARKETING_VERSION="$(VERSION)" CURRENT_PROJECT_VERSION="$(BUILD_NUMBER)" \
+		-quiet
+	@echo "Built $(APP) ($(VERSION), build $(BUILD_NUMBER))"
+
+run: build ## Build, then open the app
+	open "$(APP)"
+
+install: build ## Build, then copy the app to /Applications (INSTALL_DIR=...)
+	@if pgrep -x Aegis >/dev/null; then echo "error: quit Aegis first"; exit 1; fi
+	ditto "$(APP)" "$(INSTALL_DIR)/Aegis.app"
+	@echo "Installed $(INSTALL_DIR)/Aegis.app"
+
+test: ## Run the package tests
+	swift test --package-path Packages/AegisKit
+
+update: ## Pull main, then build and open
+	git pull --ff-only
+	$(MAKE) run
+
+clean: ## Remove build output (keeps the tailnet framework)
+	rm -rf $(DERIVED) Aegis.xcodeproj Packages/AegisKit/.build
+
+clean-all: clean ## Also remove the tailnet framework
+	rm -rf Packages/AegisKit/Vendor

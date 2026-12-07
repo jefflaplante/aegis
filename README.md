@@ -405,6 +405,18 @@ xcodegen generate
 open Aegis.xcodeproj
 ```
 
+Or let the Makefile do it, tailnet framework included:
+
+```bash
+make deps      # XcodeGen and Go, with Homebrew (once)
+make run       # build the Mac app and open it
+make install   # build and copy it to /Applications
+make update    # pull main, then build and open
+make           # list every target
+```
+
+`TAILNET=0 make build` builds without the embedded tailnet.
+
 Schemes: **AegisMac** (runs on this Mac with no signing team) and
 **AegisIOS** (iPhone and iPad, with the watch app embedded).
 
