@@ -12,7 +12,7 @@ reached privately over an embedded tailnet.
 - [Home screen](#home-screen) and [Canvas layout](#canvas-layout): what the agent controls
 - [Install](#install): get it running on a Mac or an iPhone
 - [Build](#build): from source, tests, CI and releases
-- [Gateway setup](#gateway-setup)
+- [Gateway setup](#gateway-setup), including [the tailnet on both ends](#over-the-tailnet)
 
 ## What it is
 
@@ -578,11 +578,38 @@ machine itself; 18790 is the TLS listener. Both are configurable in Conduit.
 
 ### Over the tailnet
 
-Both ends become their own Tailscale devices; nothing is exposed to the
-internet and neither needs the Tailscale app.
+Both ends join your tailnet as their own devices, with the Tailscale client
+built in. Nothing is exposed to the internet, and neither machine needs the
+Tailscale app. You need a Tailscale account; the free plan is enough.
 
-1. Gateway: build Conduit with the tailnet (`make build-full`, or
-   `make build-custom TOOLS="tailnet"`) and add to its config:
+Needs Aegis 0.11.0 or later on an Apple silicon Mac with macOS 15, and a
+Conduit binary built with the tailnet.
+
+#### 1. Tailscale admin console (once)
+
+1. Under **DNS**, turn on **MagicDNS** and **HTTPS Certificates**. Conduit
+   serves HTTPS with a certificate Tailscale issues for its device name,
+   which needs both.
+2. Note the tailnet name shown there, of the form `tail1a2b3.ts.net`. The
+   gateway's address will be `https://conduit.tail1a2b3.ts.net`.
+3. Optional, under **Settings > Keys**: generate an auth key for the
+   gateway, so it joins without a login step. One-time use is enough; the
+   key is only read on the first start. Leave it untagged unless you plan
+   to use `allowed_tags` (see step 2).
+
+#### 2. Conduit
+
+1. Build with the tailnet and deploy as usual:
+
+   ```bash
+   make build-full                      # every optional tool plus the tailnet
+   # or: make build-custom TOOLS="tailnet"
+   ./install.sh
+   ```
+
+   The `full` container image already includes it. A binary built without
+   it refuses to start when `tailnet.enabled` is set.
+2. Add to the gateway's config:
 
    ```json
    "tailnet": {
@@ -593,21 +620,64 @@ internet and neither needs the Tailscale app.
    }
    ```
 
-   Then `conduit config accept` and restart. Without an auth key the log
-   prints a login link on first start. HTTPS certificates must be enabled
-   for the tailnet (Tailscale admin console, DNS).
-2. Aegis: in **Config**, turn the tailnet switch on, set the address to
-   `https://conduit.<your-tailnet>.ts.net`, and connect. With no auth key,
-   **Approve this device** opens the Tailscale login page; the connection
-   continues once the device is approved.
-3. If the gateway sets `allowed_logins`, it must name the account Aegis's
-   device was approved under. A refused device gets HTTP 403 before the
-   token is looked at.
+   - `hostname` is the device name on the tailnet, and the first part of
+     the address.
+   - `auth_key` is expanded from the environment the service starts with.
+     Leave the line out to log in by link instead (next step).
+   - `allowed_logins` lists the Tailscale accounts whose devices may
+     connect. A device that joined with a *tagged* auth key has no account,
+     so list its tag under `allowed_tags` instead (`["tag:aegis"]`). With
+     both empty, any device your tailnet's access rules allow can reach
+     the token check.
+   - Add `"only": true` to stop other machines reaching the gateway any
+     other way. Tools on the gateway machine itself keep working.
+3. Approve the edit and restart:
 
-Changing the device name or control server restarts the node. **Forget this
-device's tailnet identity** deletes the node key, for a device removed from
-the tailnet. If the Tailscale app already runs on the device, the switch can
-stay off: the same address works through the system's tailnet.
+   ```bash
+   conduit config accept
+   conduit restart
+   ```
+
+4. Without an auth key, the log prints a Tailscale login link on the first
+   start. Open it and approve the device. The device's key is then kept
+   under `<data_dir>/tailnet`, so later starts need neither key nor link.
+5. Check it: the admin console's **Machines** page lists `conduit`, and
+   from any other device on the tailnet
+   `curl https://conduit.tail1a2b3.ts.net/health` answers. The first
+   request can take several seconds while the certificate is issued.
+
+#### 3. Aegis on the Mac
+
+1. Install 0.11.0 or later (see [Install](#install)).
+2. Create a token on the gateway if you have none:
+   `conduit token create --client-name aegis-mac --role owner`.
+3. Open **Config** and set:
+   - **Address**: `https://conduit.tail1a2b3.ts.net` (no port).
+   - **Token**: the gateway token.
+   - **Reach the gateway through the embedded tailnet**: on.
+   - **Device name**: what this Mac is called on the tailnet (`aegis` by
+     default).
+   - **Auth key**: optional. Leave empty to approve in the browser.
+4. Connect. With no auth key, the Tailnet panel shows **Approve this
+   device**; it opens the Tailscale login page, and the connection carries
+   on by itself once you approve. That happens once per device.
+5. The tailnet certificate is publicly trusted, so there is no fingerprint
+   to compare on this path.
+
+#### If it does not connect
+
+| What you see | Cause |
+|---|---|
+| Tailnet panel shows a failure reason | The node could not start or join. An expired or used auth key is the usual cause: clear it and approve in the browser. |
+| "Approve this device" keeps coming back | The device was removed from the tailnet. Use **Forget this device's tailnet identity**, then connect again. |
+| HTTP 403 | The gateway's `allowed_logins`/`allowed_tags` do not cover this device. The Machines page shows which account or tag owns it. |
+| HTTP 401 or "unauthorized" | The tailnet part works; the Conduit token is wrong. |
+| Times out | The gateway's node is not up (check its log and the Machines page), or your tailnet's access rules do not let this device reach `conduit` on port 443. |
+| Certificate error | **HTTPS Certificates** is off for the tailnet, or the address is not the gateway's full tailnet name. |
+
+Changing the device name or control server restarts Aegis's node. If the
+Tailscale app already runs on the Mac, the switch can stay off: the same
+address works through the system's tailnet, on any Mac Aegis supports.
 
 ## Security model
 
