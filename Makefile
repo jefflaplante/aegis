@@ -37,7 +37,7 @@ BUILD_DEPS := no-framework
 endif
 
 .DEFAULT_GOAL := help
-.PHONY: help deps tailnet no-framework project build run install test update clean clean-all
+.PHONY: help deps tailnet no-framework project build run install unquarantine test update clean clean-all
 
 help: ## Show this list
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-10s %s\n", $$1, $$2}'
@@ -72,6 +72,7 @@ build: $(BUILD_DEPS) project ## Build the Mac app in Release
 		-derivedDataPath $(DERIVED) $(ARCH_ARGS) ONLY_ACTIVE_ARCH=NO \
 		MARKETING_VERSION="$(VERSION)" CURRENT_PROJECT_VERSION="$(BUILD_NUMBER)" \
 		-quiet
+	@xattr -dr com.apple.quarantine "$(APP)" 2>/dev/null || true
 	@echo "Built $(APP) ($(VERSION), build $(BUILD_NUMBER))"
 
 run: build ## Build, then open the app
@@ -80,7 +81,16 @@ run: build ## Build, then open the app
 install: build ## Build, then copy the app to /Applications (INSTALL_DIR=...)
 	@if pgrep -x Aegis >/dev/null; then echo "error: quit Aegis first"; exit 1; fi
 	ditto "$(APP)" "$(INSTALL_DIR)/Aegis.app"
+	@xattr -dr com.apple.quarantine "$(INSTALL_DIR)/Aegis.app" 2>/dev/null || true
 	@echo "Installed $(INSTALL_DIR)/Aegis.app"
+
+# For a release downloaded from GitHub, which macOS blocks until the
+# download flag is cleared: make unquarantine DOWNLOADED=~/Downloads/Aegis.app
+DOWNLOADED ?= $(HOME)/Downloads/Aegis.app
+unquarantine: ## Clear the download flag on a downloaded Aegis.app (DOWNLOADED=...)
+	@test -d "$(DOWNLOADED)" || { echo "error: no app at $(DOWNLOADED)"; exit 1; }
+	xattr -dr com.apple.quarantine "$(DOWNLOADED)"
+	@echo "Cleared the download flag on $(DOWNLOADED)"
 
 test: ## Run the package tests
 	swift test --package-path Packages/AegisKit
