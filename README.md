@@ -6,8 +6,9 @@ reached privately over an embedded tailnet.
 
 > **Status: early.** CI builds everything for macOS, iOS and watchOS and runs
 > the core unit tests. The Mac app and the iPhone app (simulator) have been
-> launched in demo mode only. The embedded tailnet is compiled, linked and
-> launch-tested in CI, but no join to a real tailnet has been observed yet. See [Verification](#verification).
+> launched in demo mode only. The embedded tailnet has been seen working
+> on one iPhone against a live gateway; CI compiles, links and launch-tests
+> it on the Mac. See [Verification](#verification).
 
 - [Home screen](#home-screen) and [Canvas layout](#canvas-layout): what the agent controls
 - [Install](#install): get it running on a Mac or an iPhone
@@ -417,8 +418,10 @@ and [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`).
    identifier alone, and opens Xcode. Later, plain `make ios-project`
    reuses it.
 3. In Xcode, select the **AegisIOS** target > Signing & Capabilities and
-   pick your team; do the same for **AegisWatch**. (Or pass `TEAM=<id>` to
-   `make ios-project` once you know your team id.)
+   pick your team; do the same for **AegisWatch**. That is needed once:
+   after the first Run your Mac has a development certificate, and
+   `make ios-project` reads the team from it and writes it into the
+   project from then on.
 4. Connect the phone by cable and unlock it. On it: Settings > Privacy &
    Security > Developer Mode, on (the switch appears after the phone has
    been connected to Xcode once, and turning it on restarts the phone).
@@ -426,8 +429,18 @@ and [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`).
 6. First launch: Settings > General > VPN & Device Management, trust your
    developer profile.
 
-A project generated with plain `xcodegen generate` or `make build` drops
-those settings again; run `make ios-project` before working on the phone.
+After that first install, Xcode's window is not needed:
+
+```bash
+make ios-install        # build, sign and install on the connected phone
+make install            # the same for the Mac app, into Applications
+```
+
+`make ios-install` picks the first connected iPhone; name one with
+`DEVICE="Your iPhone's name"`.
+
+`make build` and `make run` keep those settings. A plain
+`xcodegen generate` drops them; run `make ios-project` again.
 
 The watch app is embedded in the iPhone app and installs with it. If signing
 the watch target fails, remove the `- target: AegisWatch` line under
@@ -441,7 +454,9 @@ The phone app is built **without the embedded tailnet** unless the
 framework has an iPhone slice: `make build` makes the Mac slice only. So the
 phone reaches the gateway on the same network, or anywhere with the
 Tailscale app running on it. `make tailnet-ios` builds the iPhone slices
-too (the app then needs iOS 18.1); that path has never been run.
+too (the app then needs iOS 18.1). Built that way, the phone joins the
+tailnet as its own device and reaches the gateway with the Tailscale app
+disconnected; that has been seen working on one iPhone.
 
 ## Build
 
@@ -464,12 +479,16 @@ Or let the Makefile do it, tailnet framework included:
 ```bash
 make deps      # XcodeGen and Go, with Homebrew (once)
 make run       # build the Mac app and open it
-make install   # build and copy it to /Applications
+make install   # build and copy it to Applications
 make update    # pull main, then build and open
 make           # list every target
 ```
 
 `TAILNET=0 make build` builds without the embedded tailnet.
+
+`make install` copies the app to `/Applications`, or to `~/Applications`
+when this account may not write there (a managed Mac, or an account that
+is not an administrator). `INSTALL_DIR=...` picks another place.
 
 A build signed "to run locally" is a different app to macOS every time, so
 it asks for the microphone again after each rebuild. `make signing-identity`
