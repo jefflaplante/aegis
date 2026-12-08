@@ -25,7 +25,10 @@ FRAMEWORK := Packages/AegisKit/Vendor/TailscaleKit.xcframework
 FRAMEWORK_STAMP := Packages/AegisKit/Vendor/.tailscalekit.stamp
 DERIVED := build
 APP := $(DERIVED)/Build/Products/Release/Aegis.app
-INSTALL_DIR ?= /Applications
+# Where `make install` puts the Mac app: /Applications when this account
+# may write there, else the Applications folder in your home (a Mac that
+# is managed, or an account that is not an administrator).
+INSTALL_DIR ?= $(shell [ -w /Applications ] && echo /Applications || echo "$(HOME)/Applications")
 
 # The newest release tag, so About Aegis shows what this build is based on.
 VERSION ?= $(shell git tag --list 'v*' --sort=-v:refname 2>/dev/null | head -n 1 | sed 's/^v//')
@@ -54,7 +57,7 @@ endif
 TAILNET ?= 1
 
 ifeq ($(TAILNET),1)
-ARCH_ARGS := ARCHS=arm64 MACOSX_DEPLOYMENT_TARGET=15.0
+ARCH_ARGS := ARCHS=arm64 MACOSX_DEPLOYMENT_TARGET=15.0 -destination 'platform=macOS,arch=arm64'
 BUILD_DEPS := $(FRAMEWORK_STAMP)
 else
 ARCH_ARGS := ARCHS="arm64 x86_64"
@@ -209,8 +212,9 @@ sign:
 run: build ## Build, then open the app
 	open "$(APP)"
 
-install: build ## Build, then copy the app to /Applications (INSTALL_DIR=...)
+install: build ## Build, then copy the Mac app to Applications (INSTALL_DIR=...)
 	@if pgrep -x Aegis >/dev/null; then echo "error: quit Aegis first"; exit 1; fi
+	@mkdir -p "$(INSTALL_DIR)"
 	ditto "$(APP)" "$(INSTALL_DIR)/Aegis.app"
 	@xattr -dr com.apple.quarantine "$(INSTALL_DIR)/Aegis.app" 2>/dev/null || true
 	@echo "Installed $(INSTALL_DIR)/Aegis.app"

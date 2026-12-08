@@ -433,7 +433,7 @@ After that first install, Xcode's window is not needed:
 
 ```bash
 make ios-install        # build, sign and install on the connected phone
-make install            # the same for the Mac app, into /Applications
+make install            # the same for the Mac app, into Applications
 ```
 
 `make ios-install` picks the first connected iPhone; name one with
@@ -479,12 +479,16 @@ Or let the Makefile do it, tailnet framework included:
 ```bash
 make deps      # XcodeGen and Go, with Homebrew (once)
 make run       # build the Mac app and open it
-make install   # build and copy it to /Applications
+make install   # build and copy it to Applications
 make update    # pull main, then build and open
 make           # list every target
 ```
 
 `TAILNET=0 make build` builds without the embedded tailnet.
+
+`make install` copies the app to `/Applications`, or to `~/Applications`
+when this account may not write there (a managed Mac, or an account that
+is not an administrator). `INSTALL_DIR=...` picks another place.
 
 A build signed "to run locally" is a different app to macOS every time, so
 it asks for the microphone again after each rebuild. `make signing-identity`
