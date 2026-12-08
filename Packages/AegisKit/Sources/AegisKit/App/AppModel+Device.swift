@@ -1,0 +1,83 @@
+import AegisCore
+import Foundation
+#if os(macOS)
+import AppKit
+#elseif os(iOS)
+import UIKit
+#endif
+
+/// Carrying out the tools this app declared to the gateway
+/// (`ClientTool.catalog`). A call arrives as a `client_call` frame and is
+/// answered with `client_result`, saying what was actually done: the agent
+/// decides from that whether it has to reach the user another way.
+extension AppModel {
+    struct ClientToolOutcome {
+        var ok: Bool
+        var text: String?
+        var error: String?
+    }
+
+    func handleClientCall(_ call: ClientCallIn) {
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            let outcome = await self.runClientTool(call)
+            try? await self.gateway?.send(
+                ClientResultOut(callID: call.callID, ok: outcome.ok, text: outcome.text, error: outcome.error))
+        }
+    }
+
+    func runClientTool(_ call: ClientCallIn) async -> ClientToolOutcome {
+        switch call.tool {
+        case "notify": return await notify(call)
+        default:
+            return ClientToolOutcome(ok: false, error: "this version of the app has no tool named \(call.tool)")
+        }
+    }
+
+    // MARK: notify
+
+    private func notify(_ call: ClientCallIn) async -> ClientToolOutcome {
+        let title = (call.string("title") ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty else { return ClientToolOutcome(ok: false, error: "title is empty") }
+        let body = (call.string("body") ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let level = call.string("level").flatMap(ClientTool.NotifyLevel.init(rawValue:)) ?? .important
+
+        // In the app: a banner that stays until dismissed.
+        attention = AttentionItem.adding(AttentionItem(title: title, body: body, level: level), to: attention)
+        if let lifetime = attention.first?.lifetime {
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(nanoseconds: UInt64((lifetime + 0.5) * 1_000_000_000))
+                guard let self else { return }
+                self.attention = AttentionItem.live(self.attention)
+            }
+        }
+
+        // Outside the app: the system's own notification.
+        let posted = await SystemNotifier.shared.post(title: "\(assistantName): \(title)", body: body)
+        #if os(macOS)
+        if level != .info {
+            NSApp.requestUserAttention(level == .critical ? .criticalRequest : .informationalRequest)
+        }
+        let inFront = NSApp.isActive
+        #elseif os(iOS)
+        let inFront = UIApplication.shared.applicationState == .active
+        #else
+        let inFront = true
+        #endif
+
+        if posted { return ClientToolOutcome(ok: true, text: "shown as a system notification and in the app") }
+        if inFront { return ClientToolOutcome(ok: true, text: "shown in the app, which is in front; system notifications are off for it") }
+        return ClientToolOutcome(
+            ok: false,
+            error: "system notifications are turned off for the app on this device and it is not in front, so the user has probably not seen it")
+    }
+
+    /// The user has seen it.
+    public func dismissAttention(_ id: String) {
+        attention.removeAll { $0.id == id }
+    }
+
+    public func dismissAllAttention() {
+        attention.removeAll()
+    }
+}

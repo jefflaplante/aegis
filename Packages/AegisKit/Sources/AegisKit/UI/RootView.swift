@@ -82,7 +82,15 @@ public struct RootView: View {
         .environment(\.sceneLinksEnabled, !model.kiosk)
         .animation(.easeInOut(duration: 0.2), value: model.showSettings)
         .animation(.easeInOut(duration: 0.2), value: model.statusSheet)
+        // What the assistant asked the user to look at, over everything.
+        .overlay(alignment: .top) {
+            if !model.attention.isEmpty { AttentionBanner(model: model) }
+        }
         .preferredColorScheme(.dark)
+        #if os(macOS)
+        // The menu bar item outlives this window and can open a new one.
+        .background(MenuBarInstaller(model: model))
+        #endif
         .modifier(KioskChrome(active: model.kiosk))
         .onAppear {
             let arguments = ProcessInfo.processInfo.arguments
@@ -441,6 +449,23 @@ public struct RootView: View {
 }
 
 #if os(macOS)
+/// Installs the menu bar item once a window exists, handing it the action
+/// that opens another main window after this one is closed. The window
+/// group must have the id "main" (AegisMacApp).
+private struct MenuBarInstaller: View {
+    @ObservedObject var model: AppModel
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        Color.clear
+            .onAppear {
+                guard !ProcessInfo.processInfo.arguments.contains("--demo") else { return }
+                let open = openWindow
+                MenuBarController.shared.install(model: model) { open(id: "main") }
+            }
+    }
+}
+
 /// Plain Tab toggles the canvas. The key is looked at before the message
 /// box sees it; when there is no canvas to show it is passed on untouched.
 private struct CanvasTabKey: ViewModifier {

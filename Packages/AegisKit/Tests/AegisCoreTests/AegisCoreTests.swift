@@ -279,6 +279,51 @@ final class SceneLayoutTests: XCTestCase {
         }
     }
 
+    func testClientToolsAreDeclaredAndCallsDecode() throws {
+        let hello = ClientHello(client: "aegis-test", version: "1", capabilities: [Capability.surfaceV1], tools: ClientTool.catalog)
+        let json = try XCTUnwrap(String(data: JSONEncoder().encode(hello), encoding: .utf8))
+        XCTAssertTrue(json.contains(#""tools":["#))
+        XCTAssertTrue(json.contains(#""name":"notify""#))
+        XCTAssertTrue(json.contains(#""deliver":"all""#))
+
+        // The gateway's rules for a declared tool (conduit
+        // internal/surface/client_tools.go).
+        func matches(_ pattern: String, _ value: String) -> Bool {
+            value.range(of: pattern, options: .regularExpression) != nil
+        }
+        XCTAssertLessThanOrEqual(ClientTool.catalog.count, 32)
+        for tool in ClientTool.catalog {
+            XCTAssertTrue(matches("^[a-z][a-z0-9_]{1,31}$", tool.name), tool.name)
+            XCTAssertFalse(tool.summary.isEmpty)
+            XCTAssertLessThanOrEqual(tool.summary.count, 100, tool.name)
+            XCTAssertLessThanOrEqual(tool.notes?.count ?? 0, 600, tool.name)
+            XCTAssertTrue(["one", "all"].contains(tool.deliver ?? "one"), tool.name)
+            XCTAssertEqual(Set(tool.params.map(\.name)).count, tool.params.count)
+            for param in tool.params {
+                XCTAssertTrue(matches("^[a-z][a-z0-9_]{0,31}$", param.name), param.name)
+            }
+        }
+
+        let frame = try WireCodec.decode(Data(#"{"type":"client_call","call_id":"cc_1","tool":"notify","args":{"title":"Disk is nearly full","level":"critical"}}"#.utf8))
+        guard case .clientCall(let call) = frame else { return XCTFail("not a client call: \(frame)") }
+        XCTAssertEqual(call.callID, "cc_1")
+        XCTAssertEqual(call.string("title"), "Disk is nearly full")
+        XCTAssertNil(call.string("body"))
+        XCTAssertNil(frame.sessionKey)
+
+        let answer = try XCTUnwrap(String(data: JSONEncoder().encode(ClientResultOut(callID: "cc_1", ok: true, text: "shown")), encoding: .utf8))
+        XCTAssertTrue(answer.contains(#""type":"client_result""#))
+        XCTAssertTrue(answer.contains(#""call_id":"cc_1""#))
+
+        // Banners: newest first, bounded, and only info expires by itself.
+        let old = AttentionItem(title: "old", body: "", level: .info, at: Date(timeIntervalSinceNow: -120))
+        let kept = AttentionItem(title: "kept", body: "", level: .important, at: Date(timeIntervalSinceNow: -7200))
+        let items = AttentionItem.adding(AttentionItem(title: "new", body: "", level: .critical), to: [old, kept])
+        XCTAssertEqual(items.map(\.title), ["new", "old", "kept"])
+        XCTAssertEqual(AttentionItem.live(items).map(\.title), ["new", "kept"])
+        XCTAssertEqual(AttentionItem.adding(old, to: Array(repeating: kept, count: 30)).count, 20)
+    }
+
     func testGatewayStatusDecodesAndReadsWell() throws {
         let json = #"""
         {"status":"degraded","time":"2026-01-01T00:00:00Z",

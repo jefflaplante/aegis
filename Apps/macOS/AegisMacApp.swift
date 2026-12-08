@@ -7,7 +7,9 @@ struct AegisMacApp: App {
     @StateObject private var model = AppModel()
 
     var body: some Scene {
-        WindowGroup {
+        // The id lets the menu bar item open a window again after the last
+        // one is closed (MenuBarController).
+        WindowGroup(id: "main") {
             RootView(model: model)
                 .frame(minWidth: 760, minHeight: 560)
         }

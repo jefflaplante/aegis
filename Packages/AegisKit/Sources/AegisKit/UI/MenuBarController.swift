@@ -1,0 +1,237 @@
+#if os(macOS)
+import AegisCore
+import AppKit
+import Combine
+import SwiftUI
+
+/// Aegis in the menu bar. A click opens a small conversation with the
+/// assistant, without bringing the main window forward. A right-click (or
+/// Control-click) opens a menu built for the moment: what needs attention,
+/// what is running, what can be shown.
+///
+/// The app keeps running when its window is closed, so the menu bar item is
+/// also how the assistant reaches the user then, and how the window comes
+/// back.
+@MainActor
+public final class MenuBarController: NSObject {
+    public static let shared = MenuBarController()
+
+    private var item: NSStatusItem?
+    private let popover = NSPopover()
+    private weak var model: AppModel?
+    private var watching: AnyCancellable?
+    private var reopen: (() -> Void)?
+
+    /// Puts the item in the menu bar. Safe to call again: the window calls
+    /// it each time it appears, and only the first call installs anything.
+    /// `reopen` opens a new main window when none is left.
+    public func install(model: AppModel, reopen: @escaping () -> Void) {
+        self.reopen = reopen
+        guard item == nil else { return }
+        self.model = model
+
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        if let button = item.button {
+            button.target = self
+            button.action = #selector(clicked(_:))
+            button.sendAction(on: [.leftMouseUp, .rightMouseUp])
+            button.toolTip = "Aegis: click to talk, right-click for more"
+        }
+        self.item = item
+
+        popover.behavior = .transient
+        popover.animates = true
+        popover.contentSize = NSSize(width: 400, height: 460)
+        popover.contentViewController = NSHostingController(
+            rootView: MenuBarTalkView(model: model, open: { [weak self] in self?.showMainWindow() }))
+
+        // The icon follows what is going on. objectWillChange fires before
+        // the change, so look on the next turn of the run loop.
+        watching = model.objectWillChange
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in self?.refreshIcon() }
+        refreshIcon()
+    }
+
+    private func refreshIcon() {
+        guard let button = item?.button, let model else { return }
+        let symbol: String
+        let label: String
+        if !model.attention.isEmpty {
+            symbol = "bell.badge.fill"
+            label = "Aegis, \(model.attention.count) to look at"
+        } else if model.busy {
+            symbol = "ellipsis.circle.fill"
+            label = "Aegis, working"
+        } else if model.connection == .online {
+            symbol = "shield.lefthalf.filled"
+            label = "Aegis"
+        } else {
+            symbol = "shield.slash"
+            label = "Aegis, not connected"
+        }
+        button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: label)
+        button.image?.isTemplate = true
+    }
+
+    @objc private func clicked(_ sender: NSStatusBarButton) {
+        let event = NSApp.currentEvent
+        let secondary = event?.type == .rightMouseUp || event?.modifierFlags.contains(.control) == true
+        if secondary { showMenu() } else { togglePopover(sender) }
+    }
+
+    private func togglePopover(_ button: NSStatusBarButton) {
+        if popover.isShown {
+            popover.performClose(nil)
+            return
+        }
+        popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+        // Typing should go to the message box at once.
+        NSApp.activate(ignoringOtherApps: true)
+        popover.contentViewController?.view.window?.makeKey()
+    }
+
+    /// Brings the main window forward, opening one when it was closed.
+    public func showMainWindow() {
+        popover.performClose(nil)
+        NSApp.activate(ignoringOtherApps: true)
+        let main = NSApp.windows.first { $0.canBecomeMain && !($0 is NSPanel) && $0.contentViewController != nil && $0 !== popover.contentViewController?.view.window }
+        if let main {
+            if main.isMiniaturized { main.deminiaturize(nil) }
+            main.makeKeyAndOrderFront(nil)
+        } else {
+            reopen?()
+        }
+    }
+
+    // MARK: The menu
+
+    private func showMenu() {
+        guard let item, let model else { return }
+        popover.performClose(nil)
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+
+        let header = NSMenuItem(title: "\(model.assistantName) · \(Self.connectionWord(model.connection))", action: nil, keyEquivalent: "")
+        header.isEnabled = false
+        menu.addItem(header)
+
+        // What the assistant wants looked at.
+        if !model.attention.isEmpty {
+            menu.addItem(.separator())
+            for entry in model.attention.prefix(5) {
+                let id = entry.id
+                let line = entry.title.count > 60 ? String(entry.title.prefix(59)) + "\u{2026}" : entry.title
+                menu.addItem(ActionItem("\(entry.level == .critical ? "\u{203C} " : "")\(line)") { [weak self] in
+                    self?.showMainWindow()
+                    model.dismissAttention(id)
+                })
+            }
+            menu.addItem(ActionItem("Dismiss All Notifications") { model.dismissAllAttention() })
+        }
+
+        menu.addItem(.separator())
+        menu.addItem(ActionItem("Open Aegis") { [weak self] in self?.showMainWindow() })
+        if model.busy {
+            menu.addItem(ActionItem("Stop \(model.assistantName)\u{2019}s Current Work") { model.stop() })
+        }
+        if model.hasCanvas {
+            menu.addItem(ActionItem(model.canvasPresented ? "Hide Canvas" : "Show Canvas") { [weak self] in
+                model.toggleCanvas()
+                self?.showMainWindow()
+            })
+        }
+        if model.canAddThread {
+            menu.addItem(ActionItem("New Thread") { [weak self] in
+                model.newThread()
+                self?.showMainWindow()
+            })
+        }
+
+        menu.addItem(.separator())
+        if model.connection != .online {
+            menu.addItem(ActionItem("Reconnect") {
+                model.disconnect()
+                model.connect()
+            })
+        }
+        menu.addItem(ActionItem("Gateway Details\u{2026}") { [weak self] in
+            model.statusSheet = .gateway
+            self?.showMainWindow()
+        })
+        menu.addItem(ActionItem("Settings\u{2026}") { [weak self] in
+            model.showSettings = true
+            self?.showMainWindow()
+        })
+        menu.addItem(.separator())
+        menu.addItem(ActionItem("Quit Aegis") { NSApp.terminate(nil) })
+
+        // The usual way to give a status item a menu for one click only.
+        item.menu = menu
+        item.button?.performClick(nil)
+        item.menu = nil
+    }
+
+    private static func connectionWord(_ state: ConnectionState) -> String {
+        switch state {
+        case .online: return "online"
+        case .connecting: return "connecting"
+        case .retrying: return "reconnecting"
+        case .failed: return "not connected"
+        case .idle: return "standby"
+        }
+    }
+}
+
+/// A menu item that runs a closure.
+private final class ActionItem: NSMenuItem {
+    private let run: () -> Void
+
+    init(_ title: String, _ run: @escaping () -> Void) {
+        self.run = run
+        super.init(title: title, action: #selector(fire), keyEquivalent: "")
+        target = self
+        isEnabled = true
+    }
+
+    @available(*, unavailable)
+    required init(coder: NSCoder) { fatalError("not used") }
+
+    @objc private func fire() { run() }
+}
+
+/// The popover: the conversation on screen, with its message box and
+/// microphone, at menu bar size.
+private struct MenuBarTalkView: View {
+    @ObservedObject var model: AppModel
+    let open: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                HUDLabel(text: model.assistantName, color: Theme.accent, size: 11)
+                if model.busy { HUDLabel(text: "working", color: Theme.info, size: 9) }
+                Spacer()
+                HUDButton(title: "Open Aegis", tint: Theme.dim) { open() }
+            }
+            if let top = model.attention.first {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(top.title)
+                        .font(Theme.body(12))
+                        .foregroundStyle(top.level == .critical ? Theme.crit : Theme.warn)
+                        .lineLimit(2)
+                    Spacer(minLength: 6)
+                    PanelCloseMark(name: "notification") { model.dismissAttention(top.id) }
+                }
+            }
+            ChatView(model: model).id(model.activeThreadID)
+        }
+        .padding(12)
+        .frame(width: 400, height: 460)
+        .background(Theme.void)
+        .environment(\.mediaFetch, MediaFetch(load: model.mediaFetcher))
+        .environment(\.sceneLinksEnabled, true)
+        .preferredColorScheme(.dark)
+    }
+}
+#endif

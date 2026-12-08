@@ -26,16 +26,19 @@ public struct ClientHello: Encodable, Sendable {
     public var templates: [SceneTemplate]?
     /// Node types this client draws beyond the gateway's built-in ones.
     public var nodes: [ClientNode]?
+    /// What the agent can do through this client (see `ClientTool`).
+    public var tools: [ClientTool]?
 
     enum CodingKeys: String, CodingKey {
-        case type, client, version, capabilities, templates, nodes
+        case type, client, version, capabilities, templates, nodes, tools
         case sessionKey = "session_key"
     }
 
     public init(
         client: String, version: String, capabilities: [String], sessionKey: String? = nil,
-        templates: [SceneTemplate]? = nil, nodes: [ClientNode]? = nil
+        templates: [SceneTemplate]? = nil, nodes: [ClientNode]? = nil, tools: [ClientTool]? = nil
     ) {
+        self.tools = tools
         self.client = client
         self.version = version
         self.capabilities = capabilities
@@ -281,6 +284,8 @@ public enum Inbound: Equatable, Sendable {
     case sessionSwitch(SessionSwitchIn)
     case error(ErrorResponse)
     case surfaceOp(SurfaceOp)
+    /// The gateway asks this app to run a tool it declared.
+    case clientCall(ClientCallIn)
     /// Plain notices such as "Gateway is restarting".
     case system(String)
     case healthCheck
@@ -301,7 +306,7 @@ extension Inbound {
         case .sessionSwitch(let f): return f.sessionKey
         case .error(let f): return f.sessionKey
         case .surfaceOp(let f): return f.scope == nil ? f.sessionKey : nil
-        case .gatewayInfo, .system, .healthCheck, .unknown: return nil
+        case .gatewayInfo, .clientCall, .system, .healthCheck, .unknown: return nil
         }
     }
 
@@ -339,6 +344,7 @@ public enum WireCodec {
         case "session_switch": return .sessionSwitch(try decoder.decode(SessionSwitchIn.self, from: data))
         case "error_response": return .error(try decoder.decode(ErrorResponse.self, from: data))
         case "surface_op": return .surfaceOp(try decoder.decode(SurfaceOp.self, from: data))
+        case "client_call": return .clientCall(try decoder.decode(ClientCallIn.self, from: data))
         case "system": return .system(envelope.content ?? "")
         case "health_check": return .healthCheck
         default: return .unknown(envelope.type)
