@@ -193,11 +193,16 @@ struct SceneNodeView: View {
 
     private var grid: some View {
         let gap = CGFloat(node.number("gap") ?? 10)
+        // Columns of compact readings need a clear gutter, or one reading's
+        // value runs into the next one's name. The rows keep the agent's gap.
+        let readings = !node.children.isEmpty
+            && node.children.allSatisfy { $0.type == "metric" && $0.string("size") == "s" }
         return SpanGridLayout(
             wanted: node.number("columns").map { Int($0) },
             minCell: node.number("min_cell").map { CGFloat($0) },
-            cap: maxColumns, spacing: gap,
-            spans: node.children.map { $0.number("span").map { Int($0) } }
+            cap: maxColumns, spacing: readings ? max(gap, Theme.scaled(22)) : gap,
+            spans: node.children.map { $0.number("span").map { Int($0) } },
+            rowSpacing: gap
         ) { children }
     }
 

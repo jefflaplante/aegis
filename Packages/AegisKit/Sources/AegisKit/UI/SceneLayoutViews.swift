@@ -14,6 +14,8 @@ struct SpanGridLayout: Layout {
     /// Widen the items of a row that is not full. Off for the home board,
     /// where one-column tiles should be the same width in every row.
     var stretchShortRows = true
+    /// The gap between rows, when it differs from the gap between columns.
+    var rowSpacing: CGFloat?
 
     /// Containers probe with nil and infinite widths while measuring.
     static func usable(_ width: CGFloat?) -> CGFloat {
@@ -45,14 +47,15 @@ struct SpanGridLayout: Layout {
         }
         var rowTops: [CGFloat] = []
         var y: CGFloat = 0
+        let rowGap = rowSpacing ?? spacing
         for height in rowHeights {
             rowTops.append(y)
-            y += height + spacing
+            y += height + rowGap
         }
         let frames = cells.enumerated().map { index, cell in
             CGRect(x: CGFloat(cell.x), y: rowTops[cell.row], width: CGFloat(cell.width), height: rowHeights[cell.row])
         }
-        return Arrangement(frames: frames, size: CGSize(width: width, height: max(0, y - spacing)))
+        return Arrangement(frames: frames, size: CGSize(width: width, height: max(0, y - rowGap)))
     }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
