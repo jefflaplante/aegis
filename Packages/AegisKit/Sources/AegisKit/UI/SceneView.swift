@@ -238,32 +238,69 @@ private struct MetricView: View {
 
     var body: some View {
         let tint = Theme.mark(node.tone)
-        // "s": a compact reading for a grid of several (humidity, wind, ...).
-        let small = node.string("size") == "s"
-        VStack(alignment: .leading, spacing: small ? 3 : 4) {
-            HUDLabel(text: node.string("label") ?? "", size: small ? 9 : 10)
-            HStack(alignment: .firstTextBaseline, spacing: 5) {
+        // "s": one reading among several (humidity, wind, ...), drawn as a
+        // single row: symbol, name, value.
+        if node.string("size") == "s" {
+            compact(tint: tint)
+        } else {
+            VStack(alignment: .leading, spacing: 4) {
+                HUDLabel(text: node.string("label") ?? "", size: 10)
+                HStack(alignment: .firstTextBaseline, spacing: 5) {
+                    if let symbol = WeatherIcon.symbol(node.string("icon")) {
+                        WeatherSymbol(symbol: symbol, points: 28, tone: nil)
+                            .padding(.trailing, 3)
+                            .accessibilityLabel(WeatherIcon.spoken(node.string("icon") ?? ""))
+                    }
+                    Text(node.string("value") ?? "–")
+                        .font(Theme.display(32))
+                        .foregroundStyle(tint)
+                        .shadow(color: tint.opacity(0.45), radius: 8)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.5)
+                    if let unit = node.string("unit") {
+                        Text(unit).font(Theme.label(12)).foregroundStyle(Theme.dim)
+                    }
+                }
+                if let delta = node.string("delta") { deltaLine(delta, tint: tint, size: 11) }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityElement(children: .combine)
+        }
+    }
+
+    private func deltaLine(_ delta: String, tint: Color, size: CGFloat) -> some View {
+        let trend = node.string("trend") ?? "flat"
+        let glyph = trend == "up" ? "▲" : (trend == "down" ? "▼" : "◆")
+        return Text("\(glyph) \(delta)").font(Theme.label(size)).foregroundStyle(tint.opacity(0.8))
+    }
+
+    private func compact(tint: Color) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(alignment: .center, spacing: 7) {
                 if let symbol = WeatherIcon.symbol(node.string("icon")) {
-                    WeatherSymbol(symbol: symbol, points: small ? 14 : 26, tone: nil)
-                        .padding(.trailing, small ? 1 : 3)
+                    WeatherSymbol(symbol: symbol, points: 17, tone: nil)
+                        .frame(width: Theme.scaled(20))
                         .accessibilityLabel(WeatherIcon.spoken(node.string("icon") ?? ""))
                 }
-                Text(node.string("value") ?? "–")
-                    .font(small ? Theme.mono(15) : Theme.display(30))
-                    .foregroundStyle(small ? Theme.text : tint)
-                    .shadow(color: tint.opacity(small ? 0 : 0.45), radius: 8)
+                HUDLabel(text: node.string("label") ?? "", color: Theme.dim, size: 11)
                     .lineLimit(1)
-                    .minimumScaleFactor(0.5)
-                if let unit = node.string("unit") {
-                    Text(unit).font(Theme.label(11)).foregroundStyle(Theme.dim)
+                    .minimumScaleFactor(0.8)
+                Spacer(minLength: 6)
+                HStack(alignment: .firstTextBaseline, spacing: 3) {
+                    Text(node.string("value") ?? "–")
+                        .font(Theme.mono(16))
+                        .foregroundStyle(node.tone == nil ? Theme.text : tint)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                    if let unit = node.string("unit") {
+                        Text(unit).font(Theme.label(11)).foregroundStyle(Theme.dim)
+                    }
                 }
+                .layoutPriority(1)
             }
-            if let delta = node.string("delta") {
-                let trend = node.string("trend") ?? "flat"
-                let glyph = trend == "up" ? "▲" : (trend == "down" ? "▼" : "◆")
-                Text("\(glyph) \(delta)").font(Theme.label(10)).foregroundStyle(tint.opacity(0.8))
-            }
+            if let delta = node.string("delta") { deltaLine(delta, tint: tint, size: 10) }
         }
+        .padding(.vertical, 3)
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
     }
@@ -276,27 +313,27 @@ private struct ForecastView: View {
 
     var body: some View {
         let days = node.objects("days")
-        SpanGridLayout(wanted: nil, minCell: Theme.scaled(62), cap: max(1, days.count), spacing: 6, spans: []) {
+        SpanGridLayout(wanted: nil, minCell: Theme.scaled(72), cap: max(1, days.count), spacing: 6, spans: []) {
             ForEach(Array(days.enumerated()), id: \.offset) { _, day in
                 VStack(spacing: 4) {
-                    HUDLabel(text: day["label"]?.stringValue ?? "", color: Theme.dim, size: 9)
+                    HUDLabel(text: day["label"]?.stringValue ?? "", color: Theme.dim, size: 11)
                     if let symbol = WeatherIcon.symbol(day["icon"]?.stringValue) {
-                        WeatherSymbol(symbol: symbol, points: 20, tone: nil)
-                            .frame(height: Theme.scaled(24))
+                        WeatherSymbol(symbol: symbol, points: 24, tone: nil)
+                            .frame(height: Theme.scaled(28))
                             .accessibilityLabel(WeatherIcon.spoken(day["icon"]?.stringValue ?? ""))
                     }
                     HStack(alignment: .firstTextBaseline, spacing: 4) {
                         if let high = day["high"]?.stringValue, !high.isEmpty {
-                            Text(high).font(Theme.mono(13)).foregroundStyle(Theme.text)
+                            Text(high).font(Theme.mono(15)).foregroundStyle(Theme.text)
                         }
                         if let low = day["low"]?.stringValue, !low.isEmpty {
-                            Text(low).font(Theme.mono(12)).foregroundStyle(Theme.dim)
+                            Text(low).font(Theme.mono(13)).foregroundStyle(Theme.dim)
                         }
                     }
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
                     if let detail = day["detail"]?.stringValue, !detail.isEmpty {
-                        Text(detail).font(Theme.mono(10)).foregroundStyle(Theme.info)
+                        Text(detail).font(Theme.mono(12)).foregroundStyle(Theme.info)
                             .lineLimit(1).minimumScaleFactor(0.7)
                     }
                 }

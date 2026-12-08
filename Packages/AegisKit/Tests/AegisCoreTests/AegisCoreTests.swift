@@ -279,6 +279,27 @@ final class SceneLayoutTests: XCTestCase {
         }
     }
 
+    func testHomeTilesFollowTheOrderTheUserDraggedThemInto() {
+        let shown = HomeBoard.tiles(widgets: []).map(\.id)
+        XCTAssertEqual(shown, ["weather", "calendar", "markets", "news", "system"])
+        // Dropped on a later tile it lands after it; on an earlier one, before.
+        XCTAssertEqual(
+            HomeBoard.moved(shown, id: "weather", onto: "markets"), ["calendar", "markets", "weather", "news", "system"])
+        XCTAssertEqual(
+            HomeBoard.moved(shown, id: "system", onto: "weather"), ["system", "weather", "calendar", "markets", "news"])
+        XCTAssertEqual(HomeBoard.moved(shown, id: "news", onto: "news"), shown)
+        XCTAssertEqual(HomeBoard.moved(shown, id: "gone", onto: "news"), shown)
+        XCTAssertEqual(HomeBoard.moved(shown, id: "news", onto: "gone"), shown)
+
+        let tiles = HomeBoard.tiles(widgets: [])
+        XCTAssertEqual(HomeBoard.arranged(tiles, order: []).map(\.id), shown)
+        // A saved order names a tile that is gone and misses two that exist:
+        // the named ones lead, the rest keep the gateway's order.
+        XCTAssertEqual(
+            HomeBoard.arranged(tiles, order: ["news", "gone", "weather", "news"]).map(\.id),
+            ["news", "weather", "calendar", "markets", "system"])
+    }
+
     func testHelloCarriesTheTemplateCatalog() throws {
         let hello = ClientHello(client: "aegis-test", version: "1", capabilities: [Capability.surfaceV1], templates: SceneTemplate.catalog)
         let json = try XCTUnwrap(String(data: JSONEncoder().encode(hello), encoding: .utf8))

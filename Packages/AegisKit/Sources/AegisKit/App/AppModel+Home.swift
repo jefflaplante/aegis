@@ -21,6 +21,8 @@ struct HomeUndo: Equatable {
 /// something in it.
 extension AppModel {
     static let homeDismissedKey = "aegis.home.dismissed.v1"
+    static let homeCollapsedKey = "aegis.home.collapsed.v1"
+    static let homeOrderKey = "aegis.home.order.v1"
     static let homeUndoWindow: TimeInterval = 6
     /// How long a sent close may go unconfirmed before the tile is shown
     /// again (a gateway from before `surface_dismiss` ignores the frame).
@@ -28,9 +30,37 @@ extension AppModel {
 
     /// The tiles on the home screen right now.
     var homeTiles: [HomeTile] {
-        HomeBoard.tiles(
-            widgets: HomeBoard.merged(home: home.widgets, session: surface.widgets),
-            closing: homeClosing.union(homeAwaiting), dismissedBuiltIns: homeDismissedBuiltIns)
+        HomeBoard.arranged(
+            HomeBoard.tiles(
+                widgets: HomeBoard.merged(home: home.widgets, session: surface.widgets),
+                closing: homeClosing.union(homeAwaiting), dismissedBuiltIns: homeDismissedBuiltIns),
+            order: homeOrder)
+    }
+
+    // MARK: Folding and arranging (this device only, no gateway involved)
+
+    /// Folds a tile down to its title bar, or opens it again.
+    func toggleHomeTile(_ id: String) {
+        withAnimation(.easeInOut(duration: 0.22)) {
+            if homeCollapsed.contains(id) { homeCollapsed.remove(id) } else { homeCollapsed.insert(id) }
+        }
+        UserDefaults.standard.set(Array(homeCollapsed).sorted(), forKey: Self.homeCollapsedKey)
+    }
+
+    /// Puts the dragged tile where `target` is. From then on this device
+    /// shows the tiles in the user's order, not the agent's.
+    func moveHomeTile(_ id: String, onto target: String) {
+        let shown = homeTiles.map(\.id)
+        let next = HomeBoard.moved(shown, id: id, onto: target)
+        guard next != shown else { return }
+        withAnimation(.easeInOut(duration: 0.25)) { homeOrder = next }
+        UserDefaults.standard.set(next, forKey: Self.homeOrderKey)
+    }
+
+    /// Back to the order the agent gave the tiles.
+    func resetHomeOrder() {
+        withAnimation(.easeInOut(duration: 0.25)) { homeOrder = [] }
+        UserDefaults.standard.removeObject(forKey: Self.homeOrderKey)
     }
 
     func closeHomeTile(_ tile: HomeTile) {

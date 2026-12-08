@@ -9,6 +9,8 @@ struct HomeView: View {
     @ObservedObject var model: AppModel
 
     private var tiles: [HomeTile] { model.homeTiles }
+    /// The tile a dragged one is over.
+    @State private var dropTarget: String?
     private var pinned: [SurfaceWidget] { HomeBoard.pinned(widgets: model.surface.widgets) }
 
     var body: some View {
@@ -37,14 +39,39 @@ struct HomeView: View {
                                     // Scenes inside a tile get two columns per
                                     // column of the board the tile covers.
                                     .environment(\.sceneMaxColumns, 2 * tile.span)
+                                    .overlay(
+                                        ChamferedRect(cut: 12)
+                                            .strokeBorder(Theme.accent, lineWidth: 2)
+                                            .opacity(dropTarget == tile.id ? 1 : 0)
+                                            .allowsHitTesting(false))
+                                    .dropDestination(for: String.self) { dropped, _ in
+                                        dropTarget = nil
+                                        // Only another tile's header: any text
+                                        // can be dropped here.
+                                        guard !model.kiosk, let id = dropped.first, id != tile.id,
+                                              tiles.contains(where: { $0.id == id })
+                                        else { return false }
+                                        model.moveHomeTile(id, onto: tile.id)
+                                        return true
+                                    } isTargeted: { over in
+                                        if over { dropTarget = tile.id } else if dropTarget == tile.id { dropTarget = nil }
+                                    }
                                     .transition(.opacity.combined(with: .scale(scale: 0.96)))
                             }
                         }
-                        if !model.homeDismissedBuiltIns.isEmpty, !model.kiosk {
-                            HUDButton(title: "Show closed tiles (\(model.homeDismissedBuiltIns.count))", tint: Theme.dim) {
-                                model.restoreDismissedHomeTiles()
+                        if !model.kiosk, !model.homeDismissedBuiltIns.isEmpty || !model.homeOrder.isEmpty {
+                            HStack(spacing: 10) {
+                                if !model.homeDismissedBuiltIns.isEmpty {
+                                    HUDButton(title: "Show closed tiles (\(model.homeDismissedBuiltIns.count))", tint: Theme.dim) {
+                                        model.restoreDismissedHomeTiles()
+                                    }
+                                    .fixedSize()
+                                }
+                                if !model.homeOrder.isEmpty {
+                                    HUDButton(title: "Reset tile order", tint: Theme.dim) { model.resetHomeOrder() }
+                                        .fixedSize()
+                                }
                             }
-                            .fixedSize()
                         }
                         if !pinned.isEmpty {
                             HUDLabel(text: "Pinned", color: Theme.faint)
@@ -144,8 +171,13 @@ struct HomeView: View {
 
     @ViewBuilder
     private func tileView(_ tile: HomeTile, now: Date) -> some View {
+        let folded = model.homeCollapsed.contains(tile.id)
+        // Click the title to fold a tile, drag it to move the tile. Kiosk
+        // mode has no controls.
+        let toggle: (() -> Void)? = model.kiosk ? nil : { model.toggleHomeTile(tile.id) }
+        let drag: String? = model.kiosk ? nil : tile.id
         if tile.id == "system" {
-            HUDPanel(title: tile.title, padding: 12, fillHeight: true) {
+            HUDPanel(title: tile.title, padding: 12, fillHeight: true, collapsed: folded, onToggle: toggle, dragID: drag) {
                 VStack(alignment: .leading, spacing: 10) {
                     systemRows
                     if let widget = tile.widget {
@@ -157,10 +189,13 @@ struct HomeView: View {
         } else if let widget = tile.widget {
             HUDPanel(
                 title: tile.title, trailing: freshness(widget, now: now), padding: 12, fillHeight: true,
-                onClose: closer(tile)
+                onClose: closer(tile), collapsed: folded, onToggle: toggle, dragID: drag
             ) { scene(widget) }
         } else {
-            HUDPanel(title: tile.title, trailing: "empty", tint: Theme.dim, padding: 12, fillHeight: true, onClose: closer(tile)) {
+            HUDPanel(
+                title: tile.title, trailing: "empty", tint: Theme.dim, padding: 12, fillHeight: true,
+                onClose: closer(tile), collapsed: folded, onToggle: toggle, dragID: drag
+            ) {
                 Text("Nothing here yet. Ask \(model.assistantName) to fill this tile and keep it up to date, or to replace it.")
                     .font(Theme.body(12))
                     .foregroundStyle(Theme.faint)

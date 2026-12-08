@@ -110,6 +110,12 @@ public final class AppModel: ObservableObject {
     /// The close that can still be undone: what the bar on the home
     /// screen offers.
     @Published var homeUndo: HomeUndo?
+    /// Tiles folded down to their title bar, and the order the tiles were
+    /// dragged into. Both belong to this device (see AppModel+Home).
+    @Published var homeCollapsed: Set<String> =
+        Set(UserDefaults.standard.stringArray(forKey: AppModel.homeCollapsedKey) ?? [])
+    @Published var homeOrder: [String] =
+        UserDefaults.standard.stringArray(forKey: AppModel.homeOrderKey) ?? []
     var homeCloseTimers: [String: Task<Void, Never>] = [:]
     public internal(set) var busy: Bool {
         get { threads[scopeIndex].busy }

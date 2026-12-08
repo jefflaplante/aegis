@@ -88,6 +88,15 @@ filled tile shows its age and cadence in its corner (`12m / 30m` = changed
 12 minutes ago, refreshed every 30). Each refresh is a full agent turn, so
 slower is cheaper. Details: `docs/rich-client.md` in Conduit.
 
+**Fold and arrange tiles yourself.** Click a tile's title to fold it down
+to its title bar; click again to open it. Drag a tile by its title onto
+another tile to take that tile's place (on the phone, press and hold the
+title first). Both are kept on this device only: the Mac and the phone can
+differ, and nothing is sent to the gateway. Once you have dragged a tile,
+this device shows your order instead of the agent's, with tiles added later
+at the end; **Reset tile order** under the tiles goes back to the agent's.
+Kiosk mode has neither.
+
 Needs Conduit from `feat/aegis-surface` at or after the durable home
 screen change, and Aegis 0.2.1 or later. Aegis 0.2.0 does not ask for the
 saved home screen and shows its tiles empty against that gateway.
@@ -316,8 +325,9 @@ interactive screens the other nodes cannot express.
 ### Weather tiles
 
 Three pieces make a weather tile that lines up by itself: a `metric` with
-an `icon` for now; a grid of `metric` nodes with `size: "s"` for the
-readings (humidity, wind, sunrise, ...); and a `forecast` node for the days
+an `icon` for now; a two-column grid of `metric` nodes with `size: "s"` for
+the readings (humidity, wind, sunrise, ...), each drawn as one row of
+symbol, name and value; and a `forecast` node for the days
 ahead, each a column with the day, a symbol, high and low, and one more
 line. The gateway's schema notes give the agent that recipe. In a row, a
 symbol or a badge keeps its own size, so a label placed next to an icon
