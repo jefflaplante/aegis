@@ -110,6 +110,20 @@ public enum SceneLayoutMath {
         return cells
     }
 
+    /// How many items go in each row when `count` equal items must fill the
+    /// width and none may be narrower than `minCell`. As few rows as fit,
+    /// and the rows as even as possible (5 items in 3 columns is 3 + 2, not
+    /// 3 + 1 + 1), since every row is stretched to the full width.
+    public static func evenRows(count: Int, minCell: Double, width: Double, spacing: Double) -> [Int] {
+        guard count > 0 else { return [] }
+        let width = usable(width)
+        let fit = max(1, Int(((width + spacing) / (max(1, minCell) + spacing)).rounded(.down)))
+        let rows = Int((Double(count) / Double(fit)).rounded(.up))
+        let base = count / rows
+        let extra = count % rows
+        return (0..<rows).map { $0 < extra ? base + 1 : base }
+    }
+
     /// Widths for a horizontal stack. A child with weight 0 keeps its
     /// natural width; the rest share what is left in proportion to their
     /// weights. Natural widths are squeezed evenly if they alone overflow.

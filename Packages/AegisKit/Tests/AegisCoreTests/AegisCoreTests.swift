@@ -279,6 +279,18 @@ final class SceneLayoutTests: XCTestCase {
         }
     }
 
+    func testEqualCellsFillTheWidthInEvenRows() {
+        // Wide enough for all: one row, so three days span the tile.
+        XCTAssertEqual(SceneLayoutMath.evenRows(count: 3, minCell: 72, width: 540, spacing: 6), [3])
+        XCTAssertEqual(SceneLayoutMath.evenRows(count: 5, minCell: 72, width: 540, spacing: 6), [5])
+        // Room for three across: five wrap as 3 + 2, seven as 3 + 2 + 2.
+        XCTAssertEqual(SceneLayoutMath.evenRows(count: 5, minCell: 72, width: 240, spacing: 6), [3, 2])
+        XCTAssertEqual(SceneLayoutMath.evenRows(count: 7, minCell: 72, width: 240, spacing: 6), [3, 2, 2])
+        // Narrower than one cell still shows one per row.
+        XCTAssertEqual(SceneLayoutMath.evenRows(count: 2, minCell: 72, width: 40, spacing: 6), [1, 1])
+        XCTAssertEqual(SceneLayoutMath.evenRows(count: 0, minCell: 72, width: 540, spacing: 6), [])
+    }
+
     func testHomeTilesFollowTheOrderTheUserDraggedThemInto() {
         let shown = HomeBoard.tiles(widgets: []).map(\.id)
         XCTAssertEqual(shown, ["weather", "calendar", "markets", "news", "system"])

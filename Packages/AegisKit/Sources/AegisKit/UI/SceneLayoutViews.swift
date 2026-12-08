@@ -72,6 +72,56 @@ struct SpanGridLayout: Layout {
     }
 }
 
+/// Equal cells that always fill the width: each row's items share it, and
+/// the items wrap into even rows when they would be narrower than
+/// `minCell`. A row is as tall as its tallest item, never taller.
+struct FillRowsLayout: Layout {
+    var minCell: CGFloat
+    var spacing: CGFloat
+
+    private struct Arrangement {
+        var frames: [CGRect]
+        var size: CGSize
+    }
+
+    private func arrange(width: CGFloat, subviews: Subviews) -> Arrangement {
+        let rows = SceneLayoutMath.evenRows(
+            count: subviews.count, minCell: Double(minCell), width: Double(width), spacing: Double(spacing))
+        var frames: [CGRect] = []
+        var index = 0
+        var y: CGFloat = 0
+        for count in rows {
+            let cell = max(0, (width - spacing * CGFloat(count - 1)) / CGFloat(count))
+            var height: CGFloat = 0
+            for item in index..<(index + count) {
+                height = max(height, subviews[item].sizeThatFits(ProposedViewSize(width: cell, height: nil)).height)
+            }
+            for column in 0..<count {
+                frames.append(CGRect(x: CGFloat(column) * (cell + spacing), y: y, width: cell, height: height))
+            }
+            index += count
+            y += height + spacing
+        }
+        return Arrangement(frames: frames, size: CGSize(width: width, height: max(0, y - spacing)))
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard !subviews.isEmpty else { return .zero }
+        return arrange(width: SpanGridLayout.usable(proposal.width), subviews: subviews).size
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard !subviews.isEmpty else { return }
+        let arrangement = arrange(width: SpanGridLayout.usable(bounds.width), subviews: subviews)
+        for (index, frame) in arrangement.frames.enumerated() {
+            subviews[index].place(
+                at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY),
+                anchor: .topLeading,
+                proposal: ProposedViewSize(width: frame.width, height: frame.height))
+        }
+    }
+}
+
 /// A horizontal stack whose children share the width by `grow` weight.
 struct WeightedRowLayout: Layout {
     var spacing: CGFloat
