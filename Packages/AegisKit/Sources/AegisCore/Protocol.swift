@@ -24,21 +24,24 @@ public struct ClientHello: Encodable, Sendable {
     public var sessionKey: String?
     /// Layouts this client offers as optional shortcuts.
     public var templates: [SceneTemplate]?
+    /// Node types this client draws beyond the gateway's built-in ones.
+    public var nodes: [ClientNode]?
 
     enum CodingKeys: String, CodingKey {
-        case type, client, version, capabilities, templates
+        case type, client, version, capabilities, templates, nodes
         case sessionKey = "session_key"
     }
 
     public init(
         client: String, version: String, capabilities: [String], sessionKey: String? = nil,
-        templates: [SceneTemplate]? = nil
+        templates: [SceneTemplate]? = nil, nodes: [ClientNode]? = nil
     ) {
         self.client = client
         self.version = version
         self.capabilities = capabilities
         self.sessionKey = sessionKey
         self.templates = templates
+        self.nodes = nodes
     }
 }
 

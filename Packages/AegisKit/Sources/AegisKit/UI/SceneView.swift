@@ -114,8 +114,12 @@ struct SceneNodeView: View {
         case "graph": GraphView(node: node)
         case "path": PathNodeView(node: node)
         case "action": ActionView(node: node, onAction: onAction)
+        // Declared to the gateway in ClientNode.catalog.
+        case "badge": BadgeView(node: node)
         default:
-            HUDLabel(text: "unsupported: \(node.type)", color: Theme.faint)
+            // A node type another client declared, or one newer than this
+            // build: skip it rather than show a placeholder.
+            EmptyView()
         }
     }
 
@@ -396,6 +400,28 @@ private struct IconNodeView: View {
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(node.string("label") ?? WeatherIcon.spoken(name))
         }
+    }
+}
+
+/// A short status word in a pill. Declared by this client, not built into
+/// the gateway (ClientNode.catalog).
+private struct BadgeView: View {
+    let node: SceneNode
+
+    var body: some View {
+        let tint = Theme.mark(node.tone)
+        let solid = node.string("style") != "outline"
+        Text((node.string("label") ?? "").uppercased())
+            .font(Theme.label(9))
+            .tracking(1.2)
+            .lineLimit(1)
+            .foregroundStyle(tint)
+            .padding(.horizontal, 7)
+            .padding(.vertical, 3)
+            .background(Capsule().fill(tint.opacity(solid ? 0.16 : 0)))
+            .overlay(Capsule().strokeBorder(tint.opacity(solid ? 0.35 : 0.7), lineWidth: 1))
+            .fixedSize()
+            .accessibilityLabel(node.string("label") ?? "")
     }
 }
 

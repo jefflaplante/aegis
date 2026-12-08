@@ -228,6 +228,57 @@ final class SceneLayoutTests: XCTestCase {
         XCTAssertTrue(zero.allSatisfy { $0.width >= 0 })
     }
 
+    func testHelloDeclaresClientNodesTheGatewayWillAccept() throws {
+        let hello = ClientHello(
+            client: "aegis-test", version: "1", capabilities: [Capability.surfaceV1], nodes: ClientNode.catalog)
+        let json = try XCTUnwrap(String(data: JSONEncoder().encode(hello), encoding: .utf8))
+        XCTAssertTrue(json.contains(#""nodes":["#))
+        XCTAssertTrue(json.contains(#""type":"badge""#))
+        XCTAssertTrue(ClientNode.declares("badge"))
+        XCTAssertFalse(ClientNode.declares("metric"))
+
+        // The gateway's rules (conduit internal/surface/client_nodes.go): a
+        // declaration that breaks one is dropped there, and the agent is
+        // never told about the node.
+        let builtIn: Set<String> = [
+            "action", "chart", "checklist", "divider", "forecast", "gauge", "graph", "grid", "html", "icon",
+            "image", "kv", "link", "log", "markdown", "metric", "panel", "path", "progress", "spacer", "spark",
+            "stack", "status_list", "table", "template", "text", "timeline",
+        ]
+        let reserved: Set<String> = ["type", "id", "tone", "href", "children", "span", "grow", "width", "height", "place", "slot"]
+        func matches(_ pattern: String, _ value: String) -> Bool {
+            value.range(of: pattern, options: .regularExpression) != nil
+        }
+        XCTAssertLessThanOrEqual(ClientNode.catalog.count, 48)
+        XCTAssertEqual(Set(ClientNode.catalog.map(\.type)).count, ClientNode.catalog.count)
+        for node in ClientNode.catalog {
+            XCTAssertTrue(matches("^[a-z][a-z0-9_]{1,31}$", node.type), node.type)
+            XCTAssertFalse(builtIn.contains(node.type), node.type)
+            XCTAssertFalse(node.summary.isEmpty)
+            XCTAssertLessThanOrEqual(node.summary.count, 100, node.type)
+            XCTAssertLessThanOrEqual(node.notes?.count ?? 0, 600, node.type)
+            XCTAssertLessThanOrEqual(node.props.count, 24)
+            XCTAssertEqual(Set(node.props.map(\.name)).count, node.props.count)
+            for prop in node.props {
+                XCTAssertTrue(matches("^[a-z][a-z0-9_]{0,31}$", prop.name), prop.name)
+                XCTAssertFalse(reserved.contains(prop.name), prop.name)
+                if prop.kind == .enum {
+                    XCTAssertFalse((prop.values ?? []).isEmpty, prop.name)
+                    for value in prop.values ?? [] {
+                        XCTAssertTrue(matches("^[A-Za-z0-9][A-Za-z0-9_.-]{0,39}$", value), value)
+                    }
+                }
+                if prop.kind == .objects {
+                    XCTAssertFalse((prop.item ?? []).isEmpty, prop.name)
+                    let lists: [ClientNode.Prop.Kind] = [.strings, .numbers, .objects]
+                    for field in prop.item ?? [] {
+                        XCTAssertFalse(lists.contains(field.kind), field.name)
+                    }
+                }
+            }
+        }
+    }
+
     func testHelloCarriesTheTemplateCatalog() throws {
         let hello = ClientHello(client: "aegis-test", version: "1", capabilities: [Capability.surfaceV1], templates: SceneTemplate.catalog)
         let json = try XCTUnwrap(String(data: JSONEncoder().encode(hello), encoding: .utf8))
