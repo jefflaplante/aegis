@@ -99,6 +99,33 @@ public enum HomeBoard {
             .map(\.tile)
     }
 
+    /// The tiles in the order the user dragged them into on this device.
+    /// Tiles named in `order` come first, in that order; a tile that is not
+    /// (one added since) follows, where the gateway's order puts it.
+    public static func arranged(_ tiles: [HomeTile], order: [String]) -> [HomeTile] {
+        guard !order.isEmpty else { return tiles }
+        var rank: [String: Int] = [:]
+        for (index, id) in order.enumerated() where rank[id] == nil { rank[id] = index }
+        return tiles.enumerated()
+            .sorted { lhs, rhs in
+                let left = rank[lhs.element.id] ?? order.count + lhs.offset
+                let right = rank[rhs.element.id] ?? order.count + rhs.offset
+                return (left, lhs.offset) < (right, rhs.offset)
+            }
+            .map(\.element)
+    }
+
+    /// `ids` with `id` moved to where `target` is: dropped on a tile further
+    /// along it lands after that tile, dropped on an earlier one, before.
+    /// Unchanged when either is missing or they are the same tile.
+    public static func moved(_ ids: [String], id: String, onto target: String) -> [String] {
+        guard id != target, let from = ids.firstIndex(of: id), let to = ids.firstIndex(of: target) else { return ids }
+        var out = ids
+        out.remove(at: from)
+        out.insert(id, at: to)
+        return out
+    }
+
     /// The home screen's widgets: the gateway's saved tiles, plus any
     /// home-slot widgets on the session's own surface (a gateway from before
     /// the saved home screen sends them that way). A saved tile wins an id

@@ -50,7 +50,7 @@ enum DemoContent {
     [
         {"id": "weather", "slot": "home", "title": "Weather", "refresh": {"every": "30m"}, "root": {"type": "stack", "axis": "v", "gap": 10, "children": [
           {"type": "metric", "label": "Springfield", "value": "11", "unit": "°C", "delta": "Feels 8°, gusts 40 km/h", "icon": "rain"},
-          {"type": "grid", "columns": 3, "gap": 10, "children": [
+          {"type": "grid", "columns": 2, "gap": 10, "children": [
             {"type": "metric", "size": "s", "label": "Humidity", "value": "85%", "icon": "humidity"},
             {"type": "metric", "size": "s", "label": "Wind", "value": "SW 18", "icon": "wind"},
             {"type": "metric", "size": "s", "label": "Sunset", "value": "16:16", "icon": "sunset"}

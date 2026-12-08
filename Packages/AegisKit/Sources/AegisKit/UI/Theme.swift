@@ -128,23 +128,43 @@ struct HUDPanel<Content: View>: View {
     var fillHeight = false
     /// Shows an x in the header that closes the panel.
     var onClose: (() -> Void)?
+    /// Folded down to the header: the content is not shown.
+    var collapsed = false
+    /// Makes the header a control that folds and unfolds the panel.
+    var onToggle: (() -> Void)?
+    /// Makes the header something to drag, carrying this text.
+    var dragID: String?
     @ViewBuilder var content: () -> Content
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             if title != nil || trailing != nil || onClose != nil {
                 HStack(spacing: 8) {
-                    Rectangle().fill(tint).frame(width: 3, height: 10)
-                    if let title { HUDLabel(text: title, color: tint.opacity(0.9)) }
-                    Spacer(minLength: 8)
-                    if let trailing { HUDLabel(text: trailing, color: Theme.faint, size: 9) }
+                    PanelHandle(name: title ?? "tile", collapsed: collapsed, onToggle: onToggle, dragID: dragID) {
+                        HStack(spacing: 8) {
+                            Rectangle().fill(tint).frame(width: 3, height: 10)
+                            if let title { HUDLabel(text: title, color: tint.opacity(0.9)) }
+                            if onToggle != nil {
+                                Text("\u{25B8}")
+                                    .font(Theme.mono(10))
+                                    .foregroundStyle(Theme.faint)
+                                    .rotationEffect(.degrees(collapsed ? 0 : 90))
+                                    .accessibilityHidden(true)
+                            }
+                            Spacer(minLength: 8)
+                            if let trailing { HUDLabel(text: trailing, color: Theme.faint, size: 9) }
+                        }
+                    }
                     if let onClose { PanelCloseMark(name: title ?? "tile", action: onClose) }
                 }
             }
-            content()
+            if !collapsed {
+                content()
+                    .transition(.opacity)
+            }
         }
         .padding(padding)
-        .frame(maxWidth: .infinity, maxHeight: fillHeight ? .infinity : nil, alignment: .topLeading)
+        .frame(maxWidth: .infinity, maxHeight: fillHeight && !collapsed ? .infinity : nil, alignment: .topLeading)
         .background(
             ChamferedRect(cut: 12)
                 .fill(Theme.deep.opacity(0.72))
@@ -157,6 +177,47 @@ struct HUDPanel<Content: View>: View {
                         startPoint: .topLeading, endPoint: .bottomTrailing),
                     lineWidth: 1)
         )
+    }
+}
+
+/// The part of a panel's header that folds the panel when clicked and moves
+/// it when dragged. Plain content when the panel offers neither.
+private struct PanelHandle<Label: View>: View {
+    let name: String
+    let collapsed: Bool
+    let onToggle: (() -> Void)?
+    let dragID: String?
+    @ViewBuilder var label: () -> Label
+
+    var body: some View {
+        if let onToggle {
+            movable(
+                label()
+                    .frame(minHeight: Theme.minTarget > 30 ? Theme.minTarget : nil)
+                    .contentShape(Rectangle())
+                    .onTapGesture(perform: onToggle)
+                    .help(collapsed ? "Show \(name)" : "Hide \(name). Drag to move it.")
+                    .accessibilityElement(children: .combine)
+                    .accessibilityAddTraits(.isButton)
+                    .accessibilityValue(collapsed ? "collapsed" : "expanded")
+                    .accessibilityHint("Folds or unfolds this tile"))
+        } else {
+            movable(label())
+        }
+    }
+
+    @ViewBuilder
+    private func movable<V: View>(_ view: V) -> some View {
+        if let dragID {
+            view.draggable(dragID) {
+                HUDLabel(text: name, color: Theme.accent)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background(ChamferedRect(cut: 6).fill(Theme.deep))
+            }
+        } else {
+            view
+        }
     }
 }
 
