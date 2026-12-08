@@ -6,7 +6,17 @@ import WebKit
 
 /// Fetches an image from the gateway by media id. The app supplies it; a
 /// scene drawn without one (a preview) shows the placeholder.
-typealias MediaFetch = @Sendable (String) async throws -> (data: Data, mediaType: String)
+///
+/// A struct, not a bare function type: passed through the environment and
+/// on into a view, a function value loses its `@Sendable` in the compiler's
+/// eyes, and the web view's scheme handler calls this from a task.
+struct MediaFetch: Sendable {
+    let load: @Sendable (String) async throws -> (data: Data, mediaType: String)
+
+    func callAsFunction(_ id: String) async throws -> (data: Data, mediaType: String) {
+        try await load(id)
+    }
+}
 
 private struct MediaFetchKey: EnvironmentKey {
     static let defaultValue: MediaFetch? = nil

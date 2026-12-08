@@ -4,7 +4,7 @@ name: Release (macOS)
 # publishes it as a GitHub pre-release.
 #
 # With the tailnet (the default) the app embeds TailscaleKit, built here from
-# source: that build is Apple silicon only and needs macOS 15. Without it the
+# source: that build is Apple silicon only and needs macOS 15.6. Without it the
 # app is universal and runs on macOS 14.
 #
 # The app is signed ad hoc ("sign to run locally"), not with a Developer ID,
@@ -19,7 +19,7 @@ on:
         required: true
         default: "0.1.0"
       tailnet:
-        description: Include the embedded tailnet (Apple silicon, macOS 15)
+        description: Include the embedded tailnet (Apple silicon, macOS 15.6)
         type: boolean
         default: true
 
@@ -63,7 +63,7 @@ jobs:
         run: |
           set -o pipefail
           if [ "${{ inputs.tailnet }}" = "true" ]; then
-            ARCH_ARGS=(ARCHS=arm64 MACOSX_DEPLOYMENT_TARGET=15.0)
+            ARCH_ARGS=(ARCHS=arm64 MACOSX_DEPLOYMENT_TARGET=15.6)
           else
             ARCH_ARGS=(ARCHS="arm64 x86_64")
           fi
@@ -121,7 +121,7 @@ jobs:
         run: |
           ZIP="Aegis-${VERSION}-macos.zip"
           if [ "${{ inputs.tailnet }}" = "true" ]; then
-            BUILD_LINE="Apple silicon, macOS 15 or later, sandboxed, signed ad hoc."
+            BUILD_LINE="Apple silicon, macOS 15.6 or later, sandboxed, signed ad hoc."
             TAILNET_LINE="**Embedded tailnet included**: Aegis can join your tailnet as its own device (Configuration > Tailnet) and reach the gateway at its tailnet address. First use opens a Tailscale approval page, or paste an auth key."
           else
             BUILD_LINE="Universal (Apple silicon and Intel), macOS 14 or later, sandboxed, signed ad hoc."

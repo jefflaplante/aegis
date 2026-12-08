@@ -114,13 +114,13 @@ extension AppModel {
             let name = provider.suggestedName
             if provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
                 accepted = true
-                _ = provider.loadObject(ofClass: URL.self) { url, _ in
+                _ = provider.loadObject(ofClass: URL.self) { [weak self] url, _ in
                     guard let url else { return }
                     Task { @MainActor [weak self] in self?.attach(fileAt: url) }
                 }
             } else if provider.hasItemConformingToTypeIdentifier(UTType.image.identifier) {
                 accepted = true
-                provider.loadDataRepresentation(forTypeIdentifier: UTType.image.identifier) { data, _ in
+                provider.loadDataRepresentation(forTypeIdentifier: UTType.image.identifier) { [weak self] data, _ in
                     guard let data else { return }
                     Task { @MainActor [weak self] in self?.attach(data: data, name: name) }
                 }
