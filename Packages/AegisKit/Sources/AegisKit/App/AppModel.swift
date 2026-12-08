@@ -133,6 +133,9 @@ public final class AppModel: ObservableObject {
     @Published public var showSettings = false
     /// The connection details opened from a status badge, if any.
     @Published public var statusSheet: StatusSheet?
+    /// What the agent asked the user to look at (see AppModel+Device),
+    /// newest first.
+    @Published public internal(set) var attention: [AttentionItem] = []
     /// Text size as a multiple of the designed size, one of
     /// `TextScale.steps`. Saved on this device.
     @Published public private(set) var textScale: Double = TextScale.standard
@@ -452,7 +455,8 @@ public final class AppModel: ObservableObject {
                     capabilities: [Capability.surfaceV1, Capability.surfaceHomeV1, Capability.sessionInfoV1],
                     sessionKey: box.value,
                     templates: SceneTemplate.catalog,
-                    nodes: ClientNode.catalog)
+                    nodes: ClientNode.catalog,
+                    tools: ClientTool.catalog)
             }
             self.gateway = link
             self.httpSession = session
@@ -636,6 +640,9 @@ public final class AppModel: ObservableObject {
 
         case .system(let text):
             if !text.isEmpty { append(ChatItem(role: .notice, text: text)) }
+
+        case .clientCall(let call):
+            handleClientCall(call)
 
         case .healthCheck, .unknown:
             break

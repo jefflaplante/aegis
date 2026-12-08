@@ -119,6 +119,11 @@ extension AppModel {
             handle(change)
             return
         }
+        // A call to one of this app's tools belongs to no thread.
+        if case .clientCall(let call) = frame {
+            handleClientCall(call)
+            return
+        }
         let summaries = threads.map { ThreadSummary(id: $0.id, title: $0.title, sessionKey: $0.sessionKey) }
         guard let target = Threads.route(
             sessionKey: frame.sessionKey, requestID: frame.requestID, threads: summaries,

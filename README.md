@@ -364,6 +364,47 @@ differ) in its natural colors, or in one color when the agent sets a tone.
 A `metric` and the pairs of a `kv` take `icon` too. The agent picks the
 name; the artwork is the system's symbols.
 
+### Notifications from the assistant
+
+The assistant can get your attention. When it calls the `notify` tool this
+app offers, every connected device shows a system notification (the first
+one asks your permission) and a banner across the top of the Aegis window
+that stays until you dismiss it. `info` banners clear themselves after a
+minute; `critical` ones also bounce the Dock icon. The assistant is told,
+per device, whether it was shown, so it can use another channel when it was
+not.
+
+**A device only gets a notification while Aegis is connected on it.** The
+Mac app keeps running in the menu bar with its window closed, so it stays
+reachable. An iPhone whose app is not open is not connected: iOS suspends
+it, and reaching it then would need Apple's push service, which this does
+not use.
+
+Needs Conduit with the `Device` tool (in `enabled_tools`).
+
+### Menu bar (Mac)
+
+Aegis sits in the menu bar and keeps running when its window is closed.
+
+- **Click** for a small conversation: the current thread, the message box
+  and the microphone, without bringing the main window forward.
+- **Right-click** (or Control-click) for a menu that fits the moment:
+  notifications waiting, Stop while the assistant is working, Show or Hide
+  Canvas when there is one, New Thread, Reconnect when offline, Gateway
+  Details, Settings, Quit.
+- The icon is a bell while something is waiting for you, dots while the
+  assistant is working, and a struck-through shield when not connected.
+- **Open Aegis** brings the window back, opening a new one if it was closed.
+
+### Tools this app offers the assistant
+
+Like node types, the things the assistant can do through this app are
+declared by the app (`ClientTool.catalog`, `AegisCore/ClientTools.swift`) and
+sent in `client_hello`. Conduit lists them for the agent and passes calls
+here; it has no code for any of them. To add one: declare it in the catalog
+and carry it out in `AppModel.runClientTool` (`App/AppModel+Device.swift`).
+`notify` is the first.
+
 ### Node types this app adds
 
 Most node types are built into Conduit. A purely presentational one can live
