@@ -279,6 +279,48 @@ final class SceneLayoutTests: XCTestCase {
         }
     }
 
+    func testGatewayStatusDecodesAndReadsWell() throws {
+        let json = #"""
+        {"status":"degraded","time":"2026-01-01T00:00:00Z",
+         "build":{"version":"v1.2.3","git_commit":"abc1234","go_version":"go1.27"},
+         "tools":["tailnet"],"uptime_seconds":158400,
+         "host":{"hostname":"gateway-host","os":"linux","arch":"amd64","kernel":"6.1.0","cpus":4,
+                 "uptime_seconds":4000,"load1":0.04,"load5":0.1,"load15":0.09,
+                 "mem_total_bytes":8589934592,"mem_available_bytes":6442450944,
+                 "disk_total_bytes":107374182400,"disk_free_bytes":12884901888},
+         "checks":[{"name":"disk","state":"warn","detail":"12.0 GiB of 100.0 GiB free"}],
+         "process":{"memory_bytes":52428800,"goroutines":40},
+         "sessions":{"active":1,"processing":0,"total":12},
+         "requests":{"completed":30,"failed":1,"queue_depth":0},
+         "tokens":{"hour":{"requests":14,"input_tokens":120500,"output_tokens":8200,"errors":1},"day":{"requests":90}},
+         "something_new":true}
+        """#
+        let status = try GatewayStatus.decode(Data(json.utf8))
+        XCTAssertEqual(status.status, "degraded")
+        XCTAssertEqual(status.build?.version, "v1.2.3")
+        XCTAssertEqual(status.tools, ["tailnet"])
+        XCTAssertEqual(status.checks?.first?.state, "warn")
+        XCTAssertEqual(GatewayStatus.duration(status.uptimeSeconds), "1d 20h")
+        XCTAssertEqual(GatewayStatus.duration(status.host?.uptimeSeconds), "1h 6m")
+        XCTAssertEqual(GatewayStatus.duration(59), "59s")
+        XCTAssertEqual(GatewayStatus.duration(300), "5m")
+        XCTAssertNil(GatewayStatus.duration(nil))
+        XCTAssertEqual(status.loadLine, "0.04 · 0.10 · 0.09 on 4 CPUs")
+        XCTAssertEqual(status.memoryLine, "6.0 GiB of 8.0 GiB available")
+        XCTAssertEqual(status.diskLine, "12.0 GiB of 100.0 GiB free")
+        XCTAssertEqual(status.tokensHourLine, "14 calls · 120.5k in · 8.2k out · 1 failed")
+        XCTAssertEqual(GatewayStatus.bytes(52_428_800), "50.0 MiB")
+        XCTAssertEqual(GatewayStatus.count(999), "999")
+        XCTAssertEqual(GatewayStatus.count(3_100_000), "3.1M")
+
+        // A gateway that is not on Linux sends little: nothing invented.
+        let bare = try GatewayStatus.decode(Data(#"{"status":"healthy","host":{"os":"darwin","cpus":8},"checks":[]}"#.utf8))
+        XCTAssertNil(bare.loadLine)
+        XCTAssertNil(bare.memoryLine)
+        XCTAssertNil(bare.diskLine)
+        XCTAssertNil(bare.tokensHourLine)
+    }
+
     func testEqualCellsFillTheWidthInEvenRows() {
         // Wide enough for all: one row, so three days span the tile.
         XCTAssertEqual(SceneLayoutMath.evenRows(count: 3, minCell: 72, width: 540, spacing: 6), [3])

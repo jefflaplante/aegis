@@ -85,7 +85,12 @@ session.
 **Connection details are behind the status badges.** Click the badge next
 to the assistant's name (Online, Connecting, ...) for the gateway: status,
 address, route, certificate, this client and session, home screen and
-canvas state, with Reconnect. Click the Tailnet badge for this device's
+canvas state, with Reconnect. Against a Conduit that has `GET /api/status`
+it also shows what the gateway reports about itself, refreshed every few
+seconds while open: health checks (load, memory, disk, failed AI calls)
+judged by the gateway, its version and compiled-in tools, gateway and host
+uptime, kernel, load, memory, disk, sessions, turns and AI use over the
+last hour. Click the Tailnet badge for this device's
 tailnet address, name and control server. Both lie over the window like
 Config and close with Escape or a click outside. The System tile no longer
 repeats any of this: it is the agent's to fill, for example with the

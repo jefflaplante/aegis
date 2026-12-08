@@ -15,38 +15,47 @@ struct StatusSheetView: View {
     let sheet: StatusSheet
 
     @Environment(\.openURL) private var openURL
+    /// The gateway's own report, read while the gateway sheet is open.
+    @State private var status: GatewayStatus?
+    @State private var statusFailure: GatewayStatusFailure?
 
     var body: some View {
         ZStack {
             Theme.void.opacity(0.82).ignoresSafeArea()
-                .contentShape(Rectangle())
-                .onTapGesture { close() }
-            VStack(alignment: .leading, spacing: 14) {
-                HStack {
-                    HUDLabel(text: sheet == .gateway ? "Gateway" : "Tailnet", color: Theme.accent, size: 12)
-                    Spacer()
-                    HUDButton(title: "Close", tint: Theme.dim) { close() }
-                }
-                switch sheet {
-                case .gateway: gatewayPanels
-                case .tailnet: tailnetPanel
-                }
-                HStack(spacing: 10) {
-                    if sheet == .gateway {
-                        HUDButton(title: "Reconnect") {
-                            model.disconnect()
-                            model.connect()
+            ScrollView(.vertical, showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 14) {
+                    HStack {
+                        HUDLabel(text: sheet == .gateway ? "Gateway" : "Tailnet", color: Theme.accent, size: 12)
+                        Spacer()
+                        HUDButton(title: "Close", tint: Theme.dim) { close() }
+                    }
+                    switch sheet {
+                    case .gateway: gatewayPanels
+                    case .tailnet: tailnetPanel
+                    }
+                    HStack(spacing: 10) {
+                        if sheet == .gateway {
+                            HUDButton(title: "Reconnect") {
+                                model.disconnect()
+                                model.connect()
+                            }
+                        }
+                        HUDButton(title: "Open Config", tint: Theme.dim) {
+                            close()
+                            model.showSettings = true
                         }
                     }
-                    HUDButton(title: "Open Config", tint: Theme.dim) {
-                        close()
-                        model.showSettings = true
-                    }
                 }
+                .padding(20)
+                .frame(maxWidth: 520)
+                // A click on the sheet itself is not a click outside it.
+                .contentShape(Rectangle())
+                .onTapGesture {}
+                .frame(maxWidth: .infinity)
+                // A click beside the sheet closes it.
+                .contentShape(Rectangle())
+                .onTapGesture { close() }
             }
-            .padding(20)
-            .frame(maxWidth: 520)
-            .frame(maxWidth: .infinity)
             // Escape closes it.
             .background(
                 Button("Close") { close() }
@@ -56,9 +65,87 @@ struct StatusSheetView: View {
                     .accessibilityHidden(true))
         }
         .transition(.opacity)
+        // Ask the gateway about itself now and every few seconds while this
+        // is open; the task ends when the sheet closes.
+        .task(id: sheet) {
+            guard sheet == .gateway else { return }
+            while !Task.isCancelled {
+                switch await model.loadGatewayStatus() {
+                case .success(let report):
+                    status = report
+                    statusFailure = nil
+                case .failure(let failure):
+                    statusFailure = failure
+                    // A gateway without the endpoint will not grow one.
+                    if failure == .unsupported || failure == .forbidden { return }
+                }
+                try? await Task.sleep(nanoseconds: 5_000_000_000)
+            }
+        }
     }
 
     private func close() { model.statusSheet = nil }
+
+    // MARK: The gateway's own report
+
+    @ViewBuilder
+    private var hostPanels: some View {
+        if let status {
+            let checks = status.checks ?? []
+            HUDPanel(title: "Health", trailing: status.status, tint: stateColor(worst(checks))) {
+                if checks.isEmpty {
+                    Text("The gateway reported no checks (host readings are Linux only).")
+                        .font(Theme.body(11)).foregroundStyle(Theme.dim)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                ForEach(checks) { check in
+                    row(check.name.capitalized, check.detail ?? check.state, stateColor(check.state))
+                }
+            }
+            HUDPanel(title: "Gateway host") {
+                if let version = status.build?.version { row("Conduit", version, selectable: true) }
+                if let tools = status.tools, !tools.isEmpty { row("Built with", tools.joined(separator: ", ")) }
+                if let up = GatewayStatus.duration(status.uptimeSeconds) { row("Gateway up", up) }
+                if let host = status.host {
+                    if let name = host.hostname { row("Host", name, selectable: true) }
+                    if let kernel = host.kernel ?? host.os { row("Kernel", kernel) }
+                    if let up = GatewayStatus.duration(host.uptimeSeconds) { row("Host up", up) }
+                }
+                if let load = status.loadLine { row("Load", load) }
+                if let memory = status.memoryLine { row("Memory", memory) }
+                if let disk = status.diskLine { row("Disk", disk) }
+            }
+            HUDPanel(title: "Activity") {
+                if let sessions = status.sessions {
+                    row("Sessions", "\(sessions.processing ?? 0) working · \(sessions.active ?? 0) active · \(sessions.total ?? 0) total")
+                }
+                if let requests = status.requests {
+                    row(
+                        "Turns", "\(requests.completed ?? 0) done · \(requests.failed ?? 0) failed",
+                        (requests.failed ?? 0) > 0 ? Theme.warn : Theme.text)
+                }
+                if let tokens = status.tokensHourLine { row("AI, last hour", tokens) }
+                if let memory = GatewayStatus.bytes(status.process?.memoryBytes) { row("Process memory", memory) }
+            }
+        } else if let statusFailure {
+            Text(statusFailure.message)
+                .font(Theme.body(11)).foregroundStyle(Theme.dim)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func worst(_ checks: [GatewayStatus.Check]) -> String {
+        if checks.contains(where: { $0.state == "crit" }) { return "crit" }
+        return checks.contains { $0.state == "warn" } ? "warn" : "ok"
+    }
+
+    private func stateColor(_ state: String) -> Color {
+        switch state {
+        case "crit": return Theme.crit
+        case "warn": return Theme.warn
+        default: return Theme.ok
+        }
+    }
 
     // MARK: Gateway
 
@@ -83,6 +170,7 @@ struct StatusSheetView: View {
                 row("Tailnet", address ?? "connected", Theme.accent)
             }
         }
+        hostPanels
         HUDPanel(title: "This device") {
             row("Client", "\(AppModel.clientName) \(AppModel.clientVersion)")
             row("Session", model.sessionKey ?? "none yet", selectable: true)
