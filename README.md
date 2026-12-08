@@ -474,27 +474,82 @@ xcodegen generate
 open Aegis.xcodeproj
 ```
 
-Or let the Makefile do it, tailnet framework included:
+### Building with make
+
+The Makefile wraps all of this. Day to day, two commands put a new build
+where you use it:
 
 ```bash
-make deps      # XcodeGen and Go, with Homebrew (once)
-make run       # build the Mac app and open it
-make install   # build and copy it to Applications
-make update    # pull main, then build and open
-make           # list every target
+git pull
+make install        # Mac: build, sign, copy to Applications
+make ios-install    # iPhone: build, sign, install on the connected phone
 ```
 
-`TAILNET=0 make build` builds without the embedded tailnet.
+**One-time setup on a new Mac**
 
-`make install` copies the app to `/Applications`, or to `~/Applications`
-when this account may not write there (a managed Mac, or an account that
-is not an administrator). `INSTALL_DIR=...` picks another place.
+| Step | Command | What it does |
+|---|---|---|
+| 1 | `make deps` | Installs XcodeGen and Go with Homebrew. Xcode itself (16.1+) must already be installed and selected (`sudo xcode-select -s /Applications/Xcode.app/Contents/Developer`). |
+| 2 | `make tailnet-ios` | Builds the tailnet framework for Mac and iPhone (several minutes). `make tailnet` builds the Mac slice only; `make build` does that by itself when the framework is missing. |
+| 3 | `make ios-project IOS_BUNDLE_PREFIX=com.yourname.aegis` | Writes your bundle prefix to `project.local.yml` (not tracked), generates the project and opens Xcode. Pick your team for **AegisIOS** and **AegisWatch** under Signing & Capabilities and Run once on the phone. See [iPhone and Apple Watch](#iphone-and-apple-watch-build-and-install-with-xcode). |
 
-A build signed "to run locally" is a different app to macOS every time, so
-it asks for the microphone again after each rebuild. `make signing-identity`
-(once) creates a self-signed certificate in your login keychain, and builds
-are then signed with it; macOS asks once to use the key (choose Always
-Allow). An Apple Development certificate, if you have one, is used instead.
+After that first Run, Xcode's window is not needed again: the team is read
+from your Apple Development certificate on every build.
+
+**Every target**
+
+| Command | What it does |
+|---|---|
+| `make` | Lists the targets. |
+| `make build` | Builds the Mac app in Release into `build/`, signs it, clears the download flag. |
+| `make run` | `build`, then opens the app from `build/`. |
+| `make install` | `build`, then copies the app to `/Applications`, or `~/Applications` when this account may not write there. Refuses while Aegis is running. |
+| `make update` | `git pull`, then `run`. |
+| `make ios-build` | Builds the iPhone app (with the watch app inside), signed for your team, into `build-ios/`. |
+| `make ios-install` | `ios-build`, then installs on the first connected iPhone, a cabled one first. |
+| `make ios-project` | Regenerates the project with your phone settings and opens Xcode. Needed for the first install, and for anything Xcode's window is for (the watch, the debugger). |
+| `make project` | Regenerates `Aegis.xcodeproj` without opening it. Keeps your phone settings when `project.local.yml` exists. |
+| `make tailnet` / `make tailnet-ios` | Builds the tailnet framework: Mac only, or Mac and iPhone. Rebuilt automatically when the build script changes. |
+| `make signing-identity` | Creates a self-signed "Aegis Local Signing" certificate in your login keychain. Only useful without an Apple Development certificate. |
+| `make unquarantine` | Clears the download flag on a release downloaded from GitHub. |
+| `make test` | Runs the package tests. |
+| `make clean` | Removes `build/`, `build-ios/` and the generated project. Keeps the tailnet framework. |
+| `make clean-all` | `clean`, and removes the tailnet framework too. |
+
+**Options** (put them after the command, or before it as environment)
+
+| Option | Default | Effect |
+|---|---|---|
+| `TAILNET=0` | `1` | Mac build without the embedded tailnet: universal, macOS 14. Needs `make clean-all` first if the framework is present. |
+| `VERSION=1.2.3` | newest `v*` tag | The version shown in About Aegis. |
+| `INSTALL_DIR=/path` | `/Applications`, else `~/Applications` | Where `make install` copies the Mac app. |
+| `DEVICE="Phone name"` | first connected iPhone | Which phone `make ios-install` uses. |
+| `IOS_BUNDLE_PREFIX=com.you.aegis` | kept from last time | The iPhone and watch bundle identifier prefix. The Mac app's is not touched. |
+| `TEAM=ABCDE12345` | from your Apple Development certificate | The signing team for the iPhone and watch apps. |
+| `SIGN_IDENTITY="Name"` | Apple Development, else Aegis Local Signing, else none | Who signs the Mac app. `SIGN_IDENTITY=-` signs to run locally. |
+| `XCODE_APP=/path/Xcode.app` | `/Applications/Xcode.app` | Which Xcode to use when the Command Line Tools are the active developer directory. |
+| `DOWNLOADED=/path/Aegis.app` | `~/Downloads/Aegis.app` | The app `make unquarantine` works on. |
+
+**Things that will otherwise surprise you**
+
+- **Why signing matters.** A build signed "to run locally" is a different
+  app to macOS every time, so it asks for the microphone again after each
+  rebuild. Signed with one certificate, every build is the same app. An
+  Apple Development certificate (created by Xcode on the first device Run)
+  is used when present; `make signing-identity` is the fallback.
+- **One copy at a time.** `make run` opens the copy in `build/`;
+  `make install` puts another in Applications. Two copies running at once
+  can make the microphone prompt repeat. Quit one.
+- **With the tailnet the Mac build is Apple silicon only and needs
+  macOS 15; the iPhone build needs iOS 18.1.** That is the Tailscale
+  library's own minimum.
+- **A free Apple ID's phone install stops opening after 7 days.** Run
+  `make ios-install` again to renew it.
+- **A `go.work` above the checkout, or the Command Line Tools as the
+  active developer directory,** are both handled by the scripts; neither
+  needs a system change.
+- **Plain `xcodegen generate` drops the phone settings.** Use
+  `make project` or `make ios-project` instead.
 
 Schemes: **AegisMac** (runs on this Mac with no signing team) and
 **AegisIOS** (iPhone and iPad, with the watch app embedded).
