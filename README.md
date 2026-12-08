@@ -429,6 +429,16 @@ and [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`).
 6. First launch: Settings > General > VPN & Device Management, trust your
    developer profile.
 
+After that first install, Xcode's window is not needed:
+
+```bash
+make ios-install        # build, sign and install on the connected phone
+make install            # the same for the Mac app, into /Applications
+```
+
+`make ios-install` picks the first connected iPhone; name one with
+`DEVICE="Your iPhone's name"`.
+
 `make build` and `make run` keep those settings. A plain
 `xcodegen generate` drops them; run `make ios-project` again.
 

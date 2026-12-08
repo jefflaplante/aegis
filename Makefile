@@ -62,7 +62,7 @@ BUILD_DEPS := no-framework
 endif
 
 .DEFAULT_GOAL := help
-.PHONY: help deps signing-identity tailnet tailnet-ios no-framework project ios-project build sign run install unquarantine test update clean clean-all
+.PHONY: help deps signing-identity tailnet tailnet-ios no-framework project ios-spec ios-project ios-build ios-install build sign run install unquarantine test update clean clean-all
 
 help: ## Show this list
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-10s %s\n", $$1, $$2}'
@@ -107,7 +107,12 @@ IOS_BUNDLE_PREFIX ?=
 # Your team id. Found by itself once Xcode has made you an Apple
 # Development certificate (after the first Run on a device).
 TEAM ?= $(shell security find-certificate -c "Apple Development" -p 2>/dev/null | /usr/bin/openssl x509 -noout -subject 2>/dev/null | sed -n 's/.*OU *= *\([A-Z0-9]\{10\}\).*/\1/p' | head -n 1)
-ios-project: ## Set up and open the project for your iPhone (IOS_BUNDLE_PREFIX=com.you.aegis)
+ios-project: ios-spec ## Set up and open the project for your iPhone (IOS_BUNDLE_PREFIX=com.you.aegis)
+	@echo "Opening Xcode: scheme AegisIOS, destination your phone, then Run."
+	open Aegis.xcodeproj
+
+# Writes project.local.yml and generates the project from it.
+ios-spec:
 	@command -v xcodegen >/dev/null || { echo "error: XcodeGen is missing (make deps)"; exit 1; }
 	@if [ -z "$(IOS_BUNDLE_PREFIX)" ] && [ ! -f project.local.yml ]; then \
 		echo "error: say which bundle prefix is yours, for example:"; \
@@ -133,8 +138,40 @@ ios-project: ## Set up and open the project for your iPhone (IOS_BUNDLE_PREFIX=c
 	if [ -n "$(TEAM)" ]; then echo "Signing team: $(TEAM)"; \
 	else echo "No team found yet: pick it once in Xcode (Signing & Capabilities), Run, then run this again to keep it."; fi
 	xcodegen generate --spec project.local.yml
-	@echo "Opening Xcode: scheme AegisIOS, destination your phone, then Run."
-	open Aegis.xcodeproj
+
+# Build and install on the phone from here, without Xcode's window. The
+# first install still goes through Xcode once (make ios-project): that is
+# where your Apple ID, the team and the phone's Developer Mode get set up.
+IOS_DERIVED := build-ios
+IOS_APP := $(IOS_DERIVED)/Build/Products/Release-iphoneos/Aegis.app
+# The phone to install on: its name or identifier as `xcrun devicectl list
+# devices` shows it. Left empty, the first connected iPhone or iPad.
+DEVICE ?=
+
+ios-build: ios-spec ## Build the iPhone app (signed for your team)
+	@if ! grep -q DEVELOPMENT_TEAM project.local.yml; then \
+		echo "error: no signing team yet. Run 'make ios-project' and Run once from Xcode,"; \
+		echo "       or pass TEAM=<your team id>."; exit 1; fi
+	set -o pipefail; xcodebuild build -project Aegis.xcodeproj -scheme AegisIOS -configuration Release \
+		-destination 'generic/platform=iOS' -derivedDataPath $(IOS_DERIVED) -allowProvisioningUpdates \
+		MARKETING_VERSION="$(VERSION)" CURRENT_PROJECT_VERSION="$(BUILD_NUMBER)" \
+		-quiet
+	@echo "Built $(IOS_APP) ($(VERSION), build $(BUILD_NUMBER))"
+
+ios-install: ios-build ## Build, then install on the connected iPhone (DEVICE="name")
+	@device="$(DEVICE)"; \
+	if [ -z "$$device" ]; then \
+		list="$$(mktemp)"; trap 'rm -f "$$list"' EXIT; \
+		xcrun devicectl list devices --json-output "$$list" >/dev/null 2>&1 || true; \
+		device="$$(/usr/bin/python3 scripts/pick-ios-device.py "$$list" 2>/dev/null)"; \
+	fi; \
+	if [ -z "$$device" ]; then \
+		echo "error: no connected iPhone found. Connect and unlock it, or name it:"; \
+		echo "       make ios-install DEVICE=\"Your iPhone's name\""; \
+		xcrun devicectl list devices || true; exit 1; fi; \
+	echo "Installing on $$device"; \
+	xcrun devicectl device install app --device "$$device" "$(IOS_APP)"
+	@echo "Installed. Open Aegis on the phone."
 
 tailnet-ios: ## Also build the tailnet framework for iPhone (the app then needs iOS 18.1)
 	PLATFORMS="macos ios ios-sim" ./scripts/build-tailscalekit.sh
@@ -194,7 +231,7 @@ update: ## Pull main, then build and open
 	$(MAKE) run
 
 clean: ## Remove build output (keeps the tailnet framework)
-	rm -rf $(DERIVED) Aegis.xcodeproj Packages/AegisKit/.build
+	rm -rf $(DERIVED) $(IOS_DERIVED) Aegis.xcodeproj Packages/AegisKit/.build
 
 clean-all: clean ## Also remove the tailnet framework
 	rm -rf Packages/AegisKit/Vendor

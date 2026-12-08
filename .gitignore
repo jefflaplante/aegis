@@ -13,3 +13,4 @@ Apps/watchOS/Info.plist
 
 # Written by `make ios-project`: your team and bundle prefix.
 project.local.yml
+build-ios/
