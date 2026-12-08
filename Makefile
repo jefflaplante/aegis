@@ -94,7 +94,9 @@ no-framework:
 project: ## Generate Aegis.xcodeproj from project.yml
 	@command -v xcodegen >/dev/null || { echo "error: XcodeGen is missing (make deps)"; exit 1; }
 	@xcodebuild -version >/dev/null 2>&1 || { echo "error: Xcode is required, not only the Command Line Tools (looked in $(XCODE_APP))"; exit 1; }
-	xcodegen generate
+	@# Keep the phone settings (bundle prefix, team) when they exist, so a
+	@# Mac build does not undo `make ios-project`.
+	@if [ -f project.local.yml ]; then xcodegen generate --spec project.local.yml; else xcodegen generate; fi
 
 # The iPhone app has to be signed for your own Apple account, under a
 # bundle identifier nobody else has registered. This writes your team and
@@ -102,26 +104,39 @@ project: ## Generate Aegis.xcodeproj from project.yml
 # and opens Xcode; the Mac app's identifier is left alone.
 #   make ios-project IOS_BUNDLE_PREFIX=com.yourname.aegis [TEAM=ABCDE12345]
 IOS_BUNDLE_PREFIX ?=
-TEAM ?=
+# Your team id. Found by itself once Xcode has made you an Apple
+# Development certificate (after the first Run on a device).
+TEAM ?= $(shell security find-certificate -c "Apple Development" -p 2>/dev/null | /usr/bin/openssl x509 -noout -subject 2>/dev/null | sed -n 's/.*OU *= *\([A-Z0-9]\{10\}\).*/\1/p' | head -n 1)
 ios-project: ## Set up and open the project for your iPhone (IOS_BUNDLE_PREFIX=com.you.aegis)
 	@command -v xcodegen >/dev/null || { echo "error: XcodeGen is missing (make deps)"; exit 1; }
 	@if [ -z "$(IOS_BUNDLE_PREFIX)" ] && [ ! -f project.local.yml ]; then \
 		echo "error: say which bundle prefix is yours, for example:"; \
 		echo "       make ios-project IOS_BUNDLE_PREFIX=com.yourname.aegis"; exit 1; fi
-	@if [ -n "$(IOS_BUNDLE_PREFIX)" ]; then \
-		{ echo "# Written by make ios-project. Not tracked."; \
-		  echo "include:"; echo "  - project.yml"; \
-		  echo "settings:"; echo "  base:"; \
-		  echo "    AEGIS_IOS_BUNDLE_PREFIX: $(IOS_BUNDLE_PREFIX)"; \
-		  if [ -n "$(TEAM)" ]; then echo "    DEVELOPMENT_TEAM: $(TEAM)"; fi; \
-		  if ls -d $(FRAMEWORK)/ios-* >/dev/null 2>&1; then echo "    IPHONEOS_DEPLOYMENT_TARGET: \"18.1\""; fi; \
-		} > project.local.yml; \
-	fi
+	@# Written again every time, so the team and the tailnet's iOS version
+	@# follow what is on this Mac now. The prefix is kept from last time.
+	@prefix="$(IOS_BUNDLE_PREFIX)"; \
+	if [ -z "$$prefix" ]; then prefix="$$(sed -n 's/^ *AEGIS_IOS_BUNDLE_PREFIX: *//p' project.local.yml | head -n 1)"; fi; \
+	if [ -z "$$prefix" ]; then echo "error: project.local.yml has no prefix; pass IOS_BUNDLE_PREFIX=..."; exit 1; fi; \
+	{ echo "# Written by make ios-project. Not tracked."; \
+	  echo "include:"; echo "  - project.yml"; \
+	  echo "settings:"; echo "  base:"; \
+	  echo "    AEGIS_IOS_BUNDLE_PREFIX: $$prefix"; \
+	  if ls -d $(FRAMEWORK)/ios-* >/dev/null 2>&1; then echo "    IPHONEOS_DEPLOYMENT_TARGET: \"18.1\""; fi; \
+	  if [ -n "$(TEAM)" ]; then \
+	    echo "targets:"; \
+	    for target in AegisIOS AegisWatch; do \
+	      echo "  $$target:"; echo "    settings:"; echo "      base:"; \
+	      echo "        DEVELOPMENT_TEAM: $(TEAM)"; \
+	    done; \
+	  fi; \
+	} > project.local.yml; \
+	if [ -n "$(TEAM)" ]; then echo "Signing team: $(TEAM)"; \
+	else echo "No team found yet: pick it once in Xcode (Signing & Capabilities), Run, then run this again to keep it."; fi
 	xcodegen generate --spec project.local.yml
-	@echo "Opening Xcode: pick the AegisIOS scheme and your phone, then Run."
+	@echo "Opening Xcode: scheme AegisIOS, destination your phone, then Run."
 	open Aegis.xcodeproj
 
-tailnet-ios: ## Also build the tailnet framework for iPhone (needs iOS 18.1; untested)
+tailnet-ios: ## Also build the tailnet framework for iPhone (the app then needs iOS 18.1)
 	PLATFORMS="macos ios ios-sim" ./scripts/build-tailscalekit.sh
 	@touch $(FRAMEWORK_STAMP)
 
