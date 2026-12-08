@@ -485,13 +485,13 @@ With a free Apple ID the install stops opening after 7 days (Run again to
 renew) and at most three such apps can be installed at once. A paid
 membership lifts both limits and allows TestFlight.
 
-The phone app is built **without the embedded tailnet** unless the
-framework has an iPhone slice: `make build` makes the Mac slice only. So the
-phone reaches the gateway on the same network, or anywhere with the
-Tailscale app running on it. `make tailnet-ios` builds the iPhone slices
-too (the app then needs iOS 18.1). Built that way, the phone joins the
-tailnet as its own device and reaches the gateway with the Tailscale app
-disconnected; that has been seen working on one iPhone.
+`make ios-build` and `make ios-install` build the phone app **with the
+embedded tailnet**: they build the framework's iPhone slices first when they
+are missing (several minutes, once), and the app then needs iOS 18.1. The
+phone joins the tailnet as its own device and reaches the gateway with the
+Tailscale app disconnected; that has been seen working on one iPhone. A
+build from Xcode's window links the tailnet only when those slices are
+already there, and `TAILNET=0 make ios-install` does not build them.
 
 ## Build
 
@@ -525,7 +525,7 @@ make ios-install    # iPhone: build, sign, install on the connected phone
 | Step | Command | What it does |
 |---|---|---|
 | 1 | `make deps` | Installs XcodeGen and Go with Homebrew. Xcode itself (16.1+) must already be installed and selected (`sudo xcode-select -s /Applications/Xcode.app/Contents/Developer`). |
-| 2 | `make tailnet-ios` | Builds the tailnet framework for Mac and iPhone (several minutes). `make tailnet` builds the Mac slice only; `make build` does that by itself when the framework is missing. |
+| 2 | `make tailnet-ios` | Optional: builds the tailnet framework for Mac and iPhone now (several minutes). `make`, `make install` and `make ios-install` do it by themselves when it is missing. |
 | 3 | `make ios-project IOS_BUNDLE_PREFIX=com.yourname.aegis` | Writes your bundle prefix to `project.local.yml` (not tracked), generates the project and opens Xcode. Pick your team for **AegisIOS** and **AegisWatch** under Signing & Capabilities and Run once on the phone. See [iPhone and Apple Watch](#iphone-and-apple-watch-build-and-install-with-xcode). |
 
 After that first Run, Xcode's window is not needed again: the team is read
@@ -535,16 +535,16 @@ from your Apple Development certificate on every build.
 
 | Command | What it does |
 |---|---|
-| `make` | Lists the targets. |
-| `make build` | Builds the Mac app in Release into `build/`, signs it, clears the download flag. |
+| `make` / `make build` | Builds the Mac app in Release into `build/` with the embedded tailnet, signs it, clears the download flag. |
+| `make help` | Lists the targets. |
 | `make run` | `build`, then opens the app from `build/`. |
 | `make install` | `build`, then copies the app to `/Applications`, or `~/Applications` when this account may not write there. Refuses while Aegis is running. |
 | `make update` | `git pull`, then `run`. |
-| `make ios-build` | Builds the iPhone app (with the watch app inside), signed for your team, into `build-ios/`. |
+| `make ios-build` | Builds the iPhone app (with the watch app inside and the embedded tailnet), signed for your team, into `build-ios/`. |
 | `make ios-install` | `ios-build`, then installs on the first connected iPhone, a cabled one first. |
 | `make ios-project` | Regenerates the project with your phone settings and opens Xcode. Needed for the first install, and for anything Xcode's window is for (the watch, the debugger). |
 | `make project` | Regenerates `Aegis.xcodeproj` without opening it. Keeps your phone settings when `project.local.yml` exists. |
-| `make tailnet` / `make tailnet-ios` | Builds the tailnet framework: Mac only, or Mac and iPhone. Rebuilt automatically when the build script changes. |
+| `make tailnet` / `make tailnet-ios` | Builds the tailnet framework: Mac only, or Mac and iPhone. The builds above run these when needed, and again when the build script changes; once the iPhone slices exist a rebuild keeps them. |
 | `make signing-identity` | Creates a self-signed "Aegis Local Signing" certificate in your login keychain. Only useful without an Apple Development certificate. |
 | `make unquarantine` | Clears the download flag on a release downloaded from GitHub. |
 | `make test` | Runs the package tests. |
@@ -555,7 +555,7 @@ from your Apple Development certificate on every build.
 
 | Option | Default | Effect |
 |---|---|---|
-| `TAILNET=0` | `1` | Mac build without the embedded tailnet: universal, macOS 14. Needs `make clean-all` first if the framework is present. |
+| `TAILNET=0` | `1` | Mac build without the embedded tailnet: universal, macOS 14. Needs `make clean-all` first if the framework is present. For the phone it only skips building the iPhone slices. |
 | `VERSION=1.2.3` | newest `v*` tag | The version shown in About Aegis. |
 | `INSTALL_DIR=/path` | `/Applications`, else `~/Applications` | Where `make install` copies the Mac app. |
 | `DEVICE="Phone name"` | first connected iPhone | Which phone `make ios-install` uses. |

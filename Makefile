@@ -1,7 +1,8 @@
 # Builds Aegis on this Mac, without waiting for a CI runner.
 #
-#   make            show the targets
-#   make build      build the Mac app (with the tailnet when its framework is built)
+#   make            build the Mac app, with the embedded tailnet
+#   make help       show the targets
+#   make ios-install  build the iPhone app, with the embedded tailnet, and install it
 #   make run        build, then open the app
 #   make update     pull main, then build and open
 #
@@ -23,6 +24,8 @@ endif
 FRAMEWORK := Packages/AegisKit/Vendor/TailscaleKit.xcframework
 # Rebuilt when the script (which pins the libtailscale commit) changes.
 FRAMEWORK_STAMP := Packages/AegisKit/Vendor/.tailscalekit.stamp
+# Present when the framework also holds the iPhone slices.
+FRAMEWORK_IOS_STAMP := Packages/AegisKit/Vendor/.tailscalekit-ios.stamp
 DERIVED := build
 APP := $(DERIVED)/Build/Products/Release/Aegis.app
 # Where `make install` puts the Mac app: /Applications when this account
@@ -52,24 +55,30 @@ ifeq ($(strip $(SIGN_IDENTITY)),-)
 SIGN_IDENTITY :=
 endif
 
-# TAILNET=1 (default) links the embedded tailnet: Apple silicon, macOS 15.
-# TAILNET=0 builds without it: universal, macOS 14.
+# TAILNET=1 (default) links the embedded tailnet into the Mac app (Apple
+# silicon, macOS 15) and the iPhone app (iOS 18.1), building the framework
+# first when it is missing.
+# TAILNET=0 builds the Mac app without it (universal, macOS 14) and does
+# not build iPhone slices for the phone app.
 TAILNET ?= 1
 
 ifeq ($(TAILNET),1)
 ARCH_ARGS := ARCHS=arm64 MACOSX_DEPLOYMENT_TARGET=15.0 -destination 'platform=macOS,arch=arm64'
 BUILD_DEPS := $(FRAMEWORK_STAMP)
+IOS_BUILD_DEPS := $(FRAMEWORK_IOS_STAMP)
 else
 ARCH_ARGS := ARCHS="arm64 x86_64"
 BUILD_DEPS := no-framework
+IOS_BUILD_DEPS :=
 endif
 
-.DEFAULT_GOAL := help
+.DEFAULT_GOAL := build
 .PHONY: help deps signing-identity tailnet tailnet-ios no-framework project ios-spec ios-project ios-build ios-install build sign run install unquarantine test update clean clean-all
 
 help: ## Show this list
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-10s %s\n", $$1, $$2}'
 	@echo
+	@echo "  make                    the same as make build"
 	@echo "  TAILNET=0 make build    build without the embedded tailnet (universal, macOS 14)"
 	@echo "  VERSION=1.2.3 make build    set the version shown in About Aegis (now: $(VERSION))"
 
@@ -79,11 +88,25 @@ deps: ## Install XcodeGen and Go with Homebrew
 signing-identity: ## Create a local signing identity, once (stops repeat permission prompts)
 	./scripts/make-signing-identity.sh
 
-tailnet: $(FRAMEWORK_STAMP) ## Build the tailnet framework (about 5 minutes, once)
+tailnet: $(FRAMEWORK_STAMP) ## Build the tailnet framework for the Mac (about 5 minutes, once)
 
+# One framework holds every slice, and building it replaces it. So once the
+# iPhone slices have been built, a rebuild for the Mac keeps them.
 $(FRAMEWORK_STAMP): scripts/build-tailscalekit.sh
-	PLATFORMS="macos" ./scripts/build-tailscalekit.sh
-	@touch $@
+	@if [ -f "$(FRAMEWORK_IOS_STAMP)" ] || ls -d $(FRAMEWORK)/ios-* >/dev/null 2>&1; then \
+		$(MAKE) --no-print-directory tailnet-ios; \
+	else \
+		PLATFORMS="macos" ./scripts/build-tailscalekit.sh && touch $@; \
+	fi
+
+# A framework that already has the iPhone slices and is newer than the
+# build script is used as it is (a checkout from before this stamp existed).
+$(FRAMEWORK_IOS_STAMP): scripts/build-tailscalekit.sh
+	@if ls -d $(FRAMEWORK)/ios-* >/dev/null 2>&1 && [ "$(FRAMEWORK_STAMP)" -nt scripts/build-tailscalekit.sh ]; then \
+		touch $@; \
+	else \
+		$(MAKE) --no-print-directory tailnet-ios; \
+	fi
 
 # The package links the framework whenever it is present, so a build
 # without the tailnet has to move it out of the way first.
@@ -151,7 +174,7 @@ IOS_APP := $(IOS_DERIVED)/Build/Products/Release-iphoneos/Aegis.app
 # devices` shows it. Left empty, the first connected iPhone or iPad.
 DEVICE ?=
 
-ios-build: ios-spec ## Build the iPhone app (signed for your team)
+ios-build: $(IOS_BUILD_DEPS) ios-spec ## Build the iPhone app with the tailnet (signed for your team)
 	@if ! grep -q DEVELOPMENT_TEAM project.local.yml; then \
 		echo "error: no signing team yet. Run 'make ios-project' and Run once from Xcode,"; \
 		echo "       or pass TEAM=<your team id>."; exit 1; fi
@@ -176,9 +199,9 @@ ios-install: ios-build ## Build, then install on the connected iPhone (DEVICE="n
 	xcrun devicectl device install app --device "$$device" "$(IOS_APP)"
 	@echo "Installed. Open Aegis on the phone."
 
-tailnet-ios: ## Also build the tailnet framework for iPhone (the app then needs iOS 18.1)
+tailnet-ios: ## Build the tailnet framework for Mac and iPhone (the phone app then needs iOS 18.1)
 	PLATFORMS="macos ios ios-sim" ./scripts/build-tailscalekit.sh
-	@touch $(FRAMEWORK_STAMP)
+	@touch $(FRAMEWORK_STAMP) $(FRAMEWORK_IOS_STAMP)
 
 build: $(BUILD_DEPS) project ## Build the Mac app in Release
 	set -o pipefail; xcodebuild build -project Aegis.xcodeproj -scheme AegisMac -configuration Release \
