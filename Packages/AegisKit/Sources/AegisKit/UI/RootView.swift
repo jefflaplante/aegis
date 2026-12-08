@@ -73,7 +73,7 @@ public struct RootView: View {
         .modifier(CanvasTabKey(active: !model.showSettings) { model.toggleCanvasFromKey() })
         #endif
         // Image nodes on the canvas and in tiles fetch their bytes here.
-        .environment(\.mediaFetch, model.mediaFetcher)
+        .environment(\.mediaFetch, MediaFetch(load: model.mediaFetcher))
         // Links open the browser; not on a wall display.
         .environment(\.sceneLinksEnabled, !model.kiosk)
         .animation(.easeInOut(duration: 0.2), value: model.showSettings)

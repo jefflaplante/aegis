@@ -37,10 +37,12 @@ if hasTailscale {
 }
 targets.append(.target(name: "AegisKit", dependencies: kitDependencies))
 
-// TailscaleKit itself needs macOS 15 and iOS 18.1, so a build that links it
+// TailscaleKit itself needs macOS 15.6 (its Mac target's own deployment
+// target; linking it from an app that claims less is a linker warning and a
+// possible crash on 15.0 to 15.5) and iOS 18.1, so a build that links it
 // cannot run on anything older.
 let platforms: [SupportedPlatform] = [
-    hasTailscale ? .macOS("15.0") : .macOS(.v14),
+    hasTailscale ? .macOS("15.6") : .macOS(.v14),
     hasTailscaleForIOS ? .iOS("18.1") : .iOS(.v17),
     .watchOS(.v10),
 ]

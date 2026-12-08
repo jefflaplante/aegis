@@ -13,7 +13,7 @@
 # What it produces, and what that means for the app:
 # - The macOS slice is Apple silicon only (libtailscale builds its archive
 #   for the host). An app that links it cannot be a universal binary.
-# - TailscaleKit needs macOS 15 and iOS 18.1. With the framework present the
+# - TailscaleKit needs macOS 15.6 and iOS 18.1. With the framework present the
 #   AegisKit package raises its own minimums to match (Package.swift).
 set -euo pipefail
 

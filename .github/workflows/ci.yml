@@ -94,7 +94,7 @@ jobs:
         run: swift test --package-path Packages/AegisKit
 
       # The Mac app as the release builds it with the tailnet: Apple silicon,
-      # macOS 15, hardened runtime, signed ad hoc. Launching it proves the
+      # macOS 15.6, hardened runtime, signed ad hoc. Launching it proves the
       # embedded TailscaleKit framework loads under that signature.
       - name: Build the Mac app with the tailnet
         run: |
@@ -102,7 +102,7 @@ jobs:
           xcodegen generate
           set -o pipefail
           xcodebuild build -project Aegis.xcodeproj -scheme AegisMac -configuration Release \
-            -derivedDataPath build ARCHS=arm64 ONLY_ACTIVE_ARCH=NO MACOSX_DEPLOYMENT_TARGET=15.0 \
+            -derivedDataPath build ARCHS=arm64 ONLY_ACTIVE_ARCH=NO MACOSX_DEPLOYMENT_TARGET=15.6 \
             -quiet 2>&1 | tail -n 80
           APP=build/Build/Products/Release/Aegis.app
           ls "$APP/Contents/Frameworks"

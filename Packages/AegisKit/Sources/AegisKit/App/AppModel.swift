@@ -844,7 +844,7 @@ public final class AppModel: ObservableObject {
         append(ChatItem(
             role: .user, text: trimmed,
             images: attachments.map { ChatImage(id: $0.id, name: $0.name, thumbnail: $0.thumbnail) }))
-        guard connection == .online, let gateway else {
+        guard connection == .online, gateway != nil else {
             append(ChatItem(role: .fault, text: "Not connected to the gateway, so that was not sent."))
             return false
         }

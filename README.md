@@ -441,7 +441,7 @@ scripts/build-tailscalekit.sh
    (see [Gateway setup](#gateway-setup)).
 
 Release builds include the embedded tailnet by default, which makes them
-Apple silicon only and macOS 15 or later (TailscaleKit's own minimum). The
+Apple silicon only and macOS 15.6 or later (TailscaleKit's own minimum). The
 release workflow can also build without it: universal, macOS 14, tailnet
 switch off. Each release has a `.sha256` file to check the download against.
 
@@ -586,7 +586,7 @@ from your Apple Development certificate on every build.
   `make install` puts another in Applications. Two copies running at once
   can make the microphone prompt repeat. Quit one.
 - **With the tailnet the Mac build is Apple silicon only and needs
-  macOS 15; the iPhone build needs iOS 18.1.** That is the Tailscale
+  macOS 15.6; the iPhone build needs iOS 18.1.** That is the Tailscale
   library's own minimum.
 - **A free Apple ID's phone install stops opening after 7 days.** Run
   `make ios-install` again to renew it.
@@ -774,7 +774,7 @@ Both ends join your tailnet as their own devices, with the Tailscale client
 built in. Nothing is exposed to the internet, and neither machine needs the
 Tailscale app. You need a Tailscale account; the free plan is enough.
 
-Needs Aegis 0.11.0 or later on an Apple silicon Mac with macOS 15, and a
+Needs Aegis 0.11.0 or later on an Apple silicon Mac with macOS 15.6, and a
 Conduit binary built with the tailnet.
 
 #### 1. Tailscale admin console (once)

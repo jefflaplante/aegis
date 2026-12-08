@@ -56,14 +56,14 @@ SIGN_IDENTITY :=
 endif
 
 # TAILNET=1 (default) links the embedded tailnet into the Mac app (Apple
-# silicon, macOS 15) and the iPhone app (iOS 18.1), building the framework
+# silicon, macOS 15.6) and the iPhone app (iOS 18.1), building the framework
 # first when it is missing.
 # TAILNET=0 builds the Mac app without it (universal, macOS 14) and does
 # not build iPhone slices for the phone app.
 TAILNET ?= 1
 
 ifeq ($(TAILNET),1)
-ARCH_ARGS := ARCHS=arm64 MACOSX_DEPLOYMENT_TARGET=15.0 -destination 'platform=macOS,arch=arm64'
+ARCH_ARGS := ARCHS=arm64 MACOSX_DEPLOYMENT_TARGET=15.6 -destination 'platform=macOS,arch=arm64'
 BUILD_DEPS := $(FRAMEWORK_STAMP)
 IOS_BUILD_DEPS := $(FRAMEWORK_IOS_STAMP)
 else

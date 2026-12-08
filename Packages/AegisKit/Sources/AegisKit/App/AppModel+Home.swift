@@ -118,7 +118,7 @@ extension AppModel {
         }
         guard connection == .online, let gateway else {
             // Nothing to send it with: the tile comes back, which is the truth.
-            withAnimation(.easeInOut(duration: 0.2)) { homeClosing.remove(id) }
+            withAnimation(.easeInOut(duration: 0.2)) { _ = homeClosing.remove(id) }
             return
         }
         homeAwaiting.insert(id)
