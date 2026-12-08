@@ -298,7 +298,7 @@ private struct ForecastView: View {
                 }
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 6)
-                .background(ChamferedRect(cut: 5).fill(Theme.panel.opacity(0.35)))
+                .background(ChamferedRect(cut: 5).fill(Theme.line.opacity(0.28)))
                 .accessibilityElement(children: .combine)
             }
         }
