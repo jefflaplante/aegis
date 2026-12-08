@@ -481,6 +481,19 @@ struct ChatView: View {
         menu = nil
         confirming = nil
         model.send(text)
+        #if os(iOS)
+        // The iOS keyboard can put text back after the box is emptied: a
+        // word it was still correcting, or a suggestion, is committed a
+        // moment later, and with the send button (unlike Return) nothing
+        // told the keyboard the entry was over. Empty the box again once
+        // the keyboard has had its say, unless something new was typed.
+        Task { @MainActor in
+            for delay: UInt64 in [0, 60_000_000, 200_000_000] {
+                if delay > 0 { try? await Task.sleep(nanoseconds: delay) }
+                if !draft.isEmpty, text.hasSuffix(draft) || draft == text { draft = "" }
+            }
+        }
+        #endif
     }
 }
 

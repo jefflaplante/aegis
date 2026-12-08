@@ -313,6 +313,16 @@ interactive screens the other nodes cannot express.
   `--crit`, `--line`, ...). It is as tall as its content, or scrolls inside
   the `height` the agent gives it. Not shown on the watch.
 
+### Weather tiles
+
+Three pieces make a weather tile that lines up by itself: a `metric` with
+an `icon` for now; a grid of `metric` nodes with `size: "s"` for the
+readings (humidity, wind, sunrise, ...); and a `forecast` node for the days
+ahead, each a column with the day, a symbol, high and low, and one more
+line. The gateway's schema notes give the agent that recipe. In a row, a
+symbol or a badge keeps its own size, so a label placed next to an icon
+sits next to it.
+
 ### To-do lists
 
 A `checklist` node is a list with a checkbox per item. On a home tile you
