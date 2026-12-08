@@ -339,6 +339,31 @@ differ) in its natural colors, or in one color when the agent sets a tone.
 A `metric` and the pairs of a `kv` take `icon` too. The agent picks the
 name; the artwork is the system's symbols.
 
+### Node types this app adds
+
+Most node types are built into Conduit. A purely presentational one can live
+in Aegis alone, so adding it does not need a gateway release:
+
+1. Draw it: add a `case` to the switch in `SceneNodeView` (`UI/SceneView.swift`).
+2. Declare it: add an entry to `ClientNode.catalog` (`AegisCore/ClientNodes.swift`)
+   with its type, a one-line summary, usage notes and its properties.
+
+The catalog goes out in `client_hello`. Conduit then validates scenes against
+the declaration, lists the node for the agent and answers the Canvas tool's
+`describe` action for it. `badge` (a status word in a pill) is declared this
+way.
+
+Limits, enforced by the gateway: leaf nodes only, properties of plain data
+(`string`, `text`, `number`, `bool`, `enum`, `strings`, `numbers`, one level
+of `objects`), no reuse of a built-in type name. Anything the gateway has to
+check or act on (links, html, images, actions, checklists) stays built in.
+`id`, `tone`, `href` and the layout properties work on every node without
+being declared. A test checks the catalog against those rules.
+
+Needs Conduit with client-declared nodes (PR 27). An older gateway ignores
+the list, and rejects a scene that uses the node. A node type this build does
+not know is skipped when drawing.
+
 ## The watch app
 
 Tap the avatar, speak, tap again. The watch shows the reply and speaks it.

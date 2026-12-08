@@ -440,7 +440,8 @@ public final class AppModel: ObservableObject {
                     client: clientName, version: clientVersion,
                     capabilities: [Capability.surfaceV1, Capability.surfaceHomeV1, Capability.sessionInfoV1],
                     sessionKey: box.value,
-                    templates: SceneTemplate.catalog)
+                    templates: SceneTemplate.catalog,
+                    nodes: ClientNode.catalog)
             }
             self.gateway = link
             self.httpSession = session
