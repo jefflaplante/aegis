@@ -48,12 +48,18 @@ enum DemoContent {
 
     private static let homeJSON = #"""
     [
-        {"id": "weather", "slot": "home", "title": "Weather", "refresh": {"every": "30m"}, "root": {"type": "stack", "axis": "v", "gap": 8, "children": [
-          {"type": "metric", "label": "Springfield", "value": "11", "unit": "°C", "delta": "light rain", "icon": "rain"},
-          {"type": "kv", "pairs": [
-            {"k": "Today", "v": "13° / 7°", "icon": "rain"},
-            {"k": "Tomorrow", "v": "10° / 4°, clearing", "icon": "partly-cloudy-day"},
-            {"k": "Wind", "v": "18 km/h SW"}
+        {"id": "weather", "slot": "home", "title": "Weather", "refresh": {"every": "30m"}, "root": {"type": "stack", "axis": "v", "gap": 10, "children": [
+          {"type": "metric", "label": "Springfield", "value": "11", "unit": "°C", "delta": "Feels 8°, gusts 40 km/h", "icon": "rain"},
+          {"type": "grid", "columns": 3, "gap": 10, "children": [
+            {"type": "metric", "size": "s", "label": "Humidity", "value": "85%", "icon": "humidity"},
+            {"type": "metric", "size": "s", "label": "Wind", "value": "SW 18", "icon": "wind"},
+            {"type": "metric", "size": "s", "label": "Sunset", "value": "16:16", "icon": "sunset"}
+          ]},
+          {"type": "forecast", "days": [
+            {"label": "Mon", "icon": "rain", "high": "13°", "low": "7°", "detail": "45%"},
+            {"label": "Tue", "icon": "heavy-rain", "high": "11°", "low": "6°", "detail": "89%"},
+            {"label": "Wed", "icon": "partly-cloudy-day", "high": "12°", "low": "4°", "detail": "20%"},
+            {"label": "Thu", "icon": "clear-day", "high": "10°", "low": "2°"}
           ]}
         ]}},
         {"id": "todo", "slot": "home", "title": "To do", "order": 15, "root": {"type": "checklist", "items": [

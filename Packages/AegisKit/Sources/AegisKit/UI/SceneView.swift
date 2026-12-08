@@ -41,6 +41,11 @@ func sceneNumber(_ value: Double) -> String {
 }
 
 struct SceneNodeView: View {
+    /// Nodes that are small by nature and keep their own size in a row.
+    static func hugs(_ node: SceneNode) -> Bool {
+        (node.type == "icon" || node.type == "badge") && node.number("grow") == nil && node.number("width") == nil
+    }
+
     let node: SceneNode
     let onAction: (String) -> Void
 
@@ -91,6 +96,7 @@ struct SceneNodeView: View {
         case "markdown":
             MarkdownView(text: node.string("value") ?? "", color: Theme.color(node.tone))
         case "checklist": ChecklistView(node: node)
+        case "forecast": ForecastView(node: node)
         case "html": HTMLNodeView(node: node)
         case "icon": IconNodeView(node: node)
         case "image": SceneImageView(node: node)
@@ -131,10 +137,19 @@ struct SceneNodeView: View {
                     children
                 }
             } else {
-                HStack(alignment: .top, spacing: gap) {
+                // Children share the width equally, except the ones that
+                // are small by nature (a symbol, a badge): those keep their
+                // own size, so a label next to an icon sits next to it and
+                // not half a tile away.
+                let compact = node.children.contains { SceneNodeView.hugs($0) }
+                HStack(alignment: compact ? .center : .top, spacing: gap) {
                     ForEach(node.children) { child in
-                        SceneNodeView(node: child, onAction: onAction)
-                            .frame(maxWidth: .infinity, alignment: .topLeading)
+                        if SceneNodeView.hugs(child) {
+                            SceneNodeView(node: child, onAction: onAction)
+                        } else {
+                            SceneNodeView(node: child, onAction: onAction)
+                                .frame(maxWidth: .infinity, alignment: compact ? .leading : .topLeading)
+                        }
                     }
                 }
             }
@@ -219,18 +234,20 @@ private struct MetricView: View {
 
     var body: some View {
         let tint = Theme.mark(node.tone)
-        VStack(alignment: .leading, spacing: 4) {
-            HUDLabel(text: node.string("label") ?? "")
+        // "s": a compact reading for a grid of several (humidity, wind, ...).
+        let small = node.string("size") == "s"
+        VStack(alignment: .leading, spacing: small ? 3 : 4) {
+            HUDLabel(text: node.string("label") ?? "", size: small ? 9 : 10)
             HStack(alignment: .firstTextBaseline, spacing: 5) {
                 if let symbol = WeatherIcon.symbol(node.string("icon")) {
-                    WeatherSymbol(symbol: symbol, points: 26, tone: nil)
-                        .padding(.trailing, 3)
+                    WeatherSymbol(symbol: symbol, points: small ? 14 : 26, tone: nil)
+                        .padding(.trailing, small ? 1 : 3)
                         .accessibilityLabel(WeatherIcon.spoken(node.string("icon") ?? ""))
                 }
                 Text(node.string("value") ?? "–")
-                    .font(Theme.display(30))
-                    .foregroundStyle(tint)
-                    .shadow(color: tint.opacity(0.45), radius: 8)
+                    .font(small ? Theme.mono(15) : Theme.display(30))
+                    .foregroundStyle(small ? Theme.text : tint)
+                    .shadow(color: tint.opacity(small ? 0 : 0.45), radius: 8)
                     .lineLimit(1)
                     .minimumScaleFactor(0.5)
                 if let unit = node.string("unit") {
@@ -245,6 +262,47 @@ private struct MetricView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// The days ahead, side by side: the day, a symbol, high and low, and one
+/// more line (rain, wind). Equal columns that wrap when the tile is narrow.
+private struct ForecastView: View {
+    let node: SceneNode
+
+    var body: some View {
+        let days = node.objects("days")
+        SpanGridLayout(wanted: nil, minCell: Theme.scaled(62), cap: max(1, days.count), spacing: 6, spans: []) {
+            ForEach(Array(days.enumerated()), id: \.offset) { _, day in
+                VStack(spacing: 4) {
+                    HUDLabel(text: day["label"]?.stringValue ?? "", color: Theme.dim, size: 9)
+                    if let symbol = WeatherIcon.symbol(day["icon"]?.stringValue) {
+                        WeatherSymbol(symbol: symbol, points: 20, tone: nil)
+                            .frame(height: Theme.scaled(24))
+                            .accessibilityLabel(WeatherIcon.spoken(day["icon"]?.stringValue ?? ""))
+                    }
+                    HStack(alignment: .firstTextBaseline, spacing: 4) {
+                        if let high = day["high"]?.stringValue, !high.isEmpty {
+                            Text(high).font(Theme.mono(13)).foregroundStyle(Theme.text)
+                        }
+                        if let low = day["low"]?.stringValue, !low.isEmpty {
+                            Text(low).font(Theme.mono(12)).foregroundStyle(Theme.dim)
+                        }
+                    }
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                    if let detail = day["detail"]?.stringValue, !detail.isEmpty {
+                        Text(detail).font(Theme.mono(10)).foregroundStyle(Theme.info)
+                            .lineLimit(1).minimumScaleFactor(0.7)
+                    }
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 6)
+                .background(ChamferedRect(cut: 5).fill(Theme.panel.opacity(0.35)))
+                .accessibilityElement(children: .combine)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
