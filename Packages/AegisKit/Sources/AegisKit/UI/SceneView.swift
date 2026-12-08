@@ -162,18 +162,47 @@ struct SceneNodeView: View {
         default:
             let horizontal: HorizontalAlignment = align == "center" ? .center : (align == "end" ? .trailing : .leading)
             let frameAlign: Alignment = align == "center" ? .top : (align == "end" ? .topTrailing : .topLeading)
-            VStack(alignment: horizontal, spacing: gap) { children }
-                .frame(maxWidth: .infinity, alignment: frameAlign)
+            VStack(alignment: horizontal, spacing: gap) {
+                ForEach(Array(node.children.enumerated()), id: \.element.id) { index, child in
+                    // A heading part-way down starts a new group: give it
+                    // room above, whatever gap the agent chose.
+                    SceneNodeView(node: child, onAction: onAction)
+                        .padding(.top, index > 0 && SceneNodeView.startsGroup(child) ? Theme.scaled(10) : 0)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: frameAlign)
+        }
+    }
+
+    /// A text node used as a heading (title, display or label style, or
+    /// bold), or a column that opens with one.
+    static func startsGroup(_ node: SceneNode) -> Bool {
+        switch node.type {
+        case "text":
+            if let style = node.string("style"), ["title", "display", "label"].contains(style) { return true }
+            return node.string("weight") == "bold"
+        case "stack":
+            guard (node.string("axis") ?? "v") == "v", let first = node.children.first, first.type == "text" else {
+                return false
+            }
+            return startsGroup(first)
+        default:
+            return false
         }
     }
 
     private var grid: some View {
         let gap = CGFloat(node.number("gap") ?? 10)
+        // Columns of compact readings need a clear gutter, or one reading's
+        // value runs into the next one's name. The rows keep the agent's gap.
+        let readings = !node.children.isEmpty
+            && node.children.allSatisfy { $0.type == "metric" && $0.string("size") == "s" }
         return SpanGridLayout(
             wanted: node.number("columns").map { Int($0) },
             minCell: node.number("min_cell").map { CGFloat($0) },
-            cap: maxColumns, spacing: gap,
-            spans: node.children.map { $0.number("span").map { Int($0) } }
+            cap: maxColumns, spacing: readings ? max(gap, Theme.scaled(22)) : gap,
+            spans: node.children.map { $0.number("span").map { Int($0) } },
+            rowSpacing: gap
         ) { children }
     }
 
@@ -274,6 +303,9 @@ private struct MetricView: View {
         return Text("\(glyph) \(delta)").font(Theme.label(size)).foregroundStyle(tint.opacity(0.8))
     }
 
+    /// The widest a compact reading's name-to-value row gets, in points.
+    static let compactWidth: CGFloat = 230
+
     private func compact(tint: Color) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(alignment: .center, spacing: 7) {
@@ -301,6 +333,10 @@ private struct MetricView: View {
             if let delta = node.string("delta") { deltaLine(delta, tint: tint, size: 10) }
         }
         .padding(.vertical, 3)
+        // The name and its value stay within reach of each other. In a wide
+        // cell the spare width is left after the value, so it widens the
+        // gutter between two columns of readings, not the pair itself.
+        .frame(maxWidth: Theme.scaled(Self.compactWidth), alignment: .leading)
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
     }
@@ -313,7 +349,8 @@ private struct ForecastView: View {
 
     var body: some View {
         let days = node.objects("days")
-        SpanGridLayout(wanted: nil, minCell: Theme.scaled(72), cap: max(1, days.count), spacing: 6, spans: []) {
+        // The days share the whole width, however wide the tile is.
+        FillRowsLayout(minCell: Theme.scaled(72), spacing: 6) {
             ForEach(Array(days.enumerated()), id: \.offset) { _, day in
                 VStack(spacing: 4) {
                     HUDLabel(text: day["label"]?.stringValue ?? "", color: Theme.dim, size: 11)
@@ -337,7 +374,7 @@ private struct ForecastView: View {
                             .lineLimit(1).minimumScaleFactor(0.7)
                     }
                 }
-                .frame(maxWidth: .infinity)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .padding(.vertical, 6)
                 .background(ChamferedRect(cut: 5).fill(Theme.line.opacity(0.28)))
                 .accessibilityElement(children: .combine)

@@ -131,6 +131,8 @@ public final class AppModel: ObservableObject {
     }
     @Published public private(set) var hasToken: Bool
     @Published public var showSettings = false
+    /// The connection details opened from a status badge, if any.
+    @Published public var statusSheet: StatusSheet?
     /// Text size as a multiple of the designed size, one of
     /// `TextScale.steps`. Saved on this device.
     @Published public private(set) var textScale: Double = TextScale.standard
@@ -263,7 +265,10 @@ public final class AppModel: ObservableObject {
             settings.kiosk = on
             store.save(settings)
         }
-        if on { showSettings = false }
+        if on {
+            showSettings = false
+            statusSheet = nil
+        }
         scheduleCanvasAutoClose()
     }
 
@@ -492,7 +497,7 @@ public final class AppModel: ObservableObject {
         connection = .idle
     }
 
-    private static var clientName: String {
+    static var clientName: String {
         #if os(iOS)
         return "aegis-ios"
         #else
@@ -500,7 +505,7 @@ public final class AppModel: ObservableObject {
         #endif
     }
 
-    private static var clientVersion: String {
+    static var clientVersion: String {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev"
     }
 

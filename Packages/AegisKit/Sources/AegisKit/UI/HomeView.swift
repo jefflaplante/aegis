@@ -178,12 +178,16 @@ struct HomeView: View {
         let drag: String? = model.kiosk ? nil : tile.id
         if tile.id == "system" {
             HUDPanel(title: tile.title, padding: 12, fillHeight: true, collapsed: folded, onToggle: toggle, dragID: drag) {
-                VStack(alignment: .leading, spacing: 10) {
-                    systemRows
-                    if let widget = tile.widget {
-                        Rectangle().fill(Theme.line).frame(height: 1)
-                        scene(widget)
-                    }
+                // Connection details are behind the status badges by the
+                // assistant's name; this tile is the agent's to fill.
+                if let widget = tile.widget {
+                    scene(widget)
+                } else {
+                    Text("Ask \(model.assistantName) to show the gateway host here: version, uptime, load, memory, disk. Connection details are behind the status badges.")
+                        .font(Theme.body(12))
+                        .foregroundStyle(Theme.faint)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, minHeight: 54, alignment: .topLeading)
                 }
             }
         } else if let widget = tile.widget {
@@ -222,66 +226,6 @@ struct HomeView: View {
             .environment(\.sceneCheck, model.home.widgets.contains { $0.id == widget.id }
                 ? { itemID, done in model.checkHomeItem(widgetID: widget.id, itemID: itemID, done: done) }
                 : nil)
-        }
-    }
-
-    // MARK: System tile (known to this device, no gateway needed)
-
-    private var systemRows: some View {
-        VStack(alignment: .leading, spacing: 7) {
-            systemRow("Gateway", gateway.text, gateway.color)
-            systemRow("Tailnet", tailnet.text, tailnet.color)
-            systemRow("Home", homeStatus, Theme.dim)
-            systemRow("Canvas", canvasStatus, Theme.dim)
-        }
-    }
-
-    private func systemRow(_ key: String, _ value: String, _ color: Color) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            HUDLabel(text: key, color: Theme.faint, size: 9)
-            Spacer(minLength: 8)
-            Text(value)
-                .font(Theme.mono(11))
-                .foregroundStyle(color)
-                .lineLimit(1)
-                .truncationMode(.tail)
-        }
-        .accessibilityElement(children: .combine)
-    }
-
-    /// Whether the tiles on screen are the gateway's current ones or the
-    /// copy this device kept from last time.
-    private var homeStatus: String {
-        if model.home.rev > 0 { return "in sync" }
-        return model.home.widgets.isEmpty ? "nothing saved yet" : "from last session"
-    }
-
-    /// Whether there is a canvas to open. The gateway keeps a canvas in
-    /// memory with the conversation, so restarting the gateway or starting
-    /// a new conversation leaves none until the agent draws again.
-    private var canvasStatus: String {
-        guard model.surface.canvas != nil else { return "nothing drawn" }
-        return model.canvasPresented ? "open" : "closed"
-    }
-
-    private var gateway: (text: String, color: Color) {
-        switch model.connection {
-        case .online: return ("online", Theme.ok)
-        case .connecting: return ("connecting", Theme.info)
-        case .retrying(let reason): return (reason, Theme.warn)
-        case .failed(let reason): return (reason, Theme.crit)
-        case .idle: return ("standby", Theme.dim)
-        }
-    }
-
-    private var tailnet: (text: String, color: Color) {
-        switch model.tailnet {
-        case .off: return ("off", Theme.dim)
-        case .unavailable: return ("not in this build", Theme.dim)
-        case .starting: return ("starting", Theme.info)
-        case .needsLogin: return ("needs approval", Theme.warn)
-        case .running(let address): return (address ?? "connected", Theme.accent)
-        case .failed(let reason): return (reason, Theme.crit)
         }
     }
 }

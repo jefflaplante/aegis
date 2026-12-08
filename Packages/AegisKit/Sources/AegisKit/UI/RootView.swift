@@ -61,6 +61,10 @@ public struct RootView: View {
                 }
             }
             .id(RootView.buildIdentity(model))
+            if let sheet = model.statusSheet, !model.showSettings {
+                StatusSheetView(model: model, sheet: sheet)
+                    .id(RootView.buildIdentity(model))
+            }
             if model.showSettings {
                 SettingsView(model: model)
                     .id(RootView.buildIdentity(model))
@@ -77,6 +81,7 @@ public struct RootView: View {
         // Links open the browser; not on a wall display.
         .environment(\.sceneLinksEnabled, !model.kiosk)
         .animation(.easeInOut(duration: 0.2), value: model.showSettings)
+        .animation(.easeInOut(duration: 0.2), value: model.statusSheet)
         .preferredColorScheme(.dark)
         .modifier(KioskChrome(active: model.kiosk))
         .onAppear {
@@ -401,21 +406,36 @@ public struct RootView: View {
         Group {
             switch model.connection {
             case .online:
-                StatusPill(label: "Online", color: Theme.ok)
+                badge(StatusPill(label: "Online", color: Theme.ok), opens: .gateway)
             case .connecting:
-                StatusPill(label: "Connecting", color: Theme.info, pulsing: true)
+                badge(StatusPill(label: "Connecting", color: Theme.info, pulsing: true), opens: .gateway)
             case .retrying(let reason):
-                StatusPill(label: reason, color: Theme.warn, pulsing: true)
+                badge(StatusPill(label: reason, color: Theme.warn, pulsing: true), opens: .gateway)
             case .failed(let reason):
-                StatusPill(label: reason, color: Theme.crit)
+                badge(StatusPill(label: reason, color: Theme.crit), opens: .gateway)
             case .idle:
-                StatusPill(label: "Standby", color: Theme.dim)
+                badge(StatusPill(label: "Standby", color: Theme.dim), opens: .gateway)
             }
             if case .running = model.tailnet {
-                StatusPill(label: "Tailnet", color: Theme.accent)
+                badge(StatusPill(label: "Tailnet", color: Theme.accent), opens: .tailnet)
             } else if case .needsLogin = model.tailnet {
-                StatusPill(label: "Tailnet needs approval", color: Theme.warn, pulsing: true)
+                badge(StatusPill(label: "Tailnet needs approval", color: Theme.warn, pulsing: true), opens: .tailnet)
             }
+        }
+    }
+
+    /// A status badge opens its details. Not on a wall display, which has
+    /// no controls.
+    @ViewBuilder
+    private func badge(_ pill: StatusPill, opens sheet: StatusSheet) -> some View {
+        if model.kiosk {
+            pill
+        } else {
+            let hint = sheet == .gateway ? "Show gateway details" : "Show tailnet details"
+            Button { model.statusSheet = sheet } label: { pill.contentShape(Rectangle()) }
+                .buttonStyle(.plain)
+                .help(hint)
+                .accessibilityHint(hint)
         }
     }
 }

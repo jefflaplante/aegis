@@ -82,9 +82,10 @@ struct LinkNodeView: View {
         let tint = live ? Theme.mark(node.tone ?? .accent) : Theme.text
         let detail = node.string("detail") ?? WebLink.host(href)
         HStack(alignment: .firstTextBaseline, spacing: 8) {
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: 4) {
                 Text(node.string("label") ?? "")
                     .font(Theme.body(13))
+                    .lineSpacing(2)
                     .foregroundStyle(hovering && live ? tint : Theme.text)
                     .underline(hovering && live, color: tint.opacity(0.7))
                     .multilineTextAlignment(.leading)
@@ -99,6 +100,9 @@ struct LinkNodeView: View {
             Spacer(minLength: 4)
             if live { LinkMark(color: tint.opacity(hovering ? 1 : 0.7), size: 12) }
         }
+        // Room of its own above and below, so a list of headlines reads as
+        // separate items even in a stack with a small gap.
+        .padding(.vertical, 4)
         .frame(maxWidth: .infinity, alignment: .leading)
         .onHover { hovering = $0 }
         .sceneLink(href)

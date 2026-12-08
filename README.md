@@ -78,8 +78,23 @@ when they still do not fit, so values are not cut off.
 **The home screen is saved on the gateway**, not in the conversation: it
 survives a gateway restart and a new session, and every device signed in
 with an owner token shows the same one. Aegis also keeps the last home
-screen it saw and shows it at launch until the gateway answers; the System
-tile says whether the tiles are in sync or from last session.
+screen it saw and shows it at launch until the gateway answers; the
+gateway details (below) say whether the tiles are in sync or from last
+session.
+
+**Connection details are behind the status badges.** Click the badge next
+to the assistant's name (Online, Connecting, ...) for the gateway: status,
+address, route, certificate, this client and session, home screen and
+canvas state, with Reconnect. Against a Conduit that has `GET /api/status`
+it also shows what the gateway reports about itself, refreshed every few
+seconds while open: health checks (load, memory, disk, failed AI calls)
+judged by the gateway, its version and compiled-in tools, gateway and host
+uptime, kernel, load, memory, disk, sessions, turns and AI use over the
+last hour. Click the Tailnet badge for this device's
+tailnet address, name and control server. Both lie over the window like
+Config and close with Escape or a click outside. The System tile no longer
+repeats any of this: it is the agent's to fill, for example with the
+gateway host's version, uptime, load, memory and disk.
 
 **Tiles can refresh themselves.** Ask for a tile to be kept current
 ("update the weather every half hour") and the agent sets a schedule on it;

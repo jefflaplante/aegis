@@ -14,6 +14,8 @@ struct SpanGridLayout: Layout {
     /// Widen the items of a row that is not full. Off for the home board,
     /// where one-column tiles should be the same width in every row.
     var stretchShortRows = true
+    /// The gap between rows, when it differs from the gap between columns.
+    var rowSpacing: CGFloat?
 
     /// Containers probe with nil and infinite widths while measuring.
     static func usable(_ width: CGFloat?) -> CGFloat {
@@ -45,14 +47,15 @@ struct SpanGridLayout: Layout {
         }
         var rowTops: [CGFloat] = []
         var y: CGFloat = 0
+        let rowGap = rowSpacing ?? spacing
         for height in rowHeights {
             rowTops.append(y)
-            y += height + spacing
+            y += height + rowGap
         }
         let frames = cells.enumerated().map { index, cell in
             CGRect(x: CGFloat(cell.x), y: rowTops[cell.row], width: CGFloat(cell.width), height: rowHeights[cell.row])
         }
-        return Arrangement(frames: frames, size: CGSize(width: width, height: max(0, y - spacing)))
+        return Arrangement(frames: frames, size: CGSize(width: width, height: max(0, y - rowGap)))
     }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
@@ -63,6 +66,56 @@ struct SpanGridLayout: Layout {
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         guard !subviews.isEmpty else { return }
         let arrangement = arrange(width: Self.usable(bounds.width), subviews: subviews)
+        for (index, frame) in arrangement.frames.enumerated() {
+            subviews[index].place(
+                at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY),
+                anchor: .topLeading,
+                proposal: ProposedViewSize(width: frame.width, height: frame.height))
+        }
+    }
+}
+
+/// Equal cells that always fill the width: each row's items share it, and
+/// the items wrap into even rows when they would be narrower than
+/// `minCell`. A row is as tall as its tallest item, never taller.
+struct FillRowsLayout: Layout {
+    var minCell: CGFloat
+    var spacing: CGFloat
+
+    private struct Arrangement {
+        var frames: [CGRect]
+        var size: CGSize
+    }
+
+    private func arrange(width: CGFloat, subviews: Subviews) -> Arrangement {
+        let rows = SceneLayoutMath.evenRows(
+            count: subviews.count, minCell: Double(minCell), width: Double(width), spacing: Double(spacing))
+        var frames: [CGRect] = []
+        var index = 0
+        var y: CGFloat = 0
+        for count in rows {
+            let cell = max(0, (width - spacing * CGFloat(count - 1)) / CGFloat(count))
+            var height: CGFloat = 0
+            for item in index..<(index + count) {
+                height = max(height, subviews[item].sizeThatFits(ProposedViewSize(width: cell, height: nil)).height)
+            }
+            for column in 0..<count {
+                frames.append(CGRect(x: CGFloat(column) * (cell + spacing), y: y, width: cell, height: height))
+            }
+            index += count
+            y += height + spacing
+        }
+        return Arrangement(frames: frames, size: CGSize(width: width, height: max(0, y - spacing)))
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard !subviews.isEmpty else { return .zero }
+        return arrange(width: SpanGridLayout.usable(proposal.width), subviews: subviews).size
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard !subviews.isEmpty else { return }
+        let arrangement = arrange(width: SpanGridLayout.usable(bounds.width), subviews: subviews)
         for (index, frame) in arrangement.frames.enumerated() {
             subviews[index].place(
                 at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY),
