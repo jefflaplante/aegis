@@ -50,7 +50,7 @@ final class SessionBox: @unchecked Sendable {
 @MainActor
 public final class AppModel: ObservableObject {
     @Published public var settings: AppSettings
-    @Published public private(set) var connection: ConnectionState = .idle
+    @Published public internal(set) var connection: ConnectionState = .idle
     @Published public private(set) var tailnet: TailnetStatus = .off
     @Published public private(set) var assistantName = "Aegis"
     /// The conversations the app keeps open, each with its own session on
