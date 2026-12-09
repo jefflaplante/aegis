@@ -57,7 +57,29 @@ public struct SceneNode: Identifiable, Equatable, Sendable {
     }
 }
 
+extension SceneNode {
+    /// Whether this node or anything nested in it (children, template
+    /// fills, any property) is a node of `type`. Searches the raw JSON, so
+    /// containers this build does not know are covered too.
+    public func contains(type wanted: String) -> Bool {
+        SceneTree.contains(type: wanted, in: .object(raw))
+    }
+}
+
 public enum SceneTree {
+    /// Whether `value`, or any object nested in it, has `"type": wanted`.
+    public static func contains(type wanted: String, in value: JSONValue) -> Bool {
+        switch value {
+        case .object(let object):
+            if object["type"]?.stringValue == wanted { return true }
+            return object.values.contains { SceneTree.contains(type: wanted, in: $0) }
+        case .array(let items):
+            return items.contains { SceneTree.contains(type: wanted, in: $0) }
+        default:
+            return false
+        }
+    }
+
     /// Returns `root` with the node carrying `nodeID` replaced, or nil when
     /// no such node exists. A replacement without an id inherits `nodeID`
     /// so it stays addressable (mirrors the gateway).

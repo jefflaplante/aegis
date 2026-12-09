@@ -4,7 +4,7 @@ import Foundation
 import ImageIO
 
 /// Invented content for `--demo`: a conversation, some tool activity, a
-/// canvas, home tiles and three pinned widgets. Nothing here comes from a real system.
+/// canvas, home tiles (one of home devices, see DemoEntities) and three pinned widgets. Nothing here comes from a real system.
 enum DemoContent {
     static let conversation: [ChatItem] = [
         ChatItem(role: .user, text: "How is service alpha doing?"),
@@ -61,6 +61,17 @@ enum DemoContent {
             {"label": "Wed", "icon": "partly-cloudy-day", "high": "12°", "low": "4°", "detail": "20%"},
             {"label": "Thu", "icon": "clear-day", "high": "10°", "low": "2°"}
           ]}
+        ]}},
+        {"id": "devices", "slot": "home", "title": "Home", "order": 5, "span": 2, "root": {"type": "grid", "columns": 2, "gap": 12, "children": [
+          {"type": "entity", "entity": "light.kitchen_ceiling", "label": "Ceiling"},
+          {"type": "entity", "entity": "light.hall"},
+          {"type": "entity", "entity": "switch.desk_lamp"},
+          {"type": "entity", "entity": "climate.hallway"},
+          {"type": "entity", "entity": "lock.front_door"},
+          {"type": "entity", "entity": "alarm_control_panel.house"},
+          {"type": "entity", "entity": "binary_sensor.washer_leak"},
+          {"type": "entity", "entity": "sensor.outdoor_temperature"},
+          {"type": "entity", "entity": "switch.water_main"}
         ]}},
         {"id": "todo", "slot": "home", "title": "To do", "order": 15, "root": {"type": "checklist", "items": [
           {"id": "a", "label": "Review the capacity plan", "detail": "before the 11:00 review"},
@@ -218,6 +229,11 @@ enum DemoContent {
             ]}
           ]},
           {"type": "markdown", "value": "## What happened\n\nThe **worker** pod has been restarting since `19:44`, right after deploy *v2.4.1*.\n\n1. Memory limit is `512 Mi`\n2. The new build loads a larger cache\n   - about 640 Mi at start\n\n> Rolling back clears it; raising the limit keeps the release.\n\n| Option | Risk |\n|---|---|\n| Roll back | Low |\n| Raise limit | Medium |\n\n```bash\nkubectl rollout undo deploy/worker\n```"},
+          {"type": "panel", "title": "Garage", "children": [
+            {"type": "entity", "entity": "cover.garage_door"},
+            {"type": "entity", "entity": "cover.garage_door", "label": "Door position", "show": "slider"},
+            {"type": "entity", "entity": "sensor.water_flow"}
+          ]},
           {"type": "action", "action_id": "restart-worker", "label": "Restart worker", "confirm": "restart worker?", "tone": "warn"}
         ]}
       },

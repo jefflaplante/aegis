@@ -1,0 +1,301 @@
+import Foundation
+
+/// What an `entity` node asks to be drawn as (`show`). Anything this build
+/// does not know reads as `auto`.
+public enum EntityShow: String, CaseIterable, Sendable {
+    case auto, toggle, slider, value, buttons
+}
+
+/// An `entity` scene node: `{"type": "entity", "entity": "light.kitchen_ceiling",
+/// "label": "Ceiling", "show": "auto"}`. Nil for a node whose `entity` is
+/// missing or not a valid id; the view draws a harmless placeholder then.
+public struct EntityNodeSpec: Equatable, Sendable {
+    public static let nodeType = "entity"
+
+    public var entity: String
+    public var label: String?
+    public var show: EntityShow
+
+    public init(entity: String, label: String? = nil, show: EntityShow = .auto) {
+        self.entity = entity
+        self.label = label
+        self.show = show
+    }
+
+    public init?(_ node: SceneNode) {
+        guard node.type == Self.nodeType, let id = node.string("entity"), EntityID.isValid(id) else { return nil }
+        entity = id
+        let label = node.string("label")?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        self.label = label.isEmpty ? nil : label
+        show = node.string("show").flatMap(EntityShow.init(rawValue:)) ?? .auto
+    }
+}
+
+/// The level a slider sets; the raw value is the attribute and the `set`
+/// value key.
+public enum EntitySlider: String, Sendable {
+    case brightness, percentage, position
+}
+
+/// What to draw for an entity.
+public enum EntityControlKind: Equatable, Sendable {
+    case toggle
+    /// A level from 0 to 100, with a switch beside it for lights and fans.
+    case slider(EntitySlider, toggle: Bool)
+    /// A readout only.
+    case value
+    /// A row of buttons (`EntityControl.buttons(for:)`).
+    case buttons
+    case thermostat
+    case lock
+    case alarm
+    /// On/off shown as a lit mark, read-only.
+    case indicator
+    case unavailable
+}
+
+/// A labelled command, for rows of buttons.
+public struct EntityButton: Equatable, Sendable, Identifiable {
+    public var title: String
+    public var command: EntityCommand
+    /// Titles are unique within a row (three "arm" buttons share an action).
+    public var id: String { title }
+
+    public init(title: String, command: EntityCommand) {
+        self.title = title
+        self.command = command
+    }
+}
+
+/// What the gateway's guess for a command amounts to (see EntityPrediction).
+public struct EntityGuess: Equatable, Sendable {
+    public var state: String?
+    public var attributes: [String: JSONValue]
+    public var accepts: Set<String>?
+}
+
+/// The decisions behind an entity control: what to draw, what a gesture
+/// sends, and what the app expects it to do. Pure, so it is tested without
+/// any interface.
+public enum EntityControl {
+    static let onOffDomains: Set<String> = ["light", "switch", "fan", "input_boolean"]
+
+    // MARK: What to draw
+
+    public static func kind(for state: EntityState?, show: EntityShow) -> EntityControlKind {
+        guard let state, state.available else { return .unavailable }
+        if show == .value || !state.controllable { return readOnlyKind(state) }
+        switch state.domain {
+        case "light":
+            if show == .buttons { return .buttons }
+            if state.has(.brightness), show != .toggle { return .slider(.brightness, toggle: true) }
+            return .toggle
+        case "fan":
+            if show == .buttons { return .buttons }
+            if state.has(.percentage), show != .toggle { return .slider(.percentage, toggle: true) }
+            return .toggle
+        case "switch", "input_boolean":
+            return show == .buttons ? .buttons : .toggle
+        case "cover":
+            if show == .slider, state.has(.position) { return .slider(.position, toggle: false) }
+            return .buttons
+        case "lock": return .lock
+        case "climate": return .thermostat
+        case "alarm_control_panel": return .alarm
+        case "binary_sensor": return .indicator
+        case "sensor": return .value
+        default:
+            guard state.has(.onOff) else { return .value }
+            return show == .buttons ? .buttons : .toggle
+        }
+    }
+
+    private static func readOnlyKind(_ state: EntityState) -> EntityControlKind {
+        state.domain == "binary_sensor" || onOffDomains.contains(state.domain) ? .indicator : .value
+    }
+
+    /// The buttons a `.buttons` control shows.
+    public static func buttons(for state: EntityState) -> [EntityButton] {
+        if state.domain == "cover" {
+            var row = [EntityButton(title: "Open", command: EntityCommand(action: "open"))]
+            if state.has(.stop) { row.append(EntityButton(title: "Stop", command: EntityCommand(action: "stop"))) }
+            row.append(EntityButton(title: "Close", command: EntityCommand(action: "close")))
+            return row
+        }
+        return [
+            EntityButton(title: "On", command: EntityCommand(action: "turn_on")),
+            EntityButton(title: "Off", command: EntityCommand(action: "turn_off")),
+        ]
+    }
+
+    // MARK: What a gesture sends
+
+    /// A switch flipped: the explicit opposite of what is shown, never
+    /// `toggle`, so a repeated tap cannot undo itself.
+    public static func toggle(_ shown: EntityState) -> EntityCommand {
+        EntityCommand(action: shown.isOn ? "turn_off" : "turn_on")
+    }
+
+    /// A slider let go at `level` (0-100, rounded).
+    public static func setLevel(_ slider: EntitySlider, to level: Double) -> EntityCommand {
+        let clamped = level.isFinite ? min(100, max(0, level.rounded())) : 0
+        return EntityCommand(action: "set", value: [slider.rawValue: .number(clamped)])
+    }
+
+    /// The level a slider shows.
+    public static func level(_ slider: EntitySlider, of state: EntityState) -> Double {
+        let value: Double?
+        switch slider {
+        case .brightness: value = state.brightness ?? (state.isOn ? 100 : 0)
+        case .percentage: value = state.percentage ?? (state.isOn ? 100 : 0)
+        case .position: value = state.position ?? (state.state == "open" ? 100 : 0)
+        }
+        return min(100, max(0, value ?? 0))
+    }
+
+    /// Thermostat target steps: half a degree Celsius, one degree Fahrenheit.
+    public static func temperatureStep(unit: String?) -> Double {
+        let unit = (unit ?? "").uppercased()
+        return unit.hasSuffix("F") ? 1 : 0.5
+    }
+
+    /// One step of the thermostat's target up or down, to the next value on
+    /// the step grid in that direction and within the device's `min`/`max`.
+    /// A target outside the limits moves to the nearest limit, and the
+    /// button that would take it further out does nothing. Nil when there is
+    /// no single target or the step would change nothing.
+    public static func stepTarget(_ state: EntityState, up: Bool) -> EntityCommand? {
+        guard let target = state.targetTemperature else { return nil }
+        let step = temperatureStep(unit: state.unit)
+        let low = state.minValue
+        let high = state.maxValue
+        let slack = 1e-9
+        var next: Double
+        if up {
+            if let high, target >= high - slack { return nil }
+            if let low, target < low - slack {
+                next = low
+            } else {
+                next = (floor(target / step + slack) + 1) * step
+            }
+            if let high { next = min(high, next) }
+        } else {
+            if let low, target <= low + slack { return nil }
+            if let high, target > high + slack {
+                next = high
+            } else {
+                next = (ceil(target / step - slack) - 1) * step
+            }
+            if let low { next = max(low, next) }
+        }
+        guard abs(next - target) > slack else { return nil }
+        return EntityCommand(action: "set", value: ["target_temperature": .number(next)])
+    }
+
+    public static let hvacModes = ["off", "heat", "cool", "heat_cool", "auto"]
+
+    /// The modes to offer: the device's own list (`hvac_modes`) when the
+    /// gateway sends one, otherwise every mode in the contract.
+    public static func modes(for state: EntityState) -> [String] {
+        let own = state.hvacModes ?? []
+        return own.isEmpty ? hvacModes : own
+    }
+
+    public static func setHVACMode(_ mode: String) -> EntityCommand {
+        EntityCommand(action: "set", value: ["hvac_mode": .string(mode)])
+    }
+
+    /// Lock or unlock, the opposite of what is shown.
+    public static func lockCommand(_ shown: EntityState) -> EntityCommand {
+        EntityCommand(action: ["locked", "locking"].contains(shown.state) ? "unlock" : "lock")
+    }
+
+    public static let armModes = ["home", "away", "night"]
+
+    public static func arm(_ mode: String) -> EntityCommand {
+        EntityCommand(action: "arm", value: ["mode": .string(mode)])
+    }
+
+    public static let disarm = EntityCommand(action: "disarm")
+
+    /// Actions on security devices. They are never shown before the
+    /// gateway accepted them, and a second one waits for the first.
+    public static let guardedActions: Set<String> = ["lock", "unlock", "arm", "disarm", "open", "close"]
+    /// Domains whose buttons are disabled while a command to them is in
+    /// flight or waiting for a confirmation.
+    public static let guardedDomains: Set<String> = ["lock", "alarm_control_panel", "cover"]
+
+    /// Whether to show `action` before the gateway confirms it: only for
+    /// a direct-tier entity and an action that is not a security one, or
+    /// for any command the user has just confirmed.
+    public static func predictsOnSend(_ state: EntityState, action: String, confirmed: Bool) -> Bool {
+        if confirmed { return true }
+        return state.tier == .direct && !guardedActions.contains(action)
+    }
+
+    /// Whether an alarm panel shows as armed (anything but `disarmed`).
+    public static func isArmed(_ state: EntityState) -> Bool { state.state != "disarmed" }
+
+    /// The confirm button of a `needs: "confirm"` prompt.
+    public static func verb(_ action: String) -> String {
+        switch action {
+        case "turn_on": return "Turn on"
+        case "turn_off": return "Turn off"
+        case "toggle": return "Switch"
+        case "set": return "Set"
+        case "open": return "Open"
+        case "close": return "Close"
+        case "stop": return "Stop"
+        case "lock": return "Lock"
+        case "unlock": return "Unlock"
+        case "arm": return "Arm"
+        case "disarm": return "Disarm"
+        default: return "Confirm"
+        }
+    }
+
+    // MARK: What the app expects
+
+    /// What `action` should leave the entity showing. Nil for an action
+    /// with no predictable effect (`stop`, `toggle`, anything unknown).
+    public static func predict(_ base: EntityState, action: String, value: [String: JSONValue]?) -> EntityGuess? {
+        switch action {
+        case "turn_on":
+            var attributes: [String: JSONValue] = [:]
+            if let level = value?["brightness"], level.numberValue != nil { attributes["brightness"] = level }
+            return EntityGuess(state: "on", attributes: attributes, accepts: ["on"])
+        case "turn_off":
+            return EntityGuess(state: "off", attributes: [:], accepts: ["off"])
+        case "set":
+            guard let value else { return nil }
+            var attributes: [String: JSONValue] = [:]
+            for key in ["brightness", "percentage", "position", "target_temperature", "target_low", "target_high", "color_temp_k"] {
+                if let number = value[key], number.numberValue != nil { attributes[key] = number }
+            }
+            var state: String?
+            if base.domain == "light" || base.domain == "fan",
+               let level = (value["brightness"] ?? value["percentage"])?.numberValue {
+                state = level > 0 ? "on" : "off"
+                // Off is off: the gateway may report no level for it.
+                if level <= 0 {
+                    attributes["brightness"] = nil
+                    attributes["percentage"] = nil
+                }
+            }
+            if let mode = value["hvac_mode"]?.stringValue { state = mode }
+            guard state != nil || !attributes.isEmpty else { return nil }
+            return EntityGuess(state: state, attributes: attributes, accepts: state.map { Set([$0]) })
+        case "open": return EntityGuess(state: "opening", attributes: [:], accepts: ["opening", "open"])
+        case "close": return EntityGuess(state: "closing", attributes: [:], accepts: ["closing", "closed"])
+        case "lock": return EntityGuess(state: "locking", attributes: [:], accepts: ["locking", "locked"])
+        case "unlock": return EntityGuess(state: "unlocking", attributes: [:], accepts: ["unlocking", "unlocked"])
+        case "arm":
+            let mode = value?["mode"]?.stringValue ?? "away"
+            return EntityGuess(state: "arming", attributes: [:], accepts: ["arming", "pending", "armed_\(mode)"])
+        case "disarm":
+            return EntityGuess(state: "disarmed", attributes: [:], accepts: ["disarmed"])
+        default:
+            return nil
+        }
+    }
+}

@@ -80,6 +80,9 @@ public struct RootView: View {
         .environment(\.mediaFetch, MediaFetch(load: model.mediaFetcher))
         // Links open the browser; not on a wall display.
         .environment(\.sceneLinksEnabled, !model.kiosk)
+        // Device rows on tiles and the canvas send commands through the
+        // model, in kiosk mode too.
+        .environment(\.entityModel, model)
         .animation(.easeInOut(duration: 0.2), value: model.showSettings)
         .animation(.easeInOut(duration: 0.2), value: model.statusSheet)
         // What the assistant asked the user to look at, floating in the
@@ -90,6 +93,14 @@ public struct RootView: View {
         // A reply just arrived: the edge of the window lights up.
         .overlay {
             if let flash = model.replyFlash { ReplyFlashView(flash: flash).id(flash.id) }
+        }
+        // A device command the gateway wants confirmed, or a code for:
+        // above everything, the canvas and notifications included.
+        .overlay {
+            EntityPromptHost(
+                hub: model.entityHub,
+                confirm: { id, code in model.confirmEntityPrompt(id: id, code: code) },
+                cancel: { id in model.cancelEntityPrompt(id: id) })
         }
         .preferredColorScheme(.dark)
         #if os(macOS)

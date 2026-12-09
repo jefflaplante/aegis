@@ -57,8 +57,12 @@ struct SceneNodeView: View {
     }
 
     var body: some View {
-        if node.type == "link" {
-            // Draws its own arrow and handles its own address.
+        // The subtree walk runs only for a node that has an address.
+        if node.type == "link" || (node.string("href") != nil && node.contains(type: EntityNodeSpec.nodeType)) {
+            // A link draws its own arrow and handles its own address. A
+            // device row, or anything holding one, takes taps for the
+            // controls, so an address on it is ignored: a link there would
+            // swallow or double up a tap on a switch.
             content.modifier(NodeLayoutModifier(node: node))
         } else {
             // Any node may carry an address: the whole node opens it.
@@ -114,6 +118,8 @@ struct SceneNodeView: View {
         case "graph": GraphView(node: node)
         case "path": PathNodeView(node: node)
         case "action": ActionView(node: node, onAction: onAction)
+        // A home device (EntityNodeView.swift).
+        case "entity": EntityNodeView(node: node)
         // Declared to the gateway in ClientNode.catalog.
         case "badge": BadgeView(node: node)
         default:

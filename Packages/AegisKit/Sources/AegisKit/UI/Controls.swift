@@ -6,7 +6,7 @@ import SwiftUI
 
 /// Press tracking shared by the controls: reports pressed state and fires
 /// on release inside the view.
-private struct PressAction: ViewModifier {
+struct PressAction: ViewModifier {
     @Binding var pressed: Bool
     let enabled: Bool
     let action: () -> Void

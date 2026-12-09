@@ -1,0 +1,102 @@
+import AegisCore
+import Foundation
+
+/// Invented home devices for `--demo`, and a stand-in for the gateway that
+/// carries out commands on them, so the controls can be tried with no
+/// gateway. Locks and the garage door ask for a confirmation and disarming
+/// the alarm asks for a code, as a gateway with those tiers would; any
+/// code is accepted and none is kept.
+enum DemoEntities {
+    static var store: EntityStore {
+        EntityStore(states: (try? JSONDecoder().decode(EntityStateIn.self, from: Data(json.utf8)))?.entities ?? [])
+    }
+
+    private static let json = #"""
+    {"type": "entity_state", "snapshot": true, "entities": [
+      {"id": "light.kitchen_ceiling", "domain": "light", "name": "Kitchen ceiling", "state": "on",
+       "attributes": {"brightness": 62, "color_temp_k": 3000}, "capabilities": ["on_off", "brightness", "color_temp"],
+       "available": true, "controllable": true, "tier": "direct"},
+      {"id": "light.hall", "domain": "light", "name": "Hall", "state": "off",
+       "capabilities": ["on_off"], "available": true, "controllable": true, "tier": "direct"},
+      {"id": "switch.desk_lamp", "domain": "switch", "name": "Desk lamp", "state": "on",
+       "capabilities": ["on_off"], "available": true, "controllable": true, "tier": "direct"},
+      {"id": "switch.water_main", "domain": "switch", "name": "Water main", "state": "on",
+       "capabilities": ["on_off"], "available": true, "controllable": false, "tier": "locked"},
+      {"id": "cover.garage_door", "domain": "cover", "name": "Garage door", "state": "closed",
+       "attributes": {"position": 0}, "capabilities": ["position", "stop"],
+       "available": true, "controllable": true, "tier": "confirm"},
+      {"id": "climate.hallway", "domain": "climate", "name": "Hallway", "state": "heat",
+       "attributes": {"temperature": 20.5, "target_temperature": 21, "hvac_action": "heating", "humidity": 44,
+                      "unit": "°C", "min": 7, "max": 30},
+       "capabilities": ["target_temperature", "hvac_mode"], "available": true, "controllable": true, "tier": "direct"},
+      {"id": "lock.front_door", "domain": "lock", "name": "Front door", "state": "locked",
+       "attributes": {"battery": 81}, "capabilities": ["lock"], "available": true, "controllable": true, "tier": "confirm"},
+      {"id": "alarm_control_panel.house", "domain": "alarm_control_panel", "name": "House alarm", "state": "disarmed",
+       "capabilities": ["arm"], "available": true, "controllable": true, "tier": "confirm"},
+      {"id": "binary_sensor.washer_leak", "domain": "binary_sensor", "name": "Washer leak", "state": "off",
+       "attributes": {"device_class": "moisture", "battery": 93}, "available": true, "controllable": false, "tier": "direct"},
+      {"id": "sensor.outdoor_temperature", "domain": "sensor", "name": "Outdoor", "state": "11.4",
+       "attributes": {"unit": "°C", "device_class": "temperature"}, "available": true, "controllable": false, "tier": "direct"},
+      {"id": "sensor.water_flow", "domain": "sensor", "name": "Water flow", "state": "0",
+       "attributes": {"unit": "L/min"}, "available": true, "controllable": false, "tier": "direct"}
+    ]}
+    """#
+
+    /// The second step the stand-in gateway asks for, if any.
+    static func needs(_ state: EntityState, command: EntityCommand) -> EntityNeeds? {
+        if command.action == "disarm" { return .code }
+        if state.domain == "lock" || (state.domain == "cover" && command.action != "stop") { return .confirm }
+        return nil
+    }
+
+    /// The prompt, written from the device's own name as the gateway does.
+    static func prompt(_ state: EntityState, command: EntityCommand) -> String {
+        let name = state.name.isEmpty ? state.id : state.name
+        if command.action == "disarm" { return "Enter the code to disarm \(name)." }
+        return "\(EntityControl.verb(command.action)) \(name)?"
+    }
+
+    /// Where the device ends up once the command has run.
+    static func settled(_ base: EntityState, command: EntityCommand) -> EntityState? {
+        guard let guess = EntityControl.predict(base, action: command.action, value: command.value) else { return nil }
+        var next = base
+        for (key, value) in guess.attributes { next.attributes[key] = value }
+        if let state = guess.state { next.state = state }
+        switch next.state {
+        case "opening":
+            next.state = "open"
+            next.attributes["position"] = .number(100)
+        case "closing":
+            next.state = "closed"
+            next.attributes["position"] = .number(0)
+        case "locking": next.state = "locked"
+        case "unlocking": next.state = "unlocked"
+        case "arming": next.state = "armed_" + (command.value?["mode"]?.stringValue ?? "away")
+        default: break
+        }
+        if next.domain == "cover", let position = next.position, guess.state == nil {
+            next.state = position > 0 ? "open" : "closed"
+        }
+        return next
+    }
+}
+
+extension AppModel {
+    /// Demo mode: answers a command after 150 ms the way a gateway would.
+    func runDemoEntityCommand(requestID: String, entity: String, command: EntityCommand, confirmed: Bool) {
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 150_000_000)
+            guard let self, let base = self.entityHub.store.states[entity] else { return }
+            if !confirmed, let needs = DemoEntities.needs(base, command: command) {
+                self.handleEntityResult(EntityResultIn(
+                    requestID: requestID, entity: entity, ok: false, needs: needs,
+                    prompt: DemoEntities.prompt(base, command: command), confirmToken: "ct_demo"))
+                return
+            }
+            self.handleEntityResult(EntityResultIn(requestID: requestID, entity: entity, ok: true))
+            if let next = DemoEntities.settled(base, command: command) {
+                self.handleEntityState(EntityStateIn(snapshot: false, entities: [next]))
+            }
+        }
+    }
+}

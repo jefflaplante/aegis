@@ -356,6 +356,107 @@ without involving the agent, and every device showing the home screen
 follows. The agent writes the list and reads it back when it next updates
 the tile. On the canvas a checklist is shown but cannot be ticked.
 
+### Home devices
+
+An `entity` node is one device from the gateway's home integration: a light,
+switch, plug, fan, blind or garage door, thermostat, lock, alarm panel or
+sensor. It is drawn as a row: a symbol, the name, the state, and a control.
+The agent puts rows on home tiles or the canvas like any other node:
+
+```json
+{"type": "entity", "entity": "light.kitchen_ceiling", "label": "Ceiling", "show": "auto"}
+```
+
+`label` replaces the device's own name on screen; when it differs from
+Conduit's name for the device, that name is shown under it (and read by
+VoiceOver), so a label cannot hide which device a control operates. An
+address (`href`) on a device row, or on anything that contains one, is
+ignored so a tap on a control never also opens a link. `show` picks the control:
+`auto` (the default), `toggle`, `slider`, `value` (a readout only) or
+`buttons`. With `auto`:
+
+- Lights, switches and plugs: a switch; a dimmer also gets a brightness
+  slider, and a fan a speed slider. A slider sends its value when you let go.
+- Covers (blinds, a garage door): Open, Stop (when the device can stop) and
+  Close. `show: "slider"` gives a position slider instead.
+- Thermostats: the current temperature, the target with − and + (half a
+  degree Celsius, one degree Fahrenheit, within the device's limits; quick
+  presses add up on screen and go out as one change 0.6 s after the last) and a
+  mode chip when the device has modes (only the modes the device lists, when
+  Conduit sends them).
+- Locks: locked or unlocked, with a Lock or Unlock button.
+- Alarm panels: the state, with Arm home / away / night, or Disarm.
+- Sensors and binary sensors: a readout. A leak, smoke or problem sensor that
+  is on turns red.
+
+**The gateway decides everything.** Conduit holds the Home Assistant or MQTT
+connection and its credentials; this app holds none and talks only to
+Conduit. Conduit sends the state of the devices on the scenes this app shows
+(`entity_state`) and carries out a tap (`entity_command`) only if its policy
+allows it. A switch sends an explicit on or off for what you see, never
+"toggle", so a double tap cannot undo itself. A light or switch changes at
+once and goes back if Conduit refuses or the device has not reported the
+change within three seconds; a few words on the row say why for a moment.
+Locks, the alarm and covers never show a change before Conduit accepted it,
+and work out Lock/Unlock and Arm/Disarm from what the device last reported.
+A device Conduit will not take commands for shows no control, and a small
+lock when it is held locked.
+
+How repeated input is handled, per device:
+
+- **Switch and button taps** closer than 300 ms count once; the repeat is
+  dropped.
+- **Lock, alarm and cover buttons** take one command at a time: they are
+  disabled while a command is out or its card is open, and a repeat is
+  dropped. Without an answer from Conduit they are released after 10 s.
+- **A slider let go again within 300 ms** is not dropped: its latest value
+  goes out once the 300 ms are up. A **cover position** let go while the
+  cover is still busy with the previous command is kept and sent only after
+  Conduit answers that command with OK. If it fails, needs a confirmation,
+  or gets no answer in 10 s, the kept position is dropped and the row shows
+  why the first command did not go through.
+- **Thermostat − and +** add up on screen and go out as one target 0.6 s
+  after the last press (later, if the 300 ms gate is still closed).
+- A value waiting to go out is dropped when any other command to the same
+  device goes out first (your latest action wins), when the device goes
+  offline or off the screen, when the connection drops, and when its card
+  is cancelled or times out. A thermostat target that cannot be sent says
+  so on the row. A confirm-tier thermostat's − and + and mode wait while
+  its command or card is open.
+
+**Confirmations and codes.** Some devices answer the first tap with a
+question: locks, a garage door, anything Conduit's owner marked. A card
+appears over the window with Conduit's own words ("Open Garage door?",
+never the label on the tile) and Cancel and the verb. Its buttons wake a
+moment after it appears, so a tap meant for the tile underneath does not
+answer it. One card at a time: a second device asking while one is open gets
+"Another confirmation is open" on its row and nothing is sent; tap it again
+later. A card whose device goes offline or off the screen closes. Disarming the alarm
+asks for a code in a secure field. The code goes to Conduit in that one
+message and is not kept, logged or shown by the app. If the answer comes
+after the confirmation expired (a minute), the card comes back once. A card
+nobody answers closes after a minute with "Confirmation timed out"; nothing
+is sent.
+
+**Offline.** A device that is offline is dimmed and says "unavailable". When
+the connection to Conduit drops, every row dims with its last values until
+the gateway sends a fresh state after reconnecting.
+
+**Kiosk mode.** Device controls stay live on a wall display (links do not).
+A confirmation needs only a touch. A code needs a keyboard: the on-screen one
+on iPad and iPhone; on a Mac wall display, attach a keyboard, or leave
+code-protected devices off that screen.
+
+**Demo.** `--demo` adds a Home tile and a Garage panel on the canvas with
+invented devices that answer a tap after 150 ms, without a gateway. The lock
+and the garage door ask for a confirmation and the alarm asks for a code
+(any code works).
+
+Needs Conduit with home entities (the `entities` capability in
+`client_hello`). An older gateway never sends device state and the app works
+as before; a device row shows as unavailable. An older Aegis skips `entity`
+nodes.
+
 ### Weather icons
 
 An `icon` node draws a weather symbol by name (`clear-day`, `rain`,
@@ -732,7 +833,8 @@ with `--kiosk`, or on the Mac press Control-Command-K (View menu).
   hides until moved; the display is kept awake.
 - iPad and iPhone: status bar and home indicator hidden; the screen stays
   on. The same app runs on iPad in any orientation.
-- No buttons and no message box. Use the wake word to talk to it.
+- No buttons and no message box. Use the wake word to talk to it. Home
+  device controls on tiles and the canvas stay usable.
 - The canvas window closes by itself five minutes after the agent last drew
   on it.
 - To leave: hold the avatar for two seconds (touch or mouse), which opens
