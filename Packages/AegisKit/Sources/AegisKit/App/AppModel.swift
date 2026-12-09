@@ -139,6 +139,7 @@ public final class AppModel: ObservableObject {
     /// Failed attempts in a row since the gateway was last reached, and
     /// when the app last went to the background (AppModel+Revive).
     var failedAttempts = 0
+    var revivingTailnet = false
     var backgroundedAt: Date?
     var lifecycleObservers: [NSObjectProtocol] = []
     /// Text size as a multiple of the designed size, one of

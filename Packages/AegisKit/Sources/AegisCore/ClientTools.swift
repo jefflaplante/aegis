@@ -66,6 +66,27 @@ public struct ClientTool: Codable, Equatable, Sendable {
     ]
 }
 
+/// The calls this device has already carried out, by id. The gateway
+/// delivers a kept call at least once: one it sent while the app was being
+/// suspended may have been shown without the answer getting back, and
+/// comes again under the same id. The newest ids are remembered across
+/// launches.
+public struct SeenCalls: Equatable, Sendable {
+    public static let limit = 60
+    public private(set) var ids: [String]
+
+    public init(ids: [String] = []) { self.ids = Array(ids.suffix(Self.limit)) }
+
+    /// Records the id. False when it was already there: skip the call.
+    public mutating func insert(_ id: String) -> Bool {
+        guard !id.isEmpty else { return true }
+        if ids.contains(id) { return false }
+        ids.append(id)
+        if ids.count > Self.limit { ids.removeFirst(ids.count - Self.limit) }
+        return true
+    }
+}
+
 /// A `client_call` frame: the gateway asks this app to run a declared tool.
 public struct ClientCallIn: Decodable, Equatable, Sendable {
     public var callID: String

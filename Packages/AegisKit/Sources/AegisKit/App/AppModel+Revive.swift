@@ -24,16 +24,27 @@ extension AppModel {
     /// is in use, then a fresh gateway connection.
     public func reviveConnection() {
         failedAttempts = 0
-        guard isConfigured else { return }
+        guard isConfigured, !demoMode else { return }
         if settings.endpoint.useTailnet {
-            disconnect()
-            connection = .connecting
-            Task { @MainActor [weak self] in
-                await TailnetManager.shared.restart()
-                self?.connect()
-            }
+            restartTailnetAndConnect()
         } else {
             connect()
+        }
+    }
+
+    /// One restart at a time: a second request while the node is coming
+    /// back (the app returning to the front during a retry, say) would
+    /// tear down the node the first one is about to connect through.
+    private func restartTailnetAndConnect() {
+        guard !revivingTailnet else { return }
+        revivingTailnet = true
+        disconnect()
+        connection = .connecting
+        Task { @MainActor [weak self] in
+            await TailnetManager.shared.restart()
+            guard let self else { return }
+            self.revivingTailnet = false
+            self.connect()
         }
     }
 
@@ -49,13 +60,7 @@ extension AppModel {
             if settings.endpoint.useTailnet, failedAttempts == Self.attemptsBeforeTailnetRestart {
                 // Once per outage: the count keeps climbing, so this does
                 // not fire again until the gateway has been reached.
-                Task { @MainActor [weak self] in
-                    guard let self else { return }
-                    self.disconnect()
-                    self.connection = .connecting
-                    await TailnetManager.shared.restart()
-                    self.connect()
-                }
+                restartTailnetAndConnect()
             }
         case .connecting, .failed, .idle:
             break

@@ -330,6 +330,14 @@ final class SceneLayoutTests: XCTestCase {
         XCTAssertNil(waited.lateness(now: sent.addingTimeInterval(20)))
         XCTAssertNil(AttentionItem(title: "x", body: "", level: .important).lateness())
 
+        // A kept call can arrive twice under one id: the second is skipped.
+        var seen = SeenCalls()
+        XCTAssertTrue(seen.insert("cc_2"))
+        XCTAssertFalse(seen.insert("cc_2"))
+        for n in 0..<SeenCalls.limit { XCTAssertTrue(seen.insert("cc_new_\(n)")) }
+        XCTAssertEqual(seen.ids.count, SeenCalls.limit)
+        XCTAssertTrue(seen.insert("cc_2"), "an id pushed out by newer ones is forgotten")
+
         // Banners: newest first, bounded, and only info expires by itself.
         let old = AttentionItem(title: "old", body: "", level: .info, at: Date(timeIntervalSinceNow: -120))
         let kept = AttentionItem(title: "kept", body: "", level: .important, at: Date(timeIntervalSinceNow: -7200))

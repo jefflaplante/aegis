@@ -17,7 +17,20 @@ extension AppModel {
         var error: String?
     }
 
+    private static let seenCallsKey = "aegis.device.seenCalls"
+
     func handleClientCall(_ call: ClientCallIn) {
+        // A repeat of a call already carried out (see SeenCalls): say so,
+        // do nothing.
+        var seen = SeenCalls(ids: UserDefaults.standard.stringArray(forKey: Self.seenCallsKey) ?? [])
+        guard seen.insert(call.callID) else {
+            Task { @MainActor [weak self] in
+                try? await self?.gateway?.send(
+                    ClientResultOut(callID: call.callID, ok: true, text: "already done", error: nil))
+            }
+            return
+        }
+        UserDefaults.standard.set(seen.ids, forKey: Self.seenCallsKey)
         Task { @MainActor [weak self] in
             guard let self else { return }
             let outcome = await self.runClientTool(call)

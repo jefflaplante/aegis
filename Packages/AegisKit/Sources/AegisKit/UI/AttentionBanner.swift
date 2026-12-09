@@ -69,6 +69,5 @@ struct AttentionBanner: View {
         .shadow(color: .black.opacity(0.6), radius: 30, y: 10)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(item.level.rawValue) notification from \(model.assistantName): \(item.title). \(item.body)")
-        .accessibilityAddTraits(.isModal)
     }
 }
