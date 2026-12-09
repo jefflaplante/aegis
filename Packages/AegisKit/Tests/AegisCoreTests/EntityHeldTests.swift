@@ -128,15 +128,29 @@ final class EntityHeldTests: XCTestCase {
         XCTAssertEqual(queue.flush(now: at(3), makeID: makeID, store: &store), EntityFlush())
     }
 
-    func testAHeldCoverPositionGoesOutWhenTheUnansweredCommandIsLetGo() {
+    func testAHeldCoverPositionIsDroppedWhenTheEarlierCommandFails() {
+        var store = EntityStore(states: [door])
+        var queue = EntityCommandQueue()
+        guard case .sent(let first) = submit(&queue, &store, door.id, EntityControl.setLevel(.position, to: 40), at: t0, coalesce: true)
+        else { return XCTFail("sent") }
+        XCTAssertEqual(submit(&queue, &store, door.id, EntityControl.setLevel(.position, to: 70), at: at(0.5), coalesce: true), .held)
+        let notice = queue.result(EntityResultIn(requestID: first.requestID, entity: door.id, ok: false, code: "unavailable"),
+                                  now: at(1), store: &store)
+        XCTAssertEqual(notice, EntityNotice(entity: door.id, text: "Device offline"), "the failure's own words stay on the row")
+        XCTAssertEqual(queue.flush(now: at(1.1), makeID: makeID, store: &store), EntityFlush(), "nothing goes out after a failure")
+        XCTAssertTrue(queue.isIdle)
+    }
+
+    func testAHeldCoverPositionIsDroppedWhenTheEarlierCommandIsUnanswered() {
         var store = EntityStore(states: [door])
         var queue = EntityCommandQueue()
         _ = submit(&queue, &store, door.id, EntityControl.setLevel(.position, to: 40), at: t0, coalesce: true)
         _ = submit(&queue, &store, door.id, EntityControl.setLevel(.position, to: 70), at: at(0.5), coalesce: true)
         XCTAssertEqual(queue.flush(now: at(9), makeID: makeID, store: &store), EntityFlush())
-        XCTAssertTrue(queue.expire(now: at(10), store: &store).contains(EntityNotice(entity: door.id, text: "No answer from the gateway")))
-        XCTAssertEqual(queue.flush(now: at(10.1), makeID: makeID, store: &store).sent.map(\.command),
-                       [EntityControl.setLevel(.position, to: 70)])
+        let notices = queue.expire(now: at(10), store: &store)
+        XCTAssertEqual(notices.filter { $0.entity == door.id }, [EntityNotice(entity: door.id, text: "No answer from the gateway")])
+        XCTAssertEqual(queue.flush(now: at(10.1), makeID: makeID, store: &store), EntityFlush(), "not sent ten seconds late")
+        XCTAssertTrue(queue.isIdle)
     }
 
     func testAHeldCoverPositionIsClearedByOfflineAndCancel() throws {

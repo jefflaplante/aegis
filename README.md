@@ -411,8 +411,10 @@ How repeated input is handled, per device:
   dropped. Without an answer from Conduit they are released after 10 s.
 - **A slider let go again within 300 ms** is not dropped: its latest value
   goes out once the 300 ms are up. A **cover position** let go while the
-  cover is still busy with the previous command is kept and sent when that
-  command is answered (or released after 10 s).
+  cover is still busy with the previous command is kept and sent only after
+  Conduit answers that command with OK. If it fails, needs a confirmation,
+  or gets no answer in 10 s, the kept position is dropped and the row shows
+  why the first command did not go through.
 - **Thermostat − and +** add up on screen and go out as one target 0.6 s
   after the last press (later, if the 300 ms gate is still closed).
 - A value waiting to go out is dropped when any other command to the same

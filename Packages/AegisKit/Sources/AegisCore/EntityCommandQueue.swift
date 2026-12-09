@@ -232,6 +232,10 @@ public struct EntityCommandQueue: Equatable, Sendable {
     public mutating func result(_ result: EntityResultIn, now: Date, store: inout EntityStore) -> EntityNotice? {
         guard let sent = pending.removeValue(forKey: result.requestID) else { return nil }
         store.resolve(requestID: result.requestID, ok: result.ok)
+        // A value held behind this command goes out only after an OK. After
+        // a failure (or a step the user must take first) it is dropped
+        // quietly, so the row keeps the failure's own words.
+        if !result.ok { deferred[sent.entity] = nil }
         let name = store.states[sent.entity]?.name
         switch EntityControl.step(
             for: result, entity: sent.entity, name: name, command: sent.command, attempt: sent.attempt, now: now) {
@@ -277,7 +281,8 @@ public struct EntityCommandQueue: Equatable, Sendable {
     }
 
     /// Sends the held values whose time has come. A lock, alarm or cover
-    /// still busy keeps its value; one that can no longer be sent is
+    /// still busy keeps its value (sent only after the earlier command's
+    /// OK); one that can no longer be sent is
     /// dropped with a notice. `makeID` gives each its request id.
     public mutating func flush(now: Date, makeID: () -> String, store: inout EntityStore) -> EntityFlush {
         let ready = deferred.filter { $0.value.at <= now }.sorted { $0.key < $1.key }
@@ -323,6 +328,8 @@ public struct EntityCommandQueue: Equatable, Sendable {
             return age < Self.requestLifetime
         }
         for entity in unanswered.sorted() {
+            // Nothing held behind an unanswered command goes out.
+            deferred[entity] = nil
             notices.removeAll { $0.entity == entity }
             notices.append(EntityNotice(entity: entity, text: "No answer from the gateway"))
         }
