@@ -47,11 +47,14 @@ public final class MenuBarController: NSObject {
 
         // The icon follows what is going on. objectWillChange fires before
         // the change, so look on the next turn of the run loop.
-        // Back in front of the user: nothing is waiting any more.
-        NotificationCenter.default.addObserver(
-            forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main
-        ) { [weak model] _ in
-            Task { @MainActor in model?.replySeen() }
+        // Back in front of the user: nothing is waiting any more. The app
+        // becoming active covers a switch back to it; a window becoming key
+        // covers one brought back from the Dock or another Space while the
+        // app was already the active one.
+        for name in [NSApplication.didBecomeActiveNotification, NSWindow.didBecomeKeyNotification] {
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak model] _ in
+                Task { @MainActor in model?.replySeen() }
+            }
         }
 
         watching = model.objectWillChange
