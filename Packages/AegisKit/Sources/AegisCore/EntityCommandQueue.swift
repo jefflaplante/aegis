@@ -196,6 +196,11 @@ public struct EntityCommandQueue: Equatable, Sendable {
         let ready = deferred.filter { $0.value.at <= now }.sorted { $0.key < $1.key }
         var out: [EntityOutgoing] = []
         for (entity, waiting) in ready {
+            // Still too soon (another send moved the gate): keep waiting.
+            if let later = tapGate.nextAllowed(entity, now: now) {
+                deferred[entity]?.at = later
+                continue
+            }
             deferred[entity] = nil
             if let sent = send(entity: entity, command: waiting.command, requestID: makeID(), now: now, store: &store) {
                 out.append(sent)

@@ -49,7 +49,7 @@ public struct ThermostatDrafts: Equatable, Sendable {
     public mutating func due(now: Date, store: EntityStore) -> [(entity: String, command: EntityCommand)] {
         var out: [(entity: String, command: EntityCommand)] = []
         for (entity, draft) in drafts.sorted(by: { $0.key < $1.key })
-        where now.timeIntervalSince(draft.lastPress) >= Self.delay {
+        where now >= draft.lastPress.addingTimeInterval(Self.delay) {
             drafts[entity] = nil
             if let reported = store.states[entity]?.targetTemperature, abs(reported - draft.target) < 0.001 { continue }
             out.append((entity: entity, command: EntityCommand(action: "set", value: ["target_temperature": .number(draft.target)])))

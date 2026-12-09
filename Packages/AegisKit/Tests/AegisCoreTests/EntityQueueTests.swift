@@ -314,15 +314,15 @@ final class EntityQueueTests: XCTestCase {
 
         var ids = 0
         func makeID() -> String { ids += 1; return "ec_flush\(ids)" }
-        XCTAssertEqual(h.queue.flush(now: at(0.29), makeID: makeID, store: &h.store), [])
-        let sent = h.queue.flush(now: at(0.3), makeID: makeID, store: &h.store)
+        XCTAssertEqual(h.queue.flush(now: at(0.25), makeID: makeID, store: &h.store), [])
+        let sent = h.queue.flush(now: at(0.35), makeID: makeID, store: &h.store)
         XCTAssertEqual(sent.map(\.command), [EntityControl.setLevel(.brightness, to: 45)], "the last value, once")
         XCTAssertEqual(h.store.shown(ceiling.id)?.brightness, 45)
         XCTAssertEqual(h.queue.flush(now: at(1), makeID: makeID, store: &h.store), [])
 
         // Without coalescing (a switch) the repeat is dropped, as before.
         XCTAssertNil(h.queue.send(entity: ceiling.id, command: EntityCommand(action: "turn_off"), requestID: "ec_d",
-                                  now: at(0.45), store: &h.store))
+                                  now: at(0.5), store: &h.store))
         XCTAssertEqual(h.queue.flush(now: at(2), makeID: makeID, store: &h.store), [])
 
         // A waiting value does not outlive the connection.

@@ -209,7 +209,9 @@ public struct EntityTapGate: Equatable, Sendable {
     public init() {}
 
     public mutating func allow(_ entity: String, now: Date) -> Bool {
-        if let previous = last[entity], now >= previous, now.timeIntervalSince(previous) < Self.interval {
+        // Compared as dates, the same way `nextAllowed` computes them, so a
+        // command sent exactly at `nextAllowed` passes.
+        if let previous = last[entity], now >= previous, now < previous.addingTimeInterval(Self.interval) {
             return false
         }
         last[entity] = now

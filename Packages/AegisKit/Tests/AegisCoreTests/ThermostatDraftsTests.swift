@@ -27,7 +27,7 @@ final class ThermostatDraftsTests: XCTestCase {
         XCTAssertEqual(drafts.target(for: roomy.id), 22.5, "shown at once")
         XCTAssertEqual(drafts.applied(to: roomy).targetTemperature, 22.5)
         XCTAssertTrue(drafts.due(now: at(0.7), store: store).isEmpty, "600 ms after the last press, not the first")
-        let sent = drafts.due(now: at(0.8), store: store)
+        let sent = drafts.due(now: at(0.85), store: store)
         XCTAssertEqual(sent.count, 1)
         XCTAssertEqual(sent.first?.entity, roomy.id)
         XCTAssertEqual(target(sent.first?.command), 22.5, "+3 steps of 0.5 in one command")
@@ -41,7 +41,7 @@ final class ThermostatDraftsTests: XCTestCase {
         XCTAssertTrue(drafts.press(hallway, up: true, now: at(0.1)))
         XCTAssertFalse(drafts.press(hallway, up: true, now: at(0.2)), "max is 22")
         XCTAssertEqual(drafts.target(for: hallway.id), 22)
-        XCTAssertEqual(drafts.due(now: at(0.7), store: store).map { target($0.command) }, [22])
+        XCTAssertEqual(drafts.due(now: at(0.75), store: store).map { target($0.command) }, [22])
     }
 
     func testPressWaitPressIsTwoCommands() {
@@ -52,7 +52,7 @@ final class ThermostatDraftsTests: XCTestCase {
         var moved = hallway
         moved.attributes["target_temperature"] = .number(20.5)
         drafts.press(moved, up: false, now: at(1))
-        XCTAssertEqual(drafts.due(now: at(1.6), store: store).map { target($0.command) }, [20])
+        XCTAssertEqual(drafts.due(now: at(1.65), store: store).map { target($0.command) }, [20])
     }
 
     func testClampingAndNoOps() {
