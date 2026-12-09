@@ -49,6 +49,9 @@ public enum EntityControlKind: Equatable, Sendable {
     case thermostat
     case lock
     case alarm
+    /// One button that activates a scene or starts a script (contract
+    /// v1.5); see EntityRun.swift.
+    case run
     /// On/off shown as a lit mark, read-only.
     case indicator
     case unavailable
@@ -105,6 +108,7 @@ public enum EntityControl {
         case "alarm_control_panel": return alarmPhase(state).isKnown ? .alarm : .value
         case "binary_sensor": return .indicator
         case "sensor": return .value
+        case "scene", "script": return runKind(state)
         default:
             guard state.has(.onOff) else { return .value }
             return show == .buttons ? .buttons : .toggle
@@ -227,15 +231,20 @@ public enum EntityControl {
 
     /// Actions on security devices. They are never shown before the
     /// gateway accepted them, and a second one waits for the first.
-    public static let guardedActions: Set<String> = ["lock", "unlock", "arm", "disarm", "open", "close"]
+    /// `run` (a scene or script) is among them: what it does is opaque.
+    public static let guardedActions: Set<String> = ["lock", "unlock", "arm", "disarm", "open", "close", "run"]
     /// Domains whose buttons are disabled while a command to them is in
-    /// flight or waiting for a confirmation.
-    public static let guardedDomains: Set<String> = ["lock", "alarm_control_panel", "cover"]
+    /// flight or waiting for a confirmation, and whose unanswered command
+    /// is let go after `EntityCommandQueue.guardedAnswerTimeout`. Scenes
+    /// and scripts are among them, so a second tap cannot run one twice.
+    public static let guardedDomains: Set<String> = ["lock", "alarm_control_panel", "cover", "scene", "script"]
 
     /// Whether to show `action` before the gateway confirms it: only for
     /// a direct-tier entity and an action that is not a security one, or
-    /// for any command the user has just confirmed.
+    /// for any command the user has just confirmed. Never for `run`, not
+    /// even confirmed: a scene or script has no state to guess (v1.5).
     public static func predictsOnSend(_ state: EntityState, action: String, confirmed: Bool) -> Bool {
+        if action == "run" { return false }
         if confirmed { return true }
         return state.tier == .direct && !guardedActions.contains(action)
     }
@@ -254,6 +263,8 @@ public enum EntityControl {
         case "unlock": return "Unlock"
         case "arm": return "Arm"
         case "disarm": return "Disarm"
+        // A script's verb; `verb(_:domain:)` gives a scene's.
+        case "run": return "Run"
         default: return "Confirm"
         }
     }
@@ -300,6 +311,9 @@ public enum EntityControl {
             // Shown as on its way, not done: a panel may report `disarming`
             // first (contract v1.2), and either report confirms the guess.
             return EntityGuess(state: "disarming", attributes: [:], accepts: ["disarming", "disarmed"])
+        case "run":
+            // Never `running`: a script's state arrives as `entity_state`.
+            return nil
         default:
             return nil
         }

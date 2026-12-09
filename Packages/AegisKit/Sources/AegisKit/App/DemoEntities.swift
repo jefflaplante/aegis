@@ -8,10 +8,16 @@ import Foundation
 /// would; any code is accepted and none is kept. Arming goes through a
 /// five-second exit delay (`arming`). An invented plug's power
 /// reading changes every few seconds, for the live values on the Home tile.
+/// The scene asks for a confirmation (tier `confirm`); the script runs on a
+/// tap (tier `direct`), is `running` for a few seconds, then `idle`.
 enum DemoEntities {
     static let powerID = "sensor.desk_plug_power"
+    static let sceneID = "scene.movie_night"
+    static let scriptID = "script.goodnight"
     /// How long the invented alarm panel stays `arming`.
     static let exitDelay: UInt64 = 5_000_000_000
+    /// How long the invented script runs.
+    static let scriptRunTime: UInt64 = 4_000_000_000
 
     /// The first `entity_state` frame, as a gateway sends it: with areas,
     /// and with the power reading's history for the spark bound to it.
@@ -22,7 +28,19 @@ enum DemoEntities {
             id: powerID, name: "Desk plug power", state: SceneFormat.number(power(tick: 48)),
             attributes: ["unit": .string("W"), "device_class": .string("power")], available: true,
             controllable: false, tier: .direct, history: history, area: "Office"))
+        entities.append(EntityState(
+            id: sceneID, name: "Movie night", state: "idle",
+            attributes: ["last_run": .string(timestamp(Date().addingTimeInterval(-2 * 3600)))], capabilities: ["run"],
+            available: true, controllable: true, tier: .confirm, area: "Living room"))
+        entities.append(EntityState(
+            id: scriptID, name: "Goodnight", state: "idle", capabilities: ["run"], available: true, controllable: true,
+            tier: .direct))
         return EntityStateIn(snapshot: true, entities: entities)
+    }
+
+    /// RFC 3339 in UTC, as the gateway writes `last_run`.
+    static func timestamp(_ date: Date) -> String {
+        ISO8601DateFormatter().string(from: date)
     }
 
     /// An invented power draw: a slow swell with a small step pattern.
@@ -73,6 +91,9 @@ enum DemoEntities {
 
     /// The second step the stand-in gateway asks for, if any.
     static func needs(_ state: EntityState, command: EntityCommand) -> EntityNeeds? {
+        // A scene or script asks only when its tier says so (confirm is
+        // the gateway's default for both).
+        if command.action == "run" { return state.tier == .direct ? nil : .confirm }
         if command.action == "disarm" { return .code }
         // A panel that wants a code to arm away (contract v1.2).
         if command.action == "arm", command.value?["mode"]?.stringValue == "away" { return .code }
@@ -83,6 +104,10 @@ enum DemoEntities {
     /// The prompt, written from the device's own name as the gateway does.
     static func prompt(_ state: EntityState, command: EntityCommand) -> String {
         let name = state.name.isEmpty ? state.id : state.name
+        // The gateway's own form (contract v1.5).
+        if command.action == "run" {
+            return "\(EntityControl.runVerb(domain: state.domain)) \u{201C}\(name)\u{201D} (\(state.id))?"
+        }
         if command.action == "disarm" { return "Enter the code to disarm \(name)." }
         if command.action == "arm" { return "Enter the code to arm \(name) (away)." }
         return "\(EntityControl.verb(command.action)) \(name)?"
@@ -147,6 +172,10 @@ extension AppModel {
                 return
             }
             self.handleEntityResult(EntityResultIn(requestID: requestID, entity: entity, ok: true))
+            if command.action == "run" {
+                await self.runDemoRun(base)
+                return
+            }
             guard let next = DemoEntities.settled(base, command: command) else { return }
             if command.action == "arm" {
                 // An exit delay, as a real panel has: `arming` for a few
@@ -160,5 +189,20 @@ extension AppModel {
             }
             self.handleEntityState(EntityStateIn(snapshot: false, entities: [next]))
         }
+    }
+
+    /// Demo mode: what an accepted scene or script does. A scene only
+    /// records when it ran; a script is `running` for a few seconds, then
+    /// `idle`. Its state arrives as `entity_state`, as from a gateway.
+    func runDemoRun(_ base: EntityState) async {
+        var next = base
+        next.attributes["last_run"] = .string(DemoEntities.timestamp(Date()))
+        if base.domain == "script" { next.state = "running" }
+        handleEntityState(EntityStateIn(snapshot: false, entities: [next]))
+        guard base.domain == "script" else { return }
+        do { try await Task.sleep(nanoseconds: DemoEntities.scriptRunTime) } catch { return }
+        guard demoActive, var current = entityHub.store.states[base.id], current.state == "running" else { return }
+        current.state = "idle"
+        handleEntityState(EntityStateIn(snapshot: false, entities: [current]))
     }
 }

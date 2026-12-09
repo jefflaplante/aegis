@@ -63,6 +63,7 @@ private struct LiveEntityRow: View {
         EntityRow(
             spec: spec, tone: tone, state: shown, reported: hub.store.states[id],
             pending: hub.store.isPending(id), busy: hub.queue.isBusy(id), notice: hub.notices[id],
+            awaitingAnswer: hub.queue.isAwaitingAnswer(id),
             actions: EntityActions(
                 toggle: { model.toggleEntity(id) },
                 send: { command in model.sendEntityCommand(entity: id, action: command.action, value: command.value) },
@@ -99,15 +100,15 @@ struct EntityRow: View {
     let pending: Bool
     /// A command is in flight or a confirmation is open for this device.
     let busy: Bool
-    let notice: String?
+    /// A failure, or a brief "Activated"/"Started" after a scene or script run.
+    let notice: EntityNotice?
+    /// A command to this device is out and not answered yet.
+    var awaitingAnswer = false
     let actions: EntityActions?
 
     private var name: String { EntityControl.displayName(label: spec.label, state: state, id: spec.entity) }
     /// The gateway's name when the label differs from it (contract v1.1).
     private var gatewayName: String? { EntityControl.secondaryName(label: spec.label, state: state) }
-    /// That name and the device's area (contract v1.3), on the line under
-    /// the name.
-    private var secondaryLine: String? { EntityControl.secondaryLine(label: spec.label, state: state) }
     /// Buttons of a lock, alarm or cover wait while a command to it is out.
     private var guardedEnabled: Bool {
         live && !(busy && EntityControl.guardedDomains.contains(state?.domain ?? ""))
@@ -137,6 +138,7 @@ struct EntityRow: View {
             case .disarmed, .unknown: return Theme.dim
             }
         }
+        if state.domain == "script", state.state == "running" { return Theme.accent }
         switch state.state {
         case "on", "open", "opening", "unlocked", "heat", "cool", "heat_cool", "auto": return Theme.accent
         case "jammed", "triggered": return Theme.crit
@@ -146,8 +148,20 @@ struct EntityRow: View {
 
     private var readout: String {
         guard let state else { return "unavailable" }
-        if state.available { return EntityControl.readout(state) }
-        return state.state == "unknown" ? "unavailable" : "unavailable · \(EntityControl.readout(state))"
+        // A scene, or an idle script, has no state word (contract v1.5).
+        let words = EntityControl.readout(state)
+        if state.available { return words }
+        return state.state == "unknown" || words.isEmpty ? "unavailable" : "unavailable · \(words)"
+    }
+
+    /// A scene or script `run` is out and not answered yet: "sending…".
+    private var runSending: Bool { kind == .run && awaitingAnswer && notice == nil }
+
+    /// A scene's or script's "ran 5 min ago" moves on by itself, so its
+    /// text is redrawn every half minute; other rows are not.
+    private var showsLastRun: Bool {
+        guard let state else { return false }
+        return EntityControl.runDomains.contains(state.domain) && state.text("last_run") != nil
     }
 
     var body: some View {
@@ -159,24 +173,11 @@ struct EntityRow: View {
                     .shadow(color: tint.opacity(live && tint != Theme.dim ? 0.5 : 0), radius: 5)
                     .frame(width: Theme.scaled(22))
                     .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(name)
-                        .font(Theme.body(13))
-                        .foregroundStyle(Theme.text)
-                        .lineLimit(1)
-                    if let secondaryLine {
-                        Text(secondaryLine)
-                            .font(Theme.body(10))
-                            .foregroundStyle(Theme.dim)
-                            .lineLimit(1)
-                            .truncationMode(.tail)
-                    }
-                    statusLine
+                if showsLastRun {
+                    TimelineView(.periodic(from: Date(), by: 30)) { context in details(now: context.date) }
+                } else {
+                    details(now: Date())
                 }
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(EntityControl.spoken(
-                    name: name, secondary: gatewayName, area: state?.area, state: state, id: spec.entity))
-                .accessibilityValue(notice ?? "")
                 Spacer(minLength: 6)
                 trailing
             }
@@ -188,6 +189,38 @@ struct EntityRow: View {
         .accessibilityElement(children: .contain)
     }
 
+    /// The name, the line under it and the state, read by VoiceOver as one.
+    private func details(now: Date) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(name)
+                .font(Theme.body(13))
+                .foregroundStyle(Theme.text)
+                .lineLimit(1)
+            if let line = EntityControl.secondaryLine(label: spec.label, state: state, now: now) {
+                Text(line)
+                    .font(Theme.body(10))
+                    .foregroundStyle(Theme.dim)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+            }
+            statusLine
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(EntityControl.spoken(
+            name: name, secondary: gatewayName, area: state?.area, state: state, id: spec.entity, now: now))
+        .accessibilityValue(notice?.text ?? (runSending ? EntityControl.runSendingText : ""))
+    }
+
+    private var statusText: String {
+        if let notice { return notice.text }
+        return runSending ? EntityControl.runSendingText : readout
+    }
+
+    private var noticeColor: Color {
+        guard let notice else { return alert ? Theme.crit : Theme.dim }
+        return notice.isAcknowledgement ? Theme.accent : Theme.warn
+    }
+
     private var statusLine: some View {
         HStack(spacing: 4) {
             if let state, !state.controllable, state.tier == .locked {
@@ -196,8 +229,10 @@ struct EntityRow: View {
                     .foregroundStyle(Theme.faint)
                     .help("Read-only: the gateway does not take commands for this device")
             }
-            HUDLabel(text: notice ?? readout, color: notice != nil ? Theme.warn : (alert ? Theme.crit : Theme.dim), size: 9)
-                .modifier(PendingPulse(active: pending && notice == nil))
+            if !statusText.isEmpty {
+                HUDLabel(text: statusText, color: noticeColor, size: 9)
+                    .modifier(PendingPulse(active: (pending || runSending) && notice == nil))
+            }
         }
     }
 
@@ -211,6 +246,8 @@ struct EntityRow: View {
                 EntitySwitch(isOn: state.isOn, label: name, enabled: live, action: actions.toggle)
             case .lock:
                 lockChip(reported ?? state, actions: actions)
+            case .run:
+                runChip(reported ?? state, actions: actions)
             case .indicator:
                 Circle()
                     .fill(state.isOn ? tint : Theme.ghost)
@@ -253,11 +290,22 @@ struct EntityRow: View {
         }
     }
 
+    /// "Activate" (scene) or "Run" (script): sends `run`, nothing else.
+    /// Waits while the command is out or its card is open, and while a
+    /// script runs; nothing here can stop one.
+    private func runChip(_ state: EntityState, actions: EntityActions) -> some View {
+        let title = EntityControl.runVerb(domain: state.domain)
+        return EntityChip(
+            title: title, accessibility: EntityControl.actionLabel(verb: title, name: name, secondary: gatewayName),
+            enabled: live && EntityControl.canRun(state, busy: busy)
+        ) { actions.send(EntityControl.run) }
+    }
+
     private func lockChip(_ state: EntityState, actions: EntityActions) -> some View {
         let command = EntityControl.lockCommand(state)
         let title = EntityControl.verb(command.action)
         return EntityChip(
-            title: title, accessibility: "\(title) \(name)", tint: command.action == "unlock" ? Theme.warn : Theme.accent,
+            title: title, accessibility: EntityControl.actionLabel(verb: title, name: name, secondary: gatewayName), tint: command.action == "unlock" ? Theme.warn : Theme.accent,
             enabled: guardedEnabled
         ) { actions.send(command) }
     }
@@ -296,6 +344,9 @@ enum EntityIcon {
             if value == "jammed" { return "exclamationmark.lock.fill" }
             return ["locked", "locking"].contains(value) ? "lock.fill" : "lock.open.fill"
         case "climate": return "thermometer.medium"
+        // SF Symbols 1.0 (macOS 11, iOS 13), well under this package's minimums.
+        case "scene": return "sparkles"
+        case "script": return value == "running" ? "play.circle.fill" : "play.circle"
         case "alarm_control_panel":
             switch AlarmPhase(state: value) {
             case .triggered: return "exclamationmark.shield.fill"

@@ -23,8 +23,11 @@ extension EntityControl {
     /// The line under the name: the gateway's name when the label hides it,
     /// the entity's area (contract v1.3) when the gateway sent one, or both
     /// as "name · area". Nil when there is neither.
-    public static func secondaryLine(label: String?, state: EntityState?) -> String? {
-        let parts = [secondaryName(label: label, state: state), state?.area].compactMap { $0 }
+    /// A scene or script adds when it last ran (contract v1.5), as
+    /// "name · area · ran 5 min ago", counted from `now`.
+    public static func secondaryLine(label: String?, state: EntityState?, now: Date = Date()) -> String? {
+        let parts = [secondaryName(label: label, state: state), state?.area, lastRunText(state, now: now)]
+            .compactMap { $0 }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
@@ -52,6 +55,8 @@ extension EntityControl {
             return binaryWord(state)
         case "alarm_control_panel":
             return alarmPhase(state).readout
+        case "scene", "script":
+            return runReadout(state)
         default:
             return words
         }
@@ -99,8 +104,11 @@ extension EntityControl {
     /// "Kitchen ceiling, light, on, 62 percent"; with a label that differs
     /// from the gateway's name, "Ceiling (Kitchen ceiling), light, ...";
     /// with an area, "Ceiling (Kitchen ceiling), Kitchen, light, ...".
+    /// A scene or script ends with when it last ran, counted from `now`
+    /// ("Goodnight, script, running, ran 5 min ago").
     public static func spoken(
-        name: String, secondary: String? = nil, area: String? = nil, state: EntityState?, id: String
+        name: String, secondary: String? = nil, area: String? = nil, state: EntityState?, id: String,
+        now: Date = Date()
     ) -> String {
         let domain = state?.domain ?? EntityID.domain(of: id)
         let value: String
@@ -112,7 +120,8 @@ extension EntityControl {
             value = "unavailable"
         }
         let title = secondary.map { "\(name) (\($0))" } ?? name
-        return [title, area ?? "", kindWord(domain), value].filter { !$0.isEmpty }.joined(separator: ", ")
+        let ran = lastRunText(state, now: now) ?? ""
+        return [title, area ?? "", kindWord(domain), value, ran].filter { !$0.isEmpty }.joined(separator: ", ")
     }
 
     /// A number as a person writes it: no fraction when there is none, else
@@ -163,8 +172,9 @@ public struct EntityPrompt: Identifiable, Equatable, Sendable {
         self.attempt = attempt
     }
 
-    /// The confirm button: the command's verb.
-    public var confirmTitle: String { EntityControl.verb(command.action) }
+    /// The confirm button: the command's verb ("Activate" for a scene's
+    /// `run`, "Run" for a script's).
+    public var confirmTitle: String { EntityControl.verb(command.action, domain: EntityID.domain(of: entity)) }
 }
 
 /// What the app does with an `entity_result`.

@@ -71,7 +71,9 @@ enum DemoContent {
           {"type": "entity", "entity": "alarm_control_panel.house"},
           {"type": "entity", "entity": "binary_sensor.washer_leak"},
           {"type": "entity", "entity": "sensor.outdoor_temperature"},
-          {"type": "entity", "entity": "switch.water_main"}
+          {"type": "entity", "entity": "switch.water_main"},
+          {"type": "entity", "entity": "scene.movie_night", "label": "Movies"},
+          {"type": "entity", "entity": "script.goodnight"}
         ]}},
         {"id": "readings", "slot": "home", "title": "Readings", "order": 6, "root": {"type": "stack", "axis": "v", "gap": 10, "children": [
           {"type": "grid", "columns": 2, "gap": 12, "children": [

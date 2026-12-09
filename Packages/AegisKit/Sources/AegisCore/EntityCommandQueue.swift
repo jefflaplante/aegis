@@ -30,10 +30,15 @@ public struct EntityOutgoing: Equatable, Sendable, CustomStringConvertible, Cust
 public struct EntityNotice: Equatable, Sendable {
     public var entity: String
     public var text: String
+    /// A short "done" ("Activated", "Started") after the gateway accepted
+    /// a scene or script `run`, not a problem: shown briefly and not in a
+    /// warning colour.
+    public var isAcknowledgement: Bool
 
-    public init(entity: String, text: String) {
+    public init(entity: String, text: String, isAcknowledgement: Bool = false) {
         self.entity = entity
         self.text = text
+        self.isAcknowledgement = isAcknowledgement
     }
 }
 
@@ -84,8 +89,8 @@ public struct EntityFlush: Equatable, Sendable {
 /// - Every first send passes the per-entity tap gate.
 /// - Security actions and non-direct tiers are not shown before the
 ///   gateway accepted them (`EntityControl.predictsOnSend`); a confirmed
-///   re-send is.
-/// - A lock, alarm or cover with a command in flight or a prompt open
+///   re-send is. A scene or script `run` is never guessed at all.
+/// - A lock, alarm, cover, scene or script with a command in flight or a prompt open
 ///   takes no further command until it is answered (or let go after
 ///   `guardedAnswerTimeout`); only a cover position is held for then.
 /// - A held value never outlives a later send to the same entity, the
@@ -134,6 +139,12 @@ public struct EntityCommandQueue: Equatable, Sendable {
 
     /// Whether anything is in flight, waiting or open.
     public var isIdle: Bool { pending.isEmpty && deferred.isEmpty && prompt == nil }
+
+    /// Whether a command to `entity` is out and not yet answered (a prompt
+    /// open for it does not count).
+    public func isAwaitingAnswer(_ entity: String) -> Bool {
+        pending.values.contains { $0.entity == entity }
+    }
 
     /// Whether `entity` has a command in flight or a prompt open.
     public func isBusy(_ entity: String) -> Bool {
@@ -207,8 +218,10 @@ public struct EntityCommandQueue: Equatable, Sendable {
         prompt = nil
         guard let reported = store.states[open.entity], reported.available, reported.controllable else { return nil }
         deferred[open.entity] = nil
-        store.applyOptimistic(
-            requestID: requestID, entity: open.entity, action: open.command.action, value: open.command.value, now: now)
+        if EntityControl.predictsOnSend(reported, action: open.command.action, confirmed: true) {
+            store.applyOptimistic(
+                requestID: requestID, entity: open.entity, action: open.command.action, value: open.command.value, now: now)
+        }
         pending[requestID] = Pending(entity: open.entity, command: open.command, attempt: open.attempt, sentAt: now)
         return EntityOutgoing(
             requestID: requestID, entity: open.entity, command: open.command, confirmToken: open.token, code: typed)
@@ -240,7 +253,12 @@ public struct EntityCommandQueue: Equatable, Sendable {
         switch EntityControl.step(
             for: result, entity: sent.entity, name: name, command: sent.command, attempt: sent.attempt, now: now) {
         case .done:
-            return nil
+            // A scene or script run was accepted (not finished): say so
+            // briefly, since no state change may follow it.
+            guard sent.command.action == "run" else { return nil }
+            return EntityNotice(
+                entity: sent.entity, text: EntityControl.runAcknowledgement(domain: EntityID.domain(of: sent.entity)),
+                isAcknowledgement: true)
         case .failed(let message):
             return EntityNotice(entity: sent.entity, text: message)
         case .ask(let next):
@@ -331,7 +349,10 @@ public struct EntityCommandQueue: Equatable, Sendable {
             // Nothing held behind an unanswered command goes out.
             deferred[entity] = nil
             notices.removeAll { $0.entity == entity }
-            notices.append(EntityNotice(entity: entity, text: "No answer from the gateway"))
+            // A scene or script may have run all the same: say so.
+            let text = EntityControl.runDomains.contains(EntityID.domain(of: entity))
+                ? EntityControl.runNoAnswerText : "No answer from the gateway"
+            notices.append(EntityNotice(entity: entity, text: text))
         }
         if let open = prompt, now.timeIntervalSince(open.shownAt) >= Self.promptLifetime {
             prompt = nil
