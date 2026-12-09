@@ -240,8 +240,8 @@ struct EntityRow: View {
                     state: state, name: name, enabled: live && !(busy && state.tier != .direct),
                     send: actions.send, step: actions.step)
             case .alarm:
-                // From what the panel last reported, never a guess; waiting
-                // while it is arming, disarming or pending.
+                // From what the panel last reported, never a guess; the
+                // buttons wait only while it is disarming.
                 if let controls = EntityControl.alarmControls(reported ?? state) {
                     EntityChipRow(
                         buttons: controls.buttons, name: name, enabled: guardedEnabled && controls.enabled,

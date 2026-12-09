@@ -138,6 +138,49 @@ final class EntityAlarmTests: XCTestCase {
             buttons: [EntityButton(title: "Disarm", command: EntityControl.disarm)], enabled: true))
     }
 
+    func testAnAttributeOnlyReportWithTheOldStateKeepsTheGuess() throws {
+        let start = try disarmShowing()
+        var w = start.0
+        var report = panel("armed_away")
+        report.attributes["changed_by"] = .string("Keypad")
+        w.store.apply(EntityStateIn(snapshot: false, entities: [report]))
+        XCTAssertEqual(w.store.shown("alarm_control_panel.house")?.state, "disarming",
+                       "the state did not change: the guess stays")
+        XCTAssertTrue(w.store.isPending("alarm_control_panel.house"))
+        _ = w.queue.expire(now: at(4.1), store: &w.store)
+        XCTAssertEqual(w.store.shown("alarm_control_panel.house")?.state, "armed_away", "until it times out")
+    }
+
+    func testAChangedUnexpectedStateDropsTheGuess() throws {
+        let start = try disarmShowing()
+        var w = start.0
+        w.store.apply(EntityStateIn(snapshot: false, entities: [panel("armed_night")]))
+        XCTAssertEqual(w.store.shown("alarm_control_panel.house")?.state, "armed_night")
+        XCTAssertFalse(w.store.isPending("alarm_control_panel.house"))
+    }
+
+    func testAnAlertAlreadyReportedIsNeverMasked() throws {
+        var w = World(store: EntityStore(states: [panel("triggered")]))
+        let first = try XCTUnwrap(w.queue.send(
+            entity: "alarm_control_panel.house", command: EntityControl.disarm, requestID: "ec_1", now: t0, store: &w.store))
+        _ = w.queue.result(codeAnswer(first, prompt: "Code?", token: "ct_1"), now: at(0.1), store: &w.store)
+        let prompt = try XCTUnwrap(w.queue.prompt)
+        XCTAssertNotNil(w.queue.confirm(id: prompt.id, code: "1", requestID: "ec_2", now: at(1), store: &w.store))
+        XCTAssertTrue(EntityControl.isAlert(try XCTUnwrap(w.store.shown("alarm_control_panel.house"))),
+                      "no guess is laid over a sounding alarm")
+        w.store.apply(EntityStateIn(snapshot: false, entities: [panel("triggered")]))
+        XCTAssertTrue(EntityControl.isAlert(try XCTUnwrap(w.store.shown("alarm_control_panel.house"))))
+
+        // A guess made before the alert is dropped by it, whatever came before.
+        var store = EntityStore(states: [panel("armed_away")])
+        XCTAssertTrue(store.applyOptimistic(requestID: "ec_3", entity: "alarm_control_panel.house", action: "disarm",
+                                            value: nil, now: t0))
+        store.apply(EntityStateIn(snapshot: false, entities: [panel("triggered")]))
+        store.apply(EntityStateIn(snapshot: false, entities: [panel("triggered")]))
+        XCTAssertTrue(EntityControl.isAlert(try XCTUnwrap(store.shown("alarm_control_panel.house"))))
+        XCTAssertFalse(store.isPending("alarm_control_panel.house"))
+    }
+
     func testAnArmGuessStaysForTheStatesItExpects() throws {
         var store = EntityStore(states: [panel("disarmed")])
         XCTAssertTrue(store.applyOptimistic(requestID: "ec_1", entity: "alarm_control_panel.house", action: "arm",

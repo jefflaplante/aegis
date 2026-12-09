@@ -194,8 +194,10 @@ public enum EntitySourceResolver {
         switch node.type {
         case "gauge":
             raw["value"] = value.number.map { JSONValue.number($0) }
-            // No unit after the dash of a gauge with no value.
-            if value.number == nil { raw["unit"] = nil }
+            // The unit VoiceOver reads is the one drawn: the node's own, or
+            // the entity's for a state binding; none after the dash of a
+            // gauge with no value.
+            raw["unit"] = value.number == nil ? nil : value.unit.map { JSONValue.string($0) }
         case "spark":
             raw["values"] = .array(value.series.map { JSONValue.number($0) })
         default:

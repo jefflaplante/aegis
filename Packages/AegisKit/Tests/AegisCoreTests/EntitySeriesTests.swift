@@ -191,6 +191,20 @@ final class EntitySeriesTests: XCTestCase {
         XCTAssertFalse(store.series.has(watts), "history is the state's: never seeds an attribute (and W is no number)")
     }
 
+    func testKeptHistoryIsCapped() {
+        var long = power("499")
+        long.history = (0..<500).map(Double.init) // set directly, past the decoder's cap
+        var series = EntitySeries()
+        series.apply(snapshot(long))
+        XCTAssertEqual(series.snapshotHistory["sensor.desk_plug_power"]?.count, EntitySeries.maxPoints)
+        XCTAssertEqual(series.snapshotHistory["sensor.desk_plug_power"]?.first, 380)
+        series.track([key], states: ["sensor.desk_plug_power": long])
+        XCTAssertEqual(series.values(for: key).count, EntitySeries.maxPoints)
+        feed(&series, snapshot(long), [key])
+        XCTAssertEqual(series.values(for: key).count, EntitySeries.maxPoints)
+        XCTAssertEqual(series.values(for: key).last, 499)
+    }
+
     func testKeptHistoryIsTheLatestSnapshotsOnly() {
         var series = EntitySeries()
         series.apply(snapshot(power("3", history: [1, 2, 3])))

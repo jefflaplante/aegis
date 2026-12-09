@@ -112,6 +112,7 @@ public struct EntityStore: Equatable, Sendable {
     /// Lines for the readings `track` follows are updated (EntitySeries).
     public mutating func apply(_ frame: EntityStateIn) {
         series.apply(frame)
+        let before = states
         if frame.snapshot {
             var next: [String: EntityState] = [:]
             for entity in frame.entities { next[entity.id] = entity }
@@ -120,19 +121,23 @@ public struct EntityStore: Equatable, Sendable {
         } else {
             for entity in frame.entities { states[entity.id] = entity }
         }
-        for entity in frame.entities { settle(with: entity) }
+        for entity in frame.entities { settle(with: entity, previousState: before[entity.id]?.state) }
     }
 
-    private mutating func settle(with reported: EntityState) {
+    private mutating func settle(with reported: EntityState, previousState: String?) {
         // A device that went away takes its guesses with it.
         if !reported.available {
             predictions.removeAll { $0.entityID == reported.id }
             return
         }
-        // A lock, alarm or cover that reports a state its guess does not
-        // expect (an alarm `triggered` while "disarming" is shown) is shown
-        // as reported at once: a guess must never mask what the device says.
-        if EntityControl.guardedDomains.contains(reported.domain) {
+        // A lock, alarm or cover that reports a NEW state its guess does not
+        // expect (`pending` while "disarming" is shown), or an alert
+        // (`triggered`, `jammed`), is shown as reported at once: a guess
+        // must never mask what the device says. A report that only changed
+        // an attribute and still carries the old state keeps the guess
+        // until it times out.
+        if EntityControl.guardedDomains.contains(reported.domain),
+           reported.state != previousState || EntityControl.isAlert(reported) {
             predictions.removeAll { prediction in
                 guard prediction.entityID == reported.id, let accepts = prediction.accepts else { return false }
                 return !accepts.contains(reported.state)
@@ -160,6 +165,12 @@ public struct EntityStore: Equatable, Sendable {
         guard let base = shown(entity), base.available,
               let guess = EntityControl.predict(base, action: action, value: value)
         else { return false }
+        // A lock or alarm reporting an alert (`jammed`, `triggered`) shows
+        // it until the device itself reports otherwise.
+        if EntityControl.guardedDomains.contains(base.domain), let reported = states[entity],
+           EntityControl.isAlert(reported) {
+            return false
+        }
         let prediction = EntityPrediction(
             requestID: requestID, entityID: entity, state: guess.state, attributes: guess.attributes,
             accepts: guess.accepts, at: now)

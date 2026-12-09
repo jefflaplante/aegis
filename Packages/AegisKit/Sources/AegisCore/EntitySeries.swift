@@ -83,7 +83,9 @@ public struct EntitySeries: Equatable, Sendable {
     public mutating func apply(_ frame: EntityStateIn) {
         if frame.snapshot {
             var kept: [String: [Double]] = [:]
-            for entity in frame.entities { if let history = entity.history { kept[entity.id] = history } }
+            for entity in frame.entities {
+                if let history = entity.history { kept[entity.id] = Array(history.suffix(Self.maxPoints)) }
+            }
             if kept != snapshotHistory { snapshotHistory = kept }
         }
         guard !tracked.isEmpty else { return }
