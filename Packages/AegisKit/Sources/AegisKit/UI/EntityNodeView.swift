@@ -36,7 +36,7 @@ struct EntityNodeView: View {
             if let model {
                 LiveEntityRow(spec: spec, tone: node.tone, model: model, hub: model.entityHub)
             } else {
-                EntityRow(spec: spec, tone: node.tone, state: nil, pending: false, notice: nil, actions: nil)
+                EntityRow(spec: spec, tone: node.tone, state: nil, reported: nil, pending: false, busy: false, notice: nil, actions: nil)
             }
         } else {
             EntityPlaceholder()
@@ -55,8 +55,8 @@ private struct LiveEntityRow: View {
     var body: some View {
         let id = spec.entity
         EntityRow(
-            spec: spec, tone: tone, state: hub.store.shown(id), pending: hub.store.isPending(id),
-            notice: hub.notices[id],
+            spec: spec, tone: tone, state: hub.store.shown(id), reported: hub.store.states[id],
+            pending: hub.store.isPending(id), busy: hub.queue.isBusy(id), notice: hub.notices[id],
             actions: EntityActions(
                 toggle: { model.toggleEntity(id) },
                 send: { command in model.sendEntityCommand(entity: id, action: command.action, value: command.value) }))
@@ -83,12 +83,24 @@ private struct EntityPlaceholder: View {
 struct EntityRow: View {
     let spec: EntityNodeSpec
     let tone: Tone?
+    /// What is drawn: the reported state with any guesses laid over it.
     let state: EntityState?
+    /// What the gateway last reported. Security commands (lock, alarm) are
+    /// worked out from this, never from a guess.
+    let reported: EntityState?
     let pending: Bool
+    /// A command is in flight or a confirmation is open for this device.
+    let busy: Bool
     let notice: String?
     let actions: EntityActions?
 
     private var name: String { EntityControl.displayName(label: spec.label, state: state, id: spec.entity) }
+    /// The gateway's name when the label differs from it (contract v1.1).
+    private var gatewayName: String? { EntityControl.secondaryName(label: spec.label, state: state) }
+    /// Buttons of a lock, alarm or cover wait while a command to it is out.
+    private var guardedEnabled: Bool {
+        live && !(busy && EntityControl.guardedDomains.contains(state?.domain ?? ""))
+    }
     private var live: Bool { state?.available == true && actions != nil }
 
     /// What to draw. An entity that went unavailable keeps its control,
@@ -132,10 +144,16 @@ struct EntityRow: View {
                         .font(Theme.body(13))
                         .foregroundStyle(Theme.text)
                         .lineLimit(1)
+                    if let gatewayName {
+                        Text(gatewayName)
+                            .font(Theme.body(10))
+                            .foregroundStyle(Theme.dim)
+                            .lineLimit(1)
+                    }
                     statusLine
                 }
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel(EntityControl.spoken(name: name, state: state, id: spec.entity))
+                .accessibilityLabel(EntityControl.spoken(name: name, secondary: gatewayName, state: state, id: spec.entity))
                 .accessibilityValue(notice ?? "")
                 Spacer(minLength: 6)
                 trailing
@@ -170,7 +188,7 @@ struct EntityRow: View {
             case .toggle, .slider(_, toggle: true):
                 EntitySwitch(isOn: state.isOn, label: name, enabled: live, action: actions.toggle)
             case .lock:
-                lockChip(state, actions: actions)
+                lockChip(reported ?? state, actions: actions)
             case .indicator:
                 Circle()
                     .fill(state.isOn ? tint : Theme.ghost)
@@ -192,11 +210,11 @@ struct EntityRow: View {
                     level: EntityControl.level(slider, of: state), label: "\(name) \(slider.rawValue)", enabled: live
                 ) { level in actions.send(EntityControl.setLevel(slider, to: level)) }
             case .buttons:
-                EntityChipRow(buttons: EntityControl.buttons(for: state), name: name, enabled: live, send: actions.send)
+                EntityChipRow(buttons: EntityControl.buttons(for: state), name: name, enabled: guardedEnabled, send: actions.send)
             case .thermostat:
                 ThermostatControls(state: state, name: name, enabled: live, send: actions.send)
             case .alarm:
-                EntityChipRow(buttons: alarmButtons(state), name: name, enabled: live, send: actions.send)
+                EntityChipRow(buttons: alarmButtons(reported ?? state), name: name, enabled: guardedEnabled, send: actions.send)
             default:
                 EmptyView()
             }
@@ -208,7 +226,7 @@ struct EntityRow: View {
         let title = EntityControl.verb(command.action)
         return EntityChip(
             title: title, accessibility: "\(title) \(name)", tint: command.action == "unlock" ? Theme.warn : Theme.accent,
-            enabled: live
+            enabled: guardedEnabled
         ) { actions.send(command) }
     }
 

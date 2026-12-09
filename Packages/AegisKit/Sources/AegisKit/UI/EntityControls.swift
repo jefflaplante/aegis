@@ -137,10 +137,10 @@ struct EntityLevelSlider: View {
                             dragging = Self.clamp(value.location.x / width * 100)
                         }
                         .onEnded { value in
+                            dragging = nil
                             guard enabled else { return }
                             let next = Self.clamp(value.location.x / width * 100).rounded()
                             if next != level.rounded() { commit(next) }
-                            dragging = nil
                         }
                 )
             }
@@ -157,11 +157,14 @@ struct EntityLevelSlider: View {
         .accessibilityValue("\(Int(shown.rounded())) percent")
         .accessibilityAdjustableAction { direction in
             guard enabled else { return }
+            let current = level.rounded()
+            let next: Double
             switch direction {
-            case .increment: commit(min(100, level.rounded() + 10))
-            case .decrement: commit(max(0, level.rounded() - 10))
-            @unknown default: break
+            case .increment: next = min(100, current + 10)
+            case .decrement: next = max(0, current - 10)
+            @unknown default: next = current
             }
+            if next != current { commit(next) }
         }
     }
 
@@ -223,7 +226,7 @@ struct ThermostatControls: View {
     }
 
     private var modes: some View {
-        ForEach(EntityControl.hvacModes, id: \.self) { mode in
+        ForEach(EntityControl.modes(for: state), id: \.self) { mode in
             EntityChip(title: Self.modeTitle(mode), accessibility: "Set \(name) to \(Self.modeTitle(mode))",
                        tint: mode == state.state ? Theme.accent : Theme.dim) {
                 choosingMode = false
@@ -245,11 +248,13 @@ struct ThermostatControls: View {
 /// iPhone and iPad, a real one on a Mac wall display).
 struct EntityPromptHost: View {
     @ObservedObject var hub: EntityHub
-    let confirm: (String?) -> Void
-    let cancel: () -> Void
+    /// (prompt id, code) -> nothing. The id binds the answer to the card
+    /// it was given on.
+    let confirm: (String, String?) -> Void
+    let cancel: (String) -> Void
 
     var body: some View {
-        if let prompt = hub.prompt {
+        if let prompt = hub.queue.prompt {
             ZStack {
                 // Taps outside do nothing: a stray touch must not answer.
                 Theme.void.opacity(0.6)
@@ -267,11 +272,15 @@ struct EntityPromptHost: View {
 
 private struct EntityPromptCard: View {
     let prompt: EntityPrompt
-    let confirm: (String?) -> Void
-    let cancel: () -> Void
+    let confirm: (String, String?) -> Void
+    let cancel: (String) -> Void
 
     /// Lives only while the card is up and is cleared on every way out.
     @State private var code = ""
+    /// The buttons wake up a moment after the card appears, so a tap
+    /// meant for what was under it does not answer it (the model ignores
+    /// such taps too).
+    @State private var armed = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -286,14 +295,11 @@ private struct EntityPromptCard: View {
             }
             HStack(spacing: 10) {
                 Spacer(minLength: 0)
-                HUDButton(title: "Cancel", tint: Theme.dim) {
-                    code = ""
-                    cancel()
-                }
-                .fixedSize()
+                HUDButton(title: "Cancel", tint: Theme.dim, enabled: armed) { close() }
+                    .fixedSize()
                 HUDButton(
                     title: prompt.confirmTitle, tint: Theme.warn, prominent: true,
-                    enabled: prompt.needs == .confirm || !code.isEmpty
+                    enabled: armed && (prompt.needs == .confirm || !code.isEmpty)
                 ) { submit() }
                 .fixedSize()
             }
@@ -305,20 +311,28 @@ private struct EntityPromptCard: View {
         .shadow(color: Theme.warn.opacity(0.35), radius: 22)
         .shadow(color: .black.opacity(0.6), radius: 30, y: 10)
         .padding(24)
+        .task {
+            try? await Task.sleep(nanoseconds: UInt64(EntityCommandQueue.promptArmDelay * 1_000_000_000))
+            armed = true
+        }
         .onDisappear { code = "" }
         #if os(macOS)
-        .onExitCommand {
-            code = ""
-            cancel()
-        }
+        .onExitCommand { close() }
         #endif
         .accessibilityElement(children: .contain)
         .accessibilityAddTraits(.isModal)
     }
 
+    private func close() {
+        guard armed else { return }
+        code = ""
+        cancel(prompt.id)
+    }
+
     private func submit() {
+        guard armed else { return }
         let typed = code
         code = ""
-        confirm(prompt.needs == .code ? typed : nil)
+        confirm(prompt.id, prompt.needs == .code ? typed : nil)
     }
 }

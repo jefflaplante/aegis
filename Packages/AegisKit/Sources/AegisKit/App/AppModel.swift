@@ -139,8 +139,6 @@ public final class AppModel: ObservableObject {
     @Published public internal(set) var attention: [AttentionItem] = []
     /// Home devices on any scene the app shows (AppModel+Entities).
     public let entityHub = EntityHub()
-    var entityRequests: [String: PendingEntityCommand] = [:]
-    var entityTapGate = EntityTapGate()
     var entityTicker: Task<Void, Never>?
     var entityNoticeTimers: [String: Task<Void, Never>] = [:]
     /// Failed attempts in a row since the gateway was last reached, and

@@ -367,7 +367,11 @@ The agent puts rows on home tiles or the canvas like any other node:
 {"type": "entity", "entity": "light.kitchen_ceiling", "label": "Ceiling", "show": "auto"}
 ```
 
-`label` replaces the device's own name on screen. `show` picks the control:
+`label` replaces the device's own name on screen; when it differs from
+Conduit's name for the device, that name is shown under it (and read by
+VoiceOver), so a label cannot hide which device a control operates. An
+address (`href`) on a device row, or on anything that contains one, is
+ignored so a tap on a control never also opens a link. `show` picks the control:
 `auto` (the default), `toggle`, `slider`, `value` (a readout only) or
 `buttons`. With `auto`:
 
@@ -377,7 +381,8 @@ The agent puts rows on home tiles or the canvas like any other node:
   Close. `show: "slider"` gives a position slider instead.
 - Thermostats: the current temperature, the target with − and + (half a
   degree Celsius, one degree Fahrenheit, within the device's limits) and a
-  mode chip when the device has modes.
+  mode chip when the device has modes (only the modes the device lists, when
+  Conduit sends them).
 - Locks: locked or unlocked, with a Lock or Unlock button.
 - Alarm panels: the state, with Arm home / away / night, or Disarm.
 - Sensors and binary sensors: a readout. A leak, smoke or problem sensor that
@@ -388,16 +393,23 @@ connection and its credentials; this app holds none and talks only to
 Conduit. Conduit sends the state of the devices on the scenes this app shows
 (`entity_state`) and carries out a tap (`entity_command`) only if its policy
 allows it. A switch sends an explicit on or off for what you see, never
-"toggle", so a double tap cannot undo itself; taps on one switch closer than
-300 ms count once. The row changes at once and goes back if Conduit refuses
-or the device has not reported the change within three seconds; a few words
-on the row say why for a moment. A device Conduit will not take commands for
+"toggle", so a double tap cannot undo itself; taps on one device closer than
+300 ms count once. A light or switch changes at once and goes back if
+Conduit refuses or the device has not reported the change within three
+seconds; a few words on the row say why for a moment. Locks, the alarm and
+covers never show a change before Conduit accepted it, take one command at a
+time (their buttons wait while one is out), and work out Lock/Unlock and
+Arm/Disarm from what the device last reported. A device Conduit will not take commands for
 shows no control, and a small lock when it is held locked.
 
 **Confirmations and codes.** Some devices answer the first tap with a
 question: locks, a garage door, anything Conduit's owner marked. A card
 appears over the window with Conduit's own words ("Open Garage door?",
-never the label on the tile) and Cancel and the verb. Disarming the alarm
+never the label on the tile) and Cancel and the verb. Its buttons wake a
+moment after it appears, so a tap meant for the tile underneath does not
+answer it. One card at a time: a second device asking while one is open gets
+"Another confirmation is open" on its row and nothing is sent; tap it again
+later. A card whose device goes offline or off the screen closes. Disarming the alarm
 asks for a code in a secure field. The code goes to Conduit in that one
 message and is not kept, logged or shown by the app. If the answer comes
 after the confirmation expired (a minute), the card comes back once.

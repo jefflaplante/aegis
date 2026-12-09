@@ -232,8 +232,38 @@ final class EntityControlTests: XCTestCase {
         let fahrenheit = state("climate.hallway", "cool", attributes: ["target_temperature": .number(70), "unit": .string("°F")])
         XCTAssertEqual(EntityControl.stepTarget(fahrenheit, up: true), EntityCommand(action: "set", value: ["target_temperature": .number(71)]))
         let offGrid = state("climate.hallway", "heat", attributes: ["target_temperature": .number(20.3), "unit": .string("°C")])
-        XCTAssertEqual(EntityControl.stepTarget(offGrid, up: true), EntityCommand(action: "set", value: ["target_temperature": .number(21)]),
-                       "lands on the step grid")
+        XCTAssertEqual(EntityControl.stepTarget(offGrid, up: true), EntityCommand(action: "set", value: ["target_temperature": .number(20.5)]),
+                       "up to the next grid value")
+        XCTAssertEqual(EntityControl.stepTarget(offGrid, up: false), EntityCommand(action: "set", value: ["target_temperature": .number(20)]),
+                       "down to the previous grid value")
+        let halfF = state("climate.hallway", "heat", attributes: ["target_temperature": .number(70.5), "unit": .string("°F")])
+        XCTAssertEqual(EntityControl.stepTarget(halfF, up: true), EntityCommand(action: "set", value: ["target_temperature": .number(71)]))
+        XCTAssertEqual(EntityControl.stepTarget(halfF, up: false), EntityCommand(action: "set", value: ["target_temperature": .number(70)]))
+
+        // Outside the limits: the way further out does nothing, the other
+        // goes to the nearest limit.
+        let tooHot = state("climate.hallway", "heat", attributes: [
+            "target_temperature": .number(32), "unit": .string("°C"), "min": .number(7), "max": .number(30),
+        ])
+        XCTAssertNil(EntityControl.stepTarget(tooHot, up: true))
+        XCTAssertEqual(EntityControl.stepTarget(tooHot, up: false), EntityCommand(action: "set", value: ["target_temperature": .number(30)]))
+        let tooCold = state("climate.hallway", "heat", attributes: [
+            "target_temperature": .number(5), "unit": .string("°C"), "min": .number(7), "max": .number(30),
+        ])
+        XCTAssertNil(EntityControl.stepTarget(tooCold, up: false))
+        XCTAssertEqual(EntityControl.stepTarget(tooCold, up: true), EntityCommand(action: "set", value: ["target_temperature": .number(7)]))
+        var atMin = tooCold
+        atMin.attributes["target_temperature"] = .number(7)
+        XCTAssertNil(EntityControl.stepTarget(atMin, up: false))
+
+        // Modes: the device's own list when it sends one.
+        XCTAssertEqual(EntityControl.modes(for: celsius), EntityControl.hvacModes)
+        var limited = celsius
+        limited.attributes["hvac_modes"] = .array([.string("off"), .string("heat"), .number(3)])
+        XCTAssertEqual(limited.hvacModes, ["off", "heat"])
+        XCTAssertEqual(EntityControl.modes(for: limited), ["off", "heat"])
+        limited.attributes["hvac_modes"] = .array([])
+        XCTAssertEqual(EntityControl.modes(for: limited), EntityControl.hvacModes)
         XCTAssertNil(EntityControl.stepTarget(state("climate.hallway", "heat"), up: true), "no target, no steppers")
         XCTAssertEqual(EntityControl.setHVACMode("cool"), EntityCommand(action: "set", value: ["hvac_mode": .string("cool")]))
     }
@@ -283,6 +313,14 @@ final class EntityControlTests: XCTestCase {
         XCTAssertFalse(EntityControl.isAlert(state("binary_sensor.door", "on", attributes: ["device_class": .string("door")])))
 
         XCTAssertEqual(EntityControl.displayName(label: "Ceiling", state: ceiling, id: ceiling.id), "Ceiling", "the node's label wins")
+        // Contract v1.1: a label that differs from the gateway's name shows
+        // the name too, and VoiceOver reads both.
+        XCTAssertEqual(EntityControl.secondaryName(label: "Ceiling", state: ceiling), "Kitchen ceiling")
+        XCTAssertNil(EntityControl.secondaryName(label: "Kitchen ceiling", state: ceiling))
+        XCTAssertNil(EntityControl.secondaryName(label: nil, state: ceiling))
+        XCTAssertNil(EntityControl.secondaryName(label: "Ceiling", state: EntityState.unknown(id: ceiling.id)))
+        XCTAssertEqual(EntityControl.spoken(name: "Ceiling", secondary: "Kitchen ceiling", state: ceiling, id: ceiling.id),
+                       "Ceiling (Kitchen ceiling), light, on, 62 percent")
         XCTAssertEqual(EntityControl.displayName(label: nil, state: ceiling, id: ceiling.id), "Kitchen ceiling")
         XCTAssertEqual(EntityControl.temperatureStep(unit: "°F"), 1)
         XCTAssertEqual(EntityControl.temperatureStep(unit: nil), 0.5)
@@ -328,7 +366,11 @@ final class EntityPromptTests: XCTestCase {
         guard case .ask(let blank) = EntityControl.step(for: needs(.confirm, prompt: " "), entity: "lock.front_door",
                                                         command: EntityCommand(action: "unlock"), attempt: 0)
         else { return XCTFail("expected a prompt") }
-        XCTAssertEqual(blank.text, "Confirm?", "never the node's label")
+        XCTAssertEqual(blank.text, "Confirm: lock.front_door?", "never the node's label")
+        guard case .ask(let named) = EntityControl.step(for: needs(.confirm, prompt: nil), entity: "lock.front_door", name: "Front door",
+                                                        command: EntityCommand(action: "unlock"), attempt: 0)
+        else { return XCTFail("expected a prompt") }
+        XCTAssertEqual(named.text, "Confirm: Front door?", "the gateway's name")
 
         XCTAssertEqual(EntityControl.step(for: needs(.confirm, token: nil), entity: "lock.front_door", command: openDoor, attempt: 0),
                        .failed("Could not be confirmed"))

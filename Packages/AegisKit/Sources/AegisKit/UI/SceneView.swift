@@ -57,11 +57,11 @@ struct SceneNodeView: View {
     }
 
     var body: some View {
-        if node.type == "link" || node.type == EntityNodeSpec.nodeType {
+        if node.type == "link" || node.contains(type: EntityNodeSpec.nodeType) {
             // A link draws its own arrow and handles its own address. A
-            // device row takes taps for its controls, so an address on it
-            // is ignored (and it stays live in kiosk mode, where links are
-            // off).
+            // device row, or anything holding one, takes taps for the
+            // controls, so an address on it is ignored: a link there would
+            // swallow or double up a tap on a switch.
             content.modifier(NodeLayoutModifier(node: node))
         } else {
             // Any node may carry an address: the whole node opens it.

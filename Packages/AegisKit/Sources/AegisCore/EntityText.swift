@@ -12,6 +12,14 @@ extension EntityControl {
         return id
     }
 
+    /// The gateway's name for the entity when the node's label hides it
+    /// (contract v1.1): shown under the label and read by VoiceOver, so a
+    /// control cannot hide which device it operates. Nil otherwise.
+    public static func secondaryName(label: String?, state: EntityState?) -> String? {
+        guard let label, !label.isEmpty, let name = state?.name, !name.isEmpty, name != label else { return nil }
+        return name
+    }
+
     /// The short state line ("on · 62%", "heat · 20.5 °C", "leak").
     public static func readout(_ state: EntityState) -> String {
         if state.state == "unknown", !state.available { return "unavailable" }
@@ -78,8 +86,9 @@ extension EntityControl {
         }
     }
 
-    /// "Kitchen ceiling, light, on, 62 percent".
-    public static func spoken(name: String, state: EntityState?, id: String) -> String {
+    /// "Kitchen ceiling, light, on, 62 percent"; with a label that differs
+    /// from the gateway's name, "Ceiling (Kitchen ceiling), light, ...".
+    public static func spoken(name: String, secondary: String? = nil, state: EntityState?, id: String) -> String {
         let domain = state?.domain ?? EntityID.domain(of: id)
         let value: String
         if let state, state.available {
@@ -89,7 +98,8 @@ extension EntityControl {
         } else {
             value = "unavailable"
         }
-        return [name, kindWord(domain), value].filter { !$0.isEmpty }.joined(separator: ", ")
+        let title = secondary.map { "\(name) (\($0))" } ?? name
+        return [title, kindWord(domain), value].filter { !$0.isEmpty }.joined(separator: ", ")
     }
 
     /// A number as a person writes it: no fraction when there is none, else
@@ -122,11 +132,15 @@ public struct EntityPrompt: Identifiable, Equatable, Sendable {
     public var token: String
     /// Which attempt with a token answering this prompt makes (1 or 2).
     public var attempt: Int
+    /// When it was put up; taps in its first moments are ignored
+    /// (`EntityCommandQueue.promptArmDelay`).
+    public var shownAt: Date
 
     public init(
         id: String, needs: EntityNeeds, text: String, entity: String, command: EntityCommand, token: String,
-        attempt: Int
+        attempt: Int, shownAt: Date = .distantPast
     ) {
+        self.shownAt = shownAt
         self.id = id
         self.needs = needs
         self.text = text
@@ -155,20 +169,24 @@ extension EntityControl {
     public static let maxConfirmAttempts = 2
 
     /// Decides the next step for the answer to `command`, which went out
-    /// with `attempt` tokens before (0 for the first send).
+    /// with `attempt` tokens before (0 for the first send). `name` is the
+    /// gateway's name for the entity, used only when the gateway sent no
+    /// prompt; the node's label never is.
     public static func step(
-        for result: EntityResultIn, entity: String, command: EntityCommand, attempt: Int
+        for result: EntityResultIn, entity: String, name: String? = nil, command: EntityCommand, attempt: Int,
+        now: Date = .distantPast
     ) -> EntityResultStep {
         if result.ok { return .done }
         guard let needs = result.needs else { return .failed(result.shortMessage) }
         guard let token = result.confirmToken, !token.isEmpty else { return .failed("Could not be confirmed") }
         guard attempt < maxConfirmAttempts else { return .failed("Not confirmed in time") }
         let given = result.prompt ?? ""
+        let device = (name ?? "").isEmpty ? entity : (name ?? entity)
         let text = given.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            ? (needs == .code ? "Enter the code." : "Confirm?")
+            ? (needs == .code ? "Enter the code: \(device)" : "Confirm: \(device)?")
             : given
         return .ask(EntityPrompt(
             id: result.requestID, needs: needs, text: text, entity: entity, command: command, token: token,
-            attempt: attempt + 1))
+            attempt: attempt + 1, shownAt: now))
     }
 }

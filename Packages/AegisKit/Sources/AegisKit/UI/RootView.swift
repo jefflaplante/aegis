@@ -99,8 +99,8 @@ public struct RootView: View {
         .overlay {
             EntityPromptHost(
                 hub: model.entityHub,
-                confirm: { code in model.confirmEntityPrompt(code: code) },
-                cancel: { model.cancelEntityPrompt() })
+                confirm: { id, code in model.confirmEntityPrompt(id: id, code: code) },
+                cancel: { id in model.cancelEntityPrompt(id: id) })
         }
         .preferredColorScheme(.dark)
         #if os(macOS)

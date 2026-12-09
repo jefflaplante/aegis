@@ -159,20 +159,47 @@ public enum EntityControl {
         return unit.hasSuffix("F") ? 1 : 0.5
     }
 
-    /// One step of the thermostat's target up or down, on the step grid and
-    /// within the device's `min`/`max`. Nil when there is no single target
-    /// or the step would change nothing.
+    /// One step of the thermostat's target up or down, to the next value on
+    /// the step grid in that direction and within the device's `min`/`max`.
+    /// A target outside the limits moves to the nearest limit, and the
+    /// button that would take it further out does nothing. Nil when there is
+    /// no single target or the step would change nothing.
     public static func stepTarget(_ state: EntityState, up: Bool) -> EntityCommand? {
         guard let target = state.targetTemperature else { return nil }
         let step = temperatureStep(unit: state.unit)
-        var next = ((target + (up ? step : -step)) / step).rounded() * step
-        if let low = state.minValue { next = max(low, next) }
-        if let high = state.maxValue { next = min(high, next) }
-        guard abs(next - target) > 0.001 else { return nil }
+        let low = state.minValue
+        let high = state.maxValue
+        let slack = 1e-9
+        var next: Double
+        if up {
+            if let high, target >= high - slack { return nil }
+            if let low, target < low - slack {
+                next = low
+            } else {
+                next = (floor(target / step + slack) + 1) * step
+            }
+            if let high { next = min(high, next) }
+        } else {
+            if let low, target <= low + slack { return nil }
+            if let high, target > high + slack {
+                next = high
+            } else {
+                next = (ceil(target / step - slack) - 1) * step
+            }
+            if let low { next = max(low, next) }
+        }
+        guard abs(next - target) > slack else { return nil }
         return EntityCommand(action: "set", value: ["target_temperature": .number(next)])
     }
 
     public static let hvacModes = ["off", "heat", "cool", "heat_cool", "auto"]
+
+    /// The modes to offer: the device's own list (`hvac_modes`) when the
+    /// gateway sends one, otherwise every mode in the contract.
+    public static func modes(for state: EntityState) -> [String] {
+        let own = state.hvacModes ?? []
+        return own.isEmpty ? hvacModes : own
+    }
 
     public static func setHVACMode(_ mode: String) -> EntityCommand {
         EntityCommand(action: "set", value: ["hvac_mode": .string(mode)])
@@ -190,6 +217,21 @@ public enum EntityControl {
     }
 
     public static let disarm = EntityCommand(action: "disarm")
+
+    /// Actions on security devices. They are never shown before the
+    /// gateway accepted them, and a second one waits for the first.
+    public static let guardedActions: Set<String> = ["lock", "unlock", "arm", "disarm", "open", "close"]
+    /// Domains whose buttons are disabled while a command to them is in
+    /// flight or waiting for a confirmation.
+    public static let guardedDomains: Set<String> = ["lock", "alarm_control_panel", "cover"]
+
+    /// Whether to show `action` before the gateway confirms it: only for
+    /// a direct-tier entity and an action that is not a security one, or
+    /// for any command the user has just confirmed.
+    public static func predictsOnSend(_ state: EntityState, action: String, confirmed: Bool) -> Bool {
+        if confirmed { return true }
+        return state.tier == .direct && !guardedActions.contains(action)
+    }
 
     /// Whether an alarm panel shows as armed (anything but `disarmed`).
     public static func isArmed(_ state: EntityState) -> Bool { state.state != "disarmed" }
@@ -234,6 +276,11 @@ public enum EntityControl {
             if base.domain == "light" || base.domain == "fan",
                let level = (value["brightness"] ?? value["percentage"])?.numberValue {
                 state = level > 0 ? "on" : "off"
+                // Off is off: the gateway may report no level for it.
+                if level <= 0 {
+                    attributes["brightness"] = nil
+                    attributes["percentage"] = nil
+                }
             }
             if let mode = value["hvac_mode"]?.stringValue { state = mode }
             guard state != nil || !attributes.isEmpty else { return nil }

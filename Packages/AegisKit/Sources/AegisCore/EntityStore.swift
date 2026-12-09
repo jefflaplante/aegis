@@ -26,19 +26,36 @@ public struct EntityPrediction: Equatable, Sendable {
         self.at = at
     }
 
-    /// Whether `reported` shows the command took effect. Numbers match
-    /// within 1, which absorbs the gateway's conversion of device units to
-    /// 0-100 and back.
+    /// Whether `reported` shows the command took effect. Each number has its
+    /// own tolerance (`tolerance(for:unit:)`), so a stale report of a
+    /// different target never counts. A device reported `off` need not carry
+    /// the attributes guessed for it (an off light usually has no brightness).
     public func isConfirmed(by reported: EntityState) -> Bool {
         if let accepts, !accepts.contains(reported.state) { return false }
         for (key, expected) in attributes {
+            if reported.state == "off", reported.attributes[key] == nil { continue }
             if let number = expected.numberValue {
-                guard let got = reported.number(key), abs(got - number) <= 1 else { return false }
+                guard let got = reported.number(key),
+                      abs(got - number) <= Self.tolerance(for: key, unit: reported.unit)
+                else { return false }
             } else if reported.attributes[key] != expected {
                 return false
             }
         }
         return true
+    }
+
+    /// How far a reported number may be from the guess and still confirm
+    /// it: 1 on the 0-100 scales (the gateway converts device units and
+    /// back), half a thermostat step for temperatures, 50 K for colour
+    /// temperature, and exact for anything else.
+    public static func tolerance(for key: String, unit: String?) -> Double {
+        switch key {
+        case "brightness", "percentage", "position": return 1
+        case "target_temperature", "target_low", "target_high": return EntityControl.temperatureStep(unit: unit) / 2
+        case "color_temp_k": return 50
+        default: return 0.001
+        }
     }
 
     /// `base` as the guess would leave it.
@@ -130,20 +147,32 @@ public struct EntityStore: Equatable, Sendable {
         guard let base = shown(entity), base.available,
               let guess = EntityControl.predict(base, action: action, value: value)
         else { return false }
-        predictions.append(EntityPrediction(
+        let prediction = EntityPrediction(
             requestID: requestID, entityID: entity, state: guess.state, attributes: guess.attributes,
-            accepts: guess.accepts, at: now))
+            accepts: guess.accepts, at: now)
+        // A command that asks for what is already reported changes nothing
+        // and will get no report back: nothing to guess or to wait for.
+        if !isPending(entity), let reported = states[entity], prediction.isConfirmed(by: reported) { return false }
+        predictions.append(prediction)
         if predictions.count > Self.maxPredictions {
             predictions.removeFirst(predictions.count - Self.maxPredictions)
         }
         return true
     }
 
-    /// The gateway answered `requestID`. A failure drops its guess at once;
-    /// success leaves it for the confirming `entity_state` (or the timeout).
+    /// The gateway answered `requestID`. A failure drops its guess at once.
+    /// Success leaves it for the confirming `entity_state` (or the
+    /// timeout), unless what is reported already satisfies it.
     public mutating func resolve(requestID: String, ok: Bool) {
-        guard !ok else { return }
-        predictions.removeAll { $0.requestID == requestID }
+        guard ok else {
+            predictions.removeAll { $0.requestID == requestID }
+            return
+        }
+        let reported = states
+        predictions.removeAll { prediction in
+            guard prediction.requestID == requestID, let state = reported[prediction.entityID] else { return false }
+            return prediction.isConfirmed(by: state)
+        }
     }
 
     /// Drops guesses older than `predictionLifetime` and returns the ids of

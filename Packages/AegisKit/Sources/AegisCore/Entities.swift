@@ -169,6 +169,11 @@ public struct EntityState: Decodable, Equatable, Sendable, Identifiable {
     public var minValue: Double? { number("min") }
     public var maxValue: Double? { number("max") }
     public var deviceClass: String? { text("device_class") }
+    /// Climate: the modes the device supports, when the gateway says.
+    public var hvacModes: [String]? {
+        guard let list = attributes["hvac_modes"]?.arrayValue else { return nil }
+        return list.compactMap(\.stringValue)
+    }
     public var battery: Double? { number("battery") }
     public var linkQuality: Double? { number("link_quality") }
 

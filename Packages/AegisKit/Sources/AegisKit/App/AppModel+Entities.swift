@@ -11,150 +11,127 @@ public final class EntityHub: ObservableObject {
     /// shows, with guesses for commands in flight laid over it.
     /// Gateway-wide: home tiles and every thread's canvas share it.
     @Published public internal(set) var store = EntityStore()
-    /// A confirmation or code the gateway asked for, shown over everything.
-    @Published public internal(set) var prompt: EntityPrompt?
+    /// Commands in flight and the open confirmation, if any.
+    @Published public internal(set) var queue = EntityCommandQueue()
     /// A short message on a control whose command failed, by entity id.
     @Published public internal(set) var notices: [String: String] = [:]
 
     public init() {}
 }
 
-/// A command sent and not answered yet. Never holds a code.
-struct PendingEntityCommand {
-    var entity: String
-    var command: EntityCommand
-    /// Tokens sent with it so far (0 for a first send).
-    var attempt: Int
-    var sentAt: Date
-}
-
 /// Home devices (Conduit's home entities contract): `entity_state` keeps
 /// the store current, a gesture sends `entity_command`, `entity_result`
-/// answers it. The gateway decides everything; this app guesses the
-/// outcome so a tap shows at once, and takes the guess back when the
-/// gateway says no or the device does not follow within three seconds.
+/// answers it. The rules live in AegisCore (`EntityCommandQueue`,
+/// `EntityStore`); this extension wires them to the connection and the hub.
 extension AppModel {
     public var entities: EntityStore { entityHub.store }
 
     /// How long a failure stays on its control.
     static let entityNoticeLifetime: TimeInterval = 4
-    /// An answer that has not come after this long will not come.
-    static let entityRequestLifetime: TimeInterval = 30
+
+    /// Runs `change` on copies of the store and the queue and publishes
+    /// both once.
+    @discardableResult
+    private func updateEntities<T>(_ change: (inout EntityStore, inout EntityCommandQueue) -> T) -> T {
+        var store = entityHub.store
+        var queue = entityHub.queue
+        let outcome = change(&store, &queue)
+        entityHub.store = store
+        entityHub.queue = queue
+        return outcome
+    }
 
     // MARK: From the gateway
 
     func handleEntityState(_ frame: EntityStateIn) {
-        var next = entityHub.store
-        next.apply(frame)
-        entityHub.store = next
+        let notice = updateEntities { store, queue -> EntityNotice? in
+            store.apply(frame)
+            return queue.entitiesChanged(store: store)
+        }
+        if let notice { showEntityNotice(notice) }
     }
 
     func handleEntityResult(_ result: EntityResultIn) {
-        guard let pending = entityRequests.removeValue(forKey: result.requestID) else { return }
-        var next = entityHub.store
-        next.resolve(requestID: result.requestID, ok: result.ok)
-        entityHub.store = next
-        switch EntityControl.step(for: result, entity: pending.entity, command: pending.command, attempt: pending.attempt) {
-        case .done:
-            break
-        case .ask(let prompt):
-            entityHub.prompt = prompt
-        case .failed(let message):
-            showEntityNotice(message, for: pending.entity)
-        }
+        let notice = updateEntities { store, queue in queue.result(result, now: Date(), store: &store) }
+        if let notice { showEntityNotice(notice) }
     }
 
     /// The connection is gone: every device shows as unavailable with its
     /// last values, and nothing in flight survives. The gateway sends a
     /// fresh snapshot after the next `client_hello`.
     func entitiesWentOffline() {
-        var next = entityHub.store
-        next.markAllUnavailable()
-        entityHub.store = next
-        entityRequests.removeAll()
-        entityHub.prompt = nil
+        updateEntities { store, queue in queue.offline(store: &store) }
     }
 
     // MARK: Gestures
 
-    /// A switch flipped: sends the opposite of what is shown, at most once
-    /// per entity every 300 ms.
+    /// A switch flipped: sends the opposite of what is shown.
     public func toggleEntity(_ id: String) {
-        guard let shown = entityHub.store.shown(id), entityTapGate.allow(id, now: Date()) else { return }
+        guard let shown = entityHub.store.shown(id) else { return }
         let command = EntityControl.toggle(shown)
         sendEntityCommand(entity: id, action: command.action, value: command.value)
     }
 
     public func sendEntityCommand(entity: String, action: String, value: [String: JSONValue]?) {
-        dispatchEntityCommand(EntityCommand(action: action, value: value), entity: entity, token: nil, code: nil, attempt: 0)
-    }
-
-    /// The user answered the prompt. `code` is used for this one frame and
-    /// not kept; an empty code leaves the prompt open.
-    public func confirmEntityPrompt(code: String?) {
-        guard let prompt = entityHub.prompt else { return }
-        let typed = prompt.needs == .code ? (code ?? "") : nil
-        if let typed, typed.isEmpty { return }
-        entityHub.prompt = nil
-        dispatchEntityCommand(prompt.command, entity: prompt.entity, token: prompt.token, code: typed, attempt: prompt.attempt)
-    }
-
-    public func cancelEntityPrompt() {
-        entityHub.prompt = nil
-    }
-
-    private func dispatchEntityCommand(_ command: EntityCommand, entity: String, token: String?, code: String?, attempt: Int) {
-        guard let shown = entityHub.store.shown(entity), shown.available, shown.controllable else { return }
         let requestID = "ec_\(UUID().uuidString)"
-        var next = entityHub.store
-        next.applyOptimistic(requestID: requestID, entity: entity, action: command.action, value: command.value, now: Date())
-        entityHub.store = next
-        clearEntityNotice(for: entity)
-        ensureEntityTicker()
+        let command = EntityCommand(action: action, value: value)
+        let outgoing = updateEntities { store, queue in
+            queue.send(entity: entity, command: command, requestID: requestID, now: Date(), store: &store)
+        }
+        if let outgoing { transmit(outgoing) }
+    }
 
+    /// The user answered prompt `id`. `code` goes into this one frame and
+    /// is not kept; an empty code, or an id that is not the open prompt,
+    /// does nothing.
+    public func confirmEntityPrompt(id: String, code: String?) {
+        let requestID = "ec_\(UUID().uuidString)"
+        let outgoing = updateEntities { store, queue in
+            queue.confirm(id: id, code: code, requestID: requestID, now: Date(), store: &store)
+        }
+        if let outgoing { transmit(outgoing) }
+    }
+
+    public func cancelEntityPrompt(id: String) {
+        updateEntities { _, queue in queue.cancel(id: id, now: Date()) }
+    }
+
+    private func transmit(_ outgoing: EntityOutgoing) {
+        clearEntityNotice(for: outgoing.entity)
+        ensureEntityTicker()
         if demoMode {
-            entityRequests[requestID] = PendingEntityCommand(entity: entity, command: command, attempt: attempt, sentAt: Date())
-            runDemoEntityCommand(requestID: requestID, entity: entity, command: command, confirmed: token != nil)
+            runDemoEntityCommand(
+                requestID: outgoing.requestID, entity: outgoing.entity, command: outgoing.command,
+                confirmed: outgoing.confirmToken != nil)
             return
         }
         guard connection == .online, let gateway else {
-            next.resolve(requestID: requestID, ok: false)
-            entityHub.store = next
-            showEntityNotice("Not connected", for: entity)
+            handleEntityResult(EntityResultIn(requestID: outgoing.requestID, entity: outgoing.entity, ok: false, error: "Not connected"))
             return
         }
-        entityRequests[requestID] = PendingEntityCommand(entity: entity, command: command, attempt: attempt, sentAt: Date())
-        let frame = EntityCommandOut(requestID: requestID, entity: entity, command: command, confirmToken: token, code: code)
+        let frame = outgoing.frame
         Task { [weak self] in
             do {
                 try await gateway.send(frame)
             } catch {
-                self?.handleEntityResult(EntityResultIn(requestID: requestID, entity: entity, ok: false, error: "Not sent"))
+                self?.handleEntityResult(EntityResultIn(requestID: frame.requestID, entity: frame.entity, ok: false, error: "Not sent"))
             }
         }
     }
 
     // MARK: Timing
 
-    /// Drops guesses the gateway did not confirm in time and requests it
-    /// never answered. Runs only while something is in flight.
+    /// Takes back guesses the gateway did not confirm in time and forgets
+    /// requests it never answered. Runs only while something is in flight.
     func ensureEntityTicker() {
         guard entityTicker == nil else { return }
         entityTicker = Task { @MainActor [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 500_000_000)
                 guard let self else { return }
-                let now = Date()
-                var next = self.entityHub.store
-                let reverted = next.expire(now: now)
-                if !reverted.isEmpty {
-                    self.entityHub.store = next
-                    for id in reverted where !next.isPending(id) { self.showEntityNotice("No response from the device", for: id) }
-                }
-                self.entityRequests = self.entityRequests.filter {
-                    now.timeIntervalSince($0.value.sentAt) < AppModel.entityRequestLifetime
-                }
-                if next.predictions.isEmpty, self.entityRequests.isEmpty {
+                let notices = self.updateEntities { store, queue in queue.expire(now: Date(), store: &store) }
+                for notice in notices { self.showEntityNotice(notice) }
+                if self.entityHub.store.predictions.isEmpty, self.entityHub.queue.isIdle {
                     self.entityTicker = nil
                     return
                 }
@@ -162,8 +139,9 @@ extension AppModel {
         }
     }
 
-    func showEntityNotice(_ text: String, for entity: String) {
-        entityHub.notices[entity] = text
+    func showEntityNotice(_ notice: EntityNotice) {
+        let entity = notice.entity
+        entityHub.notices[entity] = notice.text
         entityNoticeTimers[entity]?.cancel()
         entityNoticeTimers[entity] = Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: UInt64(AppModel.entityNoticeLifetime * 1_000_000_000))
