@@ -220,7 +220,11 @@ struct EntityRow: View {
             case .buttons:
                 EntityChipRow(buttons: EntityControl.buttons(for: state), name: name, enabled: guardedEnabled, send: actions.send)
             case .thermostat:
-                ThermostatControls(state: state, name: name, enabled: live, send: actions.send, step: actions.step)
+                // A confirm-tier thermostat waits for its open command or
+                // card before taking another.
+                ThermostatControls(
+                    state: state, name: name, enabled: live && !(busy && state.tier != .direct),
+                    send: actions.send, step: actions.step)
             case .alarm:
                 EntityChipRow(buttons: alarmButtons(reported ?? state), name: name, enabled: guardedEnabled, send: actions.send)
             default:

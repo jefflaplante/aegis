@@ -37,6 +37,45 @@ public struct EntityNotice: Equatable, Sendable {
     }
 }
 
+/// What became of a send.
+public enum EntitySendOutcome: Equatable, Sendable {
+    /// Put this on the wire.
+    case sent(EntityOutgoing)
+    /// Kept, to go out later (`flush`): the tap gate was closed, or a
+    /// cover is busy with an earlier position.
+    case held
+    /// Not sent and not kept.
+    case refused(EntityRefusal)
+}
+
+/// Why a send was refused.
+public enum EntityRefusal: Equatable, Sendable {
+    /// Unknown, unavailable or read-only.
+    case unavailable
+    /// A confirmation is open for the device.
+    case promptOpen
+    /// A lock, alarm or cover is busy with an earlier command.
+    case busy
+    /// The tap gate dropped a repeat.
+    case gated
+
+    /// For a row, when a value the user set could not be sent.
+    public var notice: String {
+        switch self {
+        case .unavailable: return "Not sent: device unavailable"
+        case .promptOpen: return "Not sent: a confirmation is open"
+        case .busy: return "Not sent: device busy"
+        case .gated: return "Not sent"
+        }
+    }
+}
+
+/// What `flush` sent, and rows to tell about held values it had to drop.
+public struct EntityFlush: Equatable, Sendable {
+    public var sent: [EntityOutgoing] = []
+    public var notices: [EntityNotice] = []
+}
+
 /// The commands in flight and the one open confirmation: the state machine
 /// between a tap and the gateway's answer. A value type with no clock and
 /// no network; `AppModel` feeds it events and carries out what it returns.
@@ -47,11 +86,15 @@ public struct EntityNotice: Equatable, Sendable {
 ///   gateway accepted them (`EntityControl.predictsOnSend`); a confirmed
 ///   re-send is.
 /// - A lock, alarm or cover with a command in flight or a prompt open
-///   takes no further command until it is answered.
+///   takes no further command until it is answered (or let go after
+///   `guardedAnswerTimeout`); only a cover position is held for then.
+/// - A held value never outlives a later send to the same entity, the
+///   entity, the connection, or a cancelled or expired prompt for it.
 /// - One prompt at a time. A second request that needs one while a prompt
 ///   is open fails with a notice; it is never queued for later.
 /// - Confirm and cancel name the prompt they answer and do nothing for any
-///   other, nor in the prompt's first `promptArmDelay`.
+///   other, nor in the prompt's first `promptArmDelay`. A prompt closes by
+///   itself after `promptLifetime`.
 public struct EntityCommandQueue: Equatable, Sendable {
     /// Taps on a prompt this soon after it appeared are ignored.
     public static let promptArmDelay: TimeInterval = 0.4
@@ -60,6 +103,10 @@ public struct EntityCommandQueue: Equatable, Sendable {
     /// A lock, alarm or cover is held while its command is out; with no
     /// answer after this long it is let go again.
     public static let guardedAnswerTimeout: TimeInterval = 10
+    /// An open prompt closes after this long: the gateway's token is dead
+    /// by then, and a card left on a wall display must not be answered
+    /// much later.
+    public static let promptLifetime: TimeInterval = 60
 
     struct Pending: Equatable, Sendable {
         var entity: String
@@ -69,9 +116,10 @@ public struct EntityCommandQueue: Equatable, Sendable {
         var sentAt: Date
     }
 
-    /// A later value for an entity that was sent to too recently (a
-    /// slider let go twice in quick succession): sent at `at`, replacing
-    /// any earlier one waiting.
+    /// A value held back (a slider let go again, a thermostat target):
+    /// sent no earlier than `at`, and for a lock, alarm or cover not while
+    /// it is busy. A newer one replaces it; any send to the entity that
+    /// goes out clears it.
     struct Deferred: Equatable, Sendable {
         var command: EntityCommand
         var at: Date
@@ -98,30 +146,52 @@ public struct EntityCommandQueue: Equatable, Sendable {
     /// is not to be sent (unknown, offline or read-only entity, the tap
     /// gate, or a device that is busy).
     ///
-    /// `coalesce` (slider releases): a command the tap gate would drop is
-    /// kept instead and sent once the gate allows (`flush`), replacing any
-    /// earlier one waiting for the same entity, so the last value always
-    /// goes out. Without it (switches, lock/alarm/cover buttons) the gate
-    /// drops the repeat.
+    /// `coalesce` (slider releases, thermostat targets): a value the tap
+    /// gate would drop is held and sent once the gate allows, and a cover
+    /// position set while the cover is busy is held until it is not
+    /// (`flush`); a newer value replaces a held one. Without it (switches,
+    /// lock/alarm/cover buttons) a repeat is dropped. Any send that goes
+    /// out clears a value held for the same entity.
     public mutating func send(
         entity: String, command: EntityCommand, requestID: String, now: Date, store: inout EntityStore,
         coalesce: Bool = false
     ) -> EntityOutgoing? {
-        guard let reported = store.states[entity], reported.available, reported.controllable else { return nil }
-        if prompt?.entity == entity { return nil }
-        if EntityControl.guardedDomains.contains(reported.domain), isBusy(entity) { return nil }
+        if case .sent(let out) = submit(
+            entity: entity, command: command, requestID: requestID, now: now, store: &store, coalesce: coalesce) {
+            return out
+        }
+        return nil
+    }
+
+    /// `send`, saying what happened. With `coalesce`, a value a closed tap
+    /// gate or a busy lock/alarm/cover would refuse is held instead.
+    public mutating func submit(
+        entity: String, command: EntityCommand, requestID: String, now: Date, store: inout EntityStore,
+        coalesce: Bool = false
+    ) -> EntitySendOutcome {
+        guard let reported = store.states[entity], reported.available, reported.controllable else {
+            return .refused(.unavailable)
+        }
+        let guarded = EntityControl.guardedDomains.contains(reported.domain)
+        if coalesce, guarded, isBusy(entity), prompt?.entity != entity {
+            deferred[entity] = Deferred(command: command, at: tapGate.nextAllowed(entity, now: now) ?? now)
+            return .held
+        }
+        if prompt?.entity == entity { return .refused(.promptOpen) }
+        if guarded, isBusy(entity) { return .refused(.busy) }
         if coalesce, let at = tapGate.nextAllowed(entity, now: now) {
             deferred[entity] = Deferred(command: command, at: at)
-            return nil
+            return .held
         }
-        // A send that goes out now makes a waiting one stale.
-        if coalesce { deferred[entity] = nil }
-        guard tapGate.allow(entity, now: now) else { return nil }
+        guard tapGate.allow(entity, now: now) else { return .refused(.gated) }
+        // Whatever goes out now is the user's latest word: a value still
+        // held for the entity is stale.
+        deferred[entity] = nil
         if EntityControl.predictsOnSend(reported, action: command.action, confirmed: false) {
             store.applyOptimistic(requestID: requestID, entity: entity, action: command.action, value: command.value, now: now)
         }
         pending[requestID] = Pending(entity: entity, command: command, attempt: 0, sentAt: now)
-        return EntityOutgoing(requestID: requestID, entity: entity, command: command)
+        return .sent(EntityOutgoing(requestID: requestID, entity: entity, command: command))
     }
 
     /// The user confirmed prompt `id`, with `code` for a code prompt.
@@ -136,6 +206,7 @@ public struct EntityCommandQueue: Equatable, Sendable {
         if let typed, typed.isEmpty { return nil }
         prompt = nil
         guard let reported = store.states[open.entity], reported.available, reported.controllable else { return nil }
+        deferred[open.entity] = nil
         store.applyOptimistic(
             requestID: requestID, entity: open.entity, action: open.command.action, value: open.command.value, now: now)
         pending[requestID] = Pending(entity: open.entity, command: open.command, attempt: open.attempt, sentAt: now)
@@ -149,6 +220,8 @@ public struct EntityCommandQueue: Equatable, Sendable {
     public mutating func cancel(id: String, now: Date) -> Bool {
         guard let open = prompt, open.id == id, now.timeIntervalSince(open.shownAt) >= Self.promptArmDelay else { return false }
         prompt = nil
+        // "Do not do it" covers a value held for the same device.
+        deferred[open.entity] = nil
         return true
     }
 
@@ -174,12 +247,25 @@ public struct EntityCommandQueue: Equatable, Sendable {
     }
 
     /// The store changed. An open prompt whose entity is gone or no longer
-    /// available is closed, with a notice; nothing is sent.
-    public mutating func entitiesChanged(store: EntityStore) -> EntityNotice? {
-        guard let open = prompt else { return nil }
-        if let state = store.states[open.entity], state.available, state.controllable { return nil }
-        prompt = nil
-        return EntityNotice(entity: open.entity, text: "No longer available")
+    /// available is closed, and a held value for such an entity dropped,
+    /// each with a notice; nothing is sent.
+    public mutating func entitiesChanged(store: EntityStore) -> [EntityNotice] {
+        func usable(_ entity: String) -> Bool {
+            guard let state = store.states[entity] else { return false }
+            return state.available && state.controllable
+        }
+        var notices: [EntityNotice] = []
+        if let open = prompt, !usable(open.entity) {
+            prompt = nil
+            notices.append(EntityNotice(entity: open.entity, text: "No longer available"))
+        }
+        for entity in deferred.keys.sorted() where !usable(entity) {
+            deferred[entity] = nil
+            if !notices.contains(where: { $0.entity == entity }) {
+                notices.append(EntityNotice(entity: entity, text: EntityRefusal.unavailable.notice))
+            }
+        }
+        return notices
     }
 
     /// The connection dropped: nothing in flight, waiting or open survives.
@@ -190,23 +276,29 @@ public struct EntityCommandQueue: Equatable, Sendable {
         prompt = nil
     }
 
-    /// Sends the waiting slider values whose time has come. `makeID` gives
-    /// each its request id.
-    public mutating func flush(now: Date, makeID: () -> String, store: inout EntityStore) -> [EntityOutgoing] {
+    /// Sends the held values whose time has come. A lock, alarm or cover
+    /// still busy keeps its value; one that can no longer be sent is
+    /// dropped with a notice. `makeID` gives each its request id.
+    public mutating func flush(now: Date, makeID: () -> String, store: inout EntityStore) -> EntityFlush {
         let ready = deferred.filter { $0.value.at <= now }.sorted { $0.key < $1.key }
-        var out: [EntityOutgoing] = []
+        var result = EntityFlush()
         for (entity, waiting) in ready {
+            if EntityControl.guardedDomains.contains(EntityID.domain(of: entity)), isBusy(entity), prompt?.entity != entity {
+                continue // sent once the earlier command is answered or let go
+            }
             // Still too soon (another send moved the gate): keep waiting.
             if let later = tapGate.nextAllowed(entity, now: now) {
                 deferred[entity]?.at = later
                 continue
             }
             deferred[entity] = nil
-            if let sent = send(entity: entity, command: waiting.command, requestID: makeID(), now: now, store: &store) {
-                out.append(sent)
+            switch submit(entity: entity, command: waiting.command, requestID: makeID(), now: now, store: &store) {
+            case .sent(let out): result.sent.append(out)
+            case .held: break
+            case .refused(let why): result.notices.append(EntityNotice(entity: entity, text: why.notice))
             }
         }
-        return out
+        return result
     }
 
     /// Takes back guesses no state confirmed in time and forgets requests
@@ -233,6 +325,12 @@ public struct EntityCommandQueue: Equatable, Sendable {
         for entity in unanswered.sorted() {
             notices.removeAll { $0.entity == entity }
             notices.append(EntityNotice(entity: entity, text: "No answer from the gateway"))
+        }
+        if let open = prompt, now.timeIntervalSince(open.shownAt) >= Self.promptLifetime {
+            prompt = nil
+            deferred[open.entity] = nil
+            notices.removeAll { $0.entity == open.entity }
+            notices.append(EntityNotice(entity: open.entity, text: "Confirmation timed out"))
         }
         return notices
     }

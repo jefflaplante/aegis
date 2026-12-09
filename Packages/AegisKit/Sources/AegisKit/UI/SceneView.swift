@@ -57,7 +57,8 @@ struct SceneNodeView: View {
     }
 
     var body: some View {
-        if node.type == "link" || node.contains(type: EntityNodeSpec.nodeType) {
+        // The subtree walk runs only for a node that has an address.
+        if node.type == "link" || (node.string("href") != nil && node.contains(type: EntityNodeSpec.nodeType)) {
             // A link draws its own arrow and handles its own address. A
             // device row, or anything holding one, takes taps for the
             // controls, so an address on it is ignored: a link there would

@@ -394,16 +394,33 @@ connection and its credentials; this app holds none and talks only to
 Conduit. Conduit sends the state of the devices on the scenes this app shows
 (`entity_state`) and carries out a tap (`entity_command`) only if its policy
 allows it. A switch sends an explicit on or off for what you see, never
-"toggle", so a double tap cannot undo itself; switch and button taps on one
-device closer than 300 ms count once, while a slider let go again that
-quickly sends its latest value a moment later. A light or switch changes at once and goes back if
-Conduit refuses or the device has not reported the change within three
-seconds; a few words on the row say why for a moment. Locks, the alarm and
-covers never show a change before Conduit accepted it, take one command at a
-time (their buttons wait while one is out, for at most 10 s without an
-answer from Conduit), and work out Lock/Unlock and
-Arm/Disarm from what the device last reported. A device Conduit will not take commands for
-shows no control, and a small lock when it is held locked.
+"toggle", so a double tap cannot undo itself. A light or switch changes at
+once and goes back if Conduit refuses or the device has not reported the
+change within three seconds; a few words on the row say why for a moment.
+Locks, the alarm and covers never show a change before Conduit accepted it,
+and work out Lock/Unlock and Arm/Disarm from what the device last reported.
+A device Conduit will not take commands for shows no control, and a small
+lock when it is held locked.
+
+How repeated input is handled, per device:
+
+- **Switch and button taps** closer than 300 ms count once; the repeat is
+  dropped.
+- **Lock, alarm and cover buttons** take one command at a time: they are
+  disabled while a command is out or its card is open, and a repeat is
+  dropped. Without an answer from Conduit they are released after 10 s.
+- **A slider let go again within 300 ms** is not dropped: its latest value
+  goes out once the 300 ms are up. A **cover position** let go while the
+  cover is still busy with the previous command is kept and sent when that
+  command is answered (or released after 10 s).
+- **Thermostat − and +** add up on screen and go out as one target 0.6 s
+  after the last press (later, if the 300 ms gate is still closed).
+- A value waiting to go out is dropped when any other command to the same
+  device goes out first (your latest action wins), when the device goes
+  offline or off the screen, when the connection drops, and when its card
+  is cancelled or times out. A thermostat target that cannot be sent says
+  so on the row. A confirm-tier thermostat's − and + and mode wait while
+  its command or card is open.
 
 **Confirmations and codes.** Some devices answer the first tap with a
 question: locks, a garage door, anything Conduit's owner marked. A card
@@ -415,7 +432,9 @@ answer it. One card at a time: a second device asking while one is open gets
 later. A card whose device goes offline or off the screen closes. Disarming the alarm
 asks for a code in a secure field. The code goes to Conduit in that one
 message and is not kept, logged or shown by the app. If the answer comes
-after the confirmation expired (a minute), the card comes back once.
+after the confirmation expired (a minute), the card comes back once. A card
+nobody answers closes after a minute with "Confirmation timed out"; nothing
+is sent.
 
 **Offline.** A device that is offline is dimmed and says "unavailable". When
 the connection to Conduit drops, every row dims with its last values until

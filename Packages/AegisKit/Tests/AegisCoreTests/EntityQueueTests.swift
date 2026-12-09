@@ -215,13 +215,13 @@ final class EntityQueueTests: XCTestCase {
         var h = world()
         let unlock = h.send(lock.id, EntityCommand(action: "unlock"), at: t0)
         _ = h.needs(unlock, prompt: "Unlock Front door?", at: at(0.1))
-        XCTAssertNil(h.queue.entitiesChanged(store: h.store), "nothing changed for it")
+        XCTAssertEqual(h.queue.entitiesChanged(store: h.store), [], "nothing changed for it")
         XCTAssertNotNil(h.queue.prompt)
 
         var offline = lock
         offline.available = false
         h.store.apply(EntityStateIn(snapshot: false, entities: [offline]))
-        XCTAssertEqual(h.queue.entitiesChanged(store: h.store), EntityNotice(entity: lock.id, text: "No longer available"))
+        XCTAssertEqual(h.queue.entitiesChanged(store: h.store), [EntityNotice(entity: lock.id, text: "No longer available")])
         XCTAssertNil(h.queue.prompt)
 
         var g = world()
@@ -229,7 +229,7 @@ final class EntityQueueTests: XCTestCase {
         _ = g.needs(openDoor, prompt: "Open Garage door?", at: at(0.1))
         let id = try XCTUnwrap(g.queue.prompt).id
         g.store.apply(EntityStateIn(snapshot: true, entities: [lamp]))
-        XCTAssertEqual(g.queue.entitiesChanged(store: g.store)?.entity, door.id)
+        XCTAssertEqual(g.queue.entitiesChanged(store: g.store).first?.entity, door.id)
         XCTAssertNil(g.confirm(id, at: at(2)), "nothing is sent")
     }
 
@@ -314,16 +314,16 @@ final class EntityQueueTests: XCTestCase {
 
         var ids = 0
         func makeID() -> String { ids += 1; return "ec_flush\(ids)" }
-        XCTAssertEqual(h.queue.flush(now: at(0.25), makeID: makeID, store: &h.store), [])
-        let sent = h.queue.flush(now: at(0.35), makeID: makeID, store: &h.store)
+        XCTAssertEqual(h.queue.flush(now: at(0.25), makeID: makeID, store: &h.store).sent, [])
+        let sent = h.queue.flush(now: at(0.35), makeID: makeID, store: &h.store).sent
         XCTAssertEqual(sent.map(\.command), [EntityControl.setLevel(.brightness, to: 45)], "the last value, once")
         XCTAssertEqual(h.store.shown(ceiling.id)?.brightness, 45)
-        XCTAssertEqual(h.queue.flush(now: at(1), makeID: makeID, store: &h.store), [])
+        XCTAssertEqual(h.queue.flush(now: at(1), makeID: makeID, store: &h.store).sent, [])
 
         // Without coalescing (a switch) the repeat is dropped, as before.
         XCTAssertNil(h.queue.send(entity: ceiling.id, command: EntityCommand(action: "turn_off"), requestID: "ec_d",
                                   now: at(0.5), store: &h.store))
-        XCTAssertEqual(h.queue.flush(now: at(2), makeID: makeID, store: &h.store), [])
+        XCTAssertEqual(h.queue.flush(now: at(2), makeID: makeID, store: &h.store).sent, [])
 
         // A waiting value does not outlive the connection.
         _ = h.queue.send(entity: ceiling.id, command: EntityControl.setLevel(.brightness, to: 10), requestID: "ec_e",
@@ -331,7 +331,7 @@ final class EntityQueueTests: XCTestCase {
         _ = h.queue.send(entity: ceiling.id, command: EntityControl.setLevel(.brightness, to: 20), requestID: "ec_f",
                          now: at(2.1), store: &h.store, coalesce: true)
         h.queue.offline(store: &h.store)
-        XCTAssertEqual(h.queue.flush(now: at(3), makeID: makeID, store: &h.store), [])
+        XCTAssertEqual(h.queue.flush(now: at(3), makeID: makeID, store: &h.store), EntityFlush())
     }
 
     // MARK: 5. No-op commands

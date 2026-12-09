@@ -48,11 +48,11 @@ extension AppModel {
     // MARK: From the gateway
 
     func handleEntityState(_ frame: EntityStateIn) {
-        let notice = updateEntities { store, queue -> EntityNotice? in
+        let notices = updateEntities { store, queue -> [EntityNotice] in
             store.apply(frame)
             return queue.entitiesChanged(store: store)
         }
-        if let notice { showEntityNotice(notice) }
+        for notice in notices { showEntityNotice(notice) }
         if !entityHub.drafts.isEmpty {
             var drafts = entityHub.drafts
             drafts.prune(store: entityHub.store)
@@ -83,13 +83,13 @@ extension AppModel {
     }
 
     public func sendEntityCommand(entity: String, action: String, value: [String: JSONValue]?) {
-        sendEntity(EntityCommand(action: action, value: value), to: entity, coalesce: false)
+        sendEntity(EntityCommand(action: action, value: value), to: entity, coalesce: false, reportRefusal: false)
     }
 
     /// A slider let go. A release too soon after the last send to the
     /// device is not dropped: its value goes out once the gate allows.
     func setEntityLevel(_ id: String, _ command: EntityCommand) {
-        sendEntity(command, to: id, coalesce: true)
+        sendEntity(command, to: id, coalesce: true, reportRefusal: false)
     }
 
     /// − or + on a thermostat: shown at once, sent once the presses stop
@@ -102,15 +102,21 @@ extension AppModel {
         ensureEntityTicker()
     }
 
-    private func sendEntity(_ command: EntityCommand, to entity: String, coalesce: Bool) {
+    /// `reportRefusal`: say on the row when the value could not be sent
+    /// at all (a thermostat target the user set and is waiting for). A
+    /// tap refused by the gate or a busy device is dropped quietly.
+    private func sendEntity(_ command: EntityCommand, to entity: String, coalesce: Bool, reportRefusal: Bool) {
         let requestID = "ec_\(UUID().uuidString)"
-        let outgoing = updateEntities { store, queue in
-            queue.send(entity: entity, command: command, requestID: requestID, now: Date(), store: &store, coalesce: coalesce)
+        let outcome = updateEntities { store, queue in
+            queue.submit(entity: entity, command: command, requestID: requestID, now: Date(), store: &store, coalesce: coalesce)
         }
-        if let outgoing {
+        switch outcome {
+        case .sent(let outgoing):
             transmit(outgoing)
-        } else if coalesce {
-            ensureEntityTicker() // a value may be waiting for the gate
+        case .held:
+            ensureEntityTicker() // goes out from the ticker's flush
+        case .refused(let why):
+            if reportRefusal { showEntityNotice(EntityNotice(entity: entity, text: why.notice)) }
         }
     }
 
@@ -177,12 +183,15 @@ extension AppModel {
             var drafts = entityHub.drafts
             let settled = drafts.due(now: now, store: entityHub.store)
             if drafts != entityHub.drafts { entityHub.drafts = drafts }
-            for item in settled { sendEntity(item.command, to: item.entity, coalesce: false) }
+            // Held, not dropped, when the gate is closed (a mode chip was
+            // just tapped); a target that cannot go at all says so.
+            for item in settled { sendEntity(item.command, to: item.entity, coalesce: true, reportRefusal: true) }
         }
         let flushed = updateEntities { store, queue in
             queue.flush(now: now, makeID: { "ec_\(UUID().uuidString)" }, store: &store)
         }
-        for outgoing in flushed { transmit(outgoing) }
+        for outgoing in flushed.sent { transmit(outgoing) }
+        for notice in flushed.notices { showEntityNotice(notice) }
         let notices = updateEntities { store, queue in queue.expire(now: now, store: &store) }
         for notice in notices { showEntityNotice(notice) }
     }
