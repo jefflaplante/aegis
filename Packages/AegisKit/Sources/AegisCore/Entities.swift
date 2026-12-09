@@ -311,17 +311,23 @@ public struct EntityResultIn: Decodable, Equatable, Sendable {
     public var needsRaw: String?
     public var prompt: String?
     public var confirmToken: String?
+    /// The gateway timed out waiting for the device (contract v1.6): the
+    /// command may still have gone through. Only meaningful with
+    /// `code == "unavailable"`; absent or not a bool reads as false.
+    public var noAnswer: Bool
 
     enum CodingKeys: String, CodingKey {
         case entity, ok, code, error, prompt
         case requestID = "request_id"
         case needsRaw = "needs"
         case confirmToken = "confirm_token"
+        case noAnswer = "no_answer"
     }
 
     public init(
         requestID: String, entity: String, ok: Bool, code: String? = nil, error: String? = nil,
-        needs: EntityNeeds? = nil, prompt: String? = nil, confirmToken: String? = nil
+        needs: EntityNeeds? = nil, prompt: String? = nil, confirmToken: String? = nil,
+        noAnswer: Bool = false
     ) {
         self.requestID = requestID
         self.entity = entity
@@ -331,6 +337,7 @@ public struct EntityResultIn: Decodable, Equatable, Sendable {
         self.needsRaw = needs?.rawValue
         self.prompt = prompt
         self.confirmToken = confirmToken
+        self.noAnswer = noAnswer
     }
 
     public init(from decoder: Decoder) throws {
@@ -343,10 +350,15 @@ public struct EntityResultIn: Decodable, Equatable, Sendable {
         needsRaw = try? c.decodeIfPresent(String.self, forKey: .needsRaw)
         prompt = try? c.decodeIfPresent(String.self, forKey: .prompt)
         confirmToken = try? c.decodeIfPresent(String.self, forKey: .confirmToken)
+        noAnswer = (try? c.decodeIfPresent(Bool.self, forKey: .noAnswer)) ?? false
     }
 
     /// The second step asked for, when this build knows it.
     public var needs: EntityNeeds? { needsRaw.flatMap(EntityNeeds.init(rawValue:)) }
+
+    /// Shown instead of "Device offline" when the gateway timed out waiting
+    /// for the device: a slow lock or cover may still act.
+    public static let noAnswerMessage = "No answer in time. It may still have gone through."
 
     /// A few words for the control that sent the command.
     public var shortMessage: String {
@@ -355,7 +367,7 @@ public struct EntityResultIn: Decodable, Equatable, Sendable {
         case "not_shown": return "Not on this screen"
         case "denied": return "Not allowed"
         case "rate_limited": return "Too many commands"
-        case "unavailable": return "Device offline"
+        case "unavailable": return noAnswer ? Self.noAnswerMessage : "Device offline"
         case "not_controllable": return "Read-only"
         case "invalid": return "Not accepted"
         case "failed": return "Command failed"

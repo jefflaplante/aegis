@@ -607,7 +607,8 @@ stay for 2 seconds, in the accent colour.
 | No answer from the gateway. It may still have run. | The same, for a scene or script |
 | Not allowed | Conduit's policy refused the tap, or the alarm rejected the code |
 | Too many commands | Conduit's rate limit, or too many wrong codes |
-| Device offline | Conduit could not reach the device, its broker or Home Assistant, or the device did not answer Conduit in time |
+| Device offline | Conduit could not reach the device, its broker or Home Assistant (an older Conduit also says this when the device did not answer it in time) |
+| No answer in time. It may still have gone through. | Conduit gave up waiting for the device, any domain, including after a confirmation or code card. Nothing is guessed on the row; the real state shows when the device reports it |
 | Read-only, Not accepted, Not on this screen, Command failed | Conduit's `not_controllable`, `invalid`, `not_shown` and `failed` |
 | Another confirmation is open, No longer available, Confirmation timed out, Not confirmed in time | See [Confirmations and codes](#confirmations-and-codes) |
 | Not sent: device unavailable | A value waiting to go out (a slider, a thermostat target) could not be sent |
@@ -616,6 +617,11 @@ stay for 2 seconds, in the accent colour.
 Any other answer Conduit sends as text is shown as it is, shortened to 60
 characters. A command other than a lock, alarm, cover, scene or script
 command waits 30 s for its answer; a later one is ignored.
+
+A command Conduit sent but the device did not answer within Conduit's own
+wait is not called offline: a slow lock or garage door may still move, so
+the row says "No answer in time. It may still have gone through." and its
+buttons work again.
 
 **Offline.** A device that is offline is dimmed and says "unavailable"; a
 device row keeps its control, dimmed and disabled, so the row does not
