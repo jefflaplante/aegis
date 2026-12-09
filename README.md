@@ -4,7 +4,7 @@ A native macOS, iOS and watchOS client for [Conduit](https://github.com/jefflapl
 text and voice conversation, a canvas the agent draws on, pinned widgets and
 home device controls, reached privately over an embedded tailnet.
 
-> **Status: early.** CI builds everything for macOS, iOS and watchOS and runs
+> **Status: early.** CI builds the package for macOS, iOS and watchOS, and the Mac app, and runs
 > the core unit tests. The Mac app and the iPhone app (simulator) have been
 > launched in demo mode only. The embedded tailnet has been seen working
 > on one iPhone against a live gateway; CI compiles, links and launch-tests
@@ -14,6 +14,7 @@ home device controls, reached privately over an embedded tailnet.
 - [Home devices](#home-devices): lights, locks, the alarm, thermostats, sensors, scenes and scripts
 - [Install](#install): get it running on a Mac or an iPhone
 - [Build](#build): from source, tests, CI and releases
+- [Replies, notifications and the menu bar](#replies-notifications-and-the-menu-bar): reply cues, the assistant's notifications, the Mac menu bar
 - [Gateway setup](#gateway-setup), including [the tailnet on both ends](#over-the-tailnet)
 
 ## What it is
@@ -29,7 +30,7 @@ home device controls, reached privately over an embedded tailnet.
   around them is custom.
 - **A home screen you shape by asking.** The app opens on the time and a
   board of tiles: weather, calendar, markets, news and system. The agent
-  fills them; the System tile always stays. Ask the
+  fills them; the System tile cannot be closed from the app. Ask the
   assistant to redesign a tile, add one, reorder them or take one away and
   it does so with the `Widget` tool (see [Home screen](#home-screen)).
 - **A canvas that opens when the agent draws.** Conduit's `Canvas` tool
@@ -42,10 +43,10 @@ home device controls, reached privately over an embedded tailnet.
   offers three ready-made templates as shortcuts; they are optional. The
   agent decides what to show, its tone and its arrangement; it cannot send
   code, markup or colors.
-- **Home control.** Lights, switches, covers, thermostats, locks, an alarm
+- **Home control.** Lights, switches, fans, covers, thermostats, locks, an alarm
   panel and sensors from Conduit's home integration appear as rows on tiles
   and the canvas, with their live state. A tap goes to the gateway, which
-  decides; by default locks, covers and the alarm ask first, and disarming
+  decides; by default locks, covers, thermostats and the alarm ask first, and disarming
   takes a code (see [Home devices](#home-devices)).
 - **Live dashboards.** A `metric`, `gauge` or `spark` can be bound to a
   device's reading and follows it as it changes; a spark keeps a line of the
@@ -127,8 +128,7 @@ this device shows your order instead of the agent's, with tiles added later
 at the end; **Reset tile order** under the tiles goes back to the agent's.
 Kiosk mode has neither.
 
-Needs Conduit from `feat/aegis-surface` at or after the durable home
-screen change, and Aegis 0.2.1 or later. Aegis 0.2.0 does not ask for the
+Needs a current Conduit `main`, and Aegis 0.2.1 or later. Aegis 0.2.0 does not ask for the
 saved home screen and shows its tiles empty against that gateway.
 
 ## The avatar
@@ -200,7 +200,7 @@ look at. SVG and GIF go as they are. On the gateway each upload is also
 saved under `uploads/` in the workspace, so the agent can open or convert
 the file as well as look at it. An SVG reaches the agent as a file only.
 
-Needs Conduit from `feat/aegis-surface` with images (`media: true` in
+Needs a current Conduit `main` with images (`media: true` in
 `/api/voice/capabilities`) and an owner token. Against an older gateway
 the message is not sent and Aegis says why.
 
@@ -260,7 +260,7 @@ To have it the other way:
   crash. A thread stopped this way says so when you come back. The setting
   is saved with the thread.
 
-Needs Conduit from `feat/aegis-surface` with multi-session connections.
+Needs a current Conduit `main`.
 
 ## Commands, model and context
 
@@ -282,8 +282,8 @@ use; Aegis sends them as chat text. A message sent while a turn is running
 is offered to that turn at its next step (the gateway answers "Got it",
 then "Folded into the current request"), or runs right after it.
 
-The model list, the command list and the context meter need Conduit from
-`feat/aegis-surface` with `session.info.v1`. Against an older gateway the
+The model list, the command list and the context meter need a current
+Conduit `main` (`session.info.v1`). Against an older gateway the
 commands still work when typed, the menu shows a built-in list, and the
 meter appears after the first reply.
 
@@ -449,11 +449,11 @@ each one there.
 
 | Device | The row shows | Control and what a tap sends | Asks first (Conduit's defaults) |
 |---|---|---|---|
-| Light | on or off, with the brightness ("on · 62%") | A switch that sends an explicit on or off for what you see. A dimmable light also gets a brightness slider | No |
+| Light | on or off, with the brightness ("on · 62%") | A switch that sends an explicit on or off for what you see, never `toggle`, so a double tap cannot undo itself. A dimmable light also gets a brightness slider | No |
 | Switch, plug | on or off | A switch | No |
 | Fan | on or off, with the speed | A switch, and a speed slider when the fan has speeds | No |
 | Cover (blind, garage door) | open, closed, opening or closing, with the position in between ("opening · 40%") | Open, Stop (when the device can stop) and Close. `show: "slider"` gives a position slider instead | Yes |
-| Thermostat | the mode and the current temperature ("heat · 20.5 °C") | The target with − and +, and a mode chip that opens the modes | Yes |
+| Thermostat | the mode and the current temperature ("heat · 20.5 °C") | The target with − and +, and a mode chip that opens the modes (only when the device reports a mode capability) | Yes |
 | Lock | locked, unlocked, locking, unlocking or jammed | Lock or Unlock, the opposite of what the lock last reported | Yes, every command (once allowed) |
 | Alarm panel | disarmed, armed and its mode ("armed, away"), arming, pending, disarming or triggered | Arm home, Arm away and Arm night when disarmed; Disarm when armed, triggered, arming (exit delay) or pending (entry delay) | Once allowed: arming asks, then asks for a code if the panel needs one to arm. Disarming always asks for a code |
 | Scene | only when it last ran | Activate | Yes |
@@ -466,8 +466,11 @@ Per device:
 - **Sliders** send their value once, when you let go. VoiceOver steps them
   by ten.
 - **Thermostats** step the target by half a degree Celsius or one degree
-  Fahrenheit, within the device's limits. Quick presses add up on screen and
-  go out as one target 0.6 s after the last. A thermostat with a range
+  Fahrenheit, within the device's limits. The row shows the new target
+  while you press; quick presses add up and go out as one target 0.6 s
+  after the last. On a thermostat that asks first, the row goes back to the
+  reported target when the card appears, and shows the new one once you
+  confirm. A thermostat with a range
   (`target_low` and `target_high`) shows the range without − and +. Only
   off, heat, cool, heat/cool and auto are ever offered as modes, and of
   those only the ones the device lists when Conduit sends a list. A device
@@ -526,7 +529,9 @@ report.
 - Lock, alarm, cover, scene and script buttons take one command at a time:
   they are disabled while a command is out or its card is open, and a
   repeat is dropped. Without an answer from Conduit they are released after
-  10 s.
+  10 s. For a Home Assistant lock, cover or alarm the gateway may wait up to
+  20 s for the device, so the row can say "No answer from the gateway" and
+  the device still act; the state then updates when it does.
 - A slider let go again within 300 ms is not dropped: its latest value goes
   out once the 300 ms are up. A cover position let go while the cover is
   still busy with the previous command is kept and sent only after Conduit
@@ -611,6 +616,8 @@ stay for 2 seconds, in the accent colour.
 | Read-only, Not accepted, Not on this screen, Command failed | Conduit's `not_controllable`, `invalid`, `not_shown` and `failed` |
 | Another confirmation is open, No longer available, Confirmation timed out, Not confirmed in time | See [Confirmations and codes](#confirmations-and-codes) |
 | Not sent: device unavailable | A value waiting to go out (a slider, a thermostat target) could not be sent |
+| Not sent: a confirmation is open | A thermostat target or other waiting value was due while a card for the same device was open |
+| Could not be confirmed | Conduit asked for a confirmation or code but sent no token to answer it with |
 | Needs a step this app cannot do | Conduit asked for a step newer than this build |
 
 Any other answer Conduit sends as text is shown as it is, shortened to 60
@@ -1154,9 +1161,7 @@ version (for example `0.2.0`).
 
 ## Gateway setup
 
-Aegis needs a current Conduit `main`. The rich-client work began on the
-`feat/aegis-surface` branch and is merged into `main`; home devices, live
-values and scenes are only on `main`. The wire protocol is in
+Aegis needs a current Conduit `main`. The wire protocol is in
 [`docs/rich-client.md`](https://github.com/jefflaplante/conduit/blob/main/docs/rich-client.md)
 there.
 
