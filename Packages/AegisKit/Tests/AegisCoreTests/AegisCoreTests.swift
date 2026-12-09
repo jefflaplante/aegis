@@ -319,8 +319,8 @@ final class SceneLayoutTests: XCTestCase {
         // was sent, and the banner says how long ago.
         XCTAssertTrue(json.contains(#""queue":true"#))
         XCTAssertNil(call.queuedDate)
-        let kept = try WireCodec.decode(Data(#"{"type":"client_call","call_id":"cc_2","tool":"notify","args":{"title":"x"},"queued_at":"2026-01-01T10:00:00.123456789Z"}"#.utf8))
-        guard case .clientCall(let late) = kept else { return XCTFail("not a client call: \(kept)") }
+        let keptFrame = try WireCodec.decode(Data(#"{"type":"client_call","call_id":"cc_2","tool":"notify","args":{"title":"x"},"queued_at":"2026-01-01T10:00:00.123456789Z"}"#.utf8))
+        guard case .clientCall(let late) = keptFrame else { return XCTFail("not a client call: \(keptFrame)") }
         let sent = try XCTUnwrap(late.queuedDate)
         XCTAssertEqual(sent.timeIntervalSince1970, 1_767_261_600, accuracy: 0.5)
         let whole = try WireCodec.decode(Data(#"{"type":"client_call","call_id":"cc_3","tool":"notify","queued_at":"2026-01-01T10:00:00Z"}"#.utf8))
