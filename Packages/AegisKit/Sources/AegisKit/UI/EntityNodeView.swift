@@ -63,6 +63,7 @@ private struct LiveEntityRow: View {
         EntityRow(
             spec: spec, tone: tone, state: shown, reported: hub.store.states[id],
             pending: hub.store.isPending(id), busy: hub.queue.isBusy(id), notice: hub.notices[id],
+            awaitingAnswer: hub.queue.isAwaitingAnswer(id),
             actions: EntityActions(
                 toggle: { model.toggleEntity(id) },
                 send: { command in model.sendEntityCommand(entity: id, action: command.action, value: command.value) },
@@ -101,6 +102,8 @@ struct EntityRow: View {
     let busy: Bool
     /// A failure, or a brief "Activated"/"Started" after a scene or script run.
     let notice: EntityNotice?
+    /// A command to this device is out and not answered yet.
+    var awaitingAnswer = false
     let actions: EntityActions?
 
     private var name: String { EntityControl.displayName(label: spec.label, state: state, id: spec.entity) }
@@ -135,8 +138,9 @@ struct EntityRow: View {
             case .disarmed, .unknown: return Theme.dim
             }
         }
+        if state.domain == "script", state.state == "running" { return Theme.accent }
         switch state.state {
-        case "on", "open", "opening", "unlocked", "heat", "cool", "heat_cool", "auto", "running": return Theme.accent
+        case "on", "open", "opening", "unlocked", "heat", "cool", "heat_cool", "auto": return Theme.accent
         case "jammed", "triggered": return Theme.crit
         default: return Theme.dim
         }
@@ -150,8 +154,8 @@ struct EntityRow: View {
         return state.state == "unknown" || words.isEmpty ? "unavailable" : "unavailable · \(words)"
     }
 
-    /// A scene or script button waits from the tap until the gateway answers.
-    private var runBusy: Bool { kind == .run && busy }
+    /// A scene or script `run` is out and not answered yet: "sending…".
+    private var runSending: Bool { kind == .run && awaitingAnswer && notice == nil }
 
     /// A scene's or script's "ran 5 min ago" moves on by itself, so its
     /// text is redrawn every half minute; other rows are not.
@@ -204,10 +208,13 @@ struct EntityRow: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(EntityControl.spoken(
             name: name, secondary: gatewayName, area: state?.area, state: state, id: spec.entity, now: now))
-        .accessibilityValue(notice?.text ?? "")
+        .accessibilityValue(notice?.text ?? (runSending ? EntityControl.runSendingText : ""))
     }
 
-    private var statusText: String { notice?.text ?? readout }
+    private var statusText: String {
+        if let notice { return notice.text }
+        return runSending ? EntityControl.runSendingText : readout
+    }
 
     private var noticeColor: Color {
         guard let notice else { return alert ? Theme.crit : Theme.dim }
@@ -224,7 +231,7 @@ struct EntityRow: View {
             }
             if !statusText.isEmpty {
                 HUDLabel(text: statusText, color: noticeColor, size: 9)
-                    .modifier(PendingPulse(active: (pending || runBusy) && notice == nil))
+                    .modifier(PendingPulse(active: (pending || runSending) && notice == nil))
             }
         }
     }
@@ -289,7 +296,8 @@ struct EntityRow: View {
     private func runChip(_ state: EntityState, actions: EntityActions) -> some View {
         let title = EntityControl.runVerb(domain: state.domain)
         return EntityChip(
-            title: title, accessibility: "\(title) \(name)", enabled: live && EntityControl.canRun(state, busy: busy)
+            title: title, accessibility: EntityControl.actionLabel(verb: title, name: name, secondary: gatewayName),
+            enabled: live && EntityControl.canRun(state, busy: busy)
         ) { actions.send(EntityControl.run) }
     }
 
@@ -297,7 +305,7 @@ struct EntityRow: View {
         let command = EntityControl.lockCommand(state)
         let title = EntityControl.verb(command.action)
         return EntityChip(
-            title: title, accessibility: "\(title) \(name)", tint: command.action == "unlock" ? Theme.warn : Theme.accent,
+            title: title, accessibility: EntityControl.actionLabel(verb: title, name: name, secondary: gatewayName), tint: command.action == "unlock" ? Theme.warn : Theme.accent,
             enabled: guardedEnabled
         ) { actions.send(command) }
     }

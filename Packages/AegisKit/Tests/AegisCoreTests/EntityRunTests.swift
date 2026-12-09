@@ -224,7 +224,7 @@ final class EntityRunTests: XCTestCase {
         XCTAssertEqual(h.queue.expire(now: at(9.9), store: &h.store), [])
         XCTAssertTrue(h.queue.isBusy(script.id))
         XCTAssertEqual(h.queue.expire(now: at(10), store: &h.store),
-                       [EntityNotice(entity: script.id, text: "No answer from the gateway")])
+                       [EntityNotice(entity: script.id, text: "No answer from the gateway. It may still have run.")])
         XCTAssertFalse(h.queue.isBusy(script.id), "the button works again")
         XCTAssertNil(h.answer(EntityResultIn(requestID: out.requestID, entity: script.id, ok: true), at: at(11)),
                      "a late answer to a forgotten request is ignored")
@@ -359,10 +359,51 @@ final class EntityRunTests: XCTestCase {
         XCTAssertNil(ran("yesterday"))
         XCTAssertNil(ran("2026-01-02"))
         XCTAssertNil(ran(String(repeating: "9", count: 200)))
+        XCTAssertNil(ran(String(repeating: "x", count: 1_000_000)), "a very long string is refused")
+        XCTAssertNil(ran("2026-01-02T11:55:00Z" + String(repeating: " ", count: 60)),
+                     "the length is checked before trimming")
+        XCTAssertNil(ran(String(repeating: "\u{00E9}", count: 40)), "counted in UTF-8 bytes")
+        XCTAssertEqual(ran("  2026-01-02T11:55:00Z  "), "ran 5 min ago", "short padding is trimmed")
 
         var movie = scene
         movie.attributes["last_run"] = .number(1_700_000_000)
         XCTAssertNil(EntityControl.lastRunText(movie, now: now), "not a string: not shown")
+    }
+
+    func testSendingAndNoAnswerWords() throws {
+        XCTAssertEqual(EntityControl.runSendingText, "sending\u{2026}")
+        var h = world()
+        _ = try XCTUnwrap(h.run(script.id, at: t0))
+        XCTAssertTrue(h.queue.isAwaitingAnswer(script.id), "a run that is out reads as sending")
+        let first = try XCTUnwrap(h.run(scene.id, at: t0))
+        _ = h.answer(EntityResultIn(requestID: first.requestID, entity: scene.id, ok: false, needs: .confirm,
+                                    prompt: "Activate?", confirmToken: "ct_4"), at: at(0.1))
+        XCTAssertTrue(h.queue.isBusy(scene.id))
+        XCTAssertFalse(h.queue.isAwaitingAnswer(scene.id), "an open card is not sending")
+        XCTAssertEqual(h.queue.expire(now: at(10), store: &h.store),
+                       [EntityNotice(entity: script.id, text: "No answer from the gateway. It may still have run.")])
+
+        // Other guarded devices keep their words.
+        let lock = EntityState(id: "lock.front_door", name: "Front door", state: "locked", capabilities: ["lock"],
+                               controllable: true, tier: .confirm)
+        var other = Harness(store: EntityStore(states: [lock]))
+        XCTAssertNotNil(other.queue.send(entity: lock.id, command: EntityCommand(action: "unlock"), requestID: "ec_l",
+                                         now: t0, store: &other.store))
+        XCTAssertEqual(other.queue.expire(now: at(10), store: &other.store),
+                       [EntityNotice(entity: lock.id, text: "No answer from the gateway")])
+    }
+
+    func testButtonAccessibilityLabelKeepsTheGatewayName() {
+        XCTAssertEqual(EntityControl.actionLabel(verb: "Activate", name: "Movies", secondary: "Movie night"),
+                       "Activate Movies (Movie night)")
+        XCTAssertEqual(EntityControl.actionLabel(verb: "Run", name: "Goodnight", secondary: nil), "Run Goodnight")
+        XCTAssertEqual(EntityControl.actionLabel(verb: "Unlock", name: "Door", secondary: "Front door"), "Unlock Door (Front door)")
+        XCTAssertEqual(EntityControl.actionLabel(verb: "Lock", name: "Front door", secondary: ""), "Lock Front door")
+        var movie = scene
+        movie.name = "Movie night"
+        let secondary = EntityControl.secondaryName(label: "Movies", state: movie)
+        XCTAssertEqual(EntityControl.actionLabel(verb: EntityControl.runVerb(domain: "scene"), name: "Movies", secondary: secondary),
+                       "Activate Movies (Movie night)")
     }
 
     func testAccessibilityText() {

@@ -140,6 +140,12 @@ public struct EntityCommandQueue: Equatable, Sendable {
     /// Whether anything is in flight, waiting or open.
     public var isIdle: Bool { pending.isEmpty && deferred.isEmpty && prompt == nil }
 
+    /// Whether a command to `entity` is out and not yet answered (a prompt
+    /// open for it does not count).
+    public func isAwaitingAnswer(_ entity: String) -> Bool {
+        pending.values.contains { $0.entity == entity }
+    }
+
     /// Whether `entity` has a command in flight or a prompt open.
     public func isBusy(_ entity: String) -> Bool {
         prompt?.entity == entity || pending.values.contains { $0.entity == entity }
@@ -343,7 +349,10 @@ public struct EntityCommandQueue: Equatable, Sendable {
             // Nothing held behind an unanswered command goes out.
             deferred[entity] = nil
             notices.removeAll { $0.entity == entity }
-            notices.append(EntityNotice(entity: entity, text: "No answer from the gateway"))
+            // A scene or script may have run all the same: say so.
+            let text = EntityControl.runDomains.contains(EntityID.domain(of: entity))
+                ? EntityControl.runNoAnswerText : "No answer from the gateway"
+            notices.append(EntityNotice(entity: entity, text: text))
         }
         if let open = prompt, now.timeIntervalSince(open.shownAt) >= Self.promptLifetime {
             prompt = nil

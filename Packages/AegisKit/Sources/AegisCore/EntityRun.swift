@@ -27,6 +27,22 @@ extension EntityControl {
         action == "run" ? runVerb(domain: domain) : verb(action)
     }
 
+    /// The state line of a scene or script while its `run` waits for the
+    /// gateway's answer.
+    public static let runSendingText = "sending\u{2026}"
+
+    /// The 10 s no-answer notice for a scene or script: the call may have
+    /// reached Home Assistant even though no answer came back.
+    public static let runNoAnswerText = "No answer from the gateway. It may still have run."
+
+    /// A row button's accessibility label: "Activate Movies", or with a
+    /// label that hides the gateway's name (contract v1.1),
+    /// "Activate Movies (Movie night)".
+    public static func actionLabel(verb: String, name: String, secondary: String?) -> String {
+        guard let secondary, !secondary.isEmpty else { return "\(verb) \(name)" }
+        return "\(verb) \(name) (\(secondary))"
+    }
+
     /// What a row says for a moment after the gateway accepted a `run`.
     /// Accepted, not finished: a script may still be running.
     public static func runAcknowledgement(domain: String) -> String {
@@ -88,12 +104,23 @@ public enum EntityRelativeTime {
     /// An RFC 3339 time, with or without a fraction (the gateway may write
     /// up to nine digits, which the system parser does not promise to read,
     /// so the fraction is dropped). Nil for anything else.
+    /// Anything longer than `maxBytes` is refused before any other work.
     public static func parse(_ text: String?) -> Date? {
-        guard let text = text?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty, text.count <= 64
-        else { return nil }
-        let whole = text.replacingOccurrences(of: #"\.\d+"#, with: "", options: .regularExpression)
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime]
+        guard let text, text.utf8.count <= maxBytes else { return nil }
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        let whole = trimmed.replacingOccurrences(of: #"\.\d+"#, with: "", options: .regularExpression)
         return formatter.date(from: whole)
     }
+
+    /// The longest `last_run` read, in UTF-8 bytes.
+    public static let maxBytes = 64
+
+    /// One formatter for every row (this runs on each render).
+    /// ISO8601DateFormatter is thread-safe, and its options are set only here.
+    private static let formatter: ISO8601DateFormatter = {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime]
+        return formatter
+    }()
 }

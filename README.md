@@ -460,9 +460,11 @@ Conduit asks for a confirmation by default ("Activate “Movie night”
 because what a scene or script does is not visible to it: it may move a lock
 or a door. The owner can let one run on a tap or lock it. The button is
 disabled while the command is out or its card is open, while a script is
-running, and when the scene or script is offline or read-only; without an
-answer from Conduit it is released after 10 s with "No answer from the
-gateway". Nothing is shown before Conduit answers: OK means Home Assistant
+running, and when the scene or script is offline or read-only; while the
+command is out the row says "sending…". Without an answer from Conduit the
+button is released after 10 s with "No answer from the gateway. It may still
+have run.": the call may have reached Home Assistant anyway, and a second
+tap sends a second run. Nothing is shown before Conduit answers: OK means Home Assistant
 accepted the call, not that everything it does has finished, and the row
 says "Activated" or "Started" for two seconds. A script's "running" appears
 only when Conduit reports it. A running script cannot be stopped from a
