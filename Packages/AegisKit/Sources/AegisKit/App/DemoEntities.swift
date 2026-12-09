@@ -3,19 +3,47 @@ import Foundation
 
 /// Invented home devices for `--demo`, and a stand-in for the gateway that
 /// carries out commands on them, so the controls can be tried with no
-/// gateway. Locks and the garage door ask for a confirmation and disarming
-/// the alarm asks for a code, as a gateway with those tiers would; any
-/// code is accepted and none is kept.
+/// gateway. Locks and the garage door ask for a confirmation; disarming the
+/// alarm, and arming it away, ask for a code, as a gateway with those tiers
+/// would; any code is accepted and none is kept. Arming goes through a
+/// five-second exit delay (`arming`). An invented plug's power
+/// reading changes every few seconds, for the live values on the Home tile.
 enum DemoEntities {
-    static var store: EntityStore {
-        EntityStore(states: (try? JSONDecoder().decode(EntityStateIn.self, from: Data(json.utf8)))?.entities ?? [])
+    static let powerID = "sensor.desk_plug_power"
+    /// How long the invented alarm panel stays `arming`.
+    static let exitDelay: UInt64 = 5_000_000_000
+
+    /// The first `entity_state` frame, as a gateway sends it: with areas,
+    /// and with the power reading's history for the spark bound to it.
+    static var snapshot: EntityStateIn {
+        var entities = (try? JSONDecoder().decode(EntityStateIn.self, from: Data(json.utf8)))?.entities ?? []
+        let history = (0..<48).map { power(tick: $0) }
+        entities.append(EntityState(
+            id: powerID, name: "Desk plug power", state: SceneFormat.number(power(tick: 48)),
+            attributes: ["unit": .string("W"), "device_class": .string("power")], available: true,
+            controllable: false, tier: .direct, history: history, area: "Office"))
+        return EntityStateIn(snapshot: true, entities: entities)
+    }
+
+    /// An invented power draw: a slow swell with a small step pattern.
+    static func power(tick: Int) -> Double {
+        let swell = 60 * sin(Double(tick) / 4)
+        return (180 + swell + Double(tick % 5) * 7).rounded()
+    }
+
+    /// The power reading at `tick`, as a delta.
+    static func powerDelta(tick: Int, base: EntityState?) -> EntityStateIn? {
+        guard var next = base else { return nil }
+        next.state = SceneFormat.number(power(tick: tick))
+        next.history = nil
+        return EntityStateIn(snapshot: false, entities: [next])
     }
 
     private static let json = #"""
     {"type": "entity_state", "snapshot": true, "entities": [
       {"id": "light.kitchen_ceiling", "domain": "light", "name": "Kitchen ceiling", "state": "on",
        "attributes": {"brightness": 62, "color_temp_k": 3000}, "capabilities": ["on_off", "brightness", "color_temp"],
-       "available": true, "controllable": true, "tier": "direct"},
+       "available": true, "controllable": true, "tier": "direct", "area": "Kitchen"},
       {"id": "light.hall", "domain": "light", "name": "Hall", "state": "off",
        "capabilities": ["on_off"], "available": true, "controllable": true, "tier": "direct"},
       {"id": "switch.desk_lamp", "domain": "switch", "name": "Desk lamp", "state": "on",
@@ -24,11 +52,12 @@ enum DemoEntities {
        "capabilities": ["on_off"], "available": true, "controllable": false, "tier": "locked"},
       {"id": "cover.garage_door", "domain": "cover", "name": "Garage door", "state": "closed",
        "attributes": {"position": 0}, "capabilities": ["position", "stop"],
-       "available": true, "controllable": true, "tier": "confirm"},
+       "available": true, "controllable": true, "tier": "confirm", "area": "Garage"},
       {"id": "climate.hallway", "domain": "climate", "name": "Hallway", "state": "heat",
        "attributes": {"temperature": 20.5, "target_temperature": 21, "hvac_action": "heating", "humidity": 44,
                       "unit": "°C", "min": 7, "max": 30},
-       "capabilities": ["target_temperature", "hvac_mode"], "available": true, "controllable": true, "tier": "direct"},
+       "capabilities": ["target_temperature", "hvac_mode"], "available": true, "controllable": true, "tier": "direct",
+       "area": "Hallway"},
       {"id": "lock.front_door", "domain": "lock", "name": "Front door", "state": "locked",
        "attributes": {"battery": 81}, "capabilities": ["lock"], "available": true, "controllable": true, "tier": "confirm"},
       {"id": "alarm_control_panel.house", "domain": "alarm_control_panel", "name": "House alarm", "state": "disarmed",
@@ -45,6 +74,8 @@ enum DemoEntities {
     /// The second step the stand-in gateway asks for, if any.
     static func needs(_ state: EntityState, command: EntityCommand) -> EntityNeeds? {
         if command.action == "disarm" { return .code }
+        // A panel that wants a code to arm away (contract v1.2).
+        if command.action == "arm", command.value?["mode"]?.stringValue == "away" { return .code }
         if state.domain == "lock" || (state.domain == "cover" && command.action != "stop") { return .confirm }
         return nil
     }
@@ -53,6 +84,7 @@ enum DemoEntities {
     static func prompt(_ state: EntityState, command: EntityCommand) -> String {
         let name = state.name.isEmpty ? state.id : state.name
         if command.action == "disarm" { return "Enter the code to disarm \(name)." }
+        if command.action == "arm" { return "Enter the code to arm \(name) (away)." }
         return "\(EntityControl.verb(command.action)) \(name)?"
     }
 
@@ -72,6 +104,7 @@ enum DemoEntities {
         case "locking": next.state = "locked"
         case "unlocking": next.state = "unlocked"
         case "arming": next.state = "armed_" + (command.value?["mode"]?.stringValue ?? "away")
+        case "disarming": next.state = "disarmed"
         default: break
         }
         if next.domain == "cover", let position = next.position, guess.state == nil {
@@ -82,6 +115,26 @@ enum DemoEntities {
 }
 
 extension AppModel {
+    /// Demo mode: the invented devices, and a power reading that changes
+    /// every three seconds for as long as the app runs.
+    func startDemoEntities() {
+        resetEntityStore()
+        handleEntityState(DemoEntities.snapshot)
+        entityHub.demoTicker?.cancel()
+        entityHub.demoTicker = Task { @MainActor [weak self] in
+            var tick = 49
+            while !Task.isCancelled {
+                // A cancelled ticker stops here and never posts into a
+                // store that replaced the one it was started for.
+                do { try await Task.sleep(nanoseconds: 3_000_000_000) } catch { return }
+                guard let self, self.demoActive else { return }
+                let base = self.entityHub.store.states[DemoEntities.powerID]
+                if let delta = DemoEntities.powerDelta(tick: tick, base: base) { self.handleEntityState(delta) }
+                tick += 1
+            }
+        }
+    }
+
     /// Demo mode: answers a command after 150 ms the way a gateway would.
     func runDemoEntityCommand(requestID: String, entity: String, command: EntityCommand, confirmed: Bool) {
         Task { @MainActor [weak self] in
@@ -94,9 +147,18 @@ extension AppModel {
                 return
             }
             self.handleEntityResult(EntityResultIn(requestID: requestID, entity: entity, ok: true))
-            if let next = DemoEntities.settled(base, command: command) {
-                self.handleEntityState(EntityStateIn(snapshot: false, entities: [next]))
+            guard let next = DemoEntities.settled(base, command: command) else { return }
+            if command.action == "arm" {
+                // An exit delay, as a real panel has: `arming` for a few
+                // seconds, with Disarm available, then armed unless
+                // disarmed meanwhile.
+                var arming = base
+                arming.state = "arming"
+                self.handleEntityState(EntityStateIn(snapshot: false, entities: [arming]))
+                do { try await Task.sleep(nanoseconds: DemoEntities.exitDelay) } catch { return }
+                guard self.entityHub.store.states[entity]?.state == "arming" else { return }
             }
+            self.handleEntityState(EntityStateIn(snapshot: false, entities: [next]))
         }
     }
 }

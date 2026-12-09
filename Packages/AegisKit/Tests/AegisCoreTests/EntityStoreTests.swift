@@ -275,7 +275,9 @@ final class EntityControlTests: XCTestCase {
         XCTAssertEqual(EntityControl.arm("night"), EntityCommand(action: "arm", value: ["mode": .string("night")]))
         XCTAssertEqual(EntityControl.disarm, EntityCommand(action: "disarm"))
         XCTAssertFalse(EntityControl.isArmed(state("alarm_control_panel.house", "disarmed")))
-        XCTAssertTrue(EntityControl.isArmed(state("alarm_control_panel.house", "triggered")))
+        XCTAssertFalse(EntityControl.isArmed(state("alarm_control_panel.house", "triggered")),
+                       "sounding is not armed (contract v1.2), but it still offers Disarm")
+        XCTAssertEqual(EntityControl.alarmControls(state("alarm_control_panel.house", "triggered"))?.buttons.map(\.title), ["Disarm"])
     }
 
     func testPredictions() {
@@ -300,7 +302,7 @@ final class EntityControlTests: XCTestCase {
         XCTAssertEqual(EntityControl.readout(state("climate.hallway", "heat_cool", attributes: ["temperature": .number(20.5), "unit": .string("°C")])),
                        "heat cool · 20.5 °C")
         XCTAssertEqual(EntityControl.readout(state("cover.garage_door", "open", attributes: ["position": .number(40)])), "open · 40%")
-        XCTAssertEqual(EntityControl.readout(state("alarm_control_panel.house", "armed_home")), "armed home")
+        XCTAssertEqual(EntityControl.readout(state("alarm_control_panel.house", "armed_home")), "armed, home")
 
         let leak = state("binary_sensor.washer_leak", "on", attributes: ["device_class": .string("moisture")], controllable: false)
         XCTAssertEqual(EntityControl.readout(leak), "leak")

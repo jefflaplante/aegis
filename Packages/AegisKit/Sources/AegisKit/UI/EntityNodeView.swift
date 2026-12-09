@@ -105,6 +105,9 @@ struct EntityRow: View {
     private var name: String { EntityControl.displayName(label: spec.label, state: state, id: spec.entity) }
     /// The gateway's name when the label differs from it (contract v1.1).
     private var gatewayName: String? { EntityControl.secondaryName(label: spec.label, state: state) }
+    /// That name and the device's area (contract v1.3), on the line under
+    /// the name.
+    private var secondaryLine: String? { EntityControl.secondaryLine(label: spec.label, state: state) }
     /// Buttons of a lock, alarm or cover wait while a command to it is out.
     private var guardedEnabled: Bool {
         live && !(busy && EntityControl.guardedDomains.contains(state?.domain ?? ""))
@@ -125,10 +128,19 @@ struct EntityRow: View {
         if alert { return Theme.crit }
         if let tone { return Theme.mark(tone) }
         guard let state, state.available else { return Theme.faint }
+        // An alarm's state is read only through AlarmPhase, so a state this
+        // build does not know never takes a colour meant for another domain.
+        if state.domain == "alarm_control_panel" {
+            switch EntityControl.alarmPhase(state) {
+            case .triggered: return Theme.crit
+            case .armed, .transitional: return Theme.warn
+            case .disarmed, .unknown: return Theme.dim
+            }
+        }
         switch state.state {
         case "on", "open", "opening", "unlocked", "heat", "cool", "heat_cool", "auto": return Theme.accent
         case "jammed", "triggered": return Theme.crit
-        default: return state.domain == "alarm_control_panel" && state.state != "disarmed" ? Theme.warn : Theme.dim
+        default: return Theme.dim
         }
     }
 
@@ -152,16 +164,18 @@ struct EntityRow: View {
                         .font(Theme.body(13))
                         .foregroundStyle(Theme.text)
                         .lineLimit(1)
-                    if let gatewayName {
-                        Text(gatewayName)
+                    if let secondaryLine {
+                        Text(secondaryLine)
                             .font(Theme.body(10))
                             .foregroundStyle(Theme.dim)
                             .lineLimit(1)
+                            .truncationMode(.tail)
                     }
                     statusLine
                 }
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel(EntityControl.spoken(name: name, secondary: gatewayName, state: state, id: spec.entity))
+                .accessibilityLabel(EntityControl.spoken(
+                    name: name, secondary: gatewayName, area: state?.area, state: state, id: spec.entity))
                 .accessibilityValue(notice ?? "")
                 Spacer(minLength: 6)
                 trailing
@@ -226,7 +240,13 @@ struct EntityRow: View {
                     state: state, name: name, enabled: live && !(busy && state.tier != .direct),
                     send: actions.send, step: actions.step)
             case .alarm:
-                EntityChipRow(buttons: alarmButtons(reported ?? state), name: name, enabled: guardedEnabled, send: actions.send)
+                // From what the panel last reported, never a guess; the
+                // buttons wait only while it is disarming.
+                if let controls = EntityControl.alarmControls(reported ?? state) {
+                    EntityChipRow(
+                        buttons: controls.buttons, name: name, enabled: guardedEnabled && controls.enabled,
+                        send: actions.send)
+                }
             default:
                 EmptyView()
             }
@@ -240,12 +260,6 @@ struct EntityRow: View {
             title: title, accessibility: "\(title) \(name)", tint: command.action == "unlock" ? Theme.warn : Theme.accent,
             enabled: guardedEnabled
         ) { actions.send(command) }
-    }
-
-    /// Disarm while armed (or arming, or sounding); the arm modes otherwise.
-    private func alarmButtons(_ state: EntityState) -> [EntityButton] {
-        if EntityControl.isArmed(state) { return [EntityButton(title: "Disarm", command: EntityControl.disarm)] }
-        return EntityControl.armModes.map { EntityButton(title: "Arm \($0)", command: EntityControl.arm($0)) }
     }
 }
 
@@ -283,8 +297,14 @@ enum EntityIcon {
             return ["locked", "locking"].contains(value) ? "lock.fill" : "lock.open.fill"
         case "climate": return "thermometer.medium"
         case "alarm_control_panel":
-            if value == "triggered" { return "exclamationmark.shield.fill" }
-            return value == "disarmed" ? "shield" : "shield.fill"
+            switch AlarmPhase(state: value) {
+            case .triggered: return "exclamationmark.shield.fill"
+            case .disarmed: return "shield"
+            // On its way (still armed, or about to be): the armed symbol.
+            case .armed, .transitional: return "shield.fill"
+            // A state this build does not know: never the disarmed symbol.
+            case .unknown: return "questionmark.square.dashed"
+            }
         case "binary_sensor":
             switch state?.deviceClass {
             case "moisture": return on ? "drop.fill" : "drop"

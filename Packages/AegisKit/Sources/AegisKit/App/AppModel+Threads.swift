@@ -392,6 +392,7 @@ extension AppModel {
             selectThread(fallback)
         }
         threads.removeAll { $0.id == id }
+        scenesChanged() // its canvas and widgets bound no more sparks
         saveThreads()
     }
 

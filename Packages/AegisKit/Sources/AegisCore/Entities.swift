@@ -74,15 +74,24 @@ public struct EntityState: Decodable, Equatable, Sendable, Identifiable {
     /// not know.
     public var tier: EntityTier?
     public var ts: String?
+    /// Snapshot frames only (contract v1.3): past values of the reading a
+    /// `spark` node is bound to, oldest first, at most
+    /// `EntitySeries.maxPoints`. Nil when absent or not a list; entries
+    /// that are not finite numbers are skipped.
+    public var history: [Double]?
+    /// The gateway's area name for the device ("Kitchen"), when it knows
+    /// one (contract v1.3). Nil when absent, empty or not a string.
+    public var area: String?
 
     enum CodingKeys: String, CodingKey {
-        case id, domain, name, state, attributes, capabilities, available, controllable, tier, ts
+        case id, domain, name, state, attributes, capabilities, available, controllable, tier, ts, history, area
     }
 
     public init(
         id: String, domain: String? = nil, name: String = "", state: String = "unknown",
         attributes: [String: JSONValue] = [:], capabilities: [String] = [], available: Bool = true,
-        controllable: Bool = false, tier: EntityTier? = .direct, ts: String? = nil
+        controllable: Bool = false, tier: EntityTier? = .direct, ts: String? = nil, history: [Double]? = nil,
+        area: String? = nil
     ) {
         self.id = id
         self.domain = (domain ?? "").isEmpty ? EntityID.domain(of: id) : (domain ?? "")
@@ -94,6 +103,8 @@ public struct EntityState: Decodable, Equatable, Sendable, Identifiable {
         self.controllable = controllable
         self.tier = tier
         self.ts = ts
+        self.history = history.map { Self.cleanHistory($0) }
+        self.area = Self.cleanArea(area)
     }
 
     public init(from decoder: Decoder) throws {
@@ -116,6 +127,23 @@ public struct EntityState: Decodable, Equatable, Sendable, Identifiable {
         self.controllable = (try? c.decodeIfPresent(Bool.self, forKey: .controllable)) ?? false
         self.tier = (try? c.decodeIfPresent(String.self, forKey: .tier)).flatMap(EntityTier.init(rawValue:))
         self.ts = try? c.decodeIfPresent(String.self, forKey: .ts)
+        let history: JSONValue? = try? c.decodeIfPresent(JSONValue.self, forKey: .history)
+        if let list = history?.arrayValue {
+            self.history = Self.cleanHistory(list.compactMap(\.numberValue))
+        } else {
+            self.history = nil
+        }
+        self.area = Self.cleanArea(try? c.decodeIfPresent(String.self, forKey: .area))
+    }
+
+    /// Finite numbers only, the newest `EntitySeries.maxPoints` of them.
+    static func cleanHistory(_ values: [Double]) -> [Double] {
+        Array(values.filter(\.isFinite).suffix(EntitySeries.maxPoints))
+    }
+
+    static func cleanArea(_ area: String?) -> String? {
+        guard let text = area?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { return nil }
+        return text
     }
 
     /// `state` is a string in the contract; a sensor reading sent as a

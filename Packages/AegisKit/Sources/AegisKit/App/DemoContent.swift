@@ -73,6 +73,13 @@ enum DemoContent {
           {"type": "entity", "entity": "sensor.outdoor_temperature"},
           {"type": "entity", "entity": "switch.water_main"}
         ]}},
+        {"id": "readings", "slot": "home", "title": "Readings", "order": 6, "root": {"type": "stack", "axis": "v", "gap": 10, "children": [
+          {"type": "grid", "columns": 2, "gap": 12, "children": [
+            {"type": "metric", "label": "Outdoor", "source": {"entity": "sensor.outdoor_temperature"}},
+            {"type": "gauge", "label": "Hallway", "min": 10, "max": 30, "unit": "°C", "style": "ring", "source": {"entity": "climate.hallway", "attribute": "temperature"}}
+          ]},
+          {"type": "spark", "label": "Desk plug power", "source": {"entity": "sensor.desk_plug_power"}}
+        ]}},
         {"id": "todo", "slot": "home", "title": "To do", "order": 15, "root": {"type": "checklist", "items": [
           {"id": "a", "label": "Review the capacity plan", "detail": "before the 11:00 review"},
           {"id": "b", "label": "Renew the staging certificate", "done": true},

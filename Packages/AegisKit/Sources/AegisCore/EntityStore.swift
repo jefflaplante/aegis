@@ -82,6 +82,8 @@ public struct EntityStore: Equatable, Sendable {
     public private(set) var states: [String: EntityState] = [:]
     /// Oldest first.
     public private(set) var predictions: [EntityPrediction] = []
+    /// Values `spark` nodes bound to an entity draw (contract v1.3).
+    public private(set) var series = EntitySeries()
 
     public init(states: [EntityState] = []) {
         for state in states { self.states[state.id] = state }
@@ -107,7 +109,10 @@ public struct EntityStore: Equatable, Sendable {
     /// drops guesses for entities no longer shown); a delta merges by id.
     /// A reported state that confirms a guess clears that guess and every
     /// earlier one for the same entity; later guesses stay on top.
+    /// Lines for the readings `track` follows are updated (EntitySeries).
     public mutating func apply(_ frame: EntityStateIn) {
+        series.apply(frame)
+        let before = states
         if frame.snapshot {
             var next: [String: EntityState] = [:]
             for entity in frame.entities { next[entity.id] = entity }
@@ -116,14 +121,27 @@ public struct EntityStore: Equatable, Sendable {
         } else {
             for entity in frame.entities { states[entity.id] = entity }
         }
-        for entity in frame.entities { settle(with: entity) }
+        for entity in frame.entities { settle(with: entity, previousState: before[entity.id]?.state) }
     }
 
-    private mutating func settle(with reported: EntityState) {
+    private mutating func settle(with reported: EntityState, previousState: String?) {
         // A device that went away takes its guesses with it.
         if !reported.available {
             predictions.removeAll { $0.entityID == reported.id }
             return
+        }
+        // A lock, alarm or cover that reports a NEW state its guess does not
+        // expect (`pending` while "disarming" is shown), or an alert
+        // (`triggered`, `jammed`), is shown as reported at once: a guess
+        // must never mask what the device says. A report that only changed
+        // an attribute and still carries the old state keeps the guess
+        // until it times out.
+        if EntityControl.guardedDomains.contains(reported.domain),
+           reported.state != previousState || EntityControl.isAlert(reported) {
+            predictions.removeAll { prediction in
+                guard prediction.entityID == reported.id, let accepts = prediction.accepts else { return false }
+                return !accepts.contains(reported.state)
+            }
         }
         guard let last = predictions.lastIndex(where: { $0.entityID == reported.id && $0.isConfirmed(by: reported) })
         else { return }
@@ -147,6 +165,12 @@ public struct EntityStore: Equatable, Sendable {
         guard let base = shown(entity), base.available,
               let guess = EntityControl.predict(base, action: action, value: value)
         else { return false }
+        // A lock or alarm reporting an alert (`jammed`, `triggered`) shows
+        // it until the device itself reports otherwise.
+        if EntityControl.guardedDomains.contains(base.domain), let reported = states[entity],
+           EntityControl.isAlert(reported) {
+            return false
+        }
         let prediction = EntityPrediction(
             requestID: requestID, entityID: entity, state: guess.state, attributes: guess.attributes,
             accepts: guess.accepts, at: now)
@@ -198,6 +222,14 @@ public struct EntityStore: Equatable, Sendable {
     }
 
     public mutating func reset() { self = EntityStore() }
+
+    // MARK: Spark series
+
+    /// The scenes changed: keep series for `sparks`, the readings `spark`
+    /// nodes on them are bound to, and only those.
+    public mutating func track(_ sparks: Set<EntitySeriesKey>) {
+        series.track(sparks, states: states)
+    }
 }
 
 /// Lets one toggle through per entity per `interval`, so a double tap or

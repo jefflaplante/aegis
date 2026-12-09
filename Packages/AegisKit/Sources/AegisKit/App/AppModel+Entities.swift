@@ -17,6 +17,12 @@ public final class EntityHub: ObservableObject {
     @Published public internal(set) var drafts = ThermostatDrafts()
     /// A short message on a control whose command failed, by entity id.
     @Published public internal(set) var notices: [String: String] = [:]
+    /// Demo mode only: changes the invented power reading now and then.
+    var demoTicker: Task<Void, Never>?
+    /// The readings `spark` nodes on the home screen and every thread's
+    /// canvas and widgets are bound to, worked out when a scene changes
+    /// (AppModel.scenesChanged), not per device update.
+    var sparkKeys: Set<EntitySeriesKey> = []
 
     public init() {}
 }
@@ -58,6 +64,31 @@ extension AppModel {
             drafts.prune(store: entityHub.store)
             if drafts != entityHub.drafts { entityHub.drafts = drafts }
         }
+    }
+
+    /// The home screen or a thread's surface changed: the store keeps
+    /// series for the readings sparks on any of them (home tiles, every
+    /// thread's canvas and widgets) are bound to. Walks the scenes only
+    /// here, never per device update.
+    func scenesChanged() {
+        var roots = home.widgets.map(\.root)
+        for thread in threads {
+            roots += thread.surface.widgets.map(\.root)
+            if let canvas = thread.surface.canvas?.root { roots.append(canvas) }
+        }
+        let keys = EntitySourceSpec.sparkKeys(in: roots)
+        guard keys != entityHub.sparkKeys else { return }
+        entityHub.sparkKeys = keys
+        var store = entityHub.store
+        store.track(keys)
+        if store != entityHub.store { entityHub.store = store }
+    }
+
+    /// An empty store that follows the sparks on the scenes held now.
+    func resetEntityStore() {
+        var store = EntityStore()
+        store.track(entityHub.sparkKeys)
+        entityHub.store = store
     }
 
     func handleEntityResult(_ result: EntityResultIn) {

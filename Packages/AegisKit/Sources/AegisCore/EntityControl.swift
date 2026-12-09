@@ -101,7 +101,8 @@ public enum EntityControl {
             return .buttons
         case "lock": return .lock
         case "climate": return .thermostat
-        case "alarm_control_panel": return .alarm
+        // A state outside the contract is shown as text, with no buttons.
+        case "alarm_control_panel": return alarmPhase(state).isKnown ? .alarm : .value
         case "binary_sensor": return .indicator
         case "sensor": return .value
         default:
@@ -192,13 +193,19 @@ public enum EntityControl {
         return EntityCommand(action: "set", value: ["target_temperature": .number(next)])
     }
 
+    /// The modes the contract lets a client set. A device may report
+    /// others (`dry`, `fan_only`, contract v1.2); they are shown as text and
+    /// never offered.
     public static let hvacModes = ["off", "heat", "cool", "heat_cool", "auto"]
 
-    /// The modes to offer: the device's own list (`hvac_modes`) when the
-    /// gateway sends one, otherwise every mode in the contract.
+    /// The modes to offer: those of the device's own list (`hvac_modes`)
+    /// that the contract lets a client set, when the gateway sends a list;
+    /// otherwise every settable mode. Each once, in the device's order.
     public static func modes(for state: EntityState) -> [String] {
         let own = state.hvacModes ?? []
-        return own.isEmpty ? hvacModes : own
+        guard !own.isEmpty else { return hvacModes }
+        var seen = Set<String>()
+        return own.filter { hvacModes.contains($0) && seen.insert($0).inserted }
     }
 
     public static func setHVACMode(_ mode: String) -> EntityCommand {
@@ -232,9 +239,6 @@ public enum EntityControl {
         if confirmed { return true }
         return state.tier == .direct && !guardedActions.contains(action)
     }
-
-    /// Whether an alarm panel shows as armed (anything but `disarmed`).
-    public static func isArmed(_ state: EntityState) -> Bool { state.state != "disarmed" }
 
     /// The confirm button of a `needs: "confirm"` prompt.
     public static func verb(_ action: String) -> String {
@@ -293,7 +297,9 @@ public enum EntityControl {
             let mode = value?["mode"]?.stringValue ?? "away"
             return EntityGuess(state: "arming", attributes: [:], accepts: ["arming", "pending", "armed_\(mode)"])
         case "disarm":
-            return EntityGuess(state: "disarmed", attributes: [:], accepts: ["disarmed"])
+            // Shown as on its way, not done: a panel may report `disarming`
+            // first (contract v1.2), and either report confirms the guess.
+            return EntityGuess(state: "disarming", attributes: [:], accepts: ["disarming", "disarmed"])
         default:
             return nil
         }

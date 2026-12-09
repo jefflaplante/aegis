@@ -20,6 +20,14 @@ extension EntityControl {
         return name
     }
 
+    /// The line under the name: the gateway's name when the label hides it,
+    /// the entity's area (contract v1.3) when the gateway sent one, or both
+    /// as "name · area". Nil when there is neither.
+    public static func secondaryLine(label: String?, state: EntityState?) -> String? {
+        let parts = [secondaryName(label: label, state: state), state?.area].compactMap { $0 }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
     /// The short state line ("on · 62%", "heat · 20.5 °C", "leak").
     public static func readout(_ state: EntityState) -> String {
         if state.state == "unknown", !state.available { return "unavailable" }
@@ -42,6 +50,8 @@ extension EntityControl {
             return unit == "%" ? state.state + unit : "\(state.state) \(unit)"
         case "binary_sensor":
             return binaryWord(state)
+        case "alarm_control_panel":
+            return alarmPhase(state).readout
         default:
             return words
         }
@@ -71,7 +81,7 @@ extension EntityControl {
             let alarming: Set<String> = ["moisture", "smoke", "gas", "carbon_monoxide", "problem", "safety", "tamper"]
             return state.isOn && alarming.contains(state.deviceClass ?? "")
         case "lock": return state.state == "jammed"
-        case "alarm_control_panel": return state.state == "triggered"
+        case "alarm_control_panel": return alarmPhase(state) == .triggered
         default: return false
         }
     }
@@ -87,8 +97,11 @@ extension EntityControl {
     }
 
     /// "Kitchen ceiling, light, on, 62 percent"; with a label that differs
-    /// from the gateway's name, "Ceiling (Kitchen ceiling), light, ...".
-    public static func spoken(name: String, secondary: String? = nil, state: EntityState?, id: String) -> String {
+    /// from the gateway's name, "Ceiling (Kitchen ceiling), light, ...";
+    /// with an area, "Ceiling (Kitchen ceiling), Kitchen, light, ...".
+    public static func spoken(
+        name: String, secondary: String? = nil, area: String? = nil, state: EntityState?, id: String
+    ) -> String {
         let domain = state?.domain ?? EntityID.domain(of: id)
         let value: String
         if let state, state.available {
@@ -99,7 +112,7 @@ extension EntityControl {
             value = "unavailable"
         }
         let title = secondary.map { "\(name) (\($0))" } ?? name
-        return [title, kindWord(domain), value].filter { !$0.isEmpty }.joined(separator: ", ")
+        return [title, area ?? "", kindWord(domain), value].filter { !$0.isEmpty }.joined(separator: ", ")
     }
 
     /// A number as a person writes it: no fraction when there is none, else
