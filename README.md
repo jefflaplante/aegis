@@ -1,8 +1,8 @@
 # Aegis
 
 A native macOS, iOS and watchOS client for [Conduit](https://github.com/jefflaplante/conduit):
-text and voice conversation, a canvas the agent draws on, and pinned widgets,
-reached privately over an embedded tailnet.
+text and voice conversation, a canvas the agent draws on, pinned widgets and
+home device controls, reached privately over an embedded tailnet.
 
 > **Status: early.** CI builds everything for macOS, iOS and watchOS and runs
 > the core unit tests. The Mac app and the iPhone app (simulator) have been
@@ -11,6 +11,7 @@ reached privately over an embedded tailnet.
 > it on the Mac. See [Verification](#verification).
 
 - [Home screen](#home-screen) and [Canvas layout](#canvas-layout): what the agent controls
+- [Home devices](#home-devices): lights, locks, the alarm, thermostats, sensors, scenes and scripts
 - [Install](#install): get it running on a Mac or an iPhone
 - [Build](#build): from source, tests, CI and releases
 - [Gateway setup](#gateway-setup), including [the tailnet on both ends](#over-the-tailnet)
@@ -27,8 +28,8 @@ reached privately over an embedded tailnet.
   VoiceOver work) and `ScrollView` with hidden indicators. Everything visible
   around them is custom.
 - **A home screen you shape by asking.** The app opens on the time and a
-  board of tiles: weather, calendar, markets, news and system. The system
-  tile is filled by the app; the others are filled by the agent. Ask the
+  board of tiles: weather, calendar, markets, news and system. The agent
+  fills them; the System tile always stays. Ask the
   assistant to redesign a tile, add one, reorder them or take one away and
   it does so with the `Widget` tool (see [Home screen](#home-screen)).
 - **A canvas that opens when the agent draws.** Conduit's `Canvas` tool
@@ -41,6 +42,20 @@ reached privately over an embedded tailnet.
   offers three ready-made templates as shortcuts; they are optional. The
   agent decides what to show, its tone and its arrangement; it cannot send
   code, markup or colors.
+- **Home control.** Lights, switches, covers, thermostats, locks, an alarm
+  panel and sensors from Conduit's home integration appear as rows on tiles
+  and the canvas, with their live state. A tap goes to the gateway, which
+  decides; by default locks, covers and the alarm ask first, and disarming
+  takes a code (see [Home devices](#home-devices)).
+- **Live dashboards.** A `metric`, `gauge` or `spark` can be bound to a
+  device's reading and follows it as it changes; a spark keeps a line of the
+  last 120 changes ([Live values](#live-values)).
+- **Scenes and scripts.** A Home Assistant scene or script is one button,
+  confirmed first by default ([Scenes and scripts](#scenes-and-scripts)).
+- **Reply cues.** A short tone and a flash of the window's edge when the
+  assistant replies, different when it is waiting on you; on the Mac the
+  menu bar conversation can open by itself
+  ([When a reply arrives](#when-a-reply-arrives)).
 - **Hybrid voice.** Speech recognition and speech output each run on-device
   or on the gateway, chosen in Configuration. On-device recognition is
   strict: if the system cannot keep audio on the device for the current
@@ -348,200 +363,6 @@ line. The gateway's schema notes give the agent that recipe. In a row, a
 symbol or a badge keeps its own size, so a label placed next to an icon
 sits next to it.
 
-### To-do lists
-
-A `checklist` node is a list with a checkbox per item. On a home tile you
-tick items off yourself: the box changes at once, the gateway records it
-without involving the agent, and every device showing the home screen
-follows. The agent writes the list and reads it back when it next updates
-the tile. On the canvas a checklist is shown but cannot be ticked.
-
-### Home devices
-
-An `entity` node is one device from the gateway's home integration: a light,
-switch, plug, fan, blind or garage door, thermostat, lock, alarm panel or
-sensor. It is drawn as a row: a symbol, the name, the state, and a control.
-The agent puts rows on home tiles or the canvas like any other node:
-
-```json
-{"type": "entity", "entity": "light.kitchen_ceiling", "label": "Ceiling", "show": "auto"}
-```
-
-`label` replaces the device's own name on screen; when it differs from
-Conduit's name for the device, that name is shown under it (and read by
-VoiceOver), so a label cannot hide which device a control operates. An
-address (`href`) on a device row, or on anything that contains one, is
-ignored so a tap on a control never also opens a link. `show` picks the control:
-`auto` (the default), `toggle`, `slider`, `value` (a readout only) or
-`buttons`. With `auto`:
-
-- Lights, switches and plugs: a switch; a dimmer also gets a brightness
-  slider, and a fan a speed slider. A slider sends its value when you let go.
-- Covers (blinds, a garage door): Open, Stop (when the device can stop) and
-  Close. `show: "slider"` gives a position slider instead.
-- Thermostats: the current temperature, the target with − and + (half a
-  degree Celsius, one degree Fahrenheit, within the device's limits; quick
-  presses add up on screen and go out as one change 0.6 s after the last) and a
-  mode chip when the device has modes. Only off, heat, cool, heat/cool and
-  auto are ever offered, and of those only the ones the device lists when
-  Conduit sends a list. A device in another mode (`dry`, `fan_only`) shows
-  it as text; it is never offered as a choice.
-- Locks: locked or unlocked, with a Lock or Unlock button.
-- Alarm panels: the state, with Arm home / away / night when disarmed, or
-  Disarm when armed, sounding, or in its exit delay (`arming`) or entry
-  delay (`pending`), when Disarm is needed most. Any state that starts with
-  `armed_` counts as armed and is shown with its mode in words ("armed,
-  vacation", "armed, custom bypass"). The row says when the panel is
-  `arming`, `pending` or `disarming`; only while `disarming` do its buttons
-  wait. A device report that contradicts what the app showed after a tap
-  (an alarm sounding while "disarming" was shown) replaces it at once. A
-  state this app does not know is shown as text with no buttons; it is
-  never shown as disarmed.
-- Sensors and binary sensors: a readout. A leak, smoke or problem sensor that
-  is on turns red.
-- Scenes and scripts: one button, Activate for a scene (`scene.movie_night`)
-  and Run for a script (`script.goodnight`). See below.
-
-**The gateway decides everything.** Conduit holds the Home Assistant or MQTT
-connection and its credentials; this app holds none and talks only to
-Conduit. Conduit sends the state of the devices on the scenes this app shows
-(`entity_state`) and carries out a tap (`entity_command`) only if its policy
-allows it. A switch sends an explicit on or off for what you see, never
-"toggle", so a double tap cannot undo itself. A light or switch changes at
-once and goes back if Conduit refuses or the device has not reported the
-change within three seconds; a few words on the row say why for a moment.
-Locks, the alarm and covers never show a change before Conduit accepted it,
-and work out Lock/Unlock and Arm/Disarm from what the device last reported.
-A device Conduit will not take commands for shows no control, and a small
-lock when it is held locked.
-
-How repeated input is handled, per device:
-
-- **Switch and button taps** closer than 300 ms count once; the repeat is
-  dropped.
-- **Lock, alarm and cover buttons** take one command at a time: they are
-  disabled while a command is out or its card is open, and a repeat is
-  dropped. Without an answer from Conduit they are released after 10 s.
-- **A slider let go again within 300 ms** is not dropped: its latest value
-  goes out once the 300 ms are up. A **cover position** let go while the
-  cover is still busy with the previous command is kept and sent only after
-  Conduit answers that command with OK. If it fails, needs a confirmation,
-  or gets no answer in 10 s, the kept position is dropped and the row shows
-  why the first command did not go through.
-- **Thermostat − and +** add up on screen and go out as one target 0.6 s
-  after the last press (later, if the 300 ms gate is still closed).
-- A value waiting to go out is dropped when any other command to the same
-  device goes out first (your latest action wins), when the device goes
-  offline or off the screen, when the connection drops, and when its card
-  is cancelled or times out. A thermostat target that cannot be sent says
-  so on the row. A confirm-tier thermostat's − and + and mode wait while
-  its command or card is open.
-
-**Confirmations and codes.** Some devices answer the first tap with a
-question: locks, a garage door, anything Conduit's owner marked. A card
-appears over the window with Conduit's own words ("Open Garage door?",
-never the label on the tile) and Cancel and the verb. Its buttons wake a
-moment after it appears, so a tap meant for the tile underneath does not
-answer it. One card at a time: a second device asking while one is open gets
-"Another confirmation is open" on its row and nothing is sent; tap it again
-later. A card whose device goes offline or off the screen closes. Disarming the alarm
-asks for a code in a secure field, and so does arming it when the panel
-needs a code to arm; the card then says what Conduit wrote, and its button
-says Arm. The code goes to Conduit in that one
-message and is not kept, logged or shown by the app. If the answer comes
-after the confirmation expired (a minute), the card comes back once. A card
-nobody answers closes after a minute with "Confirmation timed out"; nothing
-is sent.
-
-**Scenes and scripts.** A scene or script row has one button that asks
-Conduit to activate the scene or start the script; nothing is sent with it.
-Conduit asks for a confirmation by default ("Activate “Movie night”
-(scene.movie_night)?", in Conduit's words, with Activate or Run on the card),
-because what a scene or script does is not visible to it: it may move a lock
-or a door. The owner can let one run on a tap or lock it. The button is
-disabled while the command is out or its card is open, while a script is
-running, and when the scene or script is offline or read-only; while the
-command is out the row says "sending…". Without an answer from Conduit the
-button is released after 10 s with "No answer from the gateway. It may still
-have run.": the call may have reached Home Assistant anyway, and a second
-tap sends a second run. Nothing is shown before Conduit answers: OK means Home Assistant
-accepted the call, not that everything it does has finished, and the row
-says "Activated" or "Started" for two seconds. A script's "running" appears
-only when Conduit reports it. A running script cannot be stopped from a
-tile. A scene shows no state; the line under the name says when it last ran
-("ran 5 min ago") when Conduit knows. `show: "value"` gives the readout
-without the button; `toggle` and `slider` mean nothing here and read as
-`auto`.
-
-**Areas.** When Conduit knows which area a device is in, the row shows it
-under the name ("Kitchen"; with a label that hides the device's own name,
-"Kitchen ceiling · Kitchen") and VoiceOver reads it. Without an area the
-row is unchanged.
-
-**Live values.** A `metric`, `gauge` or `spark` node can show a device's
-reading instead of a value the agent wrote, with `source`:
-
-```json
-{"type": "metric", "label": "Flow", "source": {"entity": "sensor.water_flow"}}
-{"type": "gauge", "label": "Hallway", "min": 10, "max": 30, "source": {"entity": "climate.hallway", "attribute": "temperature"}}
-{"type": "spark", "label": "Power", "source": {"entity": "sensor.desk_plug_power"}}
-```
-
-`entity` names the device; `attribute` one of its attributes, or the
-device's state when left out. The node's own `value` (`values` for a
-spark) becomes optional and is shown until the reading arrives and while
-the device is offline (then dimmed; a dash when the node has none). A metric
-shows the reading as Conduit sent it, and a reading that is not a number as
-text, without a unit. The device's unit belongs to its state: a node bound
-to the state shows it with a number unless the node sets its own `unit`; a
-node bound to an attribute shows no unit unless it sets its own. A gauge or
-spark only takes numbers and otherwise keeps its own value; a gauge with
-neither shows a dash and no unit.
-VoiceOver reads the value with its unit. These nodes redraw with the device
-rows when a reading changes, and nothing else does. A `source` is for
-display only: it never gives a control or sends a command, and a bound
-metric keeps its `href` like any other node. A `source` that is not usable
-(no `entity`, or not a device id) is ignored and the node is drawn as
-before.
-
-**Spark history.** For a spark bound to a device's state, Conduit sends up
-to 120 earlier values of the state; they replace the line. A spark bound to
-an attribute gets no history: it starts from the current reading. After
-that each change of the reading adds one point (the line keeps the newest
-120). A re-sent identical value adds nothing: the line is a
-series of changes, not of time. Without that history the line starts from
-the current reading. A device that goes offline keeps its line for when it
-returns. Lines are kept for sparks on the home screen and on every open
-thread, not only the one on screen. If Conduit's state arrives before the
-scene that binds a spark, the spark still starts from that state's history.
-A spark added for a device already on screen gets its history only
-with Conduit's next full state; until then it starts from the current reading.
-
-**Offline.** A device that is offline is dimmed and says "unavailable". When
-the connection to Conduit drops, every row dims with its last values until
-the gateway sends a fresh state after reconnecting.
-
-**Kiosk mode.** Device controls stay live on a wall display (links do not).
-A confirmation needs only a touch. A code needs a keyboard: the on-screen one
-on iPad and iPhone; on a Mac wall display, attach a keyboard, or leave
-code-protected devices off that screen.
-
-**Demo.** `--demo` adds a Home tile and a Garage panel on the canvas with
-invented devices that answer a tap after 150 ms, without a gateway. The lock
-and the garage door ask for a confirmation and the alarm asks for a code to
-disarm and to arm away (any code works); arming goes through a five-second
-exit delay during which Disarm works. Some devices carry an area. A
-Readings tile shows a metric bound to the outdoor temperature sensor, a
-gauge bound to the thermostat's temperature, and a spark bound to an
-invented plug whose power reading changes every three seconds.
-
-Needs Conduit with home entities (the `entities` capability in
-`client_hello`); live values, spark history and areas need contract v1.3. An
-older gateway never sends device state and the app works as before; a
-device row shows as unavailable, and a bound node its own value, dimmed.
-An older Aegis skips `entity` nodes and draws a bound node as if it had no
-`source`.
-
 ### Weather icons
 
 An `icon` node draws a weather symbol by name (`clear-day`, `rain`,
@@ -550,80 +371,13 @@ differ) in its natural colors, or in one color when the agent sets a tone.
 A `metric` and the pairs of a `kv` take `icon` too. The agent picks the
 name; the artwork is the system's symbols.
 
-### Notifications from the assistant
+### To-do lists
 
-The assistant can get your attention. When it calls the `notify` tool this
-app offers, every connected device shows a system notification (the first
-one asks your permission) and a banner across the top of the Aegis window
-that stays until you dismiss it. `info` banners clear themselves after a
-minute; `critical` ones also bounce the Dock icon. The assistant is told,
-per device, whether it was shown, so it can use another channel when it was
-not.
-
-The card floats in the middle of the window, the newest three at a time, and
-the rest of the window stays usable around it.
-
-**A device that is not connected gets its notifications when it next
-connects.** The Mac app keeps running in the menu bar with its window closed,
-so it is reachable at once. An iPhone whose app is not open is not connected
-(iOS suspends it): Conduit keeps the notification, up to 20 for a week, and
-the phone shows it, marked with how long ago it was sent, the next time you
-open Aegis. The assistant is told it was queued and not yet seen. Reaching a
-locked phone at once would need Apple's push service, which this does not
-use.
-
-**Coming back to the app.** A suspended iPhone app loses its connection, and
-with the embedded tailnet also the tailnet node's local sockets. Returning
-after more than 20 seconds away, Aegis starts a fresh node (as the same
-device) and reconnects; three failed attempts in a row through the tailnet do
-the same on any device, which covers a Mac back from sleep. Reconnect in the
-gateway details does it on demand.
-
-Needs Conduit with the `Device` tool (in `enabled_tools`).
-
-### When a reply arrives
-
-A finished reply is marked three ways, each a switch in Configuration:
-
-- **A sound**, made by the app (it ships no sound files): one soft note for a
-  reply, two rising notes for a reply that ends by asking you something. Not
-  played while you are speaking or when the reply is read aloud.
-- **The edge of the window lights up**: once in blue for a reply, twice in
-  amber for a question.
-- **Mac: the menu bar conversation opens** when the window is not in view
-  (closed, minimized, hidden, on another Space or fully covered). Off by
-  default. It does not take the keyboard from what you are doing. With it
-  off, the menu bar icon still changes to a speech bubble, or a question
-  mark, until you come back or answer.
-
-Whether a reply "asks something" comes from the gateway when it says so:
-Conduit asks the assistant to mark a reply that waits on you, and reports it
-with the reply (`stream_end.awaiting_user`). With an older gateway Aegis reads
-the text instead: the last line ends with a question, or asks one and adds a
-short remark, which an odd phrasing can fool.
-
-### Menu bar (Mac)
-
-Aegis sits in the menu bar and keeps running when its window is closed.
-
-- **Click** for a small conversation: the current thread, the message box
-  and the microphone, without bringing the main window forward.
-- **Right-click** (or Control-click) for a menu that fits the moment:
-  notifications waiting, Stop while the assistant is working, Show or Hide
-  Canvas when there is one, New Thread, Reconnect when offline, Gateway
-  Details, Settings, Quit.
-- The icon is a bell while something is waiting for you, dots while the
-  assistant is working, and a struck-through shield when not connected.
-- **Open Aegis** brings the window back, opening a new one if it was closed.
-
-### Tools this app offers the assistant
-
-Like node types, the things the assistant can do through this app are
-declared by the app (`ClientTool.catalog`, `AegisCore/ClientTools.swift`) and
-sent in `client_hello`. Conduit lists them for the agent and passes calls
-here; it has no code for any of them. To add one: declare it in the catalog
-and carry it out in `AppModel.runClientTool` (`App/AppModel+Device.swift`).
-`notify` is the first.
+A `checklist` node is a list with a checkbox per item. On a home tile you
+tick items off yourself: the box changes at once, the gateway records it
+without involving the agent, and every device showing the home screen
+follows. The agent writes the list and reads it back when it next updates
+the tile. On the canvas a checklist is shown but cannot be ticked.
 
 ### Node types this app adds
 
@@ -649,6 +403,397 @@ being declared. A test checks the catalog against those rules.
 Needs Conduit with client-declared nodes (PR 27). An older gateway ignores
 the list, and rejects a scene that uses the node. A node type this build does
 not know is skipped when drawing.
+
+## Home devices
+
+Conduit can show and switch the devices in a home: lights, switches and
+plugs, fans, blinds and garage doors, thermostats, locks, an alarm panel,
+sensors, and Home Assistant scenes and scripts. The agent puts a device on
+a home tile or the canvas as an `entity` node, and Aegis draws it as a row
+you can tap. The same devices can also feed a `metric`, `gauge` or `spark`
+([Live values](#live-values)). Setting up the gateway side:
+[Gateway setup](#gateway-setup).
+
+### What a row shows
+
+```json
+{"type": "entity", "entity": "light.kitchen_ceiling", "label": "Ceiling", "show": "auto"}
+```
+
+A row is a symbol, a name, a state line and a control. The name is the
+node's `label`, else Conduit's name for the device, else its id. Under the
+name, when there is something to say:
+
+- **Conduit's name for the device**, when the `label` differs from it
+  ("Ceiling" over "Kitchen ceiling"). The assistant writes labels; Conduit
+  names devices. Showing both means a label cannot hide which device a
+  control operates. VoiceOver reads both.
+- **The area**, when Conduit knows it ("Kitchen", or "Kitchen ceiling ·
+  Kitchen" after Conduit's name).
+- **When a scene or script last ran** ("ran 5 min ago"), redrawn every 30
+  seconds.
+
+`show` picks the control: `auto` (the default), `toggle`, `slider`, `value`
+(a readout, no control) or `buttons`. A value this build does not know reads
+as `auto`. A node whose `entity` is missing or not a valid id draws "no such
+device" and takes no input. An address (`href`) on a device row, or on
+anything that contains one, is ignored, so a tap on a control never also
+opens a link.
+
+### What each device does
+
+The last column is what Conduit does with its default settings. The owner
+changes them in Conduit's config (`home.control`); the app only shows what
+Conduit asks. Locks and alarm panels are read-only unless the owner allows
+each one there.
+
+| Device | The row shows | Control and what a tap sends | Asks first (Conduit's defaults) |
+|---|---|---|---|
+| Light | on or off, with the brightness ("on · 62%") | A switch that sends an explicit on or off for what you see. A dimmable light also gets a brightness slider | No |
+| Switch, plug | on or off | A switch | No |
+| Fan | on or off, with the speed | A switch, and a speed slider when the fan has speeds | No |
+| Cover (blind, garage door) | open, closed, opening or closing, with the position in between ("opening · 40%") | Open, Stop (when the device can stop) and Close. `show: "slider"` gives a position slider instead | Yes |
+| Thermostat | the mode and the current temperature ("heat · 20.5 °C") | The target with − and +, and a mode chip that opens the modes | Yes |
+| Lock | locked, unlocked, locking, unlocking or jammed | Lock or Unlock, the opposite of what the lock last reported | Yes, every command (once allowed) |
+| Alarm panel | disarmed, armed and its mode ("armed, away"), arming, pending, disarming or triggered | Arm home, Arm away and Arm night when disarmed; Disarm when armed, triggered, arming (exit delay) or pending (entry delay) | Once allowed: arming asks, then asks for a code if the panel needs one to arm. Disarming always asks for a code |
+| Scene | only when it last ran | Activate | Yes |
+| Script | "running" while it runs | Run | Yes |
+| Sensor | the reading and its unit ("11.4 °C") | None | |
+| Binary sensor | a word for its kind (leak or dry, detected or clear, open or closed, problem or ok) and a lit mark when on | None | |
+
+Per device:
+
+- **Sliders** send their value once, when you let go. VoiceOver steps them
+  by ten.
+- **Thermostats** step the target by half a degree Celsius or one degree
+  Fahrenheit, within the device's limits. Quick presses add up on screen and
+  go out as one target 0.6 s after the last. A thermostat with a range
+  (`target_low` and `target_high`) shows the range without − and +. Only
+  off, heat, cool, heat/cool and auto are ever offered as modes, and of
+  those only the ones the device lists when Conduit sends a list. A device
+  in another mode (`dry`, `fan_only`) shows it as text; it is never offered
+  as a choice.
+- **Alarm panels.** Any state that starts with `armed_` counts as armed and
+  is shown with its mode in words ("armed, vacation", "armed, custom
+  bypass"). The buttons follow the state the panel last reported, never a
+  guess. Disarm stays available during the exit and entry delays, when it
+  is needed most; only while `disarming` do the buttons wait. A state this
+  app does not know is shown as text with no buttons. It is never shown as
+  disarmed.
+- **Red** marks a leak, smoke, gas, carbon monoxide, problem, safety or
+  tamper sensor that is on, a jammed lock and a triggered alarm.
+
+What `show` changes: `buttons` gives On and Off chips to lights, switches
+and fans; `toggle` drops the slider of a light or fan; `slider` gives a
+cover a position slider; `value` gives any device a readout without a
+control. Thermostats, locks, alarm panels, scenes and scripts ignore
+`toggle`, `slider` and `buttons`. A device type this build does not know is
+a switch when Conduit says it can be turned on and off, otherwise a readout.
+
+**Read-only rows.** A device Conduit takes no commands for (a sensor, a
+device it holds locked, or a gateway that may not publish) has no control:
+a light, switch or fan shows a lit mark when on, anything else a readout.
+A small lock beside the state means Conduit holds the device locked.
+
+### After a tap
+
+**The gateway decides everything.** Conduit holds the Home Assistant or
+MQTT connection and its credentials; this app holds none and talks only to
+Conduit. Conduit sends the state of the devices on the scenes this app
+shows (`entity_state`) and carries out a tap (`entity_command`) only if its
+policy allows it. The new state arrives as `entity_state` like any other
+report.
+
+**What the row shows meanwhile.**
+
+- A switch, slider or thermostat target on a device that does not ask
+  first changes at once, and its state line pulses until the device
+  reports. If Conduit refuses, or the device has not reported the change
+  within 3 seconds, the row goes back to what the device last reported.
+- A command to a device that asks first shows nothing until you confirm it
+  on the card; from then on it behaves like the case above.
+- Lock, Unlock, Arm, Disarm, Open and Close are never shown before a card:
+  on a device that does not ask, the row waits for the device's own report.
+  After a card the row shows the command on its way ("locking",
+  "disarming", "opening") until the device reports.
+- A report from the device always wins. An alarm that reports `triggered`
+  while the row shows "disarming" turns red at once.
+
+**Repeated input.**
+
+- Switch and button taps on one device closer than 300 ms count once; the
+  repeat is dropped.
+- Lock, alarm, cover, scene and script buttons take one command at a time:
+  they are disabled while a command is out or its card is open, and a
+  repeat is dropped. Without an answer from Conduit they are released after
+  10 s.
+- A slider let go again within 300 ms is not dropped: its latest value goes
+  out once the 300 ms are up. A cover position let go while the cover is
+  still busy with the previous command is kept and sent only after Conduit
+  answers that command with OK. If that command fails, needs a
+  confirmation, or gets no answer in 10 s, the kept position is dropped and
+  the row shows why the first command did not go through.
+- A thermostat that asks first takes no −, + or mode while its command or
+  card is open.
+- A value waiting to go out is dropped when any other command to the same
+  device goes out first (your latest action wins), when the device goes
+  offline or off the screen, when the connection drops, and when its card
+  is cancelled or times out. A thermostat target that cannot be sent says
+  so on the row.
+
+### Confirmations and codes
+
+When Conduit asks first, a card appears over the window. It says "Confirm"
+or "Code needed", then Conduit's own words ("Open “Garage door”
+(cover.garage_door)?", never the label on the tile), with Cancel and the
+verb (Open, Unlock, Arm, Activate, Run, ...). The code card has a secure
+field, and its button says Disarm or Arm.
+
+- The buttons wake 0.4 s after the card appears, so a tap meant for the tile
+  underneath does not answer it. Taps outside the card do nothing. On the
+  Mac, Escape cancels.
+- One card at a time. A second device asking while one is open gets
+  "Another confirmation is open" on its row and nothing is sent; tap it
+  again later.
+- A card whose device goes offline or off the screen closes, and the row
+  says "No longer available". A card nobody answers closes after a minute
+  with "Confirmation timed out"; nothing is sent.
+- A command gets at most two cards. Conduit's confirmation lasts 60 s; an
+  answer that reaches it later gets a fresh card. An arm that needs a code
+  has already used its second card for the code. With no card left, the row
+  says "Not confirmed in time".
+- The code is typed each time. It goes to Conduit in that one message and
+  is not kept, logged or shown by the app; the field is cleared when the
+  card closes.
+- **A wrong code.** Conduit refuses the command. The card is gone, the row
+  says "Not allowed" for a few seconds, and the panel shows the state it
+  last reported. Tap Disarm again to retry. After 5 wrong codes in 10
+  minutes Conduit refuses coded commands to that alarm for 5 minutes, and
+  the row says "Too many commands". The panel's own keypad is not affected.
+
+### Scenes and scripts
+
+A scene or script row has one button: Activate for a scene
+(`scene.movie_night`), Run for a script (`script.goodnight`). It asks
+Conduit to activate the scene or start the script, and sends nothing else:
+no variables, no stop. Conduit asks for a confirmation by default ("Activate
+“Movie night” (scene.movie_night)?"), because what a scene or script does
+is not visible to it: it may move a lock or a door. The owner can let one
+run on a tap, or lock it.
+
+- The button is disabled while the command is out or its card is open,
+  while a script is running, and when the scene or script is offline or
+  read-only. While the command is out the row says "sending…".
+- Nothing is shown before Conduit answers. OK means Home Assistant accepted
+  the call, not that everything it does has finished, and the row says
+  "Activated" or "Started" for two seconds. A script's "running" appears
+  only when Conduit reports it.
+- Without an answer the button is released after 10 s with "No answer from
+  the gateway. It may still have run.": the call may have reached Home
+  Assistant anyway, and a second tap sends a second run.
+- A running script cannot be stopped from a tile.
+- `show: "value"` gives the readout without the button; `toggle`, `slider`
+  and `buttons` mean nothing here and read as `auto`.
+
+### When something goes wrong
+
+Problems stay on the row for 4 seconds, in amber; "Activated" and "Started"
+stay for 2 seconds, in the accent colour.
+
+| The row says | Because |
+|---|---|
+| No response from the device | A change shown at once was not reported within 3 s. The row shows the last report again |
+| No answer from the gateway | A lock, alarm or cover command got no answer in 10 s. Its buttons work again. A later answer is ignored; a state change still shows when the device reports it |
+| No answer from the gateway. It may still have run. | The same, for a scene or script |
+| Not allowed | Conduit's policy refused the tap, or the alarm rejected the code |
+| Too many commands | Conduit's rate limit, or too many wrong codes |
+| Device offline | Conduit could not reach the device, its broker or Home Assistant, or the device did not answer Conduit in time |
+| Read-only, Not accepted, Not on this screen, Command failed | Conduit's `not_controllable`, `invalid`, `not_shown` and `failed` |
+| Another confirmation is open, No longer available, Confirmation timed out, Not confirmed in time | See [Confirmations and codes](#confirmations-and-codes) |
+| Not sent: device unavailable | A value waiting to go out (a slider, a thermostat target) could not be sent |
+| Needs a step this app cannot do | Conduit asked for a step newer than this build |
+
+Any other answer Conduit sends as text is shown as it is, shortened to 60
+characters. A command other than a lock, alarm, cover, scene or script
+command waits 30 s for its answer; a later one is ignored.
+
+**Offline.** A device that is offline is dimmed and says "unavailable"; a
+device row keeps its control, dimmed and disabled, so the row does not
+change shape. When the connection to Conduit drops, every row dims with its
+last values, nothing in flight or waiting survives and an open card closes.
+The rows come back when the gateway sends a fresh state after reconnecting.
+
+### Live values
+
+A `metric`, `gauge` or `spark` node can show a device's reading instead of
+a value the agent wrote, with `source`:
+
+```json
+{"type": "metric", "label": "Flow", "source": {"entity": "sensor.water_flow"}}
+{"type": "gauge", "label": "Hallway", "min": 10, "max": 30, "source": {"entity": "climate.hallway", "attribute": "temperature"}}
+{"type": "spark", "label": "Power", "source": {"entity": "sensor.desk_plug_power"}}
+```
+
+- `entity` names the device; `attribute` one of its attributes, or the
+  device's state when left out.
+- The node's own `value` (`values` for a spark) becomes optional and is
+  shown until the reading arrives and while the device is offline (then
+  dimmed; a dash when the node has none).
+- A metric shows the reading as Conduit sent it, and a reading that is not
+  a number as text, without a unit. A gauge or spark only takes numbers
+  and otherwise keeps its own value; a gauge with neither shows a dash and
+  no unit.
+- **Units.** The device's unit belongs to its state: a node bound to the
+  state shows it with a number unless the node sets its own `unit`; a node
+  bound to an attribute shows no unit unless it sets its own. VoiceOver
+  reads the value with its unit.
+- These nodes redraw with the device rows when a reading changes, and
+  nothing else does.
+- **Display only.** A `source` never gives a control or sends a command,
+  and a bound metric keeps its `href` like any other node. A `source` that
+  is not usable (no `entity`, or not a device id) is ignored and the node
+  is drawn as before.
+
+**Spark history.** For a spark bound to a device's state, Conduit sends up
+to 120 earlier values of the state; they replace the line. A spark bound to
+an attribute gets no history: it starts from the current reading. After
+that each change of the reading adds one point (the line keeps the newest
+120). A re-sent identical value adds nothing: the line is a series of
+changes, not of time. A device that goes offline keeps its line for when it
+returns. Lines are kept for sparks on the home screen and on every open
+thread, not only the one on screen, up to 64 bound readings. If Conduit's
+state arrives before the scene that binds a spark, the spark still starts
+from that state's history. A spark added for a device already on screen
+gets its history only with Conduit's next full state; until then it starts
+from the current reading.
+
+### Kiosk and demo
+
+**Kiosk mode.** Device controls stay live on a wall display (links do not).
+A kiosk uses an owner token like any other screen and gets the same
+cards: a confirmation needs only a touch; a code needs a keyboard, the
+on-screen one on iPad and iPhone. On a Mac wall display, attach a keyboard,
+or leave code-protected devices off that screen.
+
+**Demo.** `--demo` shows invented devices that answer a tap after 150 ms,
+without a gateway:
+
+- A Home tile with two lights (one labelled, so its gateway name shows
+  under it), a switch, a thermostat, a lock, the alarm panel, a leak
+  sensor, an outdoor temperature sensor, a read-only water main, a scene
+  labelled "Movies" and a script. Some devices carry an area; the scene
+  says when it last ran.
+- A Garage panel on the canvas: the garage door's buttons, a position
+  slider for the same door, and a water flow sensor.
+- A Readings tile: a metric bound to the outdoor temperature, a gauge bound
+  to the thermostat's temperature, and a spark bound to an invented plug
+  whose power reading changes every three seconds.
+
+The lock, the garage door and the scene ask for a confirmation. The alarm
+asks for a code to disarm and to arm away (any code works); arming goes
+through a five-second exit delay during which Disarm works. The script runs
+on a tap and is "running" for four seconds.
+
+### Versions
+
+Needs a current Conduit main with home devices set up (see
+[Gateway setup](#gateway-setup)). Live values, spark history and areas
+need contract v1.3, scenes and scripts v1.5. Against a gateway without home
+devices the app works as before: a device row shows as unavailable, and a
+bound node its own value, dimmed. An Aegis build from before home devices
+draws nothing for an `entity` node, so a tile of devices appears as an
+empty frame, and it draws a bound node as if it had no `source`.
+
+## Replies, notifications and the menu bar
+
+### When a reply arrives
+
+A finished reply, in any thread, is marked in up to three ways. Each is a
+switch in Config, in the panel named after the assistant ("When Nova
+replies"), and takes effect with **Save and connect**:
+
+| Switch | Default | What it does |
+|---|---|---|
+| Play a sound | on | A short tone made by the app (it ships no sound files): one soft note for a reply, two rising notes for a reply that ends by asking you something. Not played while you are speaking, while the assistant is speaking, or when the reply is about to be read aloud |
+| Light up the edge of the window | on | When the window is in view (always, on iPhone and iPad): the edge lights once in the accent colour for a reply, twice in amber for a question (once with Reduce Motion). It never takes a click |
+| Open the menu bar conversation when the window is not in view | off | Mac only. When the window is closed, minimized, hidden, on another Space or fully covered, the menu bar conversation opens on the thread that replied. It does not take the keyboard from what you are doing. Not in kiosk mode |
+
+On the Mac, while the window is out of view, the menu bar icon changes to a
+speech bubble, or a bubble with a question mark, until you come back to the
+window or open the menu bar conversation. A reply you read in the open menu
+bar conversation counts as seen: nothing else happens. Demo mode plays no
+cues.
+
+Whether a reply "asks something" comes from the gateway when it says so:
+Conduit asks the assistant to mark a reply that waits on you, and reports it
+with the reply (`stream_end.awaiting_user`). With an older gateway Aegis
+reads the text instead: the last line ends with a question, or asks one and
+adds a short remark, which an odd phrasing can fool.
+
+### Notifications from the assistant
+
+The assistant can get your attention. When it calls the `notify` tool this
+app offers, every connected device shows a system notification (the first
+one asks your permission) and a card in the middle of the Aegis window,
+the newest three at a time; the rest of the window stays usable around
+them. `info` cards clear themselves after a minute; `important` and
+`critical` ones stay until you dismiss them, and on the Mac also bounce the
+Dock icon (`critical` until you come back). The assistant is told, per
+device, whether it was shown, so it can use another channel when it was
+not.
+
+**A device that is not connected gets its notifications when it next
+connects.** The Mac app keeps running in the menu bar with its window closed,
+so it is reachable at once. An iPhone whose app is not open is not connected
+(iOS suspends it): Conduit keeps the notification, up to 20 for a week, and
+the phone shows it, marked with how long ago it was sent, the next time you
+open Aegis. The assistant is told it was queued and not yet seen. Reaching a
+locked phone at once would need Apple's push service, which this does not
+use.
+
+**Coming back to the app.** A suspended iPhone app loses its connection, and
+with the embedded tailnet also the tailnet node's local sockets. Returning
+after more than 20 seconds away, Aegis starts a fresh node (as the same
+device) and reconnects; three failed attempts in a row through the tailnet do
+the same on any device, which covers a Mac back from sleep. Reconnect in the
+gateway details does it on demand.
+
+Needs Conduit with the `Device` tool (in `enabled_tools`).
+
+### Tools this app offers the assistant
+
+Like [node types](#node-types-this-app-adds), the things the assistant can
+do through this app are declared by the app (`ClientTool.catalog`,
+`AegisCore/ClientTools.swift`) and sent in `client_hello`. Conduit lists them for the agent and passes calls
+here; it has no code for any of them. `notify` is the only one so far.
+
+A tool can ask Conduit to keep a call for a device that is away and send it
+when the app next connects (`notify` does). Conduit delivers such a call at
+least once: one sent while the app was being suspended may have been carried
+out without the answer getting back, and comes again under the same id.
+Aegis remembers the ids of the last 60 calls it carried out, across
+launches, and answers a repeat with "already done" without carrying it out
+again, so a notification is not shown twice.
+
+To add a tool: declare it in the catalog and carry it out in
+`AppModel.runClientTool` (`App/AppModel+Device.swift`).
+
+### Menu bar (Mac)
+
+Aegis sits in the menu bar and keeps running when its window is closed.
+
+- **Click** for a small conversation: the current thread, the message box
+  and the microphone, without bringing the main window forward.
+- **Right-click** (or Control-click) for a menu that fits the moment: the
+  notifications waiting, with Dismiss All Notifications; Open Aegis; Stop
+  (the assistant's) Current Work while it is working; Show Canvas or Hide
+  Canvas when there is one; New Thread; Reconnect when not connected;
+  Gateway Details…; Settings…; Quit Aegis.
+- The icon is a bell while a notification is waiting, a speech bubble (or a
+  question mark bubble) while a reply is waiting
+  ([When a reply arrives](#when-a-reply-arrives)), dots while the assistant
+  is working, and a struck-through shield when not connected.
+- **Open Aegis** brings the window back, opening a new one if it was closed.
 
 ## The watch app
 
@@ -687,7 +832,8 @@ Packages/AegisKit/
     Net/                 WebSocket connection, tailnet node, voice endpoints
     Voice/               microphone, recognition, speech output
     UI/                  theme, controls, home screen, canvas window, scene renderer and layouts, chat
-  Tests/AegisCoreTests/
+  Tests/AegisCoreTests/  unit tests of the core logic
+  Tests/AegisDesignTests/ avatar renders
 Apps/macOS, Apps/iOS, Apps/watchOS   app entry points
 project.yml              XcodeGen spec (the .xcodeproj is generated, not committed)
 scripts/build-tailscalekit.sh
@@ -957,7 +1103,7 @@ is saved on the device.
 | Command-comma | Config (the gear in the upper right corner) |
 | Shift-Command-A | Show or hide the Activity pane (the bolt in the upper right corner) |
 | Command-period, Escape | Stop the running turn |
-| Escape | With Config or the Gateway or Tailnet sheet open: close it (Config closes without saving) |
+| Escape | With Config or the Gateway or Tailnet sheet open: close it (Config closes without saving). With a device confirmation card open: cancel it |
 | Option-Command-Q | Quit and stop the work in every thread (plain Command-Q leaves it running on the gateway) |
 | Command-V, Shift-Command-V | Paste an image into the message |
 | Command-plus, Command-minus, Command-0 | Text size |
@@ -997,7 +1143,7 @@ GitHub Actions, all on a macOS runner:
 
 | Workflow | Trigger | What it does |
 |---|---|---|
-| CI | push, pull request | Builds the package, runs the tests, builds for iOS and watchOS |
+| CI | push to `main`, pull request | Builds the package, runs the tests, builds for iOS and watchOS; a second job builds the embedded tailnet, runs the tests with it, and builds and launches the Mac app |
 | CI, app targets job | manual | Generates the project and builds the Mac, iPhone and watch apps, unsigned |
 | Screenshots | manual | Launches the Mac and iPhone (simulator) apps in demo mode; captures go to the `ci-screenshots` branch |
 | Generate project | manual | Publishes a generated `Aegis.xcodeproj` to the `ci-project` branch |
@@ -1008,8 +1154,11 @@ version (for example `0.2.0`).
 
 ## Gateway setup
 
-Aegis needs the `feat/aegis-surface` branch of Conduit (see
-`docs/rich-client.md` there).
+Aegis needs a current Conduit `main`. The rich-client work began on the
+`feat/aegis-surface` branch and is merged into `main`; home devices, live
+values and scenes are only on `main`. The wire protocol is in
+[`docs/rich-client.md`](https://github.com/jefflaplante/conduit/blob/main/docs/rich-client.md)
+there.
 
 1. In Conduit's config, add:
 
@@ -1045,6 +1194,34 @@ Aegis needs the `feat/aegis-surface` branch of Conduit (see
 
 Ports: 18789 is Conduit's plain listener, which TLS confines to the gateway
 machine itself; 18790 is the TLS listener. Both are configurable in Conduit.
+
+### Home devices on the gateway
+
+Everything about the devices is set up in Conduit; Aegis needs no settings
+and no Home Assistant or MQTT credentials of its own.
+
+- A `home` section in Conduit's config turns home devices on and names
+  their sources (zigbee2mqtt, plain MQTT topics, Home Assistant). Its
+  `control` part says which devices ask first, which are locked and which
+  locked ones may be controlled at all. The agent cannot change
+  `home.enabled`, `home.control` or the Home Assistant settings.
+- Add `Home` to `enabled_tools` so the assistant can list the devices to
+  put on screen as `entity` rows and operate them. Conduit asks for your
+  approval first, except for direct devices whose topics you exempted, and
+  the assistant can never disarm the alarm.
+- Device state and taps go only to connections with an owner token that
+  declare the `entities` capability (Aegis does). An `automation` token
+  gets neither.
+
+Details: [`reference/home.md`](https://github.com/jefflaplante/conduit/blob/main/reference/home.md)
+and the "Home devices" part of
+[`docs/rich-client.md`](https://github.com/jefflaplante/conduit/blob/main/docs/rich-client.md#home-devices)
+in Conduit.
+
+Keep both sides current. Home devices need this app's support as much as
+the gateway's: an Aegis build from before them draws nothing for `entity`
+nodes, so a tile of devices appears as an empty frame. After updating the
+gateway, rebuild and reinstall the app (`make install`, `make ios-install`).
 
 ### Over the tailnet
 
@@ -1164,25 +1341,45 @@ address works through the system's tailnet, on any Mac Aegis supports.
 - **No cleartext tokens.** The app refuses to connect over plain `http://`
   unless the host is loopback or the hop is inside the tailnet.
 - **The canvas is data, not code.** Scene nodes are validated on the gateway
-  and rendered by fixed native views. Text is rendered as text. There is no
-  web view and no remote image loading.
+  and rendered by fixed native views. Text is rendered as text. The one web
+  view is the `html` node (and SVG and GIF images), which loads nothing from
+  the network; pictures come only from the gateway's media store, over the
+  app's own connection (see [HTML](#html) and [Images](#images)).
 - **Agent-placed buttons are user turns.** Activating an `action` node sends
   its id to the gateway, which accepts it only if that action is currently on
   screen and then runs it as a normal user message, so approvals and the
   transcript apply. Actions with a `confirm` text need a second tap.
+- **Home devices are the gateway's to control.** The app holds no Home
+  Assistant or MQTT credentials and talks only to Conduit, which checks
+  every command against its own policy. The app sends a device command only
+  for your own tap or slide on a device row; nothing the agent draws sends
+  one by itself.
+- **Prompts are the gateway's text.** A confirmation or code card shows
+  Conduit's words, written from its own name for the device, never the
+  label the agent gave the row. A row whose label differs from Conduit's
+  name shows that name too.
+- **Codes are typed each time.** An alarm code goes to the gateway in the
+  one command it answers and is never stored, logged or shown by the app.
+- **A `source` binding is display only.** A metric, gauge or spark bound to
+  a device never gets a control and never sends a command; Conduit refuses a
+  command for a device that only a `source` names.
+- **Kiosk is not special.** A wall display holds an owner token like any
+  other screen and still gets every confirmation and code card.
 
 ## Verification
 
 | Area | State |
 |---|---|
 | `AegisCore` (protocol, reducer, parser) | Unit tests pass in CI |
+| Home devices, live values, scenes and scripts | The decisions are unit-tested in `AegisCore`: decoding, what a row shows, what a tap sends, guesses and their revert, confirmations, codes and timeouts, alarm states, held values, the thermostat, live values and spark lines. The SwiftUI rows, the card and VoiceOver labels are not covered by tests. No run against a live gateway or real devices is recorded |
+| Reply cues, notifications, client tools | Reply kinds, the generated tones, notification lifetimes and de-duplication of repeated calls are unit-tested. The sound, the flash and the menu bar opening are not covered by tests |
 | Wake word | Phrase matching is unit-tested. Microphone, recognition and end-of-request timing have never been run (CI has no microphone) |
 | Kiosk mode, iPad | Seen in captures: Mac full screen, iPad simulator. Display-sleep prevention and the long-press exit not exercised |
-| Networking, voice, UI | Compile in CI; UI seen in demo mode only (Mac app, iPhone simulator); networking and voice never run |
+| Networking, voice, UI | Compile in CI; UI seen in demo mode only (Mac app, iPhone simulator). Networking has run only in the one iPhone session noted under the tailnet; voice never run. SwiftUI views are not covered by tests |
 | Watch module and iPhone relay | Compile for watchOS and iOS in CI; never run on a watch |
-| App targets (`project.yml`) | Build in CI unsigned; the Mac release binary launches in CI. Signing and install on a real iPhone or watch untested |
-| TailscaleKit integration | Written against libtailscale `da5e102`; compiled out in CI, never linked |
-| WebSocket through the tailnet SOCKS proxy | Unverified; relies on `URLSessionConfiguration.proxyConfigurations` applying to WebSocket tasks |
+| App targets (`project.yml`) | The Mac app is built with the tailnet and launched in demo mode by CI on every pull request. The iPhone and watch apps are built (unsigned) only by the manual app targets job, not on pull requests. Signing and install on a real iPhone or watch untested |
+| TailscaleKit integration | Written against libtailscale `da5e102`; compiled, linked and launched on the Mac in CI; seen working on one iPhone against a live gateway |
+| WebSocket through the tailnet SOCKS proxy | Seen working only in that iPhone session; relies on `URLSessionConfiguration.proxyConfigurations` applying to WebSocket tasks |
 
 Unverified on the watch in particular: microphone capture, the file hand-off
 to the iPhone, how long iOS lets the relay run in the background, and speech
