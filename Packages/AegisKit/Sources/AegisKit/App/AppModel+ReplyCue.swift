@@ -13,9 +13,9 @@ public struct ReplyFlash: Equatable, Sendable {
 /// window is not where the user can see it. A reply that ends by asking
 /// something is marked differently from one that only says something.
 extension AppModel {
-    func replyArrived(_ text: String, threadID: String, spoken: Bool) {
+    func replyArrived(_ text: String, awaitingUser: Bool?, threadID: String, spoken: Bool) {
         guard !demoMode else { return }
-        let kind = ReplyCue.kind(of: text)
+        let kind = ReplyCue.kind(of: text, awaitingUser: awaitingUser)
         let cues = settings.replies
 
         // Not over the user's own voice, and not when the reply itself is

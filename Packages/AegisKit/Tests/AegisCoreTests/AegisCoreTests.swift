@@ -1453,7 +1453,7 @@ final class StoredMessageTests: XCTestCase {
         XCTAssertTrue(result.replace.isEmpty)
     }
 
-    func testAReplyThatAsksSomethingIsToldApart() {
+    func testAReplyThatAsksSomethingIsToldApart() throws {
         XCTAssertEqual(ReplyCue.kind(of: "The deploy finished. All checks are green."), .reply)
         XCTAssertEqual(ReplyCue.kind(of: "Both are ready.\n\nMerge them now?"), .question)
         XCTAssertEqual(ReplyCue.kind(of: "Want me to merge it? It is green."), .question)
@@ -1464,6 +1464,16 @@ final class StoredMessageTests: XCTestCase {
         // Code is not prose.
         XCTAssertEqual(ReplyCue.kind(of: "Here is the check:\n```\nok = x ? 1 : 0\n```"), .reply)
         XCTAssertEqual(ReplyCue.kind(of: ""), .reply)
+
+        // The gateway's own word wins over the reading, either way.
+        XCTAssertEqual(ReplyCue.kind(of: "Tell me which one you want.", awaitingUser: true), .question)
+        XCTAssertEqual(ReplyCue.kind(of: "Why did it fail? The disk was full.", awaitingUser: false), .reply)
+        XCTAssertEqual(ReplyCue.kind(of: "Merge them now?", awaitingUser: nil), .question)
+        let ended = try WireCodec.decode(Data(#"{"type":"stream_end","session_key":"s","request_id":"r","content":"Merge?","awaiting_user":true}"#.utf8))
+        guard case .streamEnd(let end) = ended else { return XCTFail("not a stream end") }
+        XCTAssertEqual(end.awaitingUser, true)
+        let older = try WireCodec.decode(Data(#"{"type":"stream_end","session_key":"s","request_id":"r","content":"Done."}"#.utf8))
+        if case .streamEnd(let plain) = older { XCTAssertNil(plain.awaitingUser) } else { XCTFail("not a stream end") }
 
         // The sounds: a WAV header, and the question is the longer one.
         let reply = ReplyCue.wav(for: .reply)

@@ -410,9 +410,11 @@ A finished reply is marked three ways, each a switch in Configuration:
   off, the menu bar icon still changes to a speech bubble, or a question
   mark, until you come back or answer.
 
-Whether a reply "asks something" is read from its text: the last line ends
-with a question, or asks one and adds a short remark. The gateway does not
-mark this itself, so an odd phrasing can be read wrong.
+Whether a reply "asks something" comes from the gateway when it says so:
+Conduit asks the assistant to mark a reply that waits on you, and reports it
+with the reply (`stream_end.awaiting_user`). With an older gateway Aegis reads
+the text instead: the last line ends with a question, or asks one and adds a
+short remark, which an odd phrasing can fool.
 
 ### Menu bar (Mac)
 

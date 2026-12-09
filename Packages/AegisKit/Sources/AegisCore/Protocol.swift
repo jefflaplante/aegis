@@ -209,10 +209,15 @@ public struct StreamEnd: Decodable, Equatable, Sendable {
     public var contextTokens: Int?
     public var requestCost: Double?
     public var sessionCost: Double?
+    /// Whether the reply ends by waiting on the user, as the assistant
+    /// itself marked it. Nil when the gateway does not say (an older one,
+    /// or a turn where the assistant was not asked to mark its replies).
+    public var awaitingUser: Bool?
 
     enum CodingKeys: String, CodingKey {
         case sessionKey = "session_key"
         case requestID = "request_id"
+        case awaitingUser = "awaiting_user"
         case content, model
         case promptTokens = "prompt_tokens"
         case completionTokens = "completion_tokens"

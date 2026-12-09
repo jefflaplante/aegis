@@ -12,11 +12,19 @@ public enum ReplyCue {
 
     /// Whether a reply ends by asking for input.
     ///
-    /// The gateway does not say, so this reads the text: the reply's last
+    /// For a gateway that does not say, this reads the text: the reply's last
     /// line (code blocks aside) ends with a question, or asks one and adds
     /// a short remark after it ("Want me to merge it? It is green."). A
     /// question in the middle of a long answer does not count: the user is
     /// not being waited on.
+    /// The kind of a reply: what the gateway says when it says (the
+    /// assistant marks a reply that waits on the user), and otherwise a
+    /// reading of the text.
+    public static func kind(of reply: String, awaitingUser: Bool?) -> Kind {
+        if let awaitingUser { return awaitingUser ? .question : .reply }
+        return kind(of: reply)
+    }
+
     public static func kind(of reply: String) -> Kind {
         guard let line = lastLine(of: reply) else { return .reply }
         let trailing = CharacterSet(charactersIn: "*_`~\"')]\u{201D}\u{2019} \t").union(.symbols).union(.nonBaseCharacters)

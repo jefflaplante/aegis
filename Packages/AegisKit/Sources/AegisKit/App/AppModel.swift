@@ -611,7 +611,7 @@ public final class AppModel: ObservableObject {
                 spokenRequests.remove(end.requestID)
                 if !finalText.isEmpty { threads[scopeIndex].unread = true }
             }
-            if !finalText.isEmpty { replyArrived(finalText, threadID: scopeThreadID, spoken: spoken) }
+            if !finalText.isEmpty { replyArrived(finalText, awaitingUser: end.awaitingUser, threadID: scopeThreadID, spoken: spoken) }
 
         case .toolEvent(let event):
             record(event)
