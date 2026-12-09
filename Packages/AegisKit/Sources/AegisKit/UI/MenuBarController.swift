@@ -119,6 +119,9 @@ public final class MenuBarController: NSObject {
             && window.occlusionState.contains(.visible)
     }
 
+    /// The conversation under the menu bar item is open.
+    var conversationOpen: Bool { popover.isShown }
+
     /// Opens the conversation under the menu bar item for a reply that
     /// arrived while the window was out of view. It does not take the
     /// keyboard: the user is doing something else, and a click in it is

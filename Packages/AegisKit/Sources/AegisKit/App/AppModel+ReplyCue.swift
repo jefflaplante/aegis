@@ -23,23 +23,40 @@ extension AppModel {
         if cues.sound, !spoken, !voice.isListening, !voice.isSpeaking { playCue(kind) }
 
         #if os(macOS)
+        // Reading it in the menu bar conversation counts as seeing it.
+        if MenuBarController.shared.conversationOpen { return }
         let inView = MenuBarController.shared.mainWindowInView
         #else
         let inView = true
         #endif
         if inView {
-            if cues.flash { replyFlash = ReplyFlash(kind: kind) }
+            if cues.flash { showFlash(kind) }
             return
         }
         replyWaiting = kind
         #if os(macOS)
         if cues.openMenuBar, !kiosk {
-            // The popover shows the thread on screen: make that the one
-            // that was answered. Nothing is in view to be disturbed.
-            if threadID != activeThreadID { selectThread(threadID) }
-            MenuBarController.shared.showReply()
+            // After this frame is dealt with, not in the middle of it.
+            Task { @MainActor [weak self] in
+                guard let self, self.replyWaiting != nil else { return }
+                // The popover shows the thread on screen: make that the
+                // one that was answered. Nothing is in view to disturb.
+                if threadID != self.activeThreadID { self.selectThread(threadID) }
+                MenuBarController.shared.showReply()
+            }
         }
         #endif
+    }
+
+    /// Lights the edge, then lets go of it, so a window opened later does
+    /// not replay an old reply's flash.
+    private func showFlash(_ kind: ReplyCue.Kind) {
+        let flash = ReplyFlash(kind: kind)
+        replyFlash = flash
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            if self?.replyFlash == flash { self?.replyFlash = nil }
+        }
     }
 
     private func playCue(_ kind: ReplyCue.Kind) {
