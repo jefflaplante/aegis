@@ -47,6 +47,8 @@ public enum EntityCapability: String, CaseIterable, Sendable {
     case targetTemperature = "target_temperature"
     case hvacMode = "hvac_mode"
     case arm
+    /// A scene can be activated, a script started (contract v1.5).
+    case run
 }
 
 /// How the gateway guards commands to an entity. Drawn only as a hint (a

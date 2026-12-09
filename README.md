@@ -399,6 +399,8 @@ ignored so a tap on a control never also opens a link. `show` picks the control:
   never shown as disarmed.
 - Sensors and binary sensors: a readout. A leak, smoke or problem sensor that
   is on turns red.
+- Scenes and scripts: one button, Activate for a scene (`scene.movie_night`)
+  and Run for a script (`script.goodnight`). See below.
 
 **The gateway decides everything.** Conduit holds the Home Assistant or MQTT
 connection and its credentials; this app holds none and talks only to
@@ -450,6 +452,24 @@ message and is not kept, logged or shown by the app. If the answer comes
 after the confirmation expired (a minute), the card comes back once. A card
 nobody answers closes after a minute with "Confirmation timed out"; nothing
 is sent.
+
+**Scenes and scripts.** A scene or script row has one button that asks
+Conduit to activate the scene or start the script; nothing is sent with it.
+Conduit asks for a confirmation by default ("Activate “Movie night”
+(scene.movie_night)?", in Conduit's words, with Activate or Run on the card),
+because what a scene or script does is not visible to it: it may move a lock
+or a door. The owner can let one run on a tap or lock it. The button is
+disabled while the command is out or its card is open, while a script is
+running, and when the scene or script is offline or read-only; without an
+answer from Conduit it is released after 10 s with "No answer from the
+gateway". Nothing is shown before Conduit answers: OK means Home Assistant
+accepted the call, not that everything it does has finished, and the row
+says "Activated" or "Started" for two seconds. A script's "running" appears
+only when Conduit reports it. A running script cannot be stopped from a
+tile. A scene shows no state; the line under the name says when it last ran
+("ran 5 min ago") when Conduit knows. `show: "value"` gives the readout
+without the button; `toggle` and `slider` mean nothing here and read as
+`auto`.
 
 **Areas.** When Conduit knows which area a device is in, the row shows it
 under the name ("Kitchen"; with a label that hides the device's own name,

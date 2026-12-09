@@ -15,8 +15,9 @@ public final class EntityHub: ObservableObject {
     @Published public internal(set) var queue = EntityCommandQueue()
     /// Thermostat targets being set with − and +, not sent yet.
     @Published public internal(set) var drafts = ThermostatDrafts()
-    /// A short message on a control whose command failed, by entity id.
-    @Published public internal(set) var notices: [String: String] = [:]
+    /// A short message on a control, by entity id: why its command failed,
+    /// or a brief acknowledgement that a scene or script run was accepted.
+    @Published public internal(set) var notices: [String: EntityNotice] = [:]
     /// Demo mode only: changes the invented power reading now and then.
     var demoTicker: Task<Void, Never>?
     /// The readings `spark` nodes on the home screen and every thread's
@@ -36,6 +37,8 @@ extension AppModel {
 
     /// How long a failure stays on its control.
     static let entityNoticeLifetime: TimeInterval = 4
+    /// How long "Activated"/"Started" stays on a scene or script row.
+    static let entityAcknowledgementLifetime: TimeInterval = 2
 
     /// Runs `change` on copies of the store and the queue and publishes
     /// both once.
@@ -229,10 +232,11 @@ extension AppModel {
 
     func showEntityNotice(_ notice: EntityNotice) {
         let entity = notice.entity
-        entityHub.notices[entity] = notice.text
+        entityHub.notices[entity] = notice
         entityNoticeTimers[entity]?.cancel()
+        let lifetime = notice.isAcknowledgement ? AppModel.entityAcknowledgementLifetime : AppModel.entityNoticeLifetime
         entityNoticeTimers[entity] = Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: UInt64(AppModel.entityNoticeLifetime * 1_000_000_000))
+            try? await Task.sleep(nanoseconds: UInt64(lifetime * 1_000_000_000))
             guard !Task.isCancelled, let self else { return }
             self.entityHub.notices[entity] = nil
             self.entityNoticeTimers[entity] = nil
