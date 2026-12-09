@@ -36,9 +36,9 @@ final class EntityAlarmTests: XCTestCase {
                  buttons: ["Disarm"], enabled: true),
             Case(state: "armed_custom_bypass", phase: .armed(mode: "custom_bypass"), readout: "armed, custom bypass",
                  buttons: ["Disarm"], enabled: true),
-            Case(state: "arming", phase: .transitional("arming"), readout: "arming", buttons: ["Disarm"], enabled: false),
+            Case(state: "arming", phase: .transitional("arming"), readout: "arming", buttons: ["Disarm"], enabled: true),
             Case(state: "disarming", phase: .transitional("disarming"), readout: "disarming", buttons: armTitles, enabled: false),
-            Case(state: "pending", phase: .transitional("pending"), readout: "pending", buttons: ["Disarm"], enabled: false),
+            Case(state: "pending", phase: .transitional("pending"), readout: "pending", buttons: ["Disarm"], enabled: true),
             Case(state: "triggered", phase: .triggered, readout: "triggered", buttons: ["Disarm"], enabled: true),
             Case(state: "maintenance_mode", phase: .unknown("maintenance_mode"), readout: "maintenance mode",
                  buttons: nil, enabled: false),
@@ -82,6 +82,70 @@ final class EntityAlarmTests: XCTestCase {
         XCTAssertTrue(store.applyOptimistic(requestID: "ec_1", entity: "alarm_control_panel.house", action: "disarm",
                                             value: nil, now: t0))
         XCTAssertEqual(store.shown("alarm_control_panel.house")?.state, "disarming")
+        store.apply(EntityStateIn(snapshot: false, entities: [panel("disarming")]))
+        XCTAssertFalse(store.isPending("alarm_control_panel.house"))
+    }
+
+    // MARK: A guess never masks what the panel reports
+
+    /// An armed panel with a confirmed disarm showing "disarming".
+    private func disarmShowing() throws -> (World, EntityOutgoing) {
+        var w = World(store: EntityStore(states: [panel("armed_away")]))
+        let first = try XCTUnwrap(w.queue.send(
+            entity: "alarm_control_panel.house", command: EntityControl.disarm, requestID: "ec_1", now: t0, store: &w.store))
+        _ = w.queue.result(codeAnswer(first, prompt: "Code?", token: "ct_1"), now: at(0.1), store: &w.store)
+        let prompt = try XCTUnwrap(w.queue.prompt)
+        let resend = try XCTUnwrap(w.queue.confirm(
+            id: prompt.id, code: "1", requestID: "ec_2", now: at(1), store: &w.store))
+        XCTAssertEqual(w.store.shown("alarm_control_panel.house")?.state, "disarming")
+        return (w, resend)
+    }
+
+    func testAFailedDisarmShowsTheArmedStateAgain() throws {
+        let start = try disarmShowing()
+        var w = start.0
+        let resend = start.1
+        let notice = w.queue.result(EntityResultIn(requestID: resend.requestID, entity: resend.entity, ok: false,
+                                                   code: "denied"), now: at(1.2), store: &w.store)
+        XCTAssertEqual(notice?.text, "Not allowed")
+        XCTAssertEqual(w.store.shown("alarm_control_panel.house")?.state, "armed_away")
+        XCTAssertFalse(w.store.isPending("alarm_control_panel.house"))
+    }
+
+    func testADisarmTheDeviceNeverReportsIsTakenBackAfterThreeSeconds() throws {
+        var (w, _) = try disarmShowing()
+        XCTAssertEqual(w.store.shown("alarm_control_panel.house")?.state, "disarming")
+        let notices = w.queue.expire(now: at(4.1), store: &w.store)
+        XCTAssertEqual(w.store.shown("alarm_control_panel.house")?.state, "armed_away")
+        XCTAssertTrue(notices.contains { $0.entity == "alarm_control_panel.house" })
+    }
+
+    func testATriggeredReportReplacesTheDisarmGuessAtOnce() throws {
+        var (w, _) = try disarmShowing()
+        w.store.apply(EntityStateIn(snapshot: false, entities: [panel("triggered")]))
+        let shown = try XCTUnwrap(w.store.shown("alarm_control_panel.house"))
+        XCTAssertEqual(shown.state, "triggered")
+        XCTAssertTrue(EntityControl.isAlert(shown), "the alert is never masked by a guess")
+        XCTAssertFalse(w.store.isPending("alarm_control_panel.house"))
+    }
+
+    func testAPendingReportReplacesTheDisarmGuessAtOnce() throws {
+        var (w, _) = try disarmShowing()
+        w.store.apply(EntityStateIn(snapshot: false, entities: [panel("pending")]))
+        XCTAssertEqual(w.store.shown("alarm_control_panel.house")?.state, "pending")
+        XCTAssertFalse(w.store.isPending("alarm_control_panel.house"))
+        XCTAssertEqual(EntityControl.alarmControls(panel("pending")), AlarmControls(
+            buttons: [EntityButton(title: "Disarm", command: EntityControl.disarm)], enabled: true))
+    }
+
+    func testAnArmGuessStaysForTheStatesItExpects() throws {
+        var store = EntityStore(states: [panel("disarmed")])
+        XCTAssertTrue(store.applyOptimistic(requestID: "ec_1", entity: "alarm_control_panel.house", action: "arm",
+                                            value: ["mode": .string("away")], now: t0))
+        store.apply(EntityStateIn(snapshot: false, entities: [panel("arming")]))
+        XCTAssertFalse(store.isPending("alarm_control_panel.house"), "arming confirms it")
+        XCTAssertTrue(store.applyOptimistic(requestID: "ec_2", entity: "alarm_control_panel.house", action: "disarm",
+                                            value: nil, now: t0))
         store.apply(EntityStateIn(snapshot: false, entities: [panel("disarming")]))
         XCTAssertFalse(store.isPending("alarm_control_panel.house"))
     }

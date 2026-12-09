@@ -95,11 +95,16 @@ public final class AppModel: ObservableObject {
     }
     public internal(set) var surface: SurfaceState {
         get { threads[scopeIndex].surface }
-        set { threads[scopeIndex].surface = newValue }
+        set {
+            threads[scopeIndex].surface = newValue
+            scenesChanged()
+        }
     }
     /// The gateway's saved home screen. It belongs to no session, so it is
     /// kept apart from `surface` and survives session changes.
-    @Published public private(set) var home = SurfaceState()
+    @Published public private(set) var home = SurfaceState() {
+        didSet { scenesChanged() }
+    }
     /// Home tiles the user closed (see AppModel+Home). `homeClosing` are
     /// within their undo window; `homeAwaiting` have been sent to the
     /// gateway and not confirmed yet. Neither is shown.
@@ -252,6 +257,9 @@ public final class AppModel: ObservableObject {
         #if os(iOS)
         WatchRelay.shared.attach(self)
         #endif
+        // Observers do not run in the initializer: the cached home screen
+        // may already bind sparks.
+        scenesChanged()
     }
 
     // MARK: Wake word and kiosk
@@ -356,7 +364,7 @@ public final class AppModel: ObservableObject {
             home.reset()
             UserDefaults.standard.removeObject(forKey: Self.homeCacheKey)
             // Nor are its devices.
-            entityHub.store = EntityStore()
+            resetEntityStore()
         }
         settings = next
         store.save(next)

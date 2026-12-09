@@ -164,8 +164,18 @@ final class EntitySourceTests: XCTestCase {
         XCTAssertFalse(shownGauge.isLive)
         XCTAssertFalse(shownGauge.isDimmed)
 
-        let bare = try node(#"{"type": "gauge", "source": {"entity": "sensor.garage_door_word"}}"#)
-        XCTAssertNil(EntitySourceResolver.resolve(bare, store: store).number, "no value")
+        let bare = try node(#"{"type": "gauge", "unit": "%", "source": {"entity": "sensor.garage_door_word"}}"#)
+        let shownBare = EntitySourceResolver.display(bare, store: store)
+        XCTAssertNil(shownBare.value.number, "no value")
+        XCTAssertNil(shownBare.node.string("unit"), "no unit after the dash")
+        XCTAssertEqual(EntitySourceResolver.spoken(shownBare.value, type: "gauge"), "No value")
+
+        let worded = EntityState(id: "sensor.pump_mode", state: "idle", attributes: ["unit": .string("W")])
+        let wordMetric = try node(#"{"type": "metric", "source": {"entity": "sensor.pump_mode"}}"#)
+        let shownWord = EntitySourceResolver.display(wordMetric, store: EntityStore(states: [worded]))
+        XCTAssertEqual(shownWord.node.string("value"), "idle")
+        XCTAssertNil(shownWord.node.string("unit"), "no unit after a word")
+        XCTAssertEqual(EntitySourceResolver.spoken(shownWord.value, type: "metric"), "idle")
 
         let spark = try node(#"{"type": "spark", "values": [1, 2], "source": {"entity": "sensor.garage_door_word"}}"#)
         let shownSpark = EntitySourceResolver.resolve(spark, store: store)
@@ -244,13 +254,14 @@ final class EntitySourceTests: XCTestCase {
         var live = EntityStore()
         var seeded = power
         seeded.history = [170, 175, 180]
-        live.apply(EntityStateIn(snapshot: true, entities: [seeded]), sparks: [key])
+        live.track([key])
+        live.apply(EntityStateIn(snapshot: true, entities: [seeded]))
         let spark = try node(#"{"type": "spark", "values": [1], "source": {"entity": "sensor.desk_plug_power"}}"#)
         XCTAssertEqual(EntitySourceResolver.resolve(spark, store: live).series, [170, 175, 180, 182])
 
         var offline = power
         offline.available = false
-        live.apply(EntityStateIn(snapshot: false, entities: [offline]), sparks: [key])
+        live.apply(EntityStateIn(snapshot: false, entities: [offline]))
         let dimmed = EntitySourceResolver.resolve(spark, store: live)
         XCTAssertEqual(dimmed.series, [1], "offline: the node's own values")
         XCTAssertTrue(dimmed.isDimmed)

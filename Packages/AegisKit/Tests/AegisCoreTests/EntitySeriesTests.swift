@@ -17,6 +17,12 @@ final class EntitySeriesTests: XCTestCase {
             available: available, ts: ts, history: history)
     }
 
+    /// Follows `tracked` (as a scene change would), then applies `frame`.
+    private func feed(_ series: inout EntitySeries, _ frame: EntityStateIn, _ tracked: Set<EntitySeriesKey>) {
+        series.track(tracked, states: [:])
+        series.apply(frame)
+    }
+
     private func snapshot(_ entities: EntityState...) -> EntityStateIn { EntityStateIn(snapshot: true, entities: entities) }
     private func delta(_ entities: EntityState...) -> EntityStateIn { EntityStateIn(snapshot: false, entities: entities) }
 
@@ -24,50 +30,50 @@ final class EntitySeriesTests: XCTestCase {
 
     func testSnapshotHistoryReplacesTheLine() {
         var series = EntitySeries()
-        series.apply(snapshot(power("3", history: [1, 2, 3])), tracked: [key])
+        feed(&series, snapshot(power("3", history: [1, 2, 3])), [key])
         XCTAssertEqual(series.values(for: key), [1, 2, 3], "ends at the current reading: nothing appended")
-        series.apply(delta(power("4")), tracked: [key])
-        series.apply(snapshot(power("11", history: [10, 11])), tracked: [key])
+        feed(&series, delta(power("4")), [key])
+        feed(&series, snapshot(power("11", history: [10, 11])), [key])
         XCTAssertEqual(series.values(for: key), [10, 11], "replaced, not merged")
-        series.apply(snapshot(power("12", history: [10, 11])), tracked: [key])
+        feed(&series, snapshot(power("12", history: [10, 11])), [key])
         XCTAssertEqual(series.values(for: key), [10, 11, 12], "a current reading off the end of the history is appended")
     }
 
     func testWithoutHistoryTheLineStartsFromTheCurrentReading() {
         var series = EntitySeries()
-        series.apply(snapshot(power("180")), tracked: [key])
+        feed(&series, snapshot(power("180")), [key])
         XCTAssertEqual(series.values(for: key), [180])
         var fresh = EntitySeries()
-        fresh.apply(delta(power("181")), tracked: [key])
+        feed(&fresh, delta(power("181")), [key])
         XCTAssertEqual(fresh.values(for: key), [181], "a delta starts one too")
         var notNumber = EntitySeries()
-        notNumber.apply(snapshot(power("unknown")), tracked: [key])
+        feed(&notNumber, snapshot(power("unknown")), [key])
         XCTAssertEqual(notNumber.values(for: key), [])
-        XCTAssertTrue(notNumber.has(key))
+        XCTAssertFalse(notNumber.has(key), "a line is never empty")
     }
 
     func testAChangeAppendsAndARepeatDoesNot() {
         var series = EntitySeries()
-        series.apply(snapshot(power("180", history: [170, 180])), tracked: [key])
-        series.apply(delta(power("185", ts: "2026-01-01T10:00:00Z")), tracked: [key])
+        feed(&series, snapshot(power("180", history: [170, 180])), [key])
+        feed(&series, delta(power("185", ts: "2026-01-01T10:00:00Z")), [key])
         XCTAssertEqual(series.values(for: key), [170, 180, 185])
-        series.apply(delta(power("185", ts: "2026-01-01T10:00:00Z")), tracked: [key])
+        feed(&series, delta(power("185", ts: "2026-01-01T10:00:00Z")), [key])
         XCTAssertEqual(series.values(for: key), [170, 180, 185], "a re-sent identical state adds nothing")
-        series.apply(delta(power("185.0", ts: "2026-01-01T10:00:05Z")), tracked: [key])
+        feed(&series, delta(power("185.0", ts: "2026-01-01T10:00:05Z")), [key])
         XCTAssertEqual(series.values(for: key), [170, 180, 185], "a new timestamp with the same value adds nothing")
-        series.apply(delta(power("idle")), tracked: [key])
+        feed(&series, delta(power("idle")), [key])
         XCTAssertEqual(series.values(for: key), [170, 180, 185], "a reading that is not a number adds nothing")
-        series.apply(delta(power("180")), tracked: [key])
+        feed(&series, delta(power("180")), [key])
         XCTAssertEqual(series.values(for: key), [170, 180, 185, 180], "back to an earlier value is a change")
     }
 
     func testTheLineIsCappedDroppingTheOldest() {
         var series = EntitySeries()
         let long = (0..<150).map(Double.init)
-        series.apply(snapshot(power("149", history: long)), tracked: [key])
+        feed(&series, snapshot(power("149", history: long)), [key])
         XCTAssertEqual(series.values(for: key).count, EntitySeries.maxPoints)
         XCTAssertEqual(series.values(for: key).first, 30)
-        series.apply(delta(power("500")), tracked: [key])
+        feed(&series, delta(power("500")), [key])
         XCTAssertEqual(series.values(for: key).count, EntitySeries.maxPoints)
         XCTAssertEqual(series.values(for: key).first, 31)
         XCTAssertEqual(series.values(for: key).last, 500)
@@ -78,22 +84,22 @@ final class EntitySeriesTests: XCTestCase {
         let temperature = EntitySeriesKey(entity: "climate.hallway", attribute: "temperature")
         var hallway = EntityState(id: "climate.hallway", state: "20", attributes: ["temperature": .number(20.5)])
         var series = EntitySeries()
-        series.apply(snapshot(hallway), tracked: [state, temperature])
+        feed(&series, snapshot(hallway), [state, temperature])
         hallway.attributes["temperature"] = .number(21)
-        series.apply(delta(hallway), tracked: [state, temperature])
+        feed(&series, delta(hallway), [state, temperature])
         XCTAssertEqual(series.values(for: temperature), [20.5, 21])
 
         hallway.history = [18, 19, 20]
-        series.apply(snapshot(hallway), tracked: [state, temperature])
+        feed(&series, snapshot(hallway), [state, temperature])
         XCTAssertEqual(series.values(for: state), [18, 19, 20], "the state line is replaced")
         XCTAssertEqual(series.values(for: temperature), [20.5, 21], "the attribute line is not")
 
         var fresh = EntitySeries()
-        fresh.apply(snapshot(hallway), tracked: [temperature])
+        feed(&fresh, snapshot(hallway), [temperature])
         XCTAssertEqual(fresh.values(for: temperature), [21], "an attribute line starts from the current reading")
         hallway.history = nil
         hallway.attributes["temperature"] = .number(22)
-        fresh.apply(delta(hallway), tracked: [temperature])
+        feed(&fresh, delta(hallway), [temperature])
         XCTAssertEqual(fresh.values(for: temperature), [21, 22], "and grows from deltas")
     }
 
@@ -101,11 +107,11 @@ final class EntitySeriesTests: XCTestCase {
         let temperature = EntitySeriesKey(entity: "climate.hallway", attribute: "temperature")
         var hallway = EntityState(id: "climate.hallway", state: "heat", attributes: ["temperature": .number(20.5)])
         var series = EntitySeries()
-        series.apply(snapshot(hallway), tracked: [temperature])
+        feed(&series, snapshot(hallway), [temperature])
         hallway.attributes["temperature"] = .number(21)
-        series.apply(delta(hallway), tracked: [temperature])
+        feed(&series, delta(hallway), [temperature])
         hallway.state = "cool"
-        series.apply(delta(hallway), tracked: [temperature])
+        feed(&series, delta(hallway), [temperature])
         XCTAssertEqual(series.values(for: temperature), [20.5, 21], "another field changing adds nothing")
         XCTAssertFalse(series.has(EntitySeriesKey(entity: "climate.hallway")), "the state is not followed")
     }
@@ -115,49 +121,107 @@ final class EntitySeriesTests: XCTestCase {
     func testSnapshotDropsEntitiesItNoLongerCarries() {
         let other = EntitySeriesKey(entity: "sensor.water_flow")
         var series = EntitySeries()
-        series.apply(snapshot(power("1"), EntityState(id: "sensor.water_flow", state: "2")), tracked: [key, other])
+        feed(&series, snapshot(power("1"), EntityState(id: "sensor.water_flow", state: "2")), [key, other])
         XCTAssertTrue(series.has(other))
-        series.apply(snapshot(power("1")), tracked: [key, other])
+        feed(&series, snapshot(power("1")), [key, other])
         XCTAssertFalse(series.has(other))
         XCTAssertEqual(series.values(for: key), [1])
     }
 
     func testAReadingNoSparkIsBoundToAnyMoreIsDropped() {
         var series = EntitySeries()
-        series.apply(snapshot(power("1")), tracked: [key])
-        series.apply(delta(EntityState(id: "sensor.water_flow", state: "2")), tracked: [])
+        feed(&series, snapshot(power("1")), [key])
+        series.track([], states: [:])
         XCTAssertTrue(series.isEmpty)
     }
 
-    func testOfflineKeepsTheLineAndMarksItStale() {
+    func testAFrameNeverDropsALineItDoesNotConcern() {
+        // A spark on a thread that is not on screen is still tracked: a
+        // delta for other devices leaves its line alone.
+        let other = EntitySeriesKey(entity: "sensor.water_flow")
         var store = EntityStore()
-        store.apply(snapshot(power("180", history: [170, 180])), sparks: [key])
-        store.apply(delta(power("180", available: false)), sparks: [key])
+        store.track([key, other])
+        store.apply(snapshot(power("1", history: [0, 1]), EntityState(id: "sensor.water_flow", state: "2")))
+        store.apply(delta(EntityState(id: "sensor.water_flow", state: "3")))
+        store.apply(delta(EntityState(id: "light.hall", state: "on")))
+        XCTAssertEqual(store.series.values(for: key), [0, 1])
+        XCTAssertEqual(store.series.values(for: other), [2, 3])
+    }
+
+    func testOfflineKeepsTheLine() {
+        var store = EntityStore()
+        store.track([key])
+        store.apply(snapshot(power("180", history: [170, 180])))
+        store.apply(delta(power("180", available: false)))
         XCTAssertEqual(store.series.values(for: key), [170, 180])
-        XCTAssertTrue(store.series.isStale(key))
-        store.apply(delta(power("190")), sparks: [key])
-        XCTAssertFalse(store.series.isStale(key))
+        store.apply(delta(power("190")))
         XCTAssertEqual(store.series.values(for: key), [170, 180, 190])
 
         store.markAllUnavailable()
-        XCTAssertTrue(store.series.isStale(key), "a dropped connection keeps the line, stale")
-        XCTAssertEqual(store.series.values(for: key), [170, 180, 190])
+        XCTAssertEqual(store.series.values(for: key), [170, 180, 190], "a dropped connection keeps the line")
         store.reset()
         XCTAssertTrue(store.series.isEmpty)
+    }
+
+    func testAnUnavailableEntityStartsNoLine() {
+        var store = EntityStore()
+        store.track([key])
+        store.apply(snapshot(power("180", available: false)))
+        XCTAssertFalse(store.series.has(key))
+        store.apply(delta(power("181", available: false)))
+        XCTAssertFalse(store.series.has(key))
+        store.apply(delta(power("182")))
+        XCTAssertEqual(store.series.values(for: key), [182])
+    }
+
+    // MARK: Snapshot first, then the scene that binds it
+
+    func testASceneThatArrivesAfterTheSnapshotStartsFromItsHistory() {
+        var store = EntityStore()
+        store.apply(snapshot(power("3", history: [1, 2, 3])))
+        XCTAssertTrue(store.series.isEmpty, "nothing followed: no line work")
+        store.apply(delta(power("5")))
+        store.track([key])
+        XCTAssertEqual(store.series.values(for: key), [1, 2, 3, 5], "the snapshot's history, then the current reading")
+        store.apply(delta(power("6")))
+        XCTAssertEqual(store.series.values(for: key), [1, 2, 3, 5, 6])
+
+        let watts = EntitySeriesKey(entity: "sensor.desk_plug_power", attribute: "unit")
+        store.track([key, watts])
+        XCTAssertFalse(store.series.has(watts), "history is the state's: never seeds an attribute (and W is no number)")
+    }
+
+    func testKeptHistoryIsTheLatestSnapshotsOnly() {
+        var series = EntitySeries()
+        series.apply(snapshot(power("3", history: [1, 2, 3])))
+        XCTAssertEqual(series.snapshotHistory["sensor.desk_plug_power"], [1, 2, 3])
+        series.apply(snapshot(EntityState(id: "sensor.water_flow", state: "2")))
+        XCTAssertTrue(series.snapshotHistory.isEmpty, "dropped with the entity")
+        series.apply(snapshot(power("3", history: [1, 2, 3])))
+        series.apply(delta(power("4")))
+        XCTAssertEqual(series.snapshotHistory["sensor.desk_plug_power"], [1, 2, 3], "a delta does not clear it")
+    }
+
+    func testAStoreThatTracksNothingDoesNoLineWork() {
+        var store = EntityStore()
+        let before = store
+        store.apply(delta(power("1")))
+        XCTAssertEqual(store.series, before.series)
     }
 
     func testTrackedReadingsAreBounded() {
         let keys = Set((0..<(EntitySeries.maxKeys + 6)).map { EntitySeriesKey(entity: "sensor.s\($0)") })
         let entities = keys.map { EntityState(id: $0.entity, state: "1") }
         var series = EntitySeries()
-        series.apply(EntityStateIn(snapshot: true, entities: entities), tracked: keys)
+        feed(&series, EntityStateIn(snapshot: true, entities: entities), keys)
         XCTAssertEqual(series.lines.count, EntitySeries.maxKeys)
+        XCTAssertEqual(series.tracked.count, EntitySeries.maxKeys)
     }
 
     func testStoreWithoutSparksKeepsNoSeries() {
         var store = EntityStore()
         store.apply(snapshot(power("1", history: [1, 2])))
-        XCTAssertTrue(store.series.isEmpty, "an older caller, or no spark on screen: nothing kept")
+        XCTAssertTrue(store.series.isEmpty, "no spark on any scene: no line kept")
         XCTAssertEqual(store.states["sensor.desk_plug_power"]?.history, [1, 2])
     }
 

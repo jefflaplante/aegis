@@ -5,10 +5,13 @@ import Foundation
 /// carries out commands on them, so the controls can be tried with no
 /// gateway. Locks and the garage door ask for a confirmation; disarming the
 /// alarm, and arming it away, ask for a code, as a gateway with those tiers
-/// would; any code is accepted and none is kept. An invented plug's power
+/// would; any code is accepted and none is kept. Arming goes through a
+/// five-second exit delay (`arming`). An invented plug's power
 /// reading changes every few seconds, for the live values on the Home tile.
 enum DemoEntities {
     static let powerID = "sensor.desk_plug_power"
+    /// How long the invented alarm panel stays `arming`.
+    static let exitDelay: UInt64 = 5_000_000_000
 
     /// The first `entity_state` frame, as a gateway sends it: with areas,
     /// and with the power reading's history for the spark bound to it.
@@ -115,13 +118,15 @@ extension AppModel {
     /// Demo mode: the invented devices, and a power reading that changes
     /// every three seconds for as long as the app runs.
     func startDemoEntities() {
-        entityHub.store = EntityStore()
+        resetEntityStore()
         handleEntityState(DemoEntities.snapshot)
         entityHub.demoTicker?.cancel()
         entityHub.demoTicker = Task { @MainActor [weak self] in
             var tick = 49
             while !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: 3_000_000_000)
+                // A cancelled ticker stops here and never posts into a
+                // store that replaced the one it was started for.
+                do { try await Task.sleep(nanoseconds: 3_000_000_000) } catch { return }
                 guard let self, self.demoActive else { return }
                 let base = self.entityHub.store.states[DemoEntities.powerID]
                 if let delta = DemoEntities.powerDelta(tick: tick, base: base) { self.handleEntityState(delta) }
@@ -142,9 +147,18 @@ extension AppModel {
                 return
             }
             self.handleEntityResult(EntityResultIn(requestID: requestID, entity: entity, ok: true))
-            if let next = DemoEntities.settled(base, command: command) {
-                self.handleEntityState(EntityStateIn(snapshot: false, entities: [next]))
+            guard let next = DemoEntities.settled(base, command: command) else { return }
+            if command.action == "arm" {
+                // An exit delay, as a real panel has: `arming` for a few
+                // seconds, with Disarm available, then armed unless
+                // disarmed meanwhile.
+                var arming = base
+                arming.state = "arming"
+                self.handleEntityState(EntityStateIn(snapshot: false, entities: [arming]))
+                do { try await Task.sleep(nanoseconds: DemoEntities.exitDelay) } catch { return }
+                guard self.entityHub.store.states[entity]?.state == "arming" else { return }
             }
+            self.handleEntityState(EntityStateIn(snapshot: false, entities: [next]))
         }
     }
 }

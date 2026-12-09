@@ -109,11 +109,9 @@ public struct EntityStore: Equatable, Sendable {
     /// drops guesses for entities no longer shown); a delta merges by id.
     /// A reported state that confirms a guess clears that guess and every
     /// earlier one for the same entity; later guesses stay on top.
-    /// `sparks`: the readings `spark` nodes on the scenes shown now are
-    /// bound to; their series are kept (EntitySeries) and all others
-    /// dropped.
-    public mutating func apply(_ frame: EntityStateIn, sparks: Set<EntitySeriesKey> = []) {
-        series.apply(frame, tracked: sparks)
+    /// Lines for the readings `track` follows are updated (EntitySeries).
+    public mutating func apply(_ frame: EntityStateIn) {
+        series.apply(frame)
         if frame.snapshot {
             var next: [String: EntityState] = [:]
             for entity in frame.entities { next[entity.id] = entity }
@@ -130,6 +128,15 @@ public struct EntityStore: Equatable, Sendable {
         if !reported.available {
             predictions.removeAll { $0.entityID == reported.id }
             return
+        }
+        // A lock, alarm or cover that reports a state its guess does not
+        // expect (an alarm `triggered` while "disarming" is shown) is shown
+        // as reported at once: a guess must never mask what the device says.
+        if EntityControl.guardedDomains.contains(reported.domain) {
+            predictions.removeAll { prediction in
+                guard prediction.entityID == reported.id, let accepts = prediction.accepts else { return false }
+                return !accepts.contains(reported.state)
+            }
         }
         guard let last = predictions.lastIndex(where: { $0.entityID == reported.id && $0.isConfirmed(by: reported) })
         else { return }
@@ -201,10 +208,17 @@ public struct EntityStore: Equatable, Sendable {
     public mutating func markAllUnavailable() {
         for id in states.keys { states[id]?.available = false }
         predictions.removeAll()
-        series.markStale()
     }
 
     public mutating func reset() { self = EntityStore() }
+
+    // MARK: Spark series
+
+    /// The scenes changed: keep series for `sparks`, the readings `spark`
+    /// nodes on them are bound to, and only those.
+    public mutating func track(_ sparks: Set<EntitySeriesKey>) {
+        series.track(sparks, states: states)
+    }
 }
 
 /// Lets one toggle through per entity per `interval`, so a double tap or

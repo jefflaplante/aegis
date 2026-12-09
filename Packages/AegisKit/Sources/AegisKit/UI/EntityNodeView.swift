@@ -128,15 +128,19 @@ struct EntityRow: View {
         if alert { return Theme.crit }
         if let tone { return Theme.mark(tone) }
         guard let state, state.available else { return Theme.faint }
+        // An alarm's state is read only through AlarmPhase, so a state this
+        // build does not know never takes a colour meant for another domain.
+        if state.domain == "alarm_control_panel" {
+            switch EntityControl.alarmPhase(state) {
+            case .triggered: return Theme.crit
+            case .armed, .transitional: return Theme.warn
+            case .disarmed, .unknown: return Theme.dim
+            }
+        }
         switch state.state {
         case "on", "open", "opening", "unlocked", "heat", "cool", "heat_cool", "auto": return Theme.accent
         case "jammed", "triggered": return Theme.crit
-        default:
-            guard state.domain == "alarm_control_panel" else { return Theme.dim }
-            switch EntityControl.alarmPhase(state) {
-            case .armed, .transitional: return Theme.warn
-            default: return Theme.dim
-            }
+        default: return Theme.dim
         }
     }
 
@@ -296,10 +300,10 @@ enum EntityIcon {
             switch AlarmPhase(state: value) {
             case .triggered: return "exclamationmark.shield.fill"
             case .disarmed: return "shield"
-            case .armed: return "shield.fill"
-            // On its way, or a state this build does not know: never the
-            // disarmed symbol.
-            case .transitional, .unknown: return "shield.lefthalf.filled"
+            // On its way (still armed, or about to be): the armed symbol.
+            case .armed, .transitional: return "shield.fill"
+            // A state this build does not know: never the disarmed symbol.
+            case .unknown: return "questionmark.square.dashed"
             }
         case "binary_sensor":
             switch state?.deviceClass {

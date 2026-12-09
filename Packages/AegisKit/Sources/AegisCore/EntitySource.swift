@@ -59,7 +59,7 @@ public enum EntityReading: Equatable, Sendable {
 public struct SourcedValue: Equatable, Sendable {
     /// Metric: the value text; nil draws the node's own placeholder.
     public var text: String?
-    /// Metric: the node's own `unit`, else the entity's for a node bound to
+    /// Metric with a number: the node's own `unit`, else the entity's for a node bound to
     /// the state (the entity's `unit` describes only its state, contract
     /// v1.4); none for an attribute without a unit of the node's own. Also
     /// read by VoiceOver for a gauge or spark.
@@ -164,9 +164,13 @@ public enum EntitySourceResolver {
             value.unit = unit
         default: // metric
             switch current {
-            case .number(_, let text), .text(let text):
+            case .number(_, let text):
                 value.text = text
                 value.unit = unit
+                value.isLive = true
+            case .text(let text):
+                // "open", "dry": a unit after a word reads wrong.
+                value.text = text
                 value.isLive = true
             case .missing:
                 if let ownText {
@@ -190,6 +194,8 @@ public enum EntitySourceResolver {
         switch node.type {
         case "gauge":
             raw["value"] = value.number.map { JSONValue.number($0) }
+            // No unit after the dash of a gauge with no value.
+            if value.number == nil { raw["unit"] = nil }
         case "spark":
             raw["values"] = .array(value.series.map { JSONValue.number($0) })
         default:

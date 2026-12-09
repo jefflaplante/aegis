@@ -11,8 +11,10 @@ public enum AlarmPhase: Equatable, Sendable {
     /// Any state beginning `armed_`; `mode` is the rest (`vacation`,
     /// `custom_bypass`, or one this build does not know).
     case armed(mode: String)
-    /// `arming`, `disarming` or `pending` (exit or entry delay): the panel
-    /// is on its way somewhere and takes no command until it gets there.
+    /// `arming` (exit delay), `pending` (entry delay) or `disarming`: the
+    /// panel is on its way somewhere, and the readout says so. Disarm stays
+    /// available during `arming` and `pending`; only `disarming` takes no
+    /// command.
     case transitional(String)
     case triggered
     /// A state outside the contract: shown as text, read-only.
@@ -85,10 +87,10 @@ extension EntityControl {
     public static func isArmed(_ state: EntityState) -> Bool { alarmPhase(state).isArmed }
 
     /// The buttons for a panel in `state` (the state the panel last
-    /// reported, never a guess): the arm modes when disarmed, Disarm when
-    /// armed or sounding. On the way somewhere the buttons for where it is
-    /// heading are shown disabled. Nil for a state outside the contract:
-    /// the row is read-only then.
+    /// reported, never a guess): the arm modes when disarmed; Disarm when
+    /// armed, sounding, or in an exit (`arming`) or entry (`pending`) delay,
+    /// when it is needed most; the arm modes, disabled, while `disarming`.
+    /// Nil for a state outside the contract: the row is read-only then.
     public static func alarmControls(_ state: EntityState) -> AlarmControls? {
         let disarmRow = [EntityButton(title: "Disarm", command: disarm)]
         let armRow = armModes.map { EntityButton(title: "Arm \($0)", command: arm($0)) }
@@ -96,7 +98,8 @@ extension EntityControl {
         case .disarmed: return AlarmControls(buttons: armRow, enabled: true)
         case .armed, .triggered: return AlarmControls(buttons: disarmRow, enabled: true)
         case .transitional(let next):
-            return AlarmControls(buttons: next == "disarming" ? armRow : disarmRow, enabled: false)
+            if next == "disarming" { return AlarmControls(buttons: armRow, enabled: false) }
+            return AlarmControls(buttons: disarmRow, enabled: true)
         case .unknown: return nil
         }
     }
