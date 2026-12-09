@@ -59,8 +59,10 @@ public enum EntityReading: Equatable, Sendable {
 public struct SourcedValue: Equatable, Sendable {
     /// Metric: the value text; nil draws the node's own placeholder.
     public var text: String?
-    /// Metric: the node's own `unit`, else the entity's. Also read by
-    /// VoiceOver for a gauge or spark.
+    /// Metric: the node's own `unit`, else the entity's for a node bound to
+    /// the state (the entity's `unit` describes only its state, contract
+    /// v1.4); none for an attribute without a unit of the node's own. Also
+    /// read by VoiceOver for a gauge or spark.
     public var unit: String?
     /// Gauge: nil when there is no value to show.
     public var number: Double?
@@ -130,7 +132,7 @@ public enum EntitySourceResolver {
         let available = state?.available == true
         var current = EntityReading.missing
         if available, let state { current = Self.reading(state, attribute: spec.attribute) }
-        let unit = ownUnit ?? state?.unit
+        let unit = ownUnit ?? (spec.attribute == nil ? state?.unit : nil)
         var value = SourcedValue(isDimmed: !available)
 
         switch node.type {

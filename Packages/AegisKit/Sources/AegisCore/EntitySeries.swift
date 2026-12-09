@@ -22,7 +22,10 @@ public struct EntitySeriesKey: Hashable, Sendable, Comparable {
 /// is bound to (`tracked`, given with every frame), so it cannot grow past
 /// `maxKeys` lines of `maxPoints` values.
 ///
-/// - A snapshot entry's `history` replaces the line.
+/// - A snapshot entry's `history` replaces the line of the entity's state.
+///   It is always the state's history (contract v1.4), so a line bound to an
+///   attribute never takes it: it starts from the current reading and grows
+///   from later reports.
 /// - Every later report appends the reading when it is a number that
 ///   differs from the line's last value. A spark is a series of changes, not
 ///   of time: a re-sent identical state, or a report that changed only
@@ -86,7 +89,7 @@ public struct EntitySeries: Equatable, Sendable {
             return Line(values: line?.values ?? [], stale: true)
         }
         var values = line?.values ?? []
-        if snapshot, let history = entity.history { values = history }
+        if snapshot, key.attribute == nil, let history = entity.history { values = history }
         if case .number(let value, _) = EntitySourceResolver.reading(entity, attribute: key.attribute),
            values.last != value {
             values.append(value)

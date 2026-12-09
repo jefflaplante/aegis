@@ -73,6 +73,30 @@ final class EntitySeriesTests: XCTestCase {
         XCTAssertEqual(series.values(for: key).last, 500)
     }
 
+    func testHistoryIsTheStatesAndNeverReplacesAnAttributeLine() {
+        let state = EntitySeriesKey(entity: "climate.hallway")
+        let temperature = EntitySeriesKey(entity: "climate.hallway", attribute: "temperature")
+        var hallway = EntityState(id: "climate.hallway", state: "20", attributes: ["temperature": .number(20.5)])
+        var series = EntitySeries()
+        series.apply(snapshot(hallway), tracked: [state, temperature])
+        hallway.attributes["temperature"] = .number(21)
+        series.apply(delta(hallway), tracked: [state, temperature])
+        XCTAssertEqual(series.values(for: temperature), [20.5, 21])
+
+        hallway.history = [18, 19, 20]
+        series.apply(snapshot(hallway), tracked: [state, temperature])
+        XCTAssertEqual(series.values(for: state), [18, 19, 20], "the state line is replaced")
+        XCTAssertEqual(series.values(for: temperature), [20.5, 21], "the attribute line is not")
+
+        var fresh = EntitySeries()
+        fresh.apply(snapshot(hallway), tracked: [temperature])
+        XCTAssertEqual(fresh.values(for: temperature), [21], "an attribute line starts from the current reading")
+        hallway.history = nil
+        hallway.attributes["temperature"] = .number(22)
+        fresh.apply(delta(hallway), tracked: [temperature])
+        XCTAssertEqual(fresh.values(for: temperature), [21, 22], "and grows from deltas")
+    }
+
     func testAttributeReadingsHaveTheirOwnLine() {
         let temperature = EntitySeriesKey(entity: "climate.hallway", attribute: "temperature")
         var hallway = EntityState(id: "climate.hallway", state: "heat", attributes: ["temperature": .number(20.5)])

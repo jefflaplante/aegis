@@ -465,8 +465,10 @@ reading instead of a value the agent wrote, with `source`:
 device's state when left out. The node's own `value` (`values` for a
 spark) becomes optional and is shown until the reading arrives and while
 the device is offline (then dimmed; a dash when the node has none). A metric
-shows the reading as Conduit sent it, with the device's unit unless the
-node sets its own `unit`, and a reading that is not a number as text. A
+shows the reading as Conduit sent it, and a reading that is not a number as
+text. The device's unit belongs to its state: a node bound to the state
+shows it unless the node sets its own `unit`; a node bound to an attribute
+shows no unit unless it sets its own. A
 gauge or spark only takes numbers and otherwise keeps its own value.
 VoiceOver reads the value with its unit. These nodes redraw with the device
 rows when a reading changes, and nothing else does. A `source` is for
@@ -475,13 +477,14 @@ metric keeps its `href` like any other node. A `source` that is not usable
 (no `entity`, or not a device id) is ignored and the node is drawn as
 before.
 
-**Spark history.** For a spark bound to a device, Conduit sends up to 120
-earlier values of the reading with the device's state; they replace the
-line. After that each change of the reading adds one point (the line keeps
+**Spark history.** For a spark bound to a device's state, Conduit sends up
+to 120 earlier values of the state; they replace the line. A spark bound to
+an attribute gets no history: it starts from the current reading. After that each change of the reading adds one point (the line keeps
 the newest 120). A re-sent identical value adds nothing: the line is a
 series of changes, not of time. Without that history the line starts from
 the current reading. A device that goes offline keeps its line for when it
-returns.
+returns. A spark added for a device already on screen gets its history only
+with Conduit's next full state; until then it starts from the current reading.
 
 **Offline.** A device that is offline is dimmed and says "unavailable". When
 the connection to Conduit drops, every row dims with its last values until

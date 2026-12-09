@@ -131,7 +131,21 @@ final class EntitySourceTests: XCTestCase {
         let attribute = try node(#"{"type": "metric", "source": {"entity": "climate.hallway", "attribute": "temperature"}}"#)
         let filled = EntitySourceResolver.display(attribute, store: store)
         XCTAssertEqual(filled.node.string("value"), "20.5")
-        XCTAssertEqual(filled.node.string("unit"), "°C")
+        XCTAssertNil(filled.node.string("unit"), "the entity's unit describes its state only (v1.4)")
+        XCTAssertEqual(EntitySourceResolver.spoken(filled.value, type: "metric"), "20.5")
+        let ownUnit = try node(#"{"type": "metric", "unit": "°C", "source": {"entity": "climate.hallway", "attribute": "temperature"}}"#)
+        let withOwn = EntitySourceResolver.display(ownUnit, store: store)
+        XCTAssertEqual(withOwn.node.string("unit"), "°C")
+        XCTAssertEqual(EntitySourceResolver.spoken(withOwn.value, type: "metric"), "20.5 °C")
+
+        let bareGauge = try node(#"{"type": "gauge", "source": {"entity": "climate.hallway", "attribute": "temperature"}}"#)
+        let g = EntitySourceResolver.display(bareGauge, store: store)
+        XCTAssertNil(g.value.unit)
+        XCTAssertNil(g.node.string("unit"))
+        XCTAssertEqual(EntitySourceResolver.spoken(g.value, type: "gauge"), "20.5", "no unit read either")
+        let stateGauge = try node(#"{"type": "gauge", "source": {"entity": "sensor.water_flow"}}"#)
+        XCTAssertEqual(EntitySourceResolver.spoken(EntitySourceResolver.resolve(stateGauge, store: store), type: "gauge"),
+                       "3.5 L/min", "a state binding reads the entity's unit")
         let none = try node(#"{"type": "metric", "source": {"entity": "sensor.garage_door_word"}}"#)
         XCTAssertNil(EntitySourceResolver.resolve(none, store: store).unit, "the entity has no unit")
     }
