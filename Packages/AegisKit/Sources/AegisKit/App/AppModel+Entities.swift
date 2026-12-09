@@ -17,6 +17,8 @@ public final class EntityHub: ObservableObject {
     @Published public internal(set) var drafts = ThermostatDrafts()
     /// A short message on a control whose command failed, by entity id.
     @Published public internal(set) var notices: [String: String] = [:]
+    /// Demo mode only: changes the invented power reading now and then.
+    var demoTicker: Task<Void, Never>?
 
     public init() {}
 }
@@ -48,8 +50,9 @@ extension AppModel {
     // MARK: From the gateway
 
     func handleEntityState(_ frame: EntityStateIn) {
+        let sparks = sparkSources()
         let notices = updateEntities { store, queue -> [EntityNotice] in
-            store.apply(frame)
+            store.apply(frame, sparks: sparks)
             return queue.entitiesChanged(store: store)
         }
         for notice in notices { showEntityNotice(notice) }
@@ -58,6 +61,15 @@ extension AppModel {
             drafts.prune(store: entityHub.store)
             if drafts != entityHub.drafts { entityHub.drafts = drafts }
         }
+    }
+
+    /// The readings `spark` nodes on the home screen and the open thread's
+    /// canvas and widgets are bound to: the series kept for them
+    /// (EntitySeries). Worked out per frame from what is on screen.
+    private func sparkSources() -> Set<EntitySeriesKey> {
+        var roots = home.widgets.map(\.root) + surface.widgets.map(\.root)
+        if let canvas = surface.canvas?.root { roots.append(canvas) }
+        return EntitySourceSpec.sparkKeys(in: roots)
     }
 
     func handleEntityResult(_ result: EntityResultIn) {

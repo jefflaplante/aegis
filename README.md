@@ -382,10 +382,17 @@ ignored so a tap on a control never also opens a link. `show` picks the control:
 - Thermostats: the current temperature, the target with − and + (half a
   degree Celsius, one degree Fahrenheit, within the device's limits; quick
   presses add up on screen and go out as one change 0.6 s after the last) and a
-  mode chip when the device has modes (only the modes the device lists, when
-  Conduit sends them).
+  mode chip when the device has modes. Only off, heat, cool, heat/cool and
+  auto are ever offered, and of those only the ones the device lists when
+  Conduit sends a list. A device in another mode (`dry`, `fan_only`) shows
+  it as text; it is never offered as a choice.
 - Locks: locked or unlocked, with a Lock or Unlock button.
-- Alarm panels: the state, with Arm home / away / night, or Disarm.
+- Alarm panels: the state, with Arm home / away / night when disarmed, or
+  Disarm when armed or sounding. Any state that starts with `armed_` counts
+  as armed and is shown with its mode in words ("armed, vacation", "armed,
+  custom bypass"). While the panel is `arming`, `disarming` or `pending` the
+  row says so and its buttons wait. A state this app does not know is shown
+  as text with no buttons; it is never shown as disarmed.
 - Sensors and binary sensors: a readout. A leak, smoke or problem sensor that
   is on turns red.
 
@@ -432,11 +439,49 @@ moment after it appears, so a tap meant for the tile underneath does not
 answer it. One card at a time: a second device asking while one is open gets
 "Another confirmation is open" on its row and nothing is sent; tap it again
 later. A card whose device goes offline or off the screen closes. Disarming the alarm
-asks for a code in a secure field. The code goes to Conduit in that one
+asks for a code in a secure field, and so does arming it when the panel
+needs a code to arm; the card then says what Conduit wrote, and its button
+says Arm. The code goes to Conduit in that one
 message and is not kept, logged or shown by the app. If the answer comes
 after the confirmation expired (a minute), the card comes back once. A card
 nobody answers closes after a minute with "Confirmation timed out"; nothing
 is sent.
+
+**Areas.** When Conduit knows which area a device is in, the row shows it
+under the name ("Kitchen"; with a label that hides the device's own name,
+"Kitchen ceiling · Kitchen") and VoiceOver reads it. Without an area the
+row is unchanged.
+
+**Live values.** A `metric`, `gauge` or `spark` node can show a device's
+reading instead of a value the agent wrote, with `source`:
+
+```json
+{"type": "metric", "label": "Flow", "source": {"entity": "sensor.water_flow"}}
+{"type": "gauge", "label": "Hallway", "min": 10, "max": 30, "source": {"entity": "climate.hallway", "attribute": "temperature"}}
+{"type": "spark", "label": "Power", "source": {"entity": "sensor.desk_plug_power"}}
+```
+
+`entity` names the device; `attribute` one of its attributes, or the
+device's state when left out. The node's own `value` (`values` for a
+spark) becomes optional and is shown until the reading arrives and while
+the device is offline (then dimmed; a dash when the node has none). A metric
+shows the reading as Conduit sent it, with the device's unit unless the
+node sets its own `unit`, and a reading that is not a number as text. A
+gauge or spark only takes numbers and otherwise keeps its own value.
+VoiceOver reads the value with its unit. These nodes redraw with the device
+rows when a reading changes, and nothing else does. A `source` is for
+display only: it never gives a control or sends a command, and a bound
+metric keeps its `href` like any other node. A `source` that is not usable
+(no `entity`, or not a device id) is ignored and the node is drawn as
+before.
+
+**Spark history.** For a spark bound to a device, Conduit sends up to 120
+earlier values of the reading with the device's state; they replace the
+line. After that each change of the reading adds one point (the line keeps
+the newest 120). A re-sent identical value adds nothing: the line is a
+series of changes, not of time. Without that history the line starts from
+the current reading. A device that goes offline keeps its line for when it
+returns.
 
 **Offline.** A device that is offline is dimmed and says "unavailable". When
 the connection to Conduit drops, every row dims with its last values until
@@ -449,13 +494,18 @@ code-protected devices off that screen.
 
 **Demo.** `--demo` adds a Home tile and a Garage panel on the canvas with
 invented devices that answer a tap after 150 ms, without a gateway. The lock
-and the garage door ask for a confirmation and the alarm asks for a code
-(any code works).
+and the garage door ask for a confirmation and the alarm asks for a code to
+disarm and to arm away (any code works). Some devices carry an area. A
+Readings tile shows a metric bound to the outdoor temperature sensor, a
+gauge bound to the thermostat's temperature, and a spark bound to an
+invented plug whose power reading changes every three seconds.
 
 Needs Conduit with home entities (the `entities` capability in
-`client_hello`). An older gateway never sends device state and the app works
-as before; a device row shows as unavailable. An older Aegis skips `entity`
-nodes.
+`client_hello`); live values, spark history and areas need contract v1.3. An
+older gateway never sends device state and the app works as before; a
+device row shows as unavailable, and a bound node its own value, dimmed.
+An older Aegis skips `entity` nodes and draws a bound node as if it had no
+`source`.
 
 ### Weather icons
 

@@ -34,11 +34,7 @@ extension EnvironmentValues {
     }
 }
 
-func sceneNumber(_ value: Double) -> String {
-    if abs(value) < 1e12, value == value.rounded() { return String(Int(value)) }
-    if abs(value) >= 100 { return String(format: "%.0f", value) }
-    return String(format: "%.1f", value)
-}
+func sceneNumber(_ value: Double) -> String { SceneFormat.number(value) }
 
 struct SceneNodeView: View {
     /// Nodes that are small by nature and keep their own size in a row.
@@ -105,10 +101,12 @@ struct SceneNodeView: View {
         case "icon": IconNodeView(node: node)
         case "image": SceneImageView(node: node)
         case "link": LinkNodeView(node: node)
-        case "metric": MetricView(node: node)
-        case "gauge": GaugeView(node: node)
+        // A usable `source` binds the value to a home device
+        // (SourcedNodeView.swift); without one the node is drawn as always.
+        case "metric": if EntitySourceSpec(node) == nil { MetricView(node: node) } else { SourcedNodeView(node: node) }
+        case "gauge": if EntitySourceSpec(node) == nil { GaugeView(node: node) } else { SourcedNodeView(node: node) }
         case "progress": ProgressBarView(node: node)
-        case "spark": SparkNodeView(node: node)
+        case "spark": if EntitySourceSpec(node) == nil { SparkNodeView(node: node) } else { SourcedNodeView(node: node) }
         case "chart": ChartView(node: node)
         case "status_list": StatusListView(node: node)
         case "timeline": TimelineListView(node: node)
@@ -268,7 +266,7 @@ struct SceneNodeView: View {
 
 // MARK: Scalar readouts
 
-private struct MetricView: View {
+struct MetricView: View {
     let node: SceneNode
 
     var body: some View {
@@ -505,15 +503,19 @@ private struct BadgeView: View {
     }
 }
 
-private struct GaugeView: View {
+struct GaugeView: View {
     let node: SceneNode
+    /// A bound gauge with no reading and no fallback: an em dash in place
+    /// of the number, and an empty dial.
+    var missing = false
 
     var body: some View {
         let value = node.number("value") ?? 0
+        let figure = missing ? EntitySourceResolver.emDash : sceneNumber(value)
         let low = node.number("min") ?? 0
         let high = node.number("max") ?? 100
         let span = high - low
-        let fraction = span > 0 ? min(1, max(0, (value - low) / span)) : 0
+        let fraction = span > 0 && !missing ? min(1, max(0, (value - low) / span)) : 0
         let tint = Theme.mark(node.tone)
         let style = node.string("style") ?? "arc"
 
@@ -522,7 +524,7 @@ private struct GaugeView: View {
                 HStack {
                     HUDLabel(text: node.string("label") ?? "")
                     Spacer()
-                    Text(sceneNumber(value) + (node.string("unit") ?? "")).font(Theme.mono(12)).foregroundStyle(tint)
+                    Text(figure + (node.string("unit") ?? "")).font(Theme.mono(12)).foregroundStyle(tint)
                 }
                 SegmentedBar(fraction: fraction, tint: tint)
             }
@@ -545,7 +547,7 @@ private struct GaugeView: View {
                         }
                     }
                     VStack(spacing: 0) {
-                        Text(sceneNumber(value)).font(Theme.display(24)).foregroundStyle(tint)
+                        Text(figure).font(Theme.display(24)).foregroundStyle(tint)
                         if let unit = node.string("unit") {
                             Text(unit).font(Theme.label(9)).foregroundStyle(Theme.dim)
                         }
@@ -560,7 +562,7 @@ private struct GaugeView: View {
             .frame(maxWidth: .infinity)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(node.string("label") ?? "Gauge")
-            .accessibilityValue(sceneNumber(value) + " " + (node.string("unit") ?? ""))
+            .accessibilityValue(figure + " " + (node.string("unit") ?? ""))
         }
     }
 }

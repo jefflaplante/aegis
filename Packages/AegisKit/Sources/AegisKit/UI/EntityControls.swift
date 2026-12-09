@@ -213,9 +213,12 @@ struct ThermostatControls: View {
                 }
                 Spacer(minLength: 6)
                 if state.has(.hvacMode) {
+                    // The current mode may be one that cannot be set (`dry`,
+                    // `fan_only`): shown here as text, never among the chips.
+                    // A device that lists no settable mode offers none.
                     EntityChip(
                         title: Self.modeTitle(state.state), accessibility: "\(name) mode, \(Self.modeTitle(state.state))",
-                        selected: choosingMode, enabled: enabled
+                        selected: choosingMode, enabled: enabled && !EntityControl.modes(for: state).isEmpty
                     ) { choosingMode.toggle() }
                 }
             }

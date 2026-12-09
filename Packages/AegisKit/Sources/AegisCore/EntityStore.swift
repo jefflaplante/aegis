@@ -82,6 +82,8 @@ public struct EntityStore: Equatable, Sendable {
     public private(set) var states: [String: EntityState] = [:]
     /// Oldest first.
     public private(set) var predictions: [EntityPrediction] = []
+    /// Values `spark` nodes bound to an entity draw (contract v1.3).
+    public private(set) var series = EntitySeries()
 
     public init(states: [EntityState] = []) {
         for state in states { self.states[state.id] = state }
@@ -107,7 +109,11 @@ public struct EntityStore: Equatable, Sendable {
     /// drops guesses for entities no longer shown); a delta merges by id.
     /// A reported state that confirms a guess clears that guess and every
     /// earlier one for the same entity; later guesses stay on top.
-    public mutating func apply(_ frame: EntityStateIn) {
+    /// `sparks`: the readings `spark` nodes on the scenes shown now are
+    /// bound to; their series are kept (EntitySeries) and all others
+    /// dropped.
+    public mutating func apply(_ frame: EntityStateIn, sparks: Set<EntitySeriesKey> = []) {
+        series.apply(frame, tracked: sparks)
         if frame.snapshot {
             var next: [String: EntityState] = [:]
             for entity in frame.entities { next[entity.id] = entity }
@@ -195,6 +201,7 @@ public struct EntityStore: Equatable, Sendable {
     public mutating func markAllUnavailable() {
         for id in states.keys { states[id]?.available = false }
         predictions.removeAll()
+        series.markStale()
     }
 
     public mutating func reset() { self = EntityStore() }

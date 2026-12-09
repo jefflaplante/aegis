@@ -395,7 +395,7 @@ public final class AppModel: ObservableObject {
         var demoHome = SurfaceState()
         demoHome.apply(DemoContent.home(now: Date()))
         home = demoHome
-        entityHub.store = DemoEntities.store
+        startDemoEntities()
     }
 
     /// Demo only: swaps the canvas for a written report and the last
