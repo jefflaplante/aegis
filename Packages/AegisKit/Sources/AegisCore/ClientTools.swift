@@ -17,13 +17,21 @@ public struct ClientTool: Codable, Equatable, Sendable {
     /// "all": a call goes to every connected device that offers the tool.
     /// "one" (or nil): to one of them.
     public var deliver: String?
+    /// True: when this device is not connected, the gateway keeps a call
+    /// and sends it the next time the app connects. For things still worth
+    /// doing later.
+    public var queue: Bool?
     public var params: [ClientNode.Prop]
 
-    public init(name: String, summary: String, notes: String? = nil, deliver: String? = nil, params: [ClientNode.Prop]) {
+    public init(
+        name: String, summary: String, notes: String? = nil, deliver: String? = nil, queue: Bool = false,
+        params: [ClientNode.Prop]
+    ) {
         self.name = name
         self.summary = summary
         self.notes = notes
         self.deliver = deliver
+        self.queue = queue ? true : nil
         self.params = params
     }
 
@@ -45,9 +53,11 @@ public struct ClientTool: Codable, Equatable, Sendable {
             notes: "Shows a system notification and a banner in the app on every connected device. "
                 + "level: info for something worth knowing, important for something to see soon, "
                 + "critical only when the user must act now. Keep the title under ten words and put "
-                + "what to do in the body. The result says per device whether it was shown; a phone "
-                + "whose app is not open is not connected and gets nothing.",
+                + "what to do in the body. The result says per device whether it was shown. A device "
+                + "whose app is not open is not connected: it is queued and shown when the app is next "
+                + "opened, so for something urgent also use another channel.",
             deliver: "all",
+            queue: true,
             params: [
                 ClientNode.Prop("title", .string, required: true),
                 ClientNode.Prop("body", .text),
@@ -56,15 +66,49 @@ public struct ClientTool: Codable, Equatable, Sendable {
     ]
 }
 
+/// The calls this device has already carried out, by id. The gateway
+/// delivers a kept call at least once: one it sent while the app was being
+/// suspended may have been shown without the answer getting back, and
+/// comes again under the same id. The newest ids are remembered across
+/// launches.
+public struct SeenCalls: Equatable, Sendable {
+    public static let limit = 60
+    public private(set) var ids: [String]
+
+    public init(ids: [String] = []) { self.ids = Array(ids.suffix(Self.limit)) }
+
+    /// Records the id. False when it was already there: skip the call.
+    public mutating func insert(_ id: String) -> Bool {
+        guard !id.isEmpty else { return true }
+        if ids.contains(id) { return false }
+        ids.append(id)
+        if ids.count > Self.limit { ids.removeFirst(ids.count - Self.limit) }
+        return true
+    }
+}
+
 /// A `client_call` frame: the gateway asks this app to run a declared tool.
 public struct ClientCallIn: Decodable, Equatable, Sendable {
     public var callID: String
     public var tool: String
     public var args: [String: JSONValue]?
+    /// Set on a call the gateway kept while this device was away: when the
+    /// agent made it (RFC 3339).
+    public var queuedAt: String?
 
     enum CodingKeys: String, CodingKey {
         case tool, args
         case callID = "call_id"
+        case queuedAt = "queued_at"
+    }
+
+    /// `queuedAt` as a date, to the second. The gateway writes up to nine
+    /// fractional digits, which the system's parser does not promise to
+    /// read, so the fraction is dropped first.
+    public var queuedDate: Date? {
+        guard let queuedAt else { return nil }
+        let whole = queuedAt.replacingOccurrences(of: #"\.\d+"#, with: "", options: .regularExpression)
+        return ISO8601DateFormatter().date(from: whole)
     }
 
     public func string(_ key: String) -> String? { args?[key]?.stringValue }
@@ -100,14 +144,30 @@ public struct AttentionItem: Identifiable, Equatable, Sendable {
     public var title: String
     public var body: String
     public var level: ClientTool.NotifyLevel
+    /// When it arrived on this device.
     public var at: Date
+    /// When the agent sent it, for one that waited for this device to
+    /// connect; nil for one shown as it was sent.
+    public var sentAt: Date?
 
-    public init(id: String = UUID().uuidString, title: String, body: String, level: ClientTool.NotifyLevel, at: Date = Date()) {
+    public init(
+        id: String = UUID().uuidString, title: String, body: String, level: ClientTool.NotifyLevel,
+        at: Date = Date(), sentAt: Date? = nil
+    ) {
         self.id = id
         self.title = title
         self.body = body
         self.level = level
         self.at = at
+        self.sentAt = sentAt
+    }
+
+    /// "sent 2 hours ago" for one that waited; nil for a fresh one.
+    public func lateness(now: Date = Date()) -> String? {
+        guard let sentAt, now.timeIntervalSince(sentAt) >= 60 else { return nil }
+        let formatter = RelativeDateTimeFormatter()
+        formatter.unitsStyle = .full
+        return "sent " + formatter.localizedString(for: sentAt, relativeTo: now)
     }
 
     /// How long it stays without being dismissed; nil = until dismissed.

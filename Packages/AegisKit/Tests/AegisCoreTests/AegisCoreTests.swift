@@ -315,6 +315,29 @@ final class SceneLayoutTests: XCTestCase {
         XCTAssertTrue(answer.contains(#""type":"client_result""#))
         XCTAssertTrue(answer.contains(#""call_id":"cc_1""#))
 
+        // A call the gateway kept while the device was away says when it
+        // was sent, and the banner says how long ago.
+        XCTAssertTrue(json.contains(#""queue":true"#))
+        XCTAssertNil(call.queuedDate)
+        let keptFrame = try WireCodec.decode(Data(#"{"type":"client_call","call_id":"cc_2","tool":"notify","args":{"title":"x"},"queued_at":"2026-01-01T10:00:00.123456789Z"}"#.utf8))
+        guard case .clientCall(let late) = keptFrame else { return XCTFail("not a client call: \(keptFrame)") }
+        let sent = try XCTUnwrap(late.queuedDate)
+        XCTAssertEqual(sent.timeIntervalSince1970, 1_767_261_600, accuracy: 0.5)
+        let whole = try WireCodec.decode(Data(#"{"type":"client_call","call_id":"cc_3","tool":"notify","queued_at":"2026-01-01T10:00:00Z"}"#.utf8))
+        if case .clientCall(let plain) = whole { XCTAssertNotNil(plain.queuedDate) } else { XCTFail("not a client call") }
+        let waited = AttentionItem(title: "x", body: "", level: .important, sentAt: sent)
+        XCTAssertEqual(waited.lateness(now: sent.addingTimeInterval(2 * 3600))?.hasPrefix("sent "), true)
+        XCTAssertNil(waited.lateness(now: sent.addingTimeInterval(20)))
+        XCTAssertNil(AttentionItem(title: "x", body: "", level: .important).lateness())
+
+        // A kept call can arrive twice under one id: the second is skipped.
+        var seen = SeenCalls()
+        XCTAssertTrue(seen.insert("cc_2"))
+        XCTAssertFalse(seen.insert("cc_2"))
+        for n in 0..<SeenCalls.limit { XCTAssertTrue(seen.insert("cc_new_\(n)")) }
+        XCTAssertEqual(seen.ids.count, SeenCalls.limit)
+        XCTAssertTrue(seen.insert("cc_2"), "an id pushed out by newer ones is forgotten")
+
         // Banners: newest first, bounded, and only info expires by itself.
         let old = AttentionItem(title: "old", body: "", level: .info, at: Date(timeIntervalSinceNow: -120))
         let kept = AttentionItem(title: "kept", body: "", level: .important, at: Date(timeIntervalSinceNow: -7200))

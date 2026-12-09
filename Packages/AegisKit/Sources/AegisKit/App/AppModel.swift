@@ -50,7 +50,7 @@ final class SessionBox: @unchecked Sendable {
 @MainActor
 public final class AppModel: ObservableObject {
     @Published public var settings: AppSettings
-    @Published public private(set) var connection: ConnectionState = .idle
+    @Published public internal(set) var connection: ConnectionState = .idle
     @Published public private(set) var tailnet: TailnetStatus = .off
     @Published public private(set) var assistantName = "Aegis"
     /// The conversations the app keeps open, each with its own session on
@@ -136,6 +136,12 @@ public final class AppModel: ObservableObject {
     /// What the agent asked the user to look at (see AppModel+Device),
     /// newest first.
     @Published public internal(set) var attention: [AttentionItem] = []
+    /// Failed attempts in a row since the gateway was last reached, and
+    /// when the app last went to the background (AppModel+Revive).
+    var failedAttempts = 0
+    var revivingTailnet = false
+    var backgroundedAt: Date?
+    var lifecycleObservers: [NSObjectProtocol] = []
     /// Text size as a multiple of the designed size, one of
     /// `TextScale.steps`. Saved on this device.
     @Published public private(set) var textScale: Double = TextScale.standard
@@ -524,6 +530,7 @@ public final class AppModel: ObservableObject {
         switch event {
         case .state(let state):
             connection = state
+            noteConnectionState(state)
             if state == .online {
                 refreshVoiceCapabilities(endpoint: endpoint, token: token)
                 threadsCameOnline()

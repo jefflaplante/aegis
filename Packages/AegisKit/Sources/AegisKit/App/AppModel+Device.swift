@@ -17,7 +17,20 @@ extension AppModel {
         var error: String?
     }
 
+    private static let seenCallsKey = "aegis.device.seenCalls"
+
     func handleClientCall(_ call: ClientCallIn) {
+        // A repeat of a call already carried out (see SeenCalls): say so,
+        // do nothing.
+        var seen = SeenCalls(ids: UserDefaults.standard.stringArray(forKey: Self.seenCallsKey) ?? [])
+        guard seen.insert(call.callID) else {
+            Task { @MainActor [weak self] in
+                try? await self?.gateway?.send(
+                    ClientResultOut(callID: call.callID, ok: true, text: "already done", error: nil))
+            }
+            return
+        }
+        UserDefaults.standard.set(seen.ids, forKey: Self.seenCallsKey)
         Task { @MainActor [weak self] in
             guard let self else { return }
             let outcome = await self.runClientTool(call)
@@ -43,7 +56,10 @@ extension AppModel {
         let level = call.string("level").flatMap(ClientTool.NotifyLevel.init(rawValue:)) ?? .important
 
         // In the app: a banner that stays until dismissed.
-        attention = AttentionItem.adding(AttentionItem(title: title, body: body, level: level), to: attention)
+        // One the gateway kept while this device was away says when it was
+        // sent.
+        let item = AttentionItem(title: title, body: body, level: level, sentAt: call.queuedDate)
+        attention = AttentionItem.adding(item, to: attention)
         if let lifetime = attention.first?.lifetime {
             Task { @MainActor [weak self] in
                 try? await Task.sleep(nanoseconds: UInt64((lifetime + 0.5) * 1_000_000_000))
@@ -53,7 +69,8 @@ extension AppModel {
         }
 
         // Outside the app: the system's own notification.
-        let posted = await SystemNotifier.shared.post(title: "\(assistantName): \(title)", body: body)
+        let late = item.lateness().map { "(\($0)) " } ?? ""
+        let posted = await SystemNotifier.shared.post(title: "\(assistantName): \(title)", body: late + body)
         #if os(macOS)
         if level != .info {
             NSApp.requestUserAttention(level == .critical ? .criticalRequest : .informationalRequest)
