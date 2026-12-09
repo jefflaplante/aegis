@@ -216,4 +216,11 @@ public struct EntityTapGate: Equatable, Sendable {
         if last.count > 128 { last = last.filter { now.timeIntervalSince($0.value) < Self.interval } }
         return true
     }
+
+    /// When the next command to `entity` may pass; nil when it may now.
+    public func nextAllowed(_ entity: String, now: Date) -> Date? {
+        guard let previous = last[entity], now >= previous else { return nil }
+        let next = previous.addingTimeInterval(Self.interval)
+        return next > now ? next : nil
+    }
 }

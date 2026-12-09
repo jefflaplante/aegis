@@ -57,6 +57,9 @@ public struct EntityCommandQueue: Equatable, Sendable {
     public static let promptArmDelay: TimeInterval = 0.4
     /// An answer that has not come after this long will not come.
     public static let requestLifetime: TimeInterval = 30
+    /// A lock, alarm or cover is held while its command is out; with no
+    /// answer after this long it is let go again.
+    public static let guardedAnswerTimeout: TimeInterval = 10
 
     struct Pending: Equatable, Sendable {
         var entity: String
@@ -66,14 +69,23 @@ public struct EntityCommandQueue: Equatable, Sendable {
         var sentAt: Date
     }
 
+    /// A later value for an entity that was sent to too recently (a
+    /// slider let go twice in quick succession): sent at `at`, replacing
+    /// any earlier one waiting.
+    struct Deferred: Equatable, Sendable {
+        var command: EntityCommand
+        var at: Date
+    }
+
     var pending: [String: Pending] = [:]
+    var deferred: [String: Deferred] = [:]
     public private(set) var prompt: EntityPrompt?
     var tapGate = EntityTapGate()
 
     public init() {}
 
-    /// Whether anything is in flight or open.
-    public var isIdle: Bool { pending.isEmpty && prompt == nil }
+    /// Whether anything is in flight, waiting or open.
+    public var isIdle: Bool { pending.isEmpty && deferred.isEmpty && prompt == nil }
 
     /// Whether `entity` has a command in flight or a prompt open.
     public func isBusy(_ entity: String) -> Bool {
@@ -85,12 +97,25 @@ public struct EntityCommandQueue: Equatable, Sendable {
     /// A gesture asked for `command`. Returns what to send, or nil when it
     /// is not to be sent (unknown, offline or read-only entity, the tap
     /// gate, or a device that is busy).
+    ///
+    /// `coalesce` (slider releases): a command the tap gate would drop is
+    /// kept instead and sent once the gate allows (`flush`), replacing any
+    /// earlier one waiting for the same entity, so the last value always
+    /// goes out. Without it (switches, lock/alarm/cover buttons) the gate
+    /// drops the repeat.
     public mutating func send(
-        entity: String, command: EntityCommand, requestID: String, now: Date, store: inout EntityStore
+        entity: String, command: EntityCommand, requestID: String, now: Date, store: inout EntityStore,
+        coalesce: Bool = false
     ) -> EntityOutgoing? {
         guard let reported = store.states[entity], reported.available, reported.controllable else { return nil }
         if prompt?.entity == entity { return nil }
         if EntityControl.guardedDomains.contains(reported.domain), isBusy(entity) { return nil }
+        if coalesce, let at = tapGate.nextAllowed(entity, now: now) {
+            deferred[entity] = Deferred(command: command, at: at)
+            return nil
+        }
+        // A send that goes out now makes a waiting one stale.
+        if coalesce { deferred[entity] = nil }
         guard tapGate.allow(entity, now: now) else { return nil }
         if EntityControl.predictsOnSend(reported, action: command.action, confirmed: false) {
             store.applyOptimistic(requestID: requestID, entity: entity, action: command.action, value: command.value, now: now)
@@ -157,20 +182,53 @@ public struct EntityCommandQueue: Equatable, Sendable {
         return EntityNotice(entity: open.entity, text: "No longer available")
     }
 
-    /// The connection dropped: nothing in flight or open survives.
+    /// The connection dropped: nothing in flight, waiting or open survives.
     public mutating func offline(store: inout EntityStore) {
         store.markAllUnavailable()
         pending.removeAll()
+        deferred.removeAll()
         prompt = nil
     }
 
+    /// Sends the waiting slider values whose time has come. `makeID` gives
+    /// each its request id.
+    public mutating func flush(now: Date, makeID: () -> String, store: inout EntityStore) -> [EntityOutgoing] {
+        let ready = deferred.filter { $0.value.at <= now }.sorted { $0.key < $1.key }
+        var out: [EntityOutgoing] = []
+        for (entity, waiting) in ready {
+            deferred[entity] = nil
+            if let sent = send(entity: entity, command: waiting.command, requestID: makeID(), now: now, store: &store) {
+                out.append(sent)
+            }
+        }
+        return out
+    }
+
     /// Takes back guesses no state confirmed in time and forgets requests
-    /// never answered. Returns notices for the rows whose expected change
-    /// did not come.
+    /// never answered: a lock, alarm or cover after
+    /// `guardedAnswerTimeout` (with a notice, so its buttons work again),
+    /// anything else after `requestLifetime`. A late answer to a forgotten
+    /// request is ignored. Returns notices for the rows concerned.
     public mutating func expire(now: Date, store: inout EntityStore) -> [EntityNotice] {
         let reverted = store.expire(now: now)
-        pending = pending.filter { now.timeIntervalSince($0.value.sentAt) < Self.requestLifetime }
-        return reverted.sorted().filter { !store.isPending($0) }
+        var notices = reverted.sorted().filter { !store.isPending($0) }
             .map { EntityNotice(entity: $0, text: "No response from the device") }
+        var unanswered = Set<String>()
+        pending = pending.filter { _, sent in
+            let age = now.timeIntervalSince(sent.sentAt)
+            if EntityControl.guardedDomains.contains(EntityID.domain(of: sent.entity)) {
+                guard age < Self.guardedAnswerTimeout else {
+                    unanswered.insert(sent.entity)
+                    return false
+                }
+                return true
+            }
+            return age < Self.requestLifetime
+        }
+        for entity in unanswered.sorted() {
+            notices.removeAll { $0.entity == entity }
+            notices.append(EntityNotice(entity: entity, text: "No answer from the gateway"))
+        }
+        return notices
     }
 }

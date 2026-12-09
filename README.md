@@ -380,7 +380,8 @@ ignored so a tap on a control never also opens a link. `show` picks the control:
 - Covers (blinds, a garage door): Open, Stop (when the device can stop) and
   Close. `show: "slider"` gives a position slider instead.
 - Thermostats: the current temperature, the target with − and + (half a
-  degree Celsius, one degree Fahrenheit, within the device's limits) and a
+  degree Celsius, one degree Fahrenheit, within the device's limits; quick
+  presses add up on screen and go out as one change 0.6 s after the last) and a
   mode chip when the device has modes (only the modes the device lists, when
   Conduit sends them).
 - Locks: locked or unlocked, with a Lock or Unlock button.
@@ -393,12 +394,14 @@ connection and its credentials; this app holds none and talks only to
 Conduit. Conduit sends the state of the devices on the scenes this app shows
 (`entity_state`) and carries out a tap (`entity_command`) only if its policy
 allows it. A switch sends an explicit on or off for what you see, never
-"toggle", so a double tap cannot undo itself; taps on one device closer than
-300 ms count once. A light or switch changes at once and goes back if
+"toggle", so a double tap cannot undo itself; switch and button taps on one
+device closer than 300 ms count once, while a slider let go again that
+quickly sends its latest value a moment later. A light or switch changes at once and goes back if
 Conduit refuses or the device has not reported the change within three
 seconds; a few words on the row say why for a moment. Locks, the alarm and
 covers never show a change before Conduit accepted it, take one command at a
-time (their buttons wait while one is out), and work out Lock/Unlock and
+time (their buttons wait while one is out, for at most 10 s without an
+answer from Conduit), and work out Lock/Unlock and
 Arm/Disarm from what the device last reported. A device Conduit will not take commands for
 shows no control, and a small lock when it is held locked.
 

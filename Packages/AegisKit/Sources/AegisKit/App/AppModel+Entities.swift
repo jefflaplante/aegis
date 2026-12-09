@@ -13,6 +13,8 @@ public final class EntityHub: ObservableObject {
     @Published public internal(set) var store = EntityStore()
     /// Commands in flight and the open confirmation, if any.
     @Published public internal(set) var queue = EntityCommandQueue()
+    /// Thermostat targets being set with − and +, not sent yet.
+    @Published public internal(set) var drafts = ThermostatDrafts()
     /// A short message on a control whose command failed, by entity id.
     @Published public internal(set) var notices: [String: String] = [:]
 
@@ -36,8 +38,10 @@ extension AppModel {
         var store = entityHub.store
         var queue = entityHub.queue
         let outcome = change(&store, &queue)
-        entityHub.store = store
-        entityHub.queue = queue
+        // Published only when something changed: the ticker runs this ten
+        // times a second while a command is out.
+        if store != entityHub.store { entityHub.store = store }
+        if queue != entityHub.queue { entityHub.queue = queue }
         return outcome
     }
 
@@ -49,6 +53,11 @@ extension AppModel {
             return queue.entitiesChanged(store: store)
         }
         if let notice { showEntityNotice(notice) }
+        if !entityHub.drafts.isEmpty {
+            var drafts = entityHub.drafts
+            drafts.prune(store: entityHub.store)
+            if drafts != entityHub.drafts { entityHub.drafts = drafts }
+        }
     }
 
     func handleEntityResult(_ result: EntityResultIn) {
@@ -61,6 +70,7 @@ extension AppModel {
     /// fresh snapshot after the next `client_hello`.
     func entitiesWentOffline() {
         updateEntities { store, queue in queue.offline(store: &store) }
+        if !entityHub.drafts.isEmpty { entityHub.drafts.removeAll() }
     }
 
     // MARK: Gestures
@@ -73,12 +83,35 @@ extension AppModel {
     }
 
     public func sendEntityCommand(entity: String, action: String, value: [String: JSONValue]?) {
+        sendEntity(EntityCommand(action: action, value: value), to: entity, coalesce: false)
+    }
+
+    /// A slider let go. A release too soon after the last send to the
+    /// device is not dropped: its value goes out once the gate allows.
+    func setEntityLevel(_ id: String, _ command: EntityCommand) {
+        sendEntity(command, to: id, coalesce: true)
+    }
+
+    /// − or + on a thermostat: shown at once, sent once the presses stop
+    /// (ThermostatDrafts).
+    func stepThermostat(_ id: String, up: Bool) {
+        guard let shown = entityHub.store.shown(id), shown.available, shown.controllable else { return }
+        var drafts = entityHub.drafts
+        guard drafts.press(shown, up: up, now: Date()) else { return }
+        entityHub.drafts = drafts
+        ensureEntityTicker()
+    }
+
+    private func sendEntity(_ command: EntityCommand, to entity: String, coalesce: Bool) {
         let requestID = "ec_\(UUID().uuidString)"
-        let command = EntityCommand(action: action, value: value)
         let outgoing = updateEntities { store, queue in
-            queue.send(entity: entity, command: command, requestID: requestID, now: Date(), store: &store)
+            queue.send(entity: entity, command: command, requestID: requestID, now: Date(), store: &store, coalesce: coalesce)
         }
-        if let outgoing { transmit(outgoing) }
+        if let outgoing {
+            transmit(outgoing)
+        } else if coalesce {
+            ensureEntityTicker() // a value may be waiting for the gate
+        }
     }
 
     /// The user answered prompt `id`. `code` goes into this one frame and
@@ -121,22 +154,37 @@ extension AppModel {
 
     // MARK: Timing
 
-    /// Takes back guesses the gateway did not confirm in time and forgets
-    /// requests it never answered. Runs only while something is in flight.
+    /// Sends settled thermostat targets and waiting slider values, takes
+    /// back guesses the gateway did not confirm in time and forgets
+    /// requests it never answered. Runs only while something is pending.
     func ensureEntityTicker() {
         guard entityTicker == nil else { return }
         entityTicker = Task { @MainActor [weak self] in
             while !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: 500_000_000)
+                try? await Task.sleep(nanoseconds: 100_000_000)
                 guard let self else { return }
-                let notices = self.updateEntities { store, queue in queue.expire(now: Date(), store: &store) }
-                for notice in notices { self.showEntityNotice(notice) }
-                if self.entityHub.store.predictions.isEmpty, self.entityHub.queue.isIdle {
+                self.entityTick(now: Date())
+                if self.entityHub.store.predictions.isEmpty, self.entityHub.queue.isIdle, self.entityHub.drafts.isEmpty {
                     self.entityTicker = nil
                     return
                 }
             }
         }
+    }
+
+    private func entityTick(now: Date) {
+        if !entityHub.drafts.isEmpty {
+            var drafts = entityHub.drafts
+            let settled = drafts.due(now: now, store: entityHub.store)
+            if drafts != entityHub.drafts { entityHub.drafts = drafts }
+            for item in settled { sendEntity(item.command, to: item.entity, coalesce: false) }
+        }
+        let flushed = updateEntities { store, queue in
+            queue.flush(now: now, makeID: { "ec_\(UUID().uuidString)" }, store: &store)
+        }
+        for outgoing in flushed { transmit(outgoing) }
+        let notices = updateEntities { store, queue in queue.expire(now: now, store: &store) }
+        for notice in notices { showEntityNotice(notice) }
     }
 
     func showEntityNotice(_ notice: EntityNotice) {

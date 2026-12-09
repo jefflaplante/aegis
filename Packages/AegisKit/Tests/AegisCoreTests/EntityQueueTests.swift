@@ -279,6 +279,61 @@ final class EntityQueueTests: XCTestCase {
         XCTAssertTrue(h.queue.isIdle, "an answer that never came is forgotten")
     }
 
+    func testAGuardedDeviceWithNoAnswerIsLetGoAfterTenSeconds() {
+        var h = world()
+        let out = h.send(lock.id, EntityCommand(action: "unlock"), at: t0)
+        let lamp1 = h.send(lamp.id, EntityCommand(action: "turn_on"), at: t0)
+        XCTAssertTrue(h.queue.isBusy(lock.id))
+        XCTAssertFalse(h.queue.expire(now: at(9.9), store: &h.store).contains { $0.entity == lock.id })
+        XCTAssertTrue(h.queue.isBusy(lock.id), "held while it may still be answered")
+
+        let notices = h.queue.expire(now: at(10), store: &h.store)
+        XCTAssertTrue(notices.contains(EntityNotice(entity: lock.id, text: "No answer from the gateway")))
+        XCTAssertFalse(h.queue.isBusy(lock.id), "its buttons work again")
+        XCTAssertNotNil(h.send(lock.id, EntityCommand(action: "unlock"), at: at(10.1)))
+        XCTAssertTrue(h.queue.isBusy(lamp.id), "other devices keep the 30 s limit")
+
+        // The late answer to the forgotten request is unknown now.
+        XCTAssertNil(h.answer(EntityResultIn(requestID: out!.requestID, entity: lock.id, ok: false, needs: .confirm,
+                                             prompt: "Unlock Front door?", confirmToken: "ct_late"), at: at(11)))
+        XCTAssertNil(h.queue.prompt)
+        XCTAssertNotNil(lamp1)
+    }
+
+    // MARK: Slider releases are not lost to the gate
+
+    func testAQuickSecondSliderReleaseIsSentAfterTheGate() {
+        var h = world()
+        let first = h.send(ceiling.id, EntityControl.setLevel(.brightness, to: 30), at: t0)
+        XCTAssertNotNil(first)
+        XCTAssertNil(h.queue.send(entity: ceiling.id, command: EntityControl.setLevel(.brightness, to: 40), requestID: "ec_b",
+                                  now: at(0.1), store: &h.store, coalesce: true), "too soon: kept, not sent")
+        XCTAssertNil(h.queue.send(entity: ceiling.id, command: EntityControl.setLevel(.brightness, to: 45), requestID: "ec_c",
+                                  now: at(0.2), store: &h.store, coalesce: true), "replaces the one waiting")
+        XCTAssertFalse(h.queue.isIdle)
+
+        var ids = 0
+        func makeID() -> String { ids += 1; return "ec_flush\(ids)" }
+        XCTAssertEqual(h.queue.flush(now: at(0.29), makeID: makeID, store: &h.store), [])
+        let sent = h.queue.flush(now: at(0.3), makeID: makeID, store: &h.store)
+        XCTAssertEqual(sent.map(\.command), [EntityControl.setLevel(.brightness, to: 45)], "the last value, once")
+        XCTAssertEqual(h.store.shown(ceiling.id)?.brightness, 45)
+        XCTAssertEqual(h.queue.flush(now: at(1), makeID: makeID, store: &h.store), [])
+
+        // Without coalescing (a switch) the repeat is dropped, as before.
+        XCTAssertNil(h.queue.send(entity: ceiling.id, command: EntityCommand(action: "turn_off"), requestID: "ec_d",
+                                  now: at(0.45), store: &h.store))
+        XCTAssertEqual(h.queue.flush(now: at(2), makeID: makeID, store: &h.store), [])
+
+        // A waiting value does not outlive the connection.
+        _ = h.queue.send(entity: ceiling.id, command: EntityControl.setLevel(.brightness, to: 10), requestID: "ec_e",
+                         now: at(2.05), store: &h.store, coalesce: true)
+        _ = h.queue.send(entity: ceiling.id, command: EntityControl.setLevel(.brightness, to: 20), requestID: "ec_f",
+                         now: at(2.1), store: &h.store, coalesce: true)
+        h.queue.offline(store: &h.store)
+        XCTAssertEqual(h.queue.flush(now: at(3), makeID: makeID, store: &h.store), [])
+    }
+
     // MARK: 5. No-op commands
 
     func testANoOpCommandIsNotGuessedAndEndsQuietly() {

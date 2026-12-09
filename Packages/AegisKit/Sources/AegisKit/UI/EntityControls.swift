@@ -182,6 +182,9 @@ struct ThermostatControls: View {
     let name: String
     var enabled = true
     let send: (EntityCommand) -> Void
+    /// − (false) or + (true). The model collects presses and sends one
+    /// target once they stop (ThermostatDrafts); `state` already shows it.
+    let step: (Bool) -> Void
 
     @State private var choosingMode = false
 
@@ -189,10 +192,10 @@ struct ThermostatControls: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
                 if let target = state.targetTemperature {
-                    let down = EntityControl.stepTarget(state, up: false)
-                    let up = EntityControl.stepTarget(state, up: true)
-                    EntityChip(title: "\u{2212}", accessibility: "Lower \(name) target", enabled: enabled && down != nil) {
-                        if let down { send(down) }
+                    let canLower = EntityControl.stepTarget(state, up: false) != nil
+                    let canRaise = EntityControl.stepTarget(state, up: true) != nil
+                    EntityChip(title: "\u{2212}", accessibility: "Lower \(name) target", enabled: enabled && canLower) {
+                        step(false)
                     }
                     Text(EntityControl.measure(target, unit: state.unit))
                         .font(Theme.mono(13))
@@ -200,8 +203,8 @@ struct ThermostatControls: View {
                         .foregroundStyle(Theme.text)
                         .accessibilityLabel("\(name) target")
                         .accessibilityValue(EntityControl.measure(target, unit: state.unit))
-                    EntityChip(title: "+", accessibility: "Raise \(name) target", enabled: enabled && up != nil) {
-                        if let up { send(up) }
+                    EntityChip(title: "+", accessibility: "Raise \(name) target", enabled: enabled && canRaise) {
+                        step(true)
                     }
                 } else if let low = state.targetLow, let high = state.targetHigh {
                     Text("\(EntityControl.format(low))\u{2013}\(EntityControl.measure(high, unit: state.unit))")

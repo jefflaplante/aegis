@@ -24,6 +24,10 @@ extension EnvironmentValues {
 struct EntityActions {
     let toggle: () -> Void
     let send: (EntityCommand) -> Void
+    /// A slider let go (a quick second release is sent, not dropped).
+    let setLevel: (EntityCommand) -> Void
+    /// − (false) or + (true) on a thermostat.
+    let step: (Bool) -> Void
 }
 
 struct EntityNodeView: View {
@@ -54,12 +58,16 @@ private struct LiveEntityRow: View {
 
     var body: some View {
         let id = spec.entity
+        // A thermostat target being set with − and + shows before it is sent.
+        let shown = hub.store.shown(id).map { hub.drafts.applied(to: $0) }
         EntityRow(
-            spec: spec, tone: tone, state: hub.store.shown(id), reported: hub.store.states[id],
+            spec: spec, tone: tone, state: shown, reported: hub.store.states[id],
             pending: hub.store.isPending(id), busy: hub.queue.isBusy(id), notice: hub.notices[id],
             actions: EntityActions(
                 toggle: { model.toggleEntity(id) },
-                send: { command in model.sendEntityCommand(entity: id, action: command.action, value: command.value) }))
+                send: { command in model.sendEntityCommand(entity: id, action: command.action, value: command.value) },
+                setLevel: { command in model.setEntityLevel(id, command) },
+                step: { up in model.stepThermostat(id, up: up) }))
     }
 }
 
@@ -208,11 +216,11 @@ struct EntityRow: View {
             case .slider(let slider, _):
                 EntityLevelSlider(
                     level: EntityControl.level(slider, of: state), label: "\(name) \(slider.rawValue)", enabled: live
-                ) { level in actions.send(EntityControl.setLevel(slider, to: level)) }
+                ) { level in actions.setLevel(EntityControl.setLevel(slider, to: level)) }
             case .buttons:
                 EntityChipRow(buttons: EntityControl.buttons(for: state), name: name, enabled: guardedEnabled, send: actions.send)
             case .thermostat:
-                ThermostatControls(state: state, name: name, enabled: live, send: actions.send)
+                ThermostatControls(state: state, name: name, enabled: live, send: actions.send, step: actions.step)
             case .alarm:
                 EntityChipRow(buttons: alarmButtons(reported ?? state), name: name, enabled: guardedEnabled, send: actions.send)
             default:
