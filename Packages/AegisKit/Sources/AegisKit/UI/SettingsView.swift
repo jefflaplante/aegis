@@ -121,6 +121,19 @@ struct SettingsView: View {
                         }
                     }
 
+                    HUDPanel(title: "When \(model.assistantName) replies") {
+                        HUDSwitch(title: "Play a sound", isOn: $draft.replies.sound)
+                        HUDSwitch(title: "Light up the edge of the window", isOn: $draft.replies.flash)
+                        #if os(macOS)
+                        HUDSwitch(
+                            title: "Open the menu bar conversation when the window is not in view",
+                            isOn: $draft.replies.openMenuBar)
+                        #endif
+                        Text("A reply that ends by asking you something is marked differently: two rising notes and an amber edge, not one note and a blue one.")
+                            .font(Theme.body(11)).foregroundStyle(Theme.dim)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+
                     HUDPanel(title: "Kiosk") {
                         HUDSwitch(title: "Wall display: full screen, no controls", isOn: $draft.kiosk)
                         Text("Hides the window frame, buttons and the message box and keeps the screen awake, for a display with no keyboard or mouse. Turn the wake phrase on to talk to it. To get back here, hold the avatar for two seconds.")
@@ -146,6 +159,13 @@ struct SettingsView: View {
                 .frame(maxWidth: 560)
                 .frame(maxWidth: .infinity)
             }
+            // Escape closes it without saving, like the Close button.
+            .background(
+                Button("Close") { model.showSettings = false }
+                    .keyboardShortcut(.cancelAction)
+                    .opacity(0)
+                    .frame(width: 0, height: 0)
+                    .accessibilityHidden(true))
         }
         .transition(.opacity)
     }

@@ -395,6 +395,27 @@ gateway details does it on demand.
 
 Needs Conduit with the `Device` tool (in `enabled_tools`).
 
+### When a reply arrives
+
+A finished reply is marked three ways, each a switch in Configuration:
+
+- **A sound**, made by the app (it ships no sound files): one soft note for a
+  reply, two rising notes for a reply that ends by asking you something. Not
+  played while you are speaking or when the reply is read aloud.
+- **The edge of the window lights up**: once in blue for a reply, twice in
+  amber for a question.
+- **Mac: the menu bar conversation opens** when the window is not in view
+  (closed, minimized, hidden, on another Space or fully covered). Off by
+  default. It does not take the keyboard from what you are doing. With it
+  off, the menu bar icon still changes to a speech bubble, or a question
+  mark, until you come back or answer.
+
+Whether a reply "asks something" comes from the gateway when it says so:
+Conduit asks the assistant to mark a reply that waits on you, and reports it
+with the reply (`stream_end.awaiting_user`). With an older gateway Aegis reads
+the text instead: the last line ends with a question, or asks one and adds a
+short remark, which an odd phrasing can fool.
+
 ### Menu bar (Mac)
 
 Aegis sits in the menu bar and keeps running when its window is closed.
@@ -749,6 +770,7 @@ is saved on the device.
 | Command-comma | Config (the gear in the upper right corner) |
 | Shift-Command-A | Show or hide the Activity pane (the bolt in the upper right corner) |
 | Command-period, Escape | Stop the running turn |
+| Escape | With Config or the Gateway or Tailnet sheet open: close it (Config closes without saving) |
 | Option-Command-Q | Quit and stop the work in every thread (plain Command-Q leaves it running on the gateway) |
 | Command-V, Shift-Command-V | Paste an image into the message |
 | Command-plus, Command-minus, Command-0 | Text size |

@@ -87,6 +87,10 @@ public struct RootView: View {
         .overlay(alignment: .center) {
             if !model.attention.isEmpty { AttentionBanner(model: model) }
         }
+        // A reply just arrived: the edge of the window lights up.
+        .overlay {
+            if let flash = model.replyFlash { ReplyFlashView(flash: flash).id(flash.id) }
+        }
         .preferredColorScheme(.dark)
         #if os(macOS)
         // The menu bar item outlives this window and can open a new one.

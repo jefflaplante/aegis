@@ -103,8 +103,28 @@ public struct TailnetSettings: Codable, Equatable, Sendable {
     public init() {}
 }
 
+/// What happens when the assistant finishes a reply.
+public struct ReplySettings: Codable, Equatable, Sendable {
+    /// A short sound: one note for a reply, two rising for a question.
+    public var sound: Bool = true
+    /// The window's edge lights up for a moment.
+    public var flash: Bool = true
+    /// Mac: open the menu bar conversation when the window is not in view.
+    public var openMenuBar: Bool = false
+
+    public init() {}
+
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        sound = try values.decodeIfPresent(Bool.self, forKey: .sound) ?? true
+        flash = try values.decodeIfPresent(Bool.self, forKey: .flash) ?? true
+        openMenuBar = try values.decodeIfPresent(Bool.self, forKey: .openMenuBar) ?? false
+    }
+}
+
 public struct AppSettings: Codable, Equatable, Sendable {
     public var endpoint = Endpoint()
+    public var replies = ReplySettings()
     public var voice = VoiceSettings()
     public var tailnet = TailnetSettings()
     /// Wall-display mode: full screen, no controls, voice only.
@@ -118,6 +138,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         voice = try values.decodeIfPresent(VoiceSettings.self, forKey: .voice) ?? VoiceSettings()
         tailnet = try values.decodeIfPresent(TailnetSettings.self, forKey: .tailnet) ?? TailnetSettings()
         kiosk = try values.decodeIfPresent(Bool.self, forKey: .kiosk) ?? false
+        replies = try values.decodeIfPresent(ReplySettings.self, forKey: .replies) ?? ReplySettings()
     }
 }
 

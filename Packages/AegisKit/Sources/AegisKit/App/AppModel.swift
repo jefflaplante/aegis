@@ -1,5 +1,6 @@
 import AegisCore
 import AegisDesign
+import AVFoundation
 import Foundation
 import SwiftUI
 
@@ -138,6 +139,12 @@ public final class AppModel: ObservableObject {
     @Published public internal(set) var attention: [AttentionItem] = []
     /// Failed attempts in a row since the gateway was last reached, and
     /// when the app last went to the background (AppModel+Revive).
+    /// The edge of the window lighting up for the reply that just arrived,
+    /// and a reply that arrived while the window was not in view
+    /// (AppModel+ReplyCue).
+    @Published public internal(set) var replyFlash: ReplyFlash?
+    @Published public internal(set) var replyWaiting: ReplyCue.Kind?
+    var cuePlayer: AVAudioPlayer?
     var failedAttempts = 0
     var revivingTailnet = false
     var backgroundedAt: Date?
@@ -595,14 +602,16 @@ public final class AppModel: ObservableObject {
             }
             onReplyProgress?(end.requestID, finalText, true)
             pulse(.done) // also for a background thread: something finished
+            var spoken = false
             if scopeIsActive {
-                speakIfWanted(requestID: end.requestID, reply: end.content)
+                spoken = speakIfWanted(requestID: end.requestID, reply: end.content)
             } else {
                 // A reply in a thread that is not on screen: mark it, and
                 // do not talk over whatever the user is doing.
                 spokenRequests.remove(end.requestID)
                 if !finalText.isEmpty { threads[scopeIndex].unread = true }
             }
+            if !finalText.isEmpty { replyArrived(finalText, awaitingUser: end.awaitingUser, threadID: scopeThreadID, spoken: spoken) }
 
         case .toolEvent(let event):
             record(event)
@@ -876,6 +885,7 @@ public final class AppModel: ObservableObject {
             pendingAttachments.removeAll()
         }
         voice.stopSpeaking()
+        replyWaiting = nil // the user has answered, or moved on
         let requestID = suppliedID ?? "req_\(UUID().uuidString)"
         // A slash command is sent like any message (the gateway recognizes
         // it) but starts no turn: no reply to speak, nothing to trace.
@@ -1052,10 +1062,13 @@ public final class AppModel: ObservableObject {
         }
     }
 
-    private func speakIfWanted(requestID: String, reply: String) {
+    /// Reads the reply aloud when the settings call for it. True when it
+    /// is being spoken.
+    @discardableResult
+    private func speakIfWanted(requestID: String, reply: String) -> Bool {
         let wasSpoken = spokenRequests.remove(requestID) != nil
-        guard !reply.isEmpty, settings.voice.output != .off else { return }
-        if settings.voice.speakOnlyVoiceTurns, !wasSpoken { return }
+        guard !reply.isEmpty, settings.voice.output != .off else { return false }
+        if settings.voice.speakOnlyVoiceTurns, !wasSpoken { return false }
 
         if settings.voice.output == .server, voiceCapabilities.tts, let api = voiceAPI {
             let text = SpeechText.speakable(reply, maxCharacters: voiceCapabilities.maxTextChars ?? 1200)
@@ -1063,7 +1076,7 @@ public final class AppModel: ObservableObject {
             // is ready, and the next is fetched while one plays. This also
             // works with a speech server that does not stream its audio.
             let segments = SpeechSegments.split(text)
-            guard !segments.isEmpty else { return }
+            guard !segments.isEmpty else { return false }
             voice.speak(segments: segments, synthesize: { try await api.speak(text: $0) }) { [weak self] unspoken in
                 // Gateway voice failed part-way; say the rest on-device.
                 self?.voice.speakOnDevice(unspoken)
@@ -1071,5 +1084,6 @@ public final class AppModel: ObservableObject {
         } else {
             voice.speakOnDevice(reply)
         }
+        return true
     }
 }
