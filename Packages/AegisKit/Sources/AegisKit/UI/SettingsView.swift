@@ -129,7 +129,7 @@ struct SettingsView: View {
                             title: "Open the menu bar conversation when the window is not in view",
                             isOn: $draft.replies.openMenuBar)
                         #endif
-                        Text("A reply that ends by asking you something is marked differently: two rising notes and an amber edge, not one note and a blue one.")
+                        Text("A reply that ends by asking you something is marked differently: two rising notes and an amber edge, not one note and a cyan one.")
                             .font(Theme.body(11)).foregroundStyle(Theme.dim)
                             .fixedSize(horizontal: false, vertical: true)
                     }
