@@ -124,6 +124,15 @@ extension AppModel {
             handleClientCall(call)
             return
         }
+        // Home devices belong to no thread: the store is gateway-wide.
+        if case .entityState(let state) = frame {
+            handleEntityState(state)
+            return
+        }
+        if case .entityResult(let result) = frame {
+            handleEntityResult(result)
+            return
+        }
         let summaries = threads.map { ThreadSummary(id: $0.id, title: $0.title, sessionKey: $0.sessionKey) }
         guard let target = Threads.route(
             sessionKey: frame.sessionKey, requestID: frame.requestID, threads: summaries,

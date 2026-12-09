@@ -291,6 +291,10 @@ public enum Inbound: Equatable, Sendable {
     case surfaceOp(SurfaceOp)
     /// The gateway asks this app to run a tool it declared.
     case clientCall(ClientCallIn)
+    /// Home devices: their state (Entities.swift). Belongs to no session.
+    case entityState(EntityStateIn)
+    /// The answer to an `entity_command`. Belongs to no session.
+    case entityResult(EntityResultIn)
     /// Plain notices such as "Gateway is restarting".
     case system(String)
     case healthCheck
@@ -311,7 +315,7 @@ extension Inbound {
         case .sessionSwitch(let f): return f.sessionKey
         case .error(let f): return f.sessionKey
         case .surfaceOp(let f): return f.scope == nil ? f.sessionKey : nil
-        case .gatewayInfo, .clientCall, .system, .healthCheck, .unknown: return nil
+        case .gatewayInfo, .clientCall, .entityState, .entityResult, .system, .healthCheck, .unknown: return nil
         }
     }
 
@@ -350,6 +354,8 @@ public enum WireCodec {
         case "error_response": return .error(try decoder.decode(ErrorResponse.self, from: data))
         case "surface_op": return .surfaceOp(try decoder.decode(SurfaceOp.self, from: data))
         case "client_call": return .clientCall(try decoder.decode(ClientCallIn.self, from: data))
+        case "entity_state": return .entityState(try decoder.decode(EntityStateIn.self, from: data))
+        case "entity_result": return .entityResult(try decoder.decode(EntityResultIn.self, from: data))
         case "system": return .system(envelope.content ?? "")
         case "health_check": return .healthCheck
         default: return .unknown(envelope.type)

@@ -137,6 +137,12 @@ public final class AppModel: ObservableObject {
     /// What the agent asked the user to look at (see AppModel+Device),
     /// newest first.
     @Published public internal(set) var attention: [AttentionItem] = []
+    /// Home devices on any scene the app shows (AppModel+Entities).
+    public let entityHub = EntityHub()
+    var entityRequests: [String: PendingEntityCommand] = [:]
+    var entityTapGate = EntityTapGate()
+    var entityTicker: Task<Void, Never>?
+    var entityNoticeTimers: [String: Task<Void, Never>] = [:]
     /// Failed attempts in a row since the gateway was last reached, and
     /// when the app last went to the background (AppModel+Revive).
     /// The edge of the window lighting up for the reply that just arrived,
@@ -351,6 +357,8 @@ public final class AppModel: ObservableObject {
             // A different gateway or identity: its home screen is not ours.
             home.reset()
             UserDefaults.standard.removeObject(forKey: Self.homeCacheKey)
+            // Nor are its devices.
+            entityHub.store = EntityStore()
         }
         settings = next
         store.save(next)
@@ -389,6 +397,7 @@ public final class AppModel: ObservableObject {
         var demoHome = SurfaceState()
         demoHome.apply(DemoContent.home(now: Date()))
         home = demoHome
+        entityHub.store = DemoEntities.store
     }
 
     /// Demo only: swaps the canvas for a written report and the last
@@ -465,7 +474,7 @@ public final class AppModel: ObservableObject {
             let link = GatewayConnection(url: url, token: token, session: session) {
                 ClientHello(
                     client: clientName, version: clientVersion,
-                    capabilities: [Capability.surfaceV1, Capability.surfaceHomeV1, Capability.sessionInfoV1],
+                    capabilities: Capability.declared,
                     sessionKey: box.value,
                     templates: SceneTemplate.catalog,
                     nodes: ClientNode.catalog,
@@ -512,6 +521,7 @@ public final class AppModel: ObservableObject {
         gateway = nil
         busy = false
         connection = .idle
+        entitiesWentOffline()
     }
 
     static var clientName: String {
@@ -542,6 +552,7 @@ public final class AppModel: ObservableObject {
                 refreshVoiceCapabilities(endpoint: endpoint, token: token)
                 threadsCameOnline()
             } else {
+                entitiesWentOffline()
                 if busy { onTurnError?("The connection to the gateway dropped.") }
                 // Whatever was running in any thread is lost with the
                 // connection.
@@ -659,6 +670,12 @@ public final class AppModel: ObservableObject {
 
         case .clientCall(let call):
             handleClientCall(call)
+
+        case .entityState(let frame):
+            handleEntityState(frame)
+
+        case .entityResult(let result):
+            handleEntityResult(result)
 
         case .healthCheck, .unknown:
             break
