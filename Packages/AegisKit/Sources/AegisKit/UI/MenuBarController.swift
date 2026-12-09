@@ -150,10 +150,7 @@ public final class MenuBarController: NSObject {
 
         menu.addItem(.separator())
         if model.connection != .online {
-            menu.addItem(ActionItem("Reconnect") {
-                model.disconnect()
-                model.connect()
-            })
+            menu.addItem(ActionItem("Reconnect") { model.reviveConnection() })
         }
         menu.addItem(ActionItem("Gateway Details\u{2026}") { [weak self] in
             model.statusSheet = .gateway

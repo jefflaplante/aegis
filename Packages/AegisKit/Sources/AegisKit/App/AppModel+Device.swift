@@ -43,7 +43,10 @@ extension AppModel {
         let level = call.string("level").flatMap(ClientTool.NotifyLevel.init(rawValue:)) ?? .important
 
         // In the app: a banner that stays until dismissed.
-        attention = AttentionItem.adding(AttentionItem(title: title, body: body, level: level), to: attention)
+        // One the gateway kept while this device was away says when it was
+        // sent.
+        let item = AttentionItem(title: title, body: body, level: level, sentAt: call.queuedDate)
+        attention = AttentionItem.adding(item, to: attention)
         if let lifetime = attention.first?.lifetime {
             Task { @MainActor [weak self] in
                 try? await Task.sleep(nanoseconds: UInt64((lifetime + 0.5) * 1_000_000_000))
@@ -53,7 +56,8 @@ extension AppModel {
         }
 
         // Outside the app: the system's own notification.
-        let posted = await SystemNotifier.shared.post(title: "\(assistantName): \(title)", body: body)
+        let late = item.lateness().map { "(\($0)) " } ?? ""
+        let posted = await SystemNotifier.shared.post(title: "\(assistantName): \(title)", body: late + body)
         #if os(macOS)
         if level != .info {
             NSApp.requestUserAttention(level == .critical ? .criticalRequest : .informationalRequest)

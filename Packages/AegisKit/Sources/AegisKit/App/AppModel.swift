@@ -136,6 +136,11 @@ public final class AppModel: ObservableObject {
     /// What the agent asked the user to look at (see AppModel+Device),
     /// newest first.
     @Published public internal(set) var attention: [AttentionItem] = []
+    /// Failed attempts in a row since the gateway was last reached, and
+    /// when the app last went to the background (AppModel+Revive).
+    var failedAttempts = 0
+    var backgroundedAt: Date?
+    var lifecycleObservers: [NSObjectProtocol] = []
     /// Text size as a multiple of the designed size, one of
     /// `TextScale.steps`. Saved on this device.
     @Published public private(set) var textScale: Double = TextScale.standard
@@ -524,6 +529,7 @@ public final class AppModel: ObservableObject {
         switch event {
         case .state(let state):
             connection = state
+            noteConnectionState(state)
             if state == .online {
                 refreshVoiceCapabilities(endpoint: endpoint, token: token)
                 threadsCameOnline()

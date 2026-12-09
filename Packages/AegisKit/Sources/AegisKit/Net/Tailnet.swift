@@ -140,6 +140,15 @@ public actor TailnetManager {
         publish(.off)
     }
 
+    /// Stops the node but keeps its identity, so the next `start` brings up
+    /// a fresh one as the same device. For a node whose sockets the system
+    /// took away while the app was suspended: it still looks up, and its
+    /// loopback proxy refuses every connection.
+    public func restart() async {
+        await teardown()
+        publish(.starting)
+    }
+
     /// Stops the node and forgets its identity on this device: the next
     /// start registers as a new device (and needs approving again). For a
     /// node that was removed from the tailnet, or one stuck on a bad key.
@@ -186,6 +195,8 @@ public actor TailnetManager {
     public func stop() async {
         publish(.off)
     }
+
+    public func restart() async {}
 
     public func reset() async throws {
         publish(.off)

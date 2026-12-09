@@ -374,11 +374,24 @@ minute; `critical` ones also bounce the Dock icon. The assistant is told,
 per device, whether it was shown, so it can use another channel when it was
 not.
 
-**A device only gets a notification while Aegis is connected on it.** The
-Mac app keeps running in the menu bar with its window closed, so it stays
-reachable. An iPhone whose app is not open is not connected: iOS suspends
-it, and reaching it then would need Apple's push service, which this does
-not use.
+The card floats in the middle of the window, the newest three at a time, and
+the rest of the window stays usable around it.
+
+**A device that is not connected gets its notifications when it next
+connects.** The Mac app keeps running in the menu bar with its window closed,
+so it is reachable at once. An iPhone whose app is not open is not connected
+(iOS suspends it): Conduit keeps the notification, up to 20 for a week, and
+the phone shows it, marked with how long ago it was sent, the next time you
+open Aegis. The assistant is told it was queued and not yet seen. Reaching a
+locked phone at once would need Apple's push service, which this does not
+use.
+
+**Coming back to the app.** A suspended iPhone app loses its connection, and
+with the embedded tailnet also the tailnet node's local sockets. Returning
+after more than 20 seconds away, Aegis starts a fresh node (as the same
+device) and reconnects; three failed attempts in a row through the tailnet do
+the same on any device, which covers a Mac back from sleep. Reconnect in the
+gateway details does it on demand.
 
 Needs Conduit with the `Device` tool (in `enabled_tools`).
 

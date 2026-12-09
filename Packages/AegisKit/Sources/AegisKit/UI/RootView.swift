@@ -82,8 +82,9 @@ public struct RootView: View {
         .environment(\.sceneLinksEnabled, !model.kiosk)
         .animation(.easeInOut(duration: 0.2), value: model.showSettings)
         .animation(.easeInOut(duration: 0.2), value: model.statusSheet)
-        // What the assistant asked the user to look at, over everything.
-        .overlay(alignment: .top) {
+        // What the assistant asked the user to look at, floating in the
+        // middle of the window over everything.
+        .overlay(alignment: .center) {
             if !model.attention.isEmpty { AttentionBanner(model: model) }
         }
         .preferredColorScheme(.dark)
@@ -93,6 +94,8 @@ public struct RootView: View {
         #endif
         .modifier(KioskChrome(active: model.kiosk))
         .onAppear {
+            // Back from the background, a dead connection is rebuilt.
+            model.observeAppLifecycle()
             let arguments = ProcessInfo.processInfo.arguments
             if arguments.contains("--demo") {
                 model.loadDemo()

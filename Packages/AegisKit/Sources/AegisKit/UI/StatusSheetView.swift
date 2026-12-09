@@ -35,10 +35,8 @@ struct StatusSheetView: View {
                     }
                     HStack(spacing: 10) {
                         if sheet == .gateway {
-                            HUDButton(title: "Reconnect") {
-                                model.disconnect()
-                                model.connect()
-                            }
+                            // From scratch: a fresh tailnet node too.
+                            HUDButton(title: "Reconnect") { model.reviveConnection() }
                         }
                         HUDButton(title: "Open Config", tint: Theme.dim) {
                             close()
