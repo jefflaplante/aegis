@@ -47,6 +47,13 @@ public final class MenuBarController: NSObject {
 
         // The icon follows what is going on. objectWillChange fires before
         // the change, so look on the next turn of the run loop.
+        // Back in front of the user: nothing is waiting any more.
+        NotificationCenter.default.addObserver(
+            forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main
+        ) { [weak model] _ in
+            Task { @MainActor in model?.replySeen() }
+        }
+
         watching = model.objectWillChange
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in self?.refreshIcon() }
@@ -60,6 +67,9 @@ public final class MenuBarController: NSObject {
         if !model.attention.isEmpty {
             symbol = "bell.badge.fill"
             label = "Aegis, \(model.attention.count) to look at"
+        } else if let waiting = model.replyWaiting {
+            symbol = waiting == .question ? "questionmark.bubble.fill" : "text.bubble.fill"
+            label = waiting == .question ? "Aegis, waiting for your answer" : "Aegis, replied"
         } else if model.busy {
             symbol = "ellipsis.circle.fill"
             label = "Aegis, working"
@@ -89,14 +99,40 @@ public final class MenuBarController: NSObject {
         // Typing should go to the message box at once.
         NSApp.activate(ignoringOtherApps: true)
         popover.contentViewController?.view.window?.makeKey()
+        model?.replySeen()
+    }
+
+    /// The main window, when there is one.
+    private var mainWindow: NSWindow? {
+        NSApp.windows.first {
+            $0.canBecomeMain && !($0 is NSPanel) && $0.contentViewController != nil
+                && $0 !== popover.contentViewController?.view.window
+        }
+    }
+
+    /// Whether the user can see the main window right now: open, not
+    /// minimized, on this Space and not wholly covered, in an app that is
+    /// not hidden.
+    var mainWindowInView: Bool {
+        guard !NSApp.isHidden, let window = mainWindow else { return false }
+        return window.isVisible && !window.isMiniaturized && window.isOnActiveSpace
+            && window.occlusionState.contains(.visible)
+    }
+
+    /// Opens the conversation under the menu bar item for a reply that
+    /// arrived while the window was out of view. It does not take the
+    /// keyboard: the user is doing something else, and a click in it is
+    /// enough to answer.
+    func showReply() {
+        guard let button = item?.button, !popover.isShown else { return }
+        popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
     }
 
     /// Brings the main window forward, opening one when it was closed.
     public func showMainWindow() {
         popover.performClose(nil)
         NSApp.activate(ignoringOtherApps: true)
-        let main = NSApp.windows.first { $0.canBecomeMain && !($0 is NSPanel) && $0.contentViewController != nil && $0 !== popover.contentViewController?.view.window }
-        if let main {
+        if let main = mainWindow {
             if main.isMiniaturized { main.deminiaturize(nil) }
             main.makeKeyAndOrderFront(nil)
         } else {
