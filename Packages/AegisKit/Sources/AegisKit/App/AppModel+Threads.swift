@@ -133,6 +133,15 @@ extension AppModel {
             handleEntityResult(result)
             return
         }
+        // Saved views are gateway-wide, and the gateway's refusal to open
+        // one is answered with a short notice, not a line in a transcript.
+        if case .surfaceViews(let list) = frame {
+            handleSurfaceViews(list)
+            return
+        }
+        if case .error(let error) = frame, savedViewFailed(error) {
+            return
+        }
         let summaries = threads.map { ThreadSummary(id: $0.id, title: $0.title, sessionKey: $0.sessionKey) }
         guard let target = Threads.route(
             sessionKey: frame.sessionKey, requestID: frame.requestID, threads: summaries,

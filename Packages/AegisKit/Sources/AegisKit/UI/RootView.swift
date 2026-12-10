@@ -73,6 +73,7 @@ public struct RootView: View {
             #if !os(macOS)
             // The Mac has these in the View menu (AegisMacApp).
             HomePageKeys(model: model)
+            SavedViewKeys(model: model)
             #endif
         }
         #if os(macOS)
@@ -93,6 +94,11 @@ public struct RootView: View {
         // middle of the window over everything.
         .overlay(alignment: .center) {
             if !model.attention.isEmpty { AttentionBanner(model: model) }
+        }
+        // A saved view that could not be opened: a short line that goes
+        // away by itself.
+        .overlay(alignment: .bottom) {
+            if let notice = model.savedViewNotice { SavedViewNoticeView(text: notice) }
         }
         // A reply just arrived: the edge of the window lights up.
         .overlay {
