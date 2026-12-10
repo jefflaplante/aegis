@@ -997,6 +997,7 @@ from your certificates on every build (`make signing-status` shows which).
 | `make signing-status` | Lists the signing certificates in your keychain with their teams, and says which one signs the Mac app, which team signs the phone app and whether notary credentials are saved. |
 | `make dist` | `build`, then signs with your Developer ID Application certificate and a secure timestamp, has Apple notarize the app and staples the ticket: `dist/Aegis-<version>-macos.zip`, which opens on any Mac without a warning. Needs a paid membership and `make notary-login` once. |
 | `make dmg` | `dist`, then puts the notarized app in a disk image with a shortcut to Applications and a Read Me that explains demo mode, and signs, notarizes and staples the image: `dist/Aegis-<version>-macos.dmg`. This is the one to send to someone. |
+| `make release VERSION=1.2.3` | The whole release from this Mac: `dmg` for that version, then tags the commit, pushes the tag and publishes the GitHub release with the notes from `docs/releases/1.2.3.md` and the notarized zip and disk image. `PRERELEASE=0` for a full release. Needs the GitHub CLI signed in. |
 | `make release-upload` | Attaches `dist/`'s notarized zip and disk image (and their checksums) to the GitHub release `v<version>`, replacing files of the same name. Needs the GitHub CLI signed in, and the release to exist. |
 | `make notary-login` | Saves the notary service credentials in your keychain (your Apple ID and an app-specific password), once. |
 | `make signing-identity` | Creates a self-signed "Aegis Local Signing" certificate in your login keychain. Only useful without any Apple certificate. |
@@ -1297,15 +1298,20 @@ To cut a Mac release: Actions > Release > Run workflow, and enter the
 version (for example `0.2.0`). With the signing secrets set it publishes a
 notarized zip and disk image; without them, an ad hoc zip.
 
-To publish notarized files without putting the signing key on GitHub:
-create the release for the tag, then on the Mac that holds the
-certificate, at that tag:
+To publish notarized files without putting the signing key on GitHub, do
+the release from the Mac that holds the certificate. Write the notes in
+`docs/releases/<version>.md`, merge them, then on `main`:
 
 ```bash
-git pull --tags
-make dmg              # notarized zip and disk image in dist/
-make release-upload   # attaches both, with checksums, to the release
+git pull
+make release VERSION=0.13.0
 ```
+
+It builds, notarizes and makes the disk image first, and only when that
+has worked tags the commit, pushes the tag and publishes the release with
+the notes, the zip, the disk image and their checksums. It refuses to run
+with uncommitted changes, off `main`, or when the release already exists.
+`make release-upload` replaces the files on an existing release.
 
 ## Gateway setup
 
