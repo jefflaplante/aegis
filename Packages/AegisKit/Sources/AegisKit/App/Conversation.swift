@@ -10,6 +10,8 @@ struct Conversation: Identifiable {
         var requestID: String
         var text: String
         var attachments: [PendingAttachment]
+        /// `ChatMode.interrupt`, sent only on a live connection.
+        var mode: String? = nil
     }
 
     /// Changes only with thread sync, when the gateway knows the thread
@@ -53,6 +55,10 @@ struct Conversation: Identifiable {
     // Thread sync (AppModel+ThreadSync): what the gateway's list says.
     /// A turn runs in the thread, possibly started on another device.
     var remoteBusy = false
+    /// A turn of another device mirrored here (threads.live.v1): its
+    /// request and the device it runs on.
+    var mirrorRequestID: String?
+    var mirrorBy: String?
     /// The session the gateway's list last named for the thread.
     var syncedKey: String?
     /// The title is automatic: a name from the first message may replace it.

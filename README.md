@@ -568,8 +568,27 @@ list exactly as described above.
   configuration (off by default); Configuration shows that mode and any
   suspension (a clock in doubt) but cannot change it.
 - **When another device works in a thread**, its dot pulses here too, and
-  when the turn ends a thread you have open reads what was written. (Live
-  streaming of the other device's reply comes later.)
+  when the turn ends a thread you have open reads what was written. With
+  a gateway that streams turns to every device (`threads.live.v1`), the
+  other device's reply streams here as it is written: its question first,
+  then the reply with its tool activity, and a line saying which device it
+  runs on. It is never spoken aloud, never takes the focus and never
+  counts as a reply to this device; a thread not on screen gets its
+  unread dot when it ends. Opening a thread while a turn runs there shows
+  it from its start (or says the start is missing, until it ends).
+- **Adding, interrupting, stopping.** A message sent while a turn runs,
+  here or on another device, is added to that turn (or waits behind it);
+  the line says *Added to the running turn*, *Waiting for the running
+  turn* or *Dropped* if a stop removed it. A message another device added
+  appears in place. **Interrupt** next to the message box stops the
+  running turn and sends the message as the next one; Stop (and Escape on
+  the Mac) stops a turn whichever device started it, and every device
+  says who stopped it.
+- **Approvals** asked for by a turn show as a card on every device with
+  the thread open: **Approve** or **Deny** (a tap, never Return in the
+  message box), then who answered. Typing `yes CODE` or `no CODE` works
+  as before. The watch never approves. Cards belong to the sign-in that
+  saw them.
 - **Upgrading.** The first time a gateway keeps threads for this device's
   sign-in, Aegis hands it the threads it kept on its own. The gateway may
   already have chosen another device's Main as the shared one; this

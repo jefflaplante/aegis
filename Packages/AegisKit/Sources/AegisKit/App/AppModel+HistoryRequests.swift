@@ -16,7 +16,14 @@ extension AppModel {
         for index in threads.indices {
             guard let at = threads[index].items.firstIndex(where: { $0.id == id }) else { continue }
             if threads[index].items[at].messageID == nil { threads[index].items[at].local = true }
-            if let userMessageID, !userMessageID.isEmpty { threads[index].items[at].expectedMessageID = userMessageID }
+            if let userMessageID, !userMessageID.isEmpty {
+                // The gateway named its stored row: confirmed by id now.
+                threads[index].items[at].expectedMessageID = userMessageID
+                if !threads[index].items.contains(where: { $0.messageID == userMessageID }) {
+                    threads[index].items[at].messageID = userMessageID
+                    threads[index].items[at].local = false
+                }
+            }
             return
         }
     }

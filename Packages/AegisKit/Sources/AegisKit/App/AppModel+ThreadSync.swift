@@ -92,6 +92,7 @@ extension AppModel {
         memoList.reset()
         showingMemos = false
         requestsLost()
+        liveReset()
         deferredEdits.removeAll()
         ownMainMoveAt = nil
         if threadMode == .synced {
@@ -196,6 +197,7 @@ extension AppModel {
         fullReads = [:]
         memoList.connectionLost()
         requestsLost()
+        liveConnectionLost()
     }
 
     /// The wait for a snapshot ended without one.

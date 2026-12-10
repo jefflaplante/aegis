@@ -23,6 +23,9 @@ public struct ChatItem: Identifiable, Equatable, Sendable {
     public var expectedMessageID: String?
     /// Its stream was cut by a dropped connection; the turn goes on.
     public var interrupted: Bool
+    /// What became of a message sent while a turn ran (`SteerNote`), or
+    /// the device a mirrored turn ran on.
+    public var note: String?
     /// A compaction summary standing for older messages.
     public var summary: Bool
     /// The text was cut by the gateway: the whole message's size in bytes.
@@ -44,6 +47,7 @@ public struct ChatItem: Identifiable, Equatable, Sendable {
         self.fullLength = fullLength
         self.expectedMessageID = expectedMessageID
         self.interrupted = interrupted
+        self.note = nil
     }
 }
 
@@ -218,6 +222,13 @@ public final class AppModel: ObservableObject {
     /// timer that gives up on them (AppModel+HistoryRequests).
     var requestClock = RequestClock()
     var requestClockTask: Task<Void, Never>?
+    /// Phase 3 (AppModel+ThreadsLive): the turns being received, by
+    /// request; approval cards; interrupting sends not yet answered; when
+    /// this device last asked to stop.
+    var liveTurns = LiveTurns()
+    @Published public internal(set) var approvals = ApprovalCards()
+    var interruptRequests: Set<String> = []
+    var stopSentAt: Date?
     /// Memos (AppModel+ThreadMemos), behind the archived threads.
     @Published public internal(set) var memoList = MemoList()
     /// The archive view shows memos rather than archived threads.
@@ -584,9 +595,12 @@ public final class AppModel: ObservableObject {
                 // types (the gateway would ignore them).
                 let access = MemberAccess(info)
                 declared.value = access.helloSignature
+                // threads.live.v1 only where the gateway offers it.
+                let capabilities = ThreadsLive.capabilities(access.capabilities(), supports: info.supports)
+                declared.live = capabilities.contains(Capability.threadsLiveV1)
                 return ClientHello(
                     client: clientName, version: clientVersion,
-                    capabilities: access.capabilities(),
+                    capabilities: capabilities,
                     sessionKey: box.value,
                     templates: SceneTemplate.catalog,
                     nodes: access.clientDeclarations ? ClientNode.catalog : nil,
@@ -692,6 +706,9 @@ public final class AppModel: ObservableObject {
     }
 
     func handle(_ frame: Inbound) {
+        // Phase 3: each turn frame once and in order; another device's
+        // turn, folded messages and approvals (AppModel+ThreadsLive).
+        if liveTake(frame) { return }
         switch frame {
         case .gatewayInfo(let info):
             // Whether the gateway keeps the thread list (addendum A1).
@@ -736,7 +753,11 @@ public final class AppModel: ObservableObject {
                 finalText = items[index].text
                 items[index].streaming = false
                 items[index].expectedMessageID = end.messageID
-                if items[index].text.isEmpty { items.remove(at: index) }
+                if items[index].text.isEmpty {
+                    items.remove(at: index)
+                } else if let stored = end.messageID, !stored.isEmpty {
+                    confirmLine(end.requestID, as: stored)
+                }
             } else if !end.content.isEmpty {
                 append(ChatItem(role: .assistant, text: end.content, local: true, expectedMessageID: end.messageID))
             }
@@ -767,7 +788,11 @@ public final class AppModel: ObservableObject {
                 // Queued or folded into the running turn: the gateway
                 // stores it. Any other answer (a command, an approval
                 // reply) stores no user message.
-                if UserLineState.takenBy(command: response.command) { gatewayTook(id, userMessageID: nil) }
+                if UserLineState.takenBy(command: response.command) {
+                    gatewayTook(id, userMessageID: response.live?.messageID)
+                }
+                // Queued, folded or dropped: said on the line itself.
+                if steerAnswered(id, command: response.command) { return }
             }
             handle(response)
 
@@ -831,7 +856,7 @@ public final class AppModel: ObservableObject {
             break // taken before routing (AppModel+Household)
 
         case .threadOp, .threadAck, .threadArchived, .threadSettings, .threadHistory, .threadMessageGet, .threadMemos,
-             .threadMemoGet:
+             .threadMemoGet, .threadMessage, .approvalResolved:
             break // taken before routing (AppModel+ThreadSync)
 
         case .healthCheck, .unknown:
@@ -1066,13 +1091,15 @@ public final class AppModel: ObservableObject {
     /// the speech and the reply cue on this device are left alone.
     @discardableResult
     public func sendInMain(_ text: String, requestID: String) -> Bool {
+        // The watch never approves: an approval answer is refused here.
+        guard ApprovalReply.parse(text) == nil else { return false }
         var sent = false
         withThread(Threads.mainID) { sent = send(text, source: .watch, requestID: requestID) }
         return sent
     }
 
     @discardableResult
-    func send(_ text: String, source: SendSource, requestID suppliedID: String?) -> Bool {
+    func send(_ text: String, source: SendSource, requestID suppliedID: String?, mode: String? = nil) -> Bool {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         let isCommand = SlashCommands.isCommand(trimmed)
         // Pictures go with what is typed, not with a command, something
@@ -1121,7 +1148,10 @@ public final class AppModel: ObservableObject {
            trimmed.hasPrefix("/topic") || trimmed.hasPrefix("/home") {
             ownMainMoveAt = Date()
         }
-        let message = Conversation.Outgoing(requestID: requestID, text: trimmed, attachments: attachments)
+        // A typed approval answer settles its card ("approve CODE").
+        approvals.typed(trimmed)
+        if mode != nil { interruptRequests.insert(requestID) }
+        let message = Conversation.Outgoing(requestID: requestID, text: trimmed, attachments: attachments, mode: mode)
         rememberSent(message)
         // A thread whose session the gateway has not created yet holds its
         // messages until it has one; sending now would land in the main
@@ -1167,7 +1197,10 @@ public final class AppModel: ObservableObject {
     }
 
     /// Stops the running turn, and anything queued behind it.
-    public func stop() { send("/stop") }
+    public func stop() {
+        stopSentAt = Date()
+        send("/stop")
+    }
 
     /// Switches the conversation to another model by its alias.
     public func switchModel(to alias: String) { send("/model \(alias)") }

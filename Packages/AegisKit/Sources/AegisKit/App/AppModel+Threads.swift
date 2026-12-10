@@ -133,7 +133,9 @@ extension AppModel {
                 }
             }
             do {
-                try await gateway.send(ChatMessageOut(sessionKey: key, requestID: message.requestID, text: message.text, attachments: ids))
+                let mode = self?.liveNegotiated == true ? message.mode : nil
+                try await gateway.send(ChatMessageOut(
+                    sessionKey: key, requestID: message.requestID, text: message.text, attachments: ids, mode: mode))
             } catch {
                 self?.sendFailed("The message could not be sent.", thread: threadID)
             }
@@ -169,8 +171,10 @@ extension AppModel {
               let index = threads.firstIndex(where: { $0.id == threadID }),
               let key = threads[index].sessionKey else { return }
         threads[index].historyRequested = true
+        var open = SessionSwitchOut(action: "switch", sessionKey: key)
+        if historyOff(index) { open.history = false }
         Task {
-            try? await gateway.send(SessionSwitchOut(action: "switch", sessionKey: key))
+            try? await gateway.send(open)
             try? await gateway.send(SurfaceSyncOut(sessionKey: key))
         }
         // With paged history the transcript comes from the gateway's pages,
