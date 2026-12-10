@@ -224,6 +224,17 @@ private struct MenuRowView: View {
 /// The open threads, above the conversation: one chip each, the one on
 /// screen lit. A pulsing dot means the thread is working, a solid one that
 /// it has an answer you have not seen.
+/// What can be done to a thread from its chip's menu (and its
+/// accessibility actions).
+struct ThreadChipActions {
+    /// The gateway keeps the list: keep and the archive exist.
+    let synced: Bool
+    let rename: (String) -> Void
+    let keep: (String, Bool) -> Void
+    let move: (String, Int) -> Void
+    let openArchived: () -> Void
+}
+
 struct ThreadBar: View {
     let threads: [ThreadInfo]
     let active: String
@@ -231,15 +242,18 @@ struct ThreadBar: View {
     let onSelect: (String) -> Void
     let onClose: (String) -> Void
     let onAdd: () -> Void
+    var actions: ThreadChipActions?
 
     var body: some View {
         HStack(spacing: 6) {
             ScrollViewReader { proxy in
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
-                        ForEach(threads) { thread in
+                        ForEach(Array(threads.enumerated()), id: \.element.id) { index, thread in
                             ThreadChip(
                                 thread: thread, active: thread.id == active,
+                                canMoveLeft: canMove(index, by: -1), canMoveRight: canMove(index, by: 1),
+                                actions: actions,
                                 onSelect: { onSelect(thread.id) }, onClose: { onClose(thread.id) })
                                 .id(thread.id)
                         }
@@ -252,13 +266,27 @@ struct ThreadBar: View {
             if canAdd {
                 ThreadAddChip(action: onAdd)
             }
+            if let actions, actions.synced {
+                ThreadArchiveChip(action: actions.openArchived)
+            }
         }
+    }
+
+    /// Main stays first, and threads kept on this device only stay after
+    /// the synced ones.
+    private func canMove(_ index: Int, by offset: Int) -> Bool {
+        let target = index + offset
+        guard index > 0, target > 0, target < threads.count else { return false }
+        return threads[target].localOnly == threads[index].localOnly
     }
 }
 
 private struct ThreadChip: View {
     let thread: ThreadInfo
     let active: Bool
+    let canMoveLeft: Bool
+    let canMoveRight: Bool
+    let actions: ThreadChipActions?
     let onSelect: () -> Void
     let onClose: () -> Void
 
@@ -270,9 +298,26 @@ private struct ThreadChip: View {
         return nil
     }
 
+    private var synced: Bool { actions?.synced == true && !thread.localOnly }
+
     var body: some View {
+        // In steps: one long chain is too much for the type checker.
+        let closeName = synced ? "Archive" : "Close"
+        let keepName = thread.keep ? "Let it expire" : "Keep forever"
+        return chip
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel(label)
+            .accessibilityAddTraits(active ? [.isButton, .isSelected] : .isButton)
+            .accessibilityAction(named: Text("Rename")) { if !thread.isMain { actions?.rename(thread.id) } }
+            .accessibilityAction(named: Text("Move left")) { if canMoveLeft { actions?.move(thread.id, -1) } }
+            .accessibilityAction(named: Text("Move right")) { if canMoveRight { actions?.move(thread.id, 1) } }
+            .accessibilityAction(named: Text(closeName)) { if !thread.isMain { onClose() } }
+            .accessibilityAction(named: Text(keepName)) { if synced, !thread.isMain { actions?.keep(thread.id, !thread.keep) } }
+    }
+
+    private var chip: some View {
         let tint = active ? Theme.accent : Theme.dim
-        HStack(spacing: 6) {
+        return HStack(spacing: 6) {
             if let marker {
                 TimelineView(.animation(minimumInterval: 1.0 / 20, paused: !thread.busy)) { timeline in
                     let phase = thread.busy ? (sin(timeline.date.timeIntervalSinceReferenceDate * 4) + 1) / 2 : 1
@@ -288,8 +333,15 @@ private struct ThreadChip: View {
                 .lineLimit(1)
                 .frame(maxWidth: Theme.scaled(150))
                 .fixedSize()
-            // The thread on screen can be closed from its own chip; the
-            // main thread never.
+            if thread.localOnly {
+                // Not synced: the gateway did not take it.
+                Text("LOCAL")
+                    .font(Theme.label(8))
+                    .foregroundStyle(Theme.warn)
+                    .accessibilityHidden(true)
+            }
+            // The thread on screen can be closed (archived, when synced)
+            // from its own chip; the main thread never.
             if active, !thread.isMain {
                 Text("\u{00D7}")
                     .font(Theme.mono(12))
@@ -297,7 +349,7 @@ private struct ThreadChip: View {
                     .padding(.horizontal, 2)
                     .contentShape(Rectangle())
                     .onTapGesture(perform: onClose)
-                    .accessibilityLabel("Close thread \(thread.title)")
+                    .accessibilityLabel("\(synced ? "Archive" : "Close") thread \(thread.title)")
                     .accessibilityAddTraits(.isButton)
             }
         }
@@ -309,16 +361,57 @@ private struct ThreadChip: View {
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
         .onTapGesture(perform: onSelect)
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel(label)
-        .accessibilityAddTraits(active ? [.isButton, .isSelected] : .isButton)
+        .contextMenu { menu }
+    }
+
+    @ViewBuilder
+    private var menu: some View {
+        if let actions, !thread.isMain {
+            Button("Rename\u{2026}") { actions.rename(thread.id) }
+            if synced {
+                Button(thread.keep ? "Let It Expire When Archived" : "Keep Forever") { actions.keep(thread.id, !thread.keep) }
+            }
+            if canMoveLeft { Button("Move Left") { actions.move(thread.id, -1) } }
+            if canMoveRight { Button("Move Right") { actions.move(thread.id, 1) } }
+            Divider()
+            Button(synced ? "Archive" : "Close", role: .destructive, action: onClose)
+        }
+        if let actions, actions.synced {
+            Button("Archived Threads\u{2026}") { actions.openArchived() }
+        }
     }
 
     private var label: String {
         var parts = ["Thread \(thread.title)"]
         if thread.busy { parts.append("working") }
         if thread.unread { parts.append("new reply") }
+        if thread.keep { parts.append("kept") }
+        if thread.localOnly { parts.append("kept on this device only") }
         return parts.joined(separator: ", ")
+    }
+}
+
+/// Opens the archived threads (thread sync only).
+private struct ThreadArchiveChip: View {
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Text("ARCHIVED")
+            .font(Theme.label(9))
+            .tracking(1)
+            .foregroundStyle(Theme.dim)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .frame(minHeight: max(Theme.scaled(24), Theme.minTarget))
+            .background(ChamferedRect(cut: 5).fill(Theme.dim.opacity(hovering ? 0.14 : 0.04)))
+            .overlay(ChamferedRect(cut: 5).strokeBorder(Theme.dim.opacity(0.35), lineWidth: 1))
+            .contentShape(Rectangle())
+            .onHover { hovering = $0 }
+            .onTapGesture(perform: action)
+            .accessibilityElement()
+            .accessibilityLabel("Archived threads")
+            .accessibilityAddTraits(.isButton)
     }
 }
 

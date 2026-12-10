@@ -42,28 +42,6 @@ struct SavedViewsMenu: View {
     }
 }
 
-/// A short line at the bottom of the window about a view that could not be
-/// opened. It takes no touches and goes away by itself.
-struct SavedViewNoticeView: View {
-    let text: String
-
-    var body: some View {
-        Text(text)
-            .font(Theme.body(12))
-            .foregroundStyle(Theme.warn)
-            .multilineTextAlignment(.center)
-            .padding(.horizontal, 14)
-            .padding(.vertical, 8)
-            .background(ChamferedRect(cut: 7).fill(Theme.void.opacity(0.92)))
-            .overlay(ChamferedRect(cut: 7).strokeBorder(Theme.warn.opacity(0.6), lineWidth: 1))
-            .padding(.horizontal, 24)
-            .padding(.bottom, 24)
-            .allowsHitTesting(false)
-            .transition(.opacity)
-            .onAppear { AccessibilityNotification.Announcement(text).post() }
-    }
-}
-
 #if !os(macOS)
 /// The view keys for a hardware keyboard on iPad and iPhone, where there is
 /// no menu bar to hold them: Control-Command-1 to 9 open the first nine

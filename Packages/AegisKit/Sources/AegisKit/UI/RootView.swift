@@ -99,6 +99,8 @@ public struct RootView: View {
         .animation(.easeInOut(duration: 0.2), value: model.showSettings)
         .animation(.easeInOut(duration: 0.2), value: model.statusSheet)
         .animation(.easeInOut(duration: 0.2), value: model.householdOpen)
+        // Archived threads, "archive anyway?" and rename (thread sync).
+        .modifier(ThreadSyncChrome(model: model, host: .window))
         // What the assistant asked the user to look at, floating in the
         // middle of the window over everything.
         .overlay(alignment: .center) {
@@ -113,7 +115,9 @@ public struct RootView: View {
         // A saved view that could not be opened: a short line that goes
         // away by itself.
         .overlay(alignment: .bottom) {
-            if let notice = model.savedViewNotice { SavedViewNoticeView(text: notice) }
+            if let notice = model.currentNotice {
+                NoticeBar(notice: notice) { model.performNoticeAction(notice.id) }
+            }
         }
         // A reply just arrived: the edge of the window lights up.
         .overlay {

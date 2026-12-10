@@ -264,9 +264,15 @@ private struct MenuBarTalkView: View {
                 }
             }
             ChatView(model: model).id(model.activeThreadID)
+            if let notice = model.currentNotice {
+                // The window's notices, here too while this is open.
+                NoticeBar(notice: notice) { model.performNoticeAction(notice.id) }
+            }
         }
         .padding(12)
         .frame(width: 400, height: 460)
+        // Archive anyway, rename and the archive, asked here while open.
+        .modifier(ThreadSyncChrome(model: model, host: .menuBar))
         .background(Theme.void)
         .environment(\.mediaFetch, MediaFetch(load: model.mediaFetcher))
         .environment(\.sceneLinksEnabled, true)

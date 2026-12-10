@@ -13,12 +13,23 @@ public struct ThreadSummary: Codable, Identifiable, Equatable, Sendable {
     /// disconnected for a while. Off (nil) by default: work carries on and
     /// the reply is waiting when the app comes back.
     public var stopOnDisconnect: Bool?
+    /// With a gateway that keeps the thread list: the gateway did not take
+    /// this thread when the device's threads were offered to it, so it is
+    /// kept here only (ThreadAdopt). Nil otherwise.
+    public var localOnly: Bool?
+    /// Why it is kept here only, as shown in the thread.
+    public var note: String?
 
-    public init(id: String, title: String, sessionKey: String? = nil, stopOnDisconnect: Bool? = nil) {
+    public init(
+        id: String, title: String, sessionKey: String? = nil, stopOnDisconnect: Bool? = nil,
+        localOnly: Bool? = nil, note: String? = nil
+    ) {
         self.id = id
         self.title = title
         self.sessionKey = sessionKey
         self.stopOnDisconnect = stopOnDisconnect
+        self.localOnly = localOnly
+        self.note = note
     }
 }
 
@@ -32,14 +43,40 @@ public enum Threads {
     public static let mainID = "main"
     public static let mainTitle = "Main"
     /// More than this is clutter, and the gateway keeps 16 sessions open
-    /// per connection.
+    /// per connection. A gateway that keeps the thread list sets its own
+    /// cap (`ThreadBoard.maxOpen`).
     public static let limit = 12
+    /// The most threads read back from the device: a gateway's list (24)
+    /// and the threads kept here only.
+    public static let savedLimit = 48
 
     /// "Thread 2", "Thread 3", ...: the lowest number not in use.
     public static func nextTitle(existing: [String]) -> String {
         var number = 2
         while existing.contains("Thread \(number)") { number += 1 }
         return "Thread \(number)"
+    }
+
+    /// The longest title the gateway keeps.
+    public static let maxTitle = 80
+
+    /// A title typed by the user, as the gateway would store it: one line,
+    /// runs of white space and control characters folded to one space, at
+    /// most `maxTitle` characters. Nil when nothing is left.
+    public static func cleanTitle(_ raw: String) -> String? {
+        var words: [String] = []
+        var current = ""
+        for scalar in raw.unicodeScalars {
+            if CharacterSet.whitespacesAndNewlines.contains(scalar) || CharacterSet.controlCharacters.contains(scalar) {
+                if !current.isEmpty { words.append(current); current = "" }
+            } else {
+                current.unicodeScalars.append(scalar)
+            }
+        }
+        if !current.isEmpty { words.append(current) }
+        let joined = words.joined(separator: " ")
+        guard !joined.isEmpty else { return nil }
+        return String(joined.prefix(maxTitle)).trimmingCharacters(in: .whitespaces)
     }
 
     /// True for a title the app made up, which the first message replaces.

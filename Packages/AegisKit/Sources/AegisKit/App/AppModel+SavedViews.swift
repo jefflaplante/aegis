@@ -181,14 +181,10 @@ extension AppModel {
         }
     }
 
+    /// A short line at the bottom of the window; several in a row are
+    /// shown one after another (AppModel+ThreadList).
     func showSavedViewNotice(_ text: String) {
-        savedViewNoticeTimer?.cancel()
-        withAnimation(.easeInOut(duration: 0.2)) { savedViewNotice = text }
-        savedViewNoticeTimer = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: UInt64(Self.savedViewNoticeLifetime * 1_000_000_000))
-            guard !Task.isCancelled, let self else { return }
-            withAnimation(.easeInOut(duration: 0.2)) { self.savedViewNotice = nil }
-        }
+        pushNotice(text)
     }
 
     /// The demo has no gateway: the canvas is set here, as the gateway's

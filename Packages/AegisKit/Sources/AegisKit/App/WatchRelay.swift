@@ -6,7 +6,8 @@ import WatchConnectivity
 
 /// The iPhone half of the watch app. The watch records a question and
 /// hands it over; this relay transcribes it, asks the gateway through the
-/// app's existing connection (and tailnet), and streams the reply back.
+/// app's existing connection (and tailnet) in the Main thread, and streams
+/// the reply back.
 ///
 /// The watch can wake this app in the background, but iOS only grants a
 /// short run there, so a long agent turn may be cut off unless the iPhone
@@ -79,7 +80,10 @@ public final class WatchRelay: NSObject {
             return
         }
         active.insert(id)
-        if !model.send(text, spoken: false, requestID: id) {
+        // Always Main, never the thread on the iPhone's screen: that may
+        // be one opened from another device, and the watch shows no
+        // threads (owner decision 4).
+        if !model.sendInMain(text, requestID: id) {
             finish(id, event: .failed(id: id, message: "The iPhone could not send the message."))
         }
     }

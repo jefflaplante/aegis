@@ -143,9 +143,15 @@ extension AppModel {
 
     public func setStopsOnDisconnect(_ on: Bool) {
         guard let index = threads.firstIndex(where: { $0.id == activeThreadID }) else { return }
-        threads[index].stopOnDisconnect = on
-        saveThreads()
-        sendDisconnectPolicy(for: activeThreadID)
+        if threadMode == .synced, !threads[index].localOnly {
+            // Stored on the gateway's row: every device shows it, and it
+            // outlives a gateway restart.
+            submitThreadEdit(.policy(id: activeThreadID, on: on, graceSeconds: Threads.disconnectGraceSeconds))
+        } else {
+            threads[index].stopOnDisconnect = on
+            saveThreads()
+            sendDisconnectPolicy(for: activeThreadID)
+        }
         withThread(activeThreadID) {
             append(ChatItem(role: .notice, text: on
                 ? "If Aegis is disconnected for more than \(Threads.disconnectGraceSeconds) seconds, the gateway will stop the work in this thread."

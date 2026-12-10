@@ -190,13 +190,16 @@ public struct GatewayInfo: Decodable, Equatable, Sendable {
     public var principal: PrincipalInfo?
     /// What a member's connection may use. Sent to members only.
     public var features: GatewayFeatures?
+    /// Protocols the gateway honours for this connection's principal
+    /// (`threads.v1`, ...). Nil from a gateway that does not say.
+    public var supports: [String]?
 
     enum CodingKeys: String, CodingKey {
         case assistantName = "assistant_name"
         case version
         case toolCount = "tool_count"
         case skillCount = "skill_count"
-        case principal, features
+        case principal, features, supports
     }
 
     public init(
@@ -221,6 +224,7 @@ public struct GatewayInfo: Decodable, Equatable, Sendable {
         skillCount = try? c.decodeIfPresent(Int.self, forKey: .skillCount)
         principal = PrincipalInfo(json: try? c.decodeIfPresent(JSONValue.self, forKey: .principal))
         features = GatewayFeatures(json: try? c.decodeIfPresent(JSONValue.self, forKey: .features))
+        supports = try? c.decodeIfPresent([String].self, forKey: .supports)
     }
 }
 
@@ -328,20 +332,28 @@ public struct ErrorResponse: Decodable, Equatable, Sendable {
     /// The home tile the error is about (`read_only` on a member's shared
     /// tile), when the gateway names one.
     public var widgetID: String?
+    /// The thread a chat was refused for (`archived`), when the gateway
+    /// names it.
+    public var threadID: String?
 
     enum CodingKeys: String, CodingKey {
         case sessionKey = "session_key"
         case requestID = "request_id"
         case widgetID = "widget_id"
+        case threadID = "thread_id"
         case code, message
     }
 
-    public init(sessionKey: String? = nil, code: String, message: String, requestID: String? = nil, widgetID: String? = nil) {
+    public init(
+        sessionKey: String? = nil, code: String, message: String, requestID: String? = nil, widgetID: String? = nil,
+        threadID: String? = nil
+    ) {
         self.sessionKey = sessionKey
         self.code = code
         self.message = message
         self.requestID = requestID
         self.widgetID = widgetID
+        self.threadID = threadID
     }
 }
 
@@ -378,6 +390,12 @@ public enum Inbound: Equatable, Sendable {
     case relayNotice(RelayNoticeIn)
     /// Every sender this person muted.
     case relayMutes(RelayMutesIn)
+    /// Thread sync (ThreadSyncWire.swift). None of these belongs to a
+    /// transcript: they are taken before a frame is routed to a thread.
+    case threadOp(ThreadOpIn)
+    case threadAck(ThreadAckIn)
+    case threadArchived(ThreadArchivedIn)
+    case threadSettings(ThreadSettingsIn)
     /// Plain notices such as "Gateway is restarting".
     case system(String)
     case healthCheck
@@ -399,7 +417,8 @@ extension Inbound {
         case .error(let f): return f.sessionKey
         case .surfaceOp(let f): return f.scope == nil ? f.sessionKey : nil
         case .gatewayInfo, .clientCall, .entityState, .entityResult, .surfaceViews, .surfaceViewShown, .system,
-             .healthCheck, .unknown, .sharedItems, .sharedItem, .sharedResult, .sharedChanged, .relayNotice, .relayMutes:
+             .healthCheck, .unknown, .sharedItems, .sharedItem, .sharedResult, .sharedChanged, .relayNotice, .relayMutes,
+             .threadOp, .threadAck, .threadArchived, .threadSettings:
             return nil
         }
     }
@@ -449,6 +468,10 @@ public enum WireCodec {
         case "shared_changed": return .sharedChanged(try decoder.decode(SharedChangedIn.self, from: data))
         case "relay_notice": return .relayNotice(try decoder.decode(RelayNoticeIn.self, from: data))
         case "relay_mutes": return .relayMutes(try decoder.decode(RelayMutesIn.self, from: data))
+        case "thread_op": return .threadOp(try decoder.decode(ThreadOpIn.self, from: data))
+        case "thread_ack": return .threadAck(try decoder.decode(ThreadAckIn.self, from: data))
+        case "thread_archived": return .threadArchived(try decoder.decode(ThreadArchivedIn.self, from: data))
+        case "thread_settings": return .threadSettings(try decoder.decode(ThreadSettingsIn.self, from: data))
         case "system": return .system(envelope.content ?? "")
         case "health_check": return .healthCheck
         default: return .unknown(envelope.type)

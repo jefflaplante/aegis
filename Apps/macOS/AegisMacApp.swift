@@ -44,7 +44,8 @@ struct AegisMacApp: App {
                 Button("New Thread") { model.newThread() }
                     .keyboardShortcut("t", modifiers: .command)
                     .disabled(!model.canAddThread)
-                Button("Close Thread") { model.closeThread(model.activeThreadID) }
+                // With a gateway that keeps the list, closing archives.
+                Button(model.threadsSynced ? "Archive Thread" : "Close Thread") { model.closeThread(model.activeThreadID) }
                     .keyboardShortcut("w", modifiers: [.command, .shift])
                     .disabled(model.activeThreadID == "main")
                 Button("Next Thread") { model.cycleThread(forward: true) }

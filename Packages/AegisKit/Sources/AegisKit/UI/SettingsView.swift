@@ -161,6 +161,12 @@ struct SettingsView: View {
                             .fixedSize(horizontal: false, vertical: true)
                     }
 
+                    // Applied at once on the gateway, for every device:
+                    // not part of what Save stores here.
+                    if model.threadsSynced {
+                        ThreadRetentionPanel(model: model)
+                    }
+
                     HUDPanel(title: "Kiosk") {
                         HUDSwitch(title: "Wall display: full screen, no controls", isOn: $draft.kiosk)
                         Text("Hides the window frame, buttons and the message box and keeps the screen awake, for a display with no keyboard or mouse. Turn the wake phrase on to talk to it. To get back here, hold the avatar for two seconds.")
