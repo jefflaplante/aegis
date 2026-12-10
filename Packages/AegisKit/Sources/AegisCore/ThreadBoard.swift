@@ -151,18 +151,6 @@ public struct ThreadEdit: Equatable, Sendable {
         self.kind = kind
     }
 
-    /// The thread the edit is about, if one.
-    public var threadID: String? {
-        switch kind {
-        case .create(let id, _), .rename(let id, _, _), .archive(let id), .keep(let id, _), .policy(let id, _, _):
-            return id
-        case .unarchive(let thread):
-            return thread.id
-        case .reorder, .adopt:
-            return nil
-        }
-    }
-
     /// What to tell the user when the gateway refused the edit.
     public func refusalText(code: String, message: String) -> String {
         let reason = message.trimmingCharacters(in: .whitespacesAndNewlines)
