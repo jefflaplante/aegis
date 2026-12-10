@@ -995,6 +995,7 @@ from your certificates on every build (`make signing-status` shows which).
 | `make tailnet` / `make tailnet-ios` | Builds the tailnet framework: Mac only, or Mac and iPhone. The builds above run these when needed, and again when the build script changes; once the iPhone slices exist a rebuild keeps them. |
 | `make signing-status` | Lists the signing certificates in your keychain with their teams, and says which one signs the Mac app, which team signs the phone app and whether notary credentials are saved. |
 | `make dist` | `build`, then signs with your Developer ID Application certificate and a secure timestamp, has Apple notarize the app and staples the ticket: `dist/Aegis-<version>-macos.zip`, which opens on any Mac without a warning. Needs a paid membership and `make notary-login` once. |
+| `make dmg` | `dist`, then puts the notarized app in a disk image with a shortcut to Applications and a Read Me that explains demo mode, and signs, notarizes and staples the image: `dist/Aegis-<version>-macos.dmg`. This is the one to send to someone. |
 | `make notary-login` | Saves the notary service credentials in your keychain (your Apple ID and an app-specific password), once. |
 | `make signing-identity` | Creates a self-signed "Aegis Local Signing" certificate in your login keychain. Only useful without any Apple certificate. |
 | `make unquarantine` | Clears the download flag on a release downloaded from GitHub. |
@@ -1094,6 +1095,7 @@ do the Mac signing for you.
 ```bash
 make install        # Mac: now signed with your Developer ID
 make dist           # Mac: notarized zip in dist/, for other Macs
+make dmg            # Mac: the same in a disk image with a Read Me, to send to someone
 make ios-install    # iPhone: signed for the paid team, lasts a year
 ```
 
@@ -1514,7 +1516,7 @@ address works through the system's tailnet, on any Mac Aegis supports.
 | Networking, voice, UI | Compile in CI; UI seen in demo mode only (Mac app, iPhone simulator). Networking has run only in the one iPhone session noted under the tailnet; voice never run. SwiftUI views are not covered by tests |
 | Watch module and iPhone relay | Compile for watchOS and iOS in CI; never run on a watch |
 | App targets (`project.yml`) | The Mac app is built with the tailnet and launched in demo mode by CI on every pull request. The iPhone and watch apps are built (unsigned) only by the manual app targets job, not on pull requests. Signing and install on a real iPhone or watch untested |
-| Signing (`scripts/signing.sh`, `sign-mac-app.sh`, `notarize-mac-app.sh`) | Run on one Mac with a paid individual membership: `make install` signed with a Developer ID (the app launches and connects with library validation back on), `make notary-login`, `make dist` (accepted by Apple, stapled, Gatekeeper reports "Notarized Developer ID", and the unzipped copy runs), and `make ios-install` on one iPhone under the paid team. The certificate and team choice and the signing order are also tested against stand-ins (`scripts/test-signing.sh`, run by CI), and CI signs the built Mac app again ad hoc and launches it. Not run: the release workflow's signing steps (no secrets are set), a renewed certificate with a duplicate name, the watch |
+| Signing (`scripts/signing.sh`, `sign-mac-app.sh`, `notarize-mac-app.sh`) | Run on one Mac with a paid individual membership: `make install` signed with a Developer ID (the app launches and connects with library validation back on), `make notary-login`, `make dist` (accepted by Apple, stapled, Gatekeeper reports "Notarized Developer ID", and the unzipped copy runs), and `make ios-install` on one iPhone under the paid team. The certificate and team choice and the signing order are also tested against stand-ins (`scripts/test-signing.sh`, run by CI), and CI signs the built Mac app again ad hoc and launches it. Not run: `make dmg` with a real certificate (CI builds the unsigned image and checks what is in it), the release workflow's signing steps (no secrets are set), a renewed certificate with a duplicate name, the watch |
 | TailscaleKit integration | Written against libtailscale `da5e102`; compiled, linked and launched on the Mac in CI; seen working on one iPhone against a live gateway |
 | WebSocket through the tailnet SOCKS proxy | Seen working only in that iPhone session; relies on `URLSessionConfiguration.proxyConfigurations` applying to WebSocket tasks |
 

@@ -118,6 +118,21 @@ jobs:
           ./scripts/sign-mac-app.sh build/Build/Products/Release/Aegis.app -
           codesign -d --verbose=2 build/Build/Products/Release/Aegis.app 2>&1 | grep -E 'Identifier|Signature|flags|Runtime' || true
 
+      # The disk image `make dmg` hands out, built here without signing:
+      # the app, the shortcut to Applications and the Read Me must be in it.
+      - name: Build the disk image and look inside
+        run: |
+          ./scripts/make-dmg.sh build/Build/Products/Release/Aegis.app 0.0.0 - "$RUNNER_TEMP/dmg"
+          hdiutil attach "$RUNNER_TEMP/dmg/Aegis-0.0.0-macos.dmg" -nobrowse -readonly -mountpoint "$RUNNER_TEMP/mnt"
+          ls -la "$RUNNER_TEMP/mnt"
+          test -d "$RUNNER_TEMP/mnt/Aegis.app/Contents/MacOS"
+          test -L "$RUNNER_TEMP/mnt/Applications"
+          test "$(readlink "$RUNNER_TEMP/mnt/Applications")" = "/Applications"
+          grep -q "Aegis 0.0.0" "$RUNNER_TEMP/mnt/Read Me.txt"
+          grep -q -- "--args --demo" "$RUNNER_TEMP/mnt/Read Me.txt"
+          codesign --verify --deep --strict "$RUNNER_TEMP/mnt/Aegis.app"
+          hdiutil detach "$RUNNER_TEMP/mnt"
+
       - name: Launch it
         run: |
           APP=build/Build/Products/Release/Aegis.app

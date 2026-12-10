@@ -156,6 +156,15 @@ check "no team without a certificate" "" \
 
 ONE="$(printf '%040d' 1)"
 TWO="$(printf '%040d' 2)"
+check "a name gives its certificate's hash" "$TWO" \
+  "$(FAKE_VALID="$APPLE_DEV
+$DEV_ID" "$here/signing.sh" hash "$DEV_ID")"
+check "of two with one name, the first" "$ONE" \
+  "$(FAKE_VALID="$DEV_ID
+$DEV_ID" "$here/signing.sh" hash "$DEV_ID")"
+check "a hash is passed through" "$TWO" "$("$here/signing.sh" hash "$TWO")"
+check "an unknown name gives nothing" "" \
+  "$(FAKE_VALID="$APPLE_DEV" "$here/signing.sh" hash "$DEV_ID")"
 check "two certificates with one name: the first one's own team" "PAIDTEAM01" \
   "$(FAKE_VALID="$APPLE_DEV
 $APPLE_DEV" FAKE_TEAMS="$APPLE_DEV@$ONE=PAIDTEAM01

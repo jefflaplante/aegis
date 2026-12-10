@@ -77,7 +77,7 @@ IOS_BUILD_DEPS :=
 endif
 
 .DEFAULT_GOAL := build
-.PHONY: help deps signing-identity signing-status notary-login dist tailnet tailnet-ios no-framework project ios-spec ios-project ios-build ios-install build sign run install unquarantine test update clean clean-all
+.PHONY: help deps signing-identity signing-status notary-login dist dmg tailnet tailnet-ios no-framework project ios-spec ios-project ios-build ios-install build sign run install unquarantine test update clean clean-all
 
 help: ## Show this list
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-10s %s\n", $$1, $$2}'
@@ -272,6 +272,12 @@ dist: build ## Build, sign with Developer ID and notarize: dist/Aegis-<version>-
 		   echo "       then check with 'make signing-status'."; exit 1; }
 	./scripts/sign-mac-app.sh "$(APP)" "$(SIGN_IDENTITY)" --timestamp
 	NOTARY_PROFILE="$(NOTARY_PROFILE)" ./scripts/notarize-mac-app.sh "$(APP)" "$(VERSION)" "$(DIST)"
+
+# The same app in a disk image to hand to someone: drag to Applications,
+# with a Read Me that explains demo mode. The image is signed, notarized
+# and stapled too, so it opens without a warning.
+dmg: dist ## dist, then a notarized disk image with a Read Me: dist/Aegis-<version>-macos.dmg
+	NOTARY_PROFILE="$(NOTARY_PROFILE)" ./scripts/make-dmg.sh "$(APP)" "$(VERSION)" "$(SIGN_IDENTITY)" "$(DIST)"
 
 run: build ## Build, then open the app
 	open "$(APP)"
