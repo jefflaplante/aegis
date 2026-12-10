@@ -406,6 +406,16 @@ public final class AppModel: ObservableObject {
         startDemoEntities()
     }
 
+    /// The demo, started from the Config screen ("Try the demo") by someone
+    /// with no gateway to connect to. It opens on the home screen and lasts
+    /// until the app is quit.
+    public func startDemo() {
+        guard !demoMode else { return }
+        loadDemo()
+        canvasPresented = false
+        showSettings = false
+    }
+
     /// Demo only: swaps the canvas for a written report and the last
     /// reply for one with Markdown in it.
     public func loadDemoReport() {

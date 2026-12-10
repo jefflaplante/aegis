@@ -870,9 +870,10 @@ scripts/build-tailscalekit.sh
 
    Or, without Terminal: dismiss the warning, then System Settings >
    Privacy & Security > Security > **Open Anyway**.
-3. To look around with no gateway, launch with invented content:
-   `open ~/Downloads/Aegis.app --args --demo` (add `--demo-home` to see the
-   home screen without the canvas window)
+3. To look around with no gateway, press **Try the demo** on the Config
+   screen the app opens with: invented content, no network, until you
+   quit. From Terminal, `open ~/Downloads/Aegis.app --args --demo` does the
+   same with the canvas open (add `--demo-home` for the home screen alone).
 4. For real use, open **Config** (the gear in the upper right corner, or Command-comma) and enter the gateway address and a token
    (see [Gateway setup](#gateway-setup)).
 
@@ -996,6 +997,7 @@ from your certificates on every build (`make signing-status` shows which).
 | `make signing-status` | Lists the signing certificates in your keychain with their teams, and says which one signs the Mac app, which team signs the phone app and whether notary credentials are saved. |
 | `make dist` | `build`, then signs with your Developer ID Application certificate and a secure timestamp, has Apple notarize the app and staples the ticket: `dist/Aegis-<version>-macos.zip`, which opens on any Mac without a warning. Needs a paid membership and `make notary-login` once. |
 | `make dmg` | `dist`, then puts the notarized app in a disk image with a shortcut to Applications and a Read Me that explains demo mode, and signs, notarizes and staples the image: `dist/Aegis-<version>-macos.dmg`. This is the one to send to someone. |
+| `make release-upload` | Attaches `dist/`'s notarized zip and disk image (and their checksums) to the GitHub release `v<version>`, replacing files of the same name. Needs the GitHub CLI signed in, and the release to exist. |
 | `make notary-login` | Saves the notary service credentials in your keychain (your Apple ID and an app-specific password), once. |
 | `make signing-identity` | Creates a self-signed "Aegis Local Signing" certificate in your login keychain. Only useful without any Apple certificate. |
 | `make unquarantine` | Clears the download flag on a release downloaded from GitHub. |
@@ -1257,8 +1259,10 @@ the View menu. The choice is saved on the device. Changing it rebuilds the
 interface, so scroll positions reset and unsaved edits in Config are lost;
 text being typed in the composer is kept.
 
-Launch arguments: `--demo` fills the app with invented content and makes no
-network connection. Add `--demo-home` for the home screen alone,
+**Try the demo** on the Config screen (shown until an address and a token
+are saved) fills the app with invented content, makes no network
+connection and lasts until the app is quit. It is there on the Mac, iPhone
+and iPad. The `--demo` launch argument does the same from the start. Add `--demo-home` for the home screen alone,
 `--demo-canvas` to open the canvas window, or `--demo-chat` for the
 conversation on a narrow layout.
 
@@ -1290,7 +1294,18 @@ GitHub Actions, all on a macOS runner:
 | Release | manual, input `version` | Mac build, signed with a Developer ID and notarized when the [signing secrets](#signing-with-an-apple-developer-membership) are set (ad hoc otherwise), launch check, zip, pre-release `v<version>` |
 
 To cut a Mac release: Actions > Release > Run workflow, and enter the
-version (for example `0.2.0`).
+version (for example `0.2.0`). With the signing secrets set it publishes a
+notarized zip and disk image; without them, an ad hoc zip.
+
+To publish notarized files without putting the signing key on GitHub:
+create the release for the tag, then on the Mac that holds the
+certificate, at that tag:
+
+```bash
+git pull --tags
+make dmg              # notarized zip and disk image in dist/
+make release-upload   # attaches both, with checksums, to the release
+```
 
 ## Gateway setup
 

@@ -183,9 +183,11 @@ jobs:
           export NOTARY_KEY_PATH="$RUNNER_TEMP/notary.p8"
           printf '%s' "$NOTARY_KEY_P8" | base64 --decode > "$NOTARY_KEY_PATH"
           ./scripts/notarize-mac-app.sh build/Build/Products/Release/Aegis.app "$VERSION" .
+          # The same app in a disk image with the Read Me, notarized too.
+          ./scripts/make-dmg.sh build/Build/Products/Release/Aegis.app "$VERSION" "$(./scripts/signing.sh identity)" .
           rm -f "$NOTARY_KEY_PATH"
-          ls -la "Aegis-${VERSION}-macos.zip"
-          cat "Aegis-${VERSION}-macos.zip.sha256"
+          ls -la "Aegis-${VERSION}-macos.zip" "Aegis-${VERSION}-macos.dmg"
+          cat "Aegis-${VERSION}-macos.zip.sha256" "Aegis-${VERSION}-macos.dmg.sha256"
 
       - name: Package
         if: env.DEVELOPER_ID != 'true'
@@ -232,10 +234,7 @@ jobs:
           2. ${BLOCKED_STEP}
           3. ${OPEN_STEP}
 
-          To look around with invented data and no gateway:
-          \`\`\`
-          open ~/Downloads/Aegis.app --args --demo
-          \`\`\`
+          To look around with invented data and no gateway, press **Try the demo** on the screen the app opens with.
 
           ## What is in this build
 
@@ -247,6 +246,9 @@ jobs:
           Built from ${GITHUB_SHA}.
           NOTES
           sed -i '' 's/^          //' notes.md
-          gh release create "v${VERSION}" "$ZIP" "$ZIP.sha256" \
+          ASSETS=("$ZIP" "$ZIP.sha256")
+          DMG="Aegis-${VERSION}-macos.dmg"
+          if [ -f "$DMG" ]; then ASSETS+=("$DMG" "$DMG.sha256"); fi
+          gh release create "v${VERSION}" "${ASSETS[@]}" \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
             --title "Aegis ${VERSION} (macOS, pre-release)" --notes-file notes.md
