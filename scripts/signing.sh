@@ -3,6 +3,7 @@
 #
 #   signing.sh identity [local-name]   who signs the Mac app (a name, or nothing)
 #   signing.sh team                    the Apple developer team id (or nothing)
+#   signing.sh hash <name>             that certificate's SHA-1 hash (or nothing)
 #   signing.sh status [local-name] [notary-profile]
 #                                      what is in the keychain and what will be used
 #
@@ -71,6 +72,18 @@ team_of_certificate() { # identity name
   fi
   printf '%s\n' "$pem" | "$OPENSSL" x509 -noout -subject 2>/dev/null \
     | sed -n 's/.*OU *= *\([A-Z0-9]\{10\}\).*/\1/p' | head -n 1 || true
+}
+
+# The SHA-1 hash of the first valid certificate with this name. A hash
+# given instead of a name is passed through.
+hash_of() { # identity name or hash
+  if printf '%s' "$1" | grep -q -x '[0-9A-Fa-f]\{40\}'; then
+    printf '%s\n' "$1"
+    return
+  fi
+  rows -v | while IFS= read -r row; do
+    if [ "${row#* }" = "$1" ]; then printf '%s\n' "${row%% *}"; break; fi
+  done
 }
 
 identity() { # local name
@@ -171,6 +184,7 @@ LIST
 case "${1:-}" in
   identity) identity "${2:-}" ;;
   team) team ;;
+  hash) hash_of "${2:-}" ;;
   status) status "${2:-}" "${3:-}" ;;
-  *) echo "usage: signing.sh identity [local-name] | team | status [local-name] [notary-profile]" >&2; exit 2 ;;
+  *) echo "usage: signing.sh identity [local-name] | team | hash <name> | status [local-name] [notary-profile]" >&2; exit 2 ;;
 esac

@@ -30,16 +30,6 @@ if [ ! -d "$app/Contents" ]; then
   exit 1
 fi
 
-if [ -n "${NOTARY_KEY_PATH:-}" ]; then
-  if [ -z "${NOTARY_KEY_ID:-}" ] || [ -z "${NOTARY_ISSUER_ID:-}" ]; then
-    echo "error: NOTARY_KEY_PATH needs NOTARY_KEY_ID and NOTARY_ISSUER_ID" >&2
-    exit 1
-  fi
-  auth=(--key "$NOTARY_KEY_PATH" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER_ID")
-else
-  auth=(--keychain-profile "${NOTARY_PROFILE:-aegis-notary}")
-fi
-
 details="$(codesign -d --verbose=2 "$app" 2>&1 || true)"
 if ! printf '%s\n' "$details" | grep -q '^Authority=Developer ID Application: '; then
   echo "error: the app is not signed with a Developer ID Application certificate." >&2
@@ -54,37 +44,9 @@ fi
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 upload="$work/Aegis.zip"
-result="$work/result.json"
 
 ditto -c -k --sequesterRsrc --keepParent "$app" "$upload"
-
-echo "Sending to Apple's notary service (usually a few minutes)..."
-# The answer is read from the JSON, whatever the exit status: a rejected
-# app is the case where Apple's log matters most.
-xcrun notarytool submit "$upload" "${auth[@]}" --wait --output-format json > "$result" || true
-
-id="$(plutil -extract id raw -o - "$result" 2>/dev/null || true)"
-state="$(plutil -extract status raw -o - "$result" 2>/dev/null || true)"
-if [ -z "$id" ]; then
-  cat "$result" 2>/dev/null || true
-  echo >&2
-  echo "error: the upload did not go through (see above)." >&2
-  echo "       For a saved profile, 'make notary-login' sets up the credentials." >&2
-  exit 1
-fi
-if [ "$state" != "Accepted" ]; then
-  # Ask again: the first answer may have been cut short.
-  xcrun notarytool info "$id" "${auth[@]}" --output-format json > "$result" 2>/dev/null || true
-  again="$(plutil -extract status raw -o - "$result" 2>/dev/null || true)"
-  if [ -n "$again" ]; then state="$again"; fi
-fi
-if [ "$state" != "Accepted" ]; then
-  echo "error: Apple did not accept the app (status: ${state:-unknown}, submission $id)." >&2
-  echo "Apple's log:" >&2
-  xcrun notarytool log "$id" "${auth[@]}" >&2 || true
-  exit 1
-fi
-echo "Accepted (submission $id)"
+"$(dirname "$0")/notary-submit.sh" "$upload"
 
 # The ticket goes into the app, so it opens offline too.
 xcrun stapler staple "$app"
