@@ -503,7 +503,7 @@ struct ChatView: View {
             ) {
                 model.toggleListening()
             }
-            if model.offersInterrupt, !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            if model.offersInterrupt(draft) {
                 // Plain send adds the message to the running turn; this
                 // stops that turn and sends the message as the next one.
                 BarChip(

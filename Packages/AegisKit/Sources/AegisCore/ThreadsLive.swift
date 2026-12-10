@@ -10,11 +10,14 @@ import Foundation
 /// guessed. Frames without `seq` (no Phase 3) are applied as before.
 public struct LiveTurns: Equatable, Sendable {
     public enum Kind: Equatable, Sendable {
-        case start, delta, tool, end, error, approval
+        /// `message`: a `thread_message` folded into the turn.
+        case start, delta, tool, end, error, approval, message
     }
 
     public struct Turn: Equatable, Sendable {
         public var requestID: String
+        /// The session it runs in ("" when the frames did not say).
+        public var sessionKey: String
         /// The highest `seq` applied.
         public var highest: Int
         /// Another device started it.
@@ -23,9 +26,31 @@ public struct LiveTurns: Equatable, Sendable {
         public var by: String?
         /// Its beginning was dropped before this device joined.
         public var truncated: Bool
+        /// The first frame seen was not its start.
+        var startMissing = false
+        /// Numbers skipped between live frames.
+        var missing = 0
+        /// Messages this device folded into it: each one's number is
+        /// skipped here on purpose (the sender does not get its own
+        /// `thread_message`).
+        var ownSteers = 0
+        /// The last frame applied was part of a catch-up: the first live
+        /// frame after it may jump (a prompt answered meanwhile, a tick
+        /// not kept for catch-up).
+        var afterCatchup = false
+
         /// A frame went missing (a slow connection loses deltas): read
         /// history when it ends.
-        public var gap: Bool
+        public var gap: Bool { startMissing || missing > ownSteers }
+
+        public init(requestID: String, sessionKey: String = "", highest: Int = 0, mirror: Bool = false, by: String? = nil) {
+            self.requestID = requestID
+            self.sessionKey = sessionKey
+            self.highest = highest
+            self.mirror = mirror
+            self.by = by
+            self.truncated = false
+        }
     }
 
     public enum Admission: Equatable, Sendable {
@@ -44,21 +69,23 @@ public struct LiveTurns: Equatable, Sendable {
 
     public init() {}
 
-    public mutating func admit(requestID: String, kind: Kind, live: LiveFields?) -> Admission {
+    public mutating func admit(requestID: String, sessionKey: String = "", kind: Kind, live: LiveFields?) -> Admission {
         guard let seq = live?.seq, !requestID.isEmpty else { return .apply(nil) }
         if ended.contains(requestID) { return .drop }
         let live = live ?? LiveFields()
         var turn = running[requestID]
-            ?? Turn(requestID: requestID, highest: 0, mirror: live.mirror, by: live.by, truncated: false, gap: false)
+            ?? Turn(requestID: requestID, sessionKey: sessionKey, mirror: live.mirror, by: live.by)
         guard seq > turn.highest else { return .drop }
+        if turn.sessionKey.isEmpty { turn.sessionKey = sessionKey }
         // Catch-up merges deltas (its seq jumps on purpose); the first
         // frame seen must be the start.
         if turn.highest == 0 {
-            if kind != .start { turn.gap = true }
-        } else if seq != turn.highest + 1, !live.catchup {
-            turn.gap = true
+            if kind != .start { turn.startMissing = true }
+        } else if seq > turn.highest + 1, !live.catchup, !turn.afterCatchup {
+            turn.missing += seq - turn.highest - 1
         }
         turn.highest = seq
+        turn.afterCatchup = live.catchup
         if live.mirror { turn.mirror = true }
         if kind == .start {
             turn.truncated = live.truncated
@@ -74,7 +101,29 @@ public struct LiveTurns: Equatable, Sendable {
         return .apply(turn)
     }
 
-    /// The mirrored turn running in a session, if any (the newest).
+    /// A numbered frame that names no request (an approval prompt carries
+    /// the turn's `seq` but not its `request_id`): it belongs to the turn
+    /// running in its session.
+    public mutating func admit(inSession sessionKey: String, kind: Kind, live: LiveFields?) -> Admission {
+        guard live?.seq != nil, let turn = self.turn(inSession: sessionKey) else { return .apply(nil) }
+        return admit(requestID: turn.requestID, sessionKey: sessionKey, kind: kind, live: live)
+    }
+
+    /// The turn running in a session, if any (the newest).
+    public func turn(inSession sessionKey: String) -> Turn? {
+        guard !sessionKey.isEmpty else { return nil }
+        return running.values.filter { $0.sessionKey == sessionKey }.max { $0.highest < $1.highest }
+    }
+
+    /// A message this device sent was folded into the turn running in its
+    /// session (`command_response` `steered`): that turn's count skips
+    /// the folded message's number here, and that is not a gap.
+    public mutating func steered(inSession sessionKey: String) {
+        guard let turn = self.turn(inSession: sessionKey) else { return }
+        running[turn.requestID]?.ownSteers += 1
+    }
+
+    /// The mirrored turn running among some requests, if any (the newest).
     public func mirror(_ requestIDs: Set<String>) -> Turn? {
         running.values.filter { $0.mirror && requestIDs.contains($0.requestID) }.max { $0.highest < $1.highest }
     }
@@ -83,6 +132,45 @@ public struct LiveTurns: Equatable, Sendable {
     public mutating func connectionLost() { running = [:] }
 
     public mutating func reset() { self = LiveTurns() }
+}
+
+/// The turns this device started and that have not ended, kept across a
+/// reconnect: the gateway then sends such a turn as a mirror (its
+/// starting connection is gone), and it is still this device's own turn,
+/// spoken and relayed to the watch as before. Cleared with the identity.
+public struct OwnTurns: Equatable, Sendable {
+    public static let capacity = 32
+
+    public private(set) var requestIDs: [String] = []
+
+    public init() {}
+
+    /// A message sent from here (its request may start a turn).
+    public mutating func sent(_ requestID: String) {
+        guard !requestID.isEmpty else { return }
+        requestIDs.removeAll { $0 == requestID }
+        requestIDs.append(requestID)
+        if requestIDs.count > Self.capacity { requestIDs.removeFirst(requestIDs.count - Self.capacity) }
+    }
+
+    public func contains(_ requestID: String?) -> Bool {
+        guard let requestID, !requestID.isEmpty else { return false }
+        return requestIDs.contains(requestID)
+    }
+
+    /// The turn ended (or was stopped, or failed).
+    public mutating func ended(_ requestID: String?) {
+        guard let requestID else { return }
+        requestIDs.removeAll { $0 == requestID }
+    }
+
+    /// Whether a turn frame is another device's turn: marked `mirror` and
+    /// not a request sent from here.
+    public func isOthers(_ requestID: String?, live: LiveFields?) -> Bool {
+        live?.mirror == true && !contains(requestID)
+    }
+
+    public mutating func reset() { requestIDs = [] }
 }
 
 /// What a mirrored turn says about itself.
@@ -102,6 +190,18 @@ public enum MirrorText {
 
     /// A catch-up that misses the turn's beginning.
     public static let truncated = "Joined while it was running; the start of this reply comes when it ends."
+
+    /// The size a catch-up cuts a tool event's args and result to (bytes,
+    /// at a character boundary, so up to three less).
+    public static let toolFieldMax = 2048
+
+    /// A tool event's args or result as a catch-up gave them: a field the
+    /// gateway cut (`truncated` on the event, and the field at the cut
+    /// size) says so; the thread history has the whole result.
+    public static func cut(_ text: String?, truncated: Bool) -> String? {
+        guard truncated, let text, text.utf8.count > toolFieldMax - 4 else { return text }
+        return text + "\n\u{2026} cut to 2 KiB here; the thread history has it whole"
+    }
 
     /// A client name as shown (it is another device's own words).
     public static func clean(_ by: String?) -> String? {
@@ -126,14 +226,26 @@ public enum SteerNote {
 /// Plain send or "Interrupt and send".
 public enum SendChoice {
     /// "Interrupt and send" is offered only on a live connection, while a
-    /// turn runs in the thread (here or on another device).
-    public static func offersInterrupt(live: Bool, busy: Bool, busyElsewhere: Bool) -> Bool {
-        live && (busy || busyElsewhere)
+    /// turn runs in the thread (here or on another device), and only for
+    /// text that would interrupt: not an empty message box (the gateway
+    /// refuses an empty interrupt; Stop stops without one), not a slash
+    /// command and not an approval reply (the gateway handles those as
+    /// themselves and stops nothing).
+    public static func offersInterrupt(live: Bool, busy: Bool, busyElsewhere: Bool, text: String) -> Bool {
+        live && (busy || busyElsewhere) && interrupts(text)
     }
 
-    /// The `mode` a message goes with: never without a live connection.
-    public static func mode(interrupt: Bool, live: Bool) -> String? {
-        interrupt && live ? ChatMode.interrupt : nil
+    /// The `mode` a message goes with: `interrupt` only on a live
+    /// connection and only for text that interrupts.
+    public static func mode(interrupt: Bool, live: Bool, text: String) -> String? {
+        interrupt && live && interrupts(text) ? ChatMode.interrupt : nil
+    }
+
+    /// Text that an interrupt carries: a message, not a command or an
+    /// approval reply.
+    public static func interrupts(_ text: String) -> Bool {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return !trimmed.isEmpty && !SlashCommands.isCommand(trimmed) && ApprovalReply.parse(trimmed) == nil
     }
 }
 
@@ -156,93 +268,5 @@ public enum ApprovalReply {
     /// The reply a card sends.
     public static func text(approve: Bool, code: String) -> String {
         (approve ? "yes " : "no ") + code
-    }
-}
-
-/// An approval prompt shown as a card on every device with the session
-/// open.
-public struct ApprovalCard: Equatable, Sendable, Identifiable {
-    public enum State: Equatable, Sendable {
-        case open
-        /// Answered here; waiting for `approval_resolved`.
-        case answering(approve: Bool)
-        /// `approved`, `denied` or `expired`, and the device that answered.
-        case resolved(decision: String, by: String?)
-    }
-
-    public var code: String
-    public var sessionKey: String
-    /// The gateway's prompt.
-    public var text: String
-    /// The device whose turn asks.
-    public var by: String?
-    public var state: State
-
-    public var id: String { code }
-
-    public var isOpen: Bool { state == .open }
-}
-
-/// The approval cards of this identity. Cleared when the identity changes;
-/// the gateway never sends another principal's prompts.
-public struct ApprovalCards: Equatable, Sendable {
-    public static let maxCards = 20
-
-    public private(set) var cards: [ApprovalCard] = []
-
-    public init() {}
-
-    public func cards(in sessionKey: String) -> [ApprovalCard] { cards.filter { $0.sessionKey == sessionKey } }
-
-    /// A prompt with its code (`command_response` `approval` on a live
-    /// connection). Shown once per code.
-    public mutating func prompt(code: String, sessionKey: String, text: String, by: String?) {
-        guard !code.isEmpty, !cards.contains(where: { $0.code == code }) else { return }
-        cards.append(ApprovalCard(code: code, sessionKey: sessionKey, text: text, by: by, state: .open))
-        if cards.count > Self.maxCards { cards.removeFirst(cards.count - Self.maxCards) }
-    }
-
-    /// An explicit tap on Approve or Deny: the reply to send, or nil when
-    /// the card is not open.
-    public mutating func answer(_ code: String, approve: Bool) -> String? {
-        guard let index = cards.firstIndex(where: { $0.code == code }), cards[index].isOpen else { return nil }
-        cards[index].state = .answering(approve: approve)
-        return ApprovalReply.text(approve: approve, code: code)
-    }
-
-    /// A reply typed in the message box ("approve CODE") answers its card.
-    public mutating func typed(_ text: String) {
-        guard let reply = ApprovalReply.parse(text),
-              let index = cards.firstIndex(where: { $0.code == reply.code }), cards[index].isOpen else { return }
-        cards[index].state = .answering(approve: reply.approve)
-    }
-
-    /// The reply could not be sent: the card is open again.
-    public mutating func answerFailed(_ code: String) {
-        guard let index = cards.firstIndex(where: { $0.code == code }), case .answering = cards[index].state else { return }
-        cards[index].state = .open
-    }
-
-    public mutating func resolved(code: String, decision: String, by: String?) {
-        guard let index = cards.firstIndex(where: { $0.code == code }) else { return }
-        cards[index].state = .resolved(decision: decision, by: MirrorText.clean(by))
-    }
-
-    public mutating func clear() { cards = [] }
-
-    /// How a resolved card reads.
-    public static func line(_ card: ApprovalCard) -> String {
-        switch card.state {
-        case .open: return "Waiting for an answer"
-        case .answering(let approve): return approve ? "Approving\u{2026}" : "Denying\u{2026}"
-        case .resolved(let decision, let by):
-            let on = by.map { " on \($0)" } ?? ""
-            switch decision {
-            case "approved": return "Approved" + on
-            case "denied": return "Denied" + on
-            case "expired": return "Expired"
-            default: return "Answered" + on
-            }
-        }
     }
 }

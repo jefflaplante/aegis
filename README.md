@@ -581,12 +581,21 @@ list exactly as described above.
   the line says *Added to the running turn*, *Waiting for the running
   turn* or *Dropped* if a stop removed it. A message another device added
   appears in place. **Interrupt** next to the message box stops the
-  running turn and sends the message as the next one; Stop (and Escape on
-  the Mac) stops a turn whichever device started it, and every device
-  says who stopped it.
+  running turn and sends the message as the next one (offered only for a
+  message: not with an empty message box, a slash command or an approval
+  answer, which always go as themselves); Stop (and Escape on the Mac)
+  stops a turn whichever device started it, and every device says who
+  stopped it. A turn this device started that is still running after a
+  reconnect streams here again and is spoken and relayed to the watch as
+  before.
 - **Approvals** asked for by a turn show as a card on every device with
   the thread open: **Approve** or **Deny** (a tap, never Return in the
-  message box), then who answered. Typing `yes CODE` or `no CODE` works
+  message box), then *Approved on …, running…* while the action runs,
+  and how it ended (approved, denied, expired, or *Cancelled: the turn
+  was stopped*) with the gateway's result on the card. An answer that
+  comes second says *Already answered*. Buttons appear only on a card
+  whose prompt this connection was shown; after a reconnect a card waits
+  until the gateway shows it again. Typing `yes CODE` or `no CODE` works
   as before. The watch never approves. Cards belong to the sign-in that
   saw them.
 - **Upgrading.** The first time a gateway keeps threads for this device's

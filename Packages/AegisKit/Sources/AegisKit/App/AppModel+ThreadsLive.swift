@@ -26,9 +26,10 @@ extension AppModel {
     /// was started).
     public var canStop: Bool { busy || activeBusyElsewhere }
 
-    /// "Interrupt and send" is offered.
-    public var offersInterrupt: Bool {
-        SendChoice.offersInterrupt(live: liveNegotiated, busy: busy, busyElsewhere: activeBusyElsewhere)
+    /// "Interrupt and send" is offered for `text` (never for an empty
+    /// message box, a slash command or an approval reply).
+    public func offersInterrupt(_ text: String) -> Bool {
+        SendChoice.offersInterrupt(live: liveNegotiated, busy: busy, busyElsewhere: activeBusyElsewhere, text: text)
     }
 
     /// The device a mirrored turn in the thread on screen runs on.
@@ -39,10 +40,12 @@ extension AppModel {
 
     /// Stops the running turn of the thread on screen, then sends `text`
     /// as the next turn (`mode: interrupt`). Plain send folds a message
-    /// into the running turn instead.
+    /// into the running turn instead; a slash command or an approval reply
+    /// always goes as itself, without `mode`.
     @discardableResult
     public func interruptAndSend(_ text: String) -> Bool {
-        guard offersInterrupt else { return send(text) }
+        guard offersInterrupt(text) else { return send(text) }
+        stopSentAt = Date()
         return send(text, source: .composer, requestID: nil, mode: ChatMode.interrupt)
     }
 
@@ -57,6 +60,7 @@ extension AppModel {
         guard let card = approvals.cards.first(where: { $0.code == code }), card.isOpen,
               let thread = threads.first(where: { $0.sessionKey == card.sessionKey }),
               let reply = approvals.answer(code, approve: approve) else { return }
+        // An answer is never an interrupt and takes no pictures.
         var sent = false
         withThread(thread.id) { sent = send(reply, source: .approval, requestID: nil) }
         if !sent { approvals.answerFailed(code) }
@@ -65,62 +69,115 @@ extension AppModel {
     // MARK: Frames
 
     /// Takes what Phase 3 handles itself: a duplicate or late turn frame
-    /// (dropped), every frame of another device's turn, folded messages
-    /// and resolved approvals. False: the frame goes on as before.
+    /// (dropped), every frame of another device's turn, folded messages,
+    /// approval cards and their states. False: the frame goes on as
+    /// before. A turn this device started that comes back as a mirror
+    /// after a reconnect is still this device's own (`OwnTurns`).
     func liveTake(_ frame: Inbound) -> Bool {
         switch frame {
         case .streamStart(let f):
-            guard admitted(f.requestID, .start, f.live) else { return true }
-            guard f.live?.mirror == true else { return false }
+            interruptRequests.remove(f.requestID)
+            guard admitted(f.requestID, f.sessionKey, .start, f.live) else { return true }
+            if f.live?.mirror == true, ownTurns.contains(f.requestID) {
+                ownCaughtUp(f)
+                return true
+            }
+            guard ownTurns.isOthers(f.requestID, live: f.live) else { return false }
             mirrorStarted(f)
         case .streamDelta(let f):
-            guard admitted(f.requestID, .delta, f.live) else { return true }
-            guard f.live?.mirror == true else { return false }
+            guard admitted(f.requestID, f.sessionKey, .delta, f.live) else { return true }
+            guard ownTurns.isOthers(f.requestID, live: f.live) else { return false }
             if let index = items.lastIndex(where: { $0.id == f.requestID }) { items[index].text += f.delta }
         case .toolEvent(let f):
-            guard admitted(f.requestID ?? "", .tool, f.live) else { return true }
-            guard f.live?.mirror == true else { return false }
+            guard admitted(f.requestID ?? "", f.sessionKey, .tool, f.live) else { return true }
+            guard ownTurns.isOthers(f.requestID, live: f.live) else { return false }
             mirrorTool(f)
         case .streamEnd(let f):
-            let admission = liveTurns.admit(requestID: f.requestID, kind: .end, live: f.live)
+            let admission = liveTurns.admit(requestID: f.requestID, sessionKey: f.sessionKey, kind: .end, live: f.live)
             guard case .apply(let turn) = admission else { return true }
+            let others = ownTurns.isOthers(f.requestID, live: f.live)
+            if !others { ownTurns.ended(f.requestID) }
             if f.live?.cancelled == true {
-                turnCancelled(f)
+                turnCancelled(f, mirrored: others)
                 return true
             }
             // This device's turn: as before (its end reads what was
             // written since, which covers a gap too).
-            guard f.live?.mirror == true else { return false }
+            guard others else { return false }
             mirrorEnded(f, gap: turn?.gap ?? false)
         case .error(let f):
             guard let id = f.requestID, !id.isEmpty else { return false }
             if interruptRequests.remove(id) != nil, f.code == "invalid_request" {
-                interruptRefused(id)
+                interruptRefused(id, reason: f.message)
                 return true
             }
-            guard admitted(id, .error, f.live) else { return true }
-            guard f.live?.mirror == true else { return false }
+            guard admitted(id, f.sessionKey ?? "", .error, f.live) else { return true }
+            guard ownTurns.isOthers(id, live: f.live) else { return false }
             finishMirror(id, stop: .ended)
             append(ChatItem(role: .fault, text: f.message))
         case .commandResponse(let f):
-            guard f.command == "approval" else { return false }
-            guard admitted(f.requestID ?? "", .approval, f.live) else { return true }
-            guard let code = f.live?.approvalCode, let key = sessionKey else { return false }
-            // A card instead of the notice; typed "yes CODE" still works.
-            approvals.prompt(code: code, sessionKey: key, text: f.response, by: f.live?.by)
-            if !scopeIsActive { threads[scopeIndex].unread = true }
+            return liveCommand(f)
         case .threadMessage(let f):
+            let admission = liveTurns.admit(
+                requestID: f.intoRequestID ?? "", sessionKey: f.sessionKey, kind: .message, live: f.live)
+            guard admission != .drop else { return true }
             folded(f)
         case .approvalResolved(let f):
-            approvals.resolved(code: f.approvalCode, decision: f.decision, by: f.by)
+            approvals.resolved(
+                code: f.approvalCode, decision: f.decision, by: f.by, reason: f.reason, resolving: f.resolving,
+                ownName: Self.clientName)
         default:
             return false
         }
         return true
     }
 
-    private func admitted(_ requestID: String, _ kind: LiveTurns.Kind, _ live: LiveFields?) -> Bool {
-        liveTurns.admit(requestID: requestID, kind: kind, live: live) != .drop
+    /// `command_response` frames of Phase 3: a message of this device
+    /// folded into a running turn (its number is skipped here), approval
+    /// prompts (a card) and their result notices (kept on the card).
+    private func liveCommand(_ f: CommandResponse) -> Bool {
+        if let id = f.requestID { interruptRequests.remove(id) }
+        let key = (f.sessionKey ?? "").isEmpty ? (sessionKey ?? "") : (f.sessionKey ?? "")
+        if f.command == "steered" { liveTurns.steered(inSession: key) }
+        guard f.command == "approval", let code = f.live?.approvalCode, !key.isEmpty else { return false }
+        guard ApprovalNotice.isPrompt(text: f.response, live: f.live) else {
+            // The result notice: on its card, else a notice as before.
+            return approvals.result(code: code, text: f.response)
+        }
+        guard liveTurns.admit(inSession: key, kind: .approval, live: f.live) != .drop else { return true }
+        // A card instead of the notice; typed "yes CODE" still works.
+        approvals.prompt(
+            code: code, sessionKey: key, text: f.response, by: f.live?.by,
+            turn: liveTurns.turn(inSession: key)?.requestID, truncated: f.live?.truncated ?? false)
+        if !scopeIsActive { threads[scopeIndex].unread = true }
+        return true
+    }
+
+    private func admitted(_ requestID: String, _ sessionKey: String, _ kind: LiveTurns.Kind, _ live: LiveFields?) -> Bool {
+        liveTurns.admit(requestID: requestID, sessionKey: sessionKey, kind: kind, live: live) != .drop
+    }
+
+    /// This device's own turn caught up after a reconnect: the gateway
+    /// sends it as a mirror (the connection that started it is gone). It
+    /// streams into its own line again, and its later frames take the
+    /// usual path: busy here, spoken, relayed to the watch.
+    private func ownCaughtUp(_ start: StreamStart) {
+        busy = true
+        if let message = start.live?.userMessage,
+           items.contains(where: { $0.id == UserLineState.lineID(start.requestID) }) {
+            // Its question is this device's own line: confirmed by id (a
+            // row history added for it meanwhile goes).
+            confirmLine(UserLineState.lineID(start.requestID), as: message.id)
+        }
+        if start.live?.truncated == true { append(ChatItem(role: .notice, text: MirrorText.truncated)) }
+        if let index = items.lastIndex(where: { $0.id == start.requestID }) {
+            // The text comes again whole (as far as the gateway kept it).
+            items[index].text = ""
+            items[index].streaming = true
+            items[index].interrupted = false
+        } else {
+            append(ChatItem(id: start.requestID, role: .assistant, text: "", streaming: true, local: true))
+        }
     }
 
     // MARK: Another device's turn
@@ -191,8 +248,7 @@ extension AppModel {
 
     /// A turn was stopped (here or elsewhere): what streamed stays as a
     /// line of this device only, and who stopped it is said.
-    private func turnCancelled(_ end: StreamEnd) {
-        let mirrored = end.live?.mirror == true
+    private func turnCancelled(_ end: StreamEnd, mirrored: Bool) {
         let here = stopSentAt.map { Date().timeIntervalSince($0) < 15 } ?? false
         finishMirror(end.requestID, stop: .ended)
         if !mirrored {
@@ -200,6 +256,9 @@ extension AppModel {
             activity.removeAll()
         }
         clearMirror(end.requestID)
+        // Its pending approvals were revoked at the stop; their
+        // approval_resolved may come before or after this.
+        approvals.turnStopped(end.requestID)
         if mirrored || !here { append(ChatItem(role: .notice, text: MirrorText.stopped(by: end.live?.by, here: here))) }
     }
 
@@ -252,28 +311,38 @@ extension AppModel {
         return true
     }
 
-    /// An old gateway refused `mode`: the line stays, unsent, and says so.
-    private func interruptRefused(_ requestID: String) {
+    /// The gateway refused an interrupt (`invalid_request`, before it
+    /// stopped anything): the line stays, unsent, and says so.
+    private func interruptRefused(_ requestID: String, reason: String) {
         if let index = items.firstIndex(where: { $0.id == UserLineState.lineID(requestID) }) {
             items[index].local = false
-            items[index].note = "Not sent: this gateway cannot interrupt"
+            items[index].note = "Not sent: the gateway refused the interrupt"
         }
-        pushNotice("The gateway did not take \u{201C}Interrupt and send\u{201D}. Send the message again normally, or stop the turn first.")
+        let why = reason.trimmingCharacters(in: .whitespacesAndNewlines)
+        pushNotice("The gateway did not take \u{201C}Interrupt and send\u{201D}" + (why.isEmpty ? "." : ": \(why).")
+            + " Send the message again normally, or stop the turn first.")
     }
 
-    /// A new connection or identity.
+    /// The connection dropped (or the identity changed; a member disabled
+    /// mid-turn is disconnected too): nothing of another device's turn is
+    /// running here any more, and a card still open cannot be answered
+    /// from here until the gateway shows its prompt again. This device's
+    /// own turns are kept (`ownTurns`): they come back as mirrors.
     func liveConnectionLost() {
         liveTurns.connectionLost()
         interruptRequests.removeAll()
-        for index in threads.indices {
+        approvals.connectionLost()
+        for index in threads.indices where threads[index].mirrorRequestID != nil {
             threads[index].mirrorRequestID = nil
             threads[index].mirrorBy = nil
+            threads[index].remoteBusy = false
         }
     }
 
     func liveReset() {
         liveConnectionLost()
         liveTurns.reset()
+        ownTurns.reset()
         approvals.clear()
         stopSentAt = nil
     }

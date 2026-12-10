@@ -133,7 +133,10 @@ extension AppModel {
                 }
             }
             do {
-                let mode = self?.liveNegotiated == true ? message.mode : nil
+                // `interrupt` only on a live connection and only for text
+                // that interrupts (never a command or an approval reply).
+                let mode = SendChoice.mode(
+                    interrupt: message.mode == ChatMode.interrupt, live: self?.liveNegotiated == true, text: message.text)
                 try await gateway.send(ChatMessageOut(
                     sessionKey: key, requestID: message.requestID, text: message.text, attachments: ids, mode: mode))
             } catch {

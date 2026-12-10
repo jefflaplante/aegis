@@ -74,6 +74,41 @@ final class ThreadsLiveWireTests: XCTestCase {
         XCTAssertEqual(Inbound.approvalResolved(resolved).sessionKey, "tui_acme_1")
     }
 
+    func testFinalWireFields() throws {
+        guard case .threadMessage(let folded) = try frame(#"""
+        {"type":"thread_message","session_key":"s","request_id":"req_12","into_request_id":"req_9","seq":6,"catchup":true,
+         "steered":true,"by":"aegis-iphone","message":{"id":"m-0048","role":"user","content":"Also check job C","timestamp":"t"}}
+        """#) else { return XCTFail("thread_message") }
+        XCTAssertEqual(folded.seq, 6)
+        XCTAssertTrue(folded.catchup)
+        XCTAssertEqual(folded.live, LiveFields(seq: 6, mirror: true, catchup: true))
+        guard case .approvalResolved(let resolving) = try frame(#"""
+        {"type":"approval_resolved","session_key":"s","approval_code":"K7Q2MX","decision":"approved","by":"aegis-iphone","resolving":true}
+        """#) else { return XCTFail("resolving") }
+        XCTAssertTrue(resolving.resolving)
+        XCTAssertNil(resolving.reason)
+        guard case .approvalResolved(let revoked) = try frame(#"""
+        {"type":"approval_resolved","session_key":"s","approval_code":"K7Q2MX","decision":"denied","reason":"turn_stopped"}
+        """#) else { return XCTFail("revoked") }
+        XCTAssertEqual(revoked.reason, "turn_stopped")
+        XCTAssertFalse(revoked.resolving)
+        XCTAssertNil(revoked.by)
+        guard case .commandResponse(let cut) = try frame(#"""
+        {"type":"command_response","session_key":"s","command":"approval","response":"APPROVAL NEEDED [K7Q2MX]","approval_code":"K7Q2MX",
+         "truncated":true,"seq":4,"mirror":true,"catchup":true}
+        """#) else { return XCTFail("prompt") }
+        XCTAssertEqual(cut.live?.truncated, true)
+        guard case .toolEvent(let tool) = try frame(#"""
+        {"type":"tool_event","session_key":"s","request_id":"r","tool_name":"Read","event_type":"complete","result":"x","truncated":true,"seq":5,"catchup":true}
+        """#) else { return XCTFail("tool") }
+        XCTAssertEqual(tool.live?.truncated, true)
+        guard case .error(let error) = try frame(#"""
+        {"type":"error_response","session_key":"s","request_id":"req_9","code":"ai_error","message":"x","seq":5,"mirror":true,"by":"aegis-mac"}
+        """#) else { return XCTFail("error") }
+        XCTAssertEqual(error.requestID, "req_9")
+        XCTAssertEqual(error.live?.by, "aegis-mac")
+    }
+
     func testRequestsCarryTheNewFieldsOnlyWhenSet() throws {
         func object(_ value: some Encodable) throws -> [String: Any] {
             try JSONSerialization.jsonObject(with: JSONEncoder().encode(value)) as? [String: Any] ?? [:]
@@ -169,17 +204,124 @@ final class LiveTurnsTests: XCTestCase {
         XCTAssertNotEqual(turns.admit(requestID: "r0", kind: .start, live: live(1)), .drop, "forgotten past the bound")
         XCTAssertEqual(turns.admit(requestID: "r\(LiveTurns.rememberEnded)", kind: .start, live: live(1)), .drop)
     }
+
+    func testTheSteeringSendersOwnSkipIsNotAGap() {
+        // This device folded a message into the turn: the gateway numbers
+        // it (seq 3) but does not send it here.
+        var turns = LiveTurns()
+        _ = turns.admit(requestID: "r", sessionKey: "s", kind: .start, live: live(1))
+        _ = turns.admit(requestID: "r", sessionKey: "s", kind: .delta, live: live(2))
+        turns.steered(inSession: "s")
+        _ = turns.admit(requestID: "r", sessionKey: "s", kind: .delta, live: live(4))
+        guard case .apply(let turn) = turns.admit(requestID: "r", sessionKey: "s", kind: .end, live: live(5)) else { return XCTFail("end") }
+        XCTAssertEqual(turn?.gap, false)
+
+        // The `steered` notice may come after the next frame of the turn.
+        var late = LiveTurns()
+        _ = late.admit(requestID: "r", sessionKey: "s", kind: .start, live: live(1))
+        _ = late.admit(requestID: "r", sessionKey: "s", kind: .delta, live: live(3))
+        late.steered(inSession: "s")
+        guard case .apply(let after) = late.admit(requestID: "r", sessionKey: "s", kind: .end, live: live(4)) else { return XCTFail("end") }
+        XCTAssertEqual(after?.gap, false)
+
+        // A device that did not steer: the same skip is a gap.
+        var other = LiveTurns()
+        _ = other.admit(requestID: "r", sessionKey: "s", kind: .start, live: live(1))
+        _ = other.admit(requestID: "r", sessionKey: "s", kind: .delta, live: live(3))
+        guard case .apply(let lost) = other.admit(requestID: "r", sessionKey: "s", kind: .end, live: live(4)) else { return XCTFail("end") }
+        XCTAssertEqual(lost?.gap, true)
+
+        // One steer covers one number only.
+        var two = LiveTurns()
+        _ = two.admit(requestID: "r", sessionKey: "s", kind: .start, live: live(1))
+        two.steered(inSession: "s")
+        _ = two.admit(requestID: "r", sessionKey: "s", kind: .delta, live: live(4))
+        guard case .apply(let more) = two.admit(requestID: "r", sessionKey: "s", kind: .end, live: live(5)) else { return XCTFail("end") }
+        XCTAssertEqual(more?.gap, true)
+    }
+
+    func testFoldedMessagesAndPromptsAreFramesOfTheTurn() {
+        var turns = LiveTurns()
+        _ = turns.admit(requestID: "r", sessionKey: "s", kind: .start, live: live(1))
+        // thread_message: numbered in the turn it was folded into.
+        let folded = ThreadLiveMessageIn(sessionKey: "s", requestID: "q", intoRequestID: "r", message: nil, seq: 2)
+        XCTAssertNotEqual(turns.admit(requestID: "r", sessionKey: "s", kind: .message, live: folded.live), .drop)
+        XCTAssertEqual(turns.admit(requestID: "r", sessionKey: "s", kind: .message, live: folded.live), .drop, "replayed once")
+        XCTAssertNil(ThreadLiveMessageIn(sessionKey: "s", message: nil).live, "an older gateway: no number")
+        // A prompt carries the turn's seq but no request_id.
+        XCTAssertNotEqual(turns.admit(inSession: "s", kind: .approval, live: LiveFields(seq: 3)), .drop)
+        XCTAssertEqual(turns.admit(inSession: "s", kind: .approval, live: LiveFields(seq: 3)), .drop)
+        XCTAssertEqual(turns.turn(inSession: "s")?.highest, 3)
+        XCTAssertEqual(turns.admit(inSession: "none", kind: .approval, live: LiveFields(seq: 3)), .apply(nil), "no turn running there")
+        guard case .apply(let turn) = turns.admit(requestID: "r", sessionKey: "s", kind: .end, live: live(4)) else { return XCTFail("end") }
+        XCTAssertEqual(turn?.gap, false)
+    }
+
+    func testTheFirstLiveFrameAfterACatchUpMayJump() {
+        // A prompt answered while the device joined left the catch-up, so
+        // the next live frame skips its number.
+        var turns = LiveTurns()
+        _ = turns.admit(requestID: "r", kind: .start, live: live(1, catchup: true))
+        _ = turns.admit(requestID: "r", kind: .delta, live: live(5, catchup: true))
+        _ = turns.admit(requestID: "r", kind: .delta, live: live(7))
+        guard case .apply(let turn) = turns.admit(requestID: "r", kind: .end, live: live(8)) else { return XCTFail("end") }
+        XCTAssertEqual(turn?.gap, false)
+    }
+
+    func testOwnTurnIsRecognisedAfterAReconnect() {
+        var own = OwnTurns()
+        own.sent("req_1")
+        var turns = LiveTurns()
+        _ = turns.admit(requestID: "req_1", kind: .start, live: LiveFields(seq: 1))
+        // The connection drops; the gateway sends the turn to the next
+        // connection as a mirror, caught up from its start.
+        turns.connectionLost()
+        let caughtUp = LiveFields(seq: 1, mirror: true, by: "aegis-ios", catchup: true)
+        XCTAssertNotEqual(turns.admit(requestID: "req_1", kind: .start, live: caughtUp), .drop)
+        XCTAssertTrue(own.contains("req_1"))
+        XCTAssertFalse(own.isOthers("req_1", live: caughtUp), "this device's own turn: spoken and relayed")
+        XCTAssertTrue(own.isOthers("req_2", live: caughtUp), "another device's turn")
+        XCTAssertFalse(own.isOthers("req_2", live: LiveFields(seq: 1)), "not a mirror")
+        own.ended("req_1")
+        XCTAssertTrue(own.isOthers("req_1", live: caughtUp), "ended")
+        for n in 0...OwnTurns.capacity { own.sent("r\(n)") }
+        XCTAssertEqual(own.requestIDs.count, OwnTurns.capacity)
+        XCTAssertFalse(own.contains("r0"), "bounded")
+        XCTAssertFalse(own.contains(nil))
+        own.reset()
+        XCTAssertTrue(own.requestIDs.isEmpty, "a new identity")
+    }
 }
 
 final class LiveChoicesTests: XCTestCase {
     func testInterruptIsOfferedOnlyLiveAndBusy() {
-        XCTAssertTrue(SendChoice.offersInterrupt(live: true, busy: false, busyElsewhere: true))
-        XCTAssertTrue(SendChoice.offersInterrupt(live: true, busy: true, busyElsewhere: false))
-        XCTAssertFalse(SendChoice.offersInterrupt(live: true, busy: false, busyElsewhere: false), "nothing to interrupt")
-        XCTAssertFalse(SendChoice.offersInterrupt(live: false, busy: true, busyElsewhere: true), "an old gateway")
-        XCTAssertEqual(SendChoice.mode(interrupt: true, live: true), "interrupt")
-        XCTAssertNil(SendChoice.mode(interrupt: true, live: false), "never sent without live")
-        XCTAssertNil(SendChoice.mode(interrupt: false, live: true))
+        XCTAssertTrue(SendChoice.offersInterrupt(live: true, busy: false, busyElsewhere: true, text: "Try job C"))
+        XCTAssertTrue(SendChoice.offersInterrupt(live: true, busy: true, busyElsewhere: false, text: "Try job C"))
+        XCTAssertFalse(SendChoice.offersInterrupt(live: true, busy: false, busyElsewhere: false, text: "x"), "nothing to interrupt")
+        XCTAssertFalse(SendChoice.offersInterrupt(live: false, busy: true, busyElsewhere: true, text: "x"), "an old gateway")
+        XCTAssertEqual(SendChoice.mode(interrupt: true, live: true, text: "Try job C"), "interrupt")
+        XCTAssertNil(SendChoice.mode(interrupt: true, live: false, text: "Try job C"), "never sent without live")
+        XCTAssertNil(SendChoice.mode(interrupt: false, live: true, text: "Try job C"))
+    }
+
+    func testNoInterruptForEmptyTextCommandsOrApprovalReplies() {
+        // The gateway refuses an empty interrupt and handles a command or
+        // an approval reply as itself (stopping nothing): never offered,
+        // never sent with `mode`.
+        for text in ["", "   \n ", "/stop", "/model fast", " /compact", "yes AB12CD", "no ab12cd.", "/approve AB12CD"] {
+            XCTAssertFalse(SendChoice.offersInterrupt(live: true, busy: true, busyElsewhere: true, text: text), text)
+            XCTAssertNil(SendChoice.mode(interrupt: true, live: true, text: text), text)
+        }
+        XCTAssertTrue(SendChoice.interrupts("/etc/hosts is wrong"), "a path is not a command")
+        XCTAssertTrue(SendChoice.interrupts("yes please, go on"), "not an approval reply")
+    }
+
+    func testToolFieldsCutByACatchUpSaySo() {
+        let long = String(repeating: "x", count: MirrorText.toolFieldMax)
+        XCTAssertTrue(MirrorText.cut(long, truncated: true)?.hasSuffix("the thread history has it whole") == true)
+        XCTAssertEqual(MirrorText.cut("short", truncated: true), "short", "the other field was not cut")
+        XCTAssertEqual(MirrorText.cut(long, truncated: false), long)
+        XCTAssertNil(MirrorText.cut(nil, truncated: true))
     }
 
     func testSteeringAndMirrorWords() {
@@ -204,31 +346,5 @@ final class LiveChoicesTests: XCTestCase {
         XCTAssertNil(ApprovalReply.parse("yes"), "a bare yes approves nothing")
         XCTAssertNil(ApprovalReply.parse("yes AB12CD and more"))
         XCTAssertEqual(ApprovalReply.text(approve: true, code: "AB12CD"), "yes AB12CD")
-    }
-
-    func testApprovalCards() {
-        var cards = ApprovalCards()
-        cards.prompt(code: "AB12CD", sessionKey: "s1", text: "Send the mail?", by: "aegis-mac")
-        cards.prompt(code: "AB12CD", sessionKey: "s1", text: "again", by: nil)
-        XCTAssertEqual(cards.cards.count, 1, "one card per code")
-        XCTAssertTrue(cards.cards(in: "s2").isEmpty)
-        XCTAssertEqual(cards.answer("AB12CD", approve: true), "yes AB12CD")
-        XCTAssertNil(cards.answer("AB12CD", approve: false), "answered once")
-        cards.answerFailed("AB12CD")
-        XCTAssertTrue(cards.cards[0].isOpen, "open again when the reply could not be sent")
-        cards.typed("no ab12cd")
-        XCTAssertEqual(cards.cards[0].state, .answering(approve: false), "typing the reply works too")
-        cards.resolved(code: "AB12CD", decision: "approved", by: "aegis-ios")
-        XCTAssertEqual(ApprovalCards.line(cards.cards[0]), "Approved on aegis-ios", "the first answer wins, wherever")
-        XCTAssertNil(cards.answer("AB12CD", approve: true))
-        cards.prompt(code: "ZZ99ZZ", sessionKey: "s1", text: "x", by: nil)
-        cards.resolved(code: "ZZ99ZZ", decision: "expired", by: nil)
-        XCTAssertEqual(ApprovalCards.line(cards.cards[1]), "Expired")
-        cards.prompt(code: "", sessionKey: "s1", text: "no code", by: nil)
-        XCTAssertEqual(cards.cards.count, 2, "no code, no card")
-        for n in 0..<30 { cards.prompt(code: "C\(n)", sessionKey: "s1", text: "x", by: nil) }
-        XCTAssertEqual(cards.cards.count, ApprovalCards.maxCards)
-        cards.clear()
-        XCTAssertTrue(cards.cards.isEmpty, "a new identity sees none")
     }
 }

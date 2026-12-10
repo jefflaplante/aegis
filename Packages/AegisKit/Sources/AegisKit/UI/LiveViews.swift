@@ -3,7 +3,8 @@ import SwiftUI
 
 /// Above the message box (threads.live.v1): which device a turn shown here
 /// runs on, and the approval prompts of this thread. Approve and Deny are
-/// plain buttons: no default action, never Return in the message box.
+/// plain buttons: no default action, never Return in the message box, and
+/// only on a card whose prompt this connection was shown.
 struct LiveStrip: View {
     @ObservedObject var model: AppModel
 
@@ -41,6 +42,11 @@ private struct ApprovalCardView: View {
                 .foregroundStyle(Theme.text)
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
+            if card.truncated {
+                Text("Shortened by the gateway")
+                    .font(Theme.mono(10))
+                    .foregroundStyle(Theme.faint)
+            }
             if card.isOpen {
                 HStack(spacing: 10) {
                     HUDButton(title: "Deny", tint: Theme.dim) { answer(false) }
@@ -52,6 +58,14 @@ private struct ApprovalCardView: View {
                 Text(ApprovalCards.line(card))
                     .font(Theme.mono(10))
                     .foregroundStyle(Theme.dim)
+                if let result = card.result {
+                    // The gateway's result notice, on its card.
+                    Text(result)
+                        .font(Theme.body(12))
+                        .foregroundStyle(Theme.text)
+                        .textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
         }
         .padding(10)

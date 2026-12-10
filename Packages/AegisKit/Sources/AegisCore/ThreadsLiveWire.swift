@@ -59,12 +59,16 @@ public struct LiveFields: Decodable, Equatable, Sendable {
     /// Part of a late join's catch-up.
     public var catchup: Bool
     /// Catch-up `stream_start`: the beginning of the turn was dropped.
+    /// Catch-up `tool_event`: its args or result were cut to 2 KiB (the
+    /// stored history has the whole result). Catch-up `command_response`
+    /// `approval`: the prompt's text was cut to 4 KiB.
     public var truncated: Bool
     /// `stream_end`: the turn was stopped; nothing of it was stored.
     public var cancelled: Bool
     /// Mirrored `stream_start`: the stored user message the turn answers.
     public var userMessage: HistoryMessage?
-    /// `command_response` `approval` on a live connection: the code.
+    /// `command_response` `approval` on a live connection: the code, on
+    /// the prompt and on its result notice.
     public var approvalCode: String?
     /// `command_response` `steered`: the stored row of the folded message.
     public var messageID: String?
@@ -117,7 +121,10 @@ public struct LiveFields: Decodable, Equatable, Sendable {
 }
 
 /// `thread_message`: a user message another device folded into the
-/// running turn (`into_request_id`).
+/// running turn (`into_request_id`). It is a frame of that turn: `seq`
+/// numbers it among the turn's frames, and a late joiner's catch-up
+/// replays it with `catchup`. The device that sent it does not get it, so
+/// its own count skips that number.
 public struct ThreadLiveMessageIn: Decodable, Equatable, Sendable {
     public var sessionKey: String
     /// The folded message's own request.
@@ -126,9 +133,11 @@ public struct ThreadLiveMessageIn: Decodable, Equatable, Sendable {
     public var steered: Bool
     public var by: String?
     public var message: HistoryMessage?
+    public var seq: Int?
+    public var catchup: Bool
 
     enum CodingKeys: String, CodingKey {
-        case steered, by, message
+        case steered, by, message, seq, catchup
         case sessionKey = "session_key"
         case requestID = "request_id"
         case intoRequestID = "into_request_id"
@@ -136,7 +145,7 @@ public struct ThreadLiveMessageIn: Decodable, Equatable, Sendable {
 
     public init(
         sessionKey: String, requestID: String? = nil, intoRequestID: String? = nil, steered: Bool = true,
-        by: String? = nil, message: HistoryMessage?
+        by: String? = nil, message: HistoryMessage?, seq: Int? = nil, catchup: Bool = false
     ) {
         self.sessionKey = sessionKey
         self.requestID = requestID
@@ -144,6 +153,8 @@ public struct ThreadLiveMessageIn: Decodable, Equatable, Sendable {
         self.steered = steered
         self.by = by
         self.message = message
+        self.seq = seq
+        self.catchup = catchup
     }
 
     public init(from decoder: Decoder) throws {
@@ -154,28 +165,48 @@ public struct ThreadLiveMessageIn: Decodable, Equatable, Sendable {
         steered = ((try? c.decodeIfPresent(Bool.self, forKey: .steered)) ?? nil) ?? false
         by = (try? c.decodeIfPresent(String.self, forKey: .by)) ?? nil
         message = (try? c.decodeIfPresent(HistoryMessage.self, forKey: .message)) ?? nil
+        seq = (try? c.decodeIfPresent(Int.self, forKey: .seq)) ?? nil
+        catchup = ((try? c.decodeIfPresent(Bool.self, forKey: .catchup)) ?? nil) ?? false
+    }
+
+    /// Its place in the running turn, as the turn's other frames carry it.
+    public var live: LiveFields? {
+        guard let seq else { return nil }
+        return LiveFields(seq: seq, mirror: true, catchup: catchup)
     }
 }
 
-/// `approval_resolved`: an approval prompt was answered (or expired).
+/// `approval_resolved`: how an approval prompt stands. `resolving`: a
+/// "yes" bound it and the action is being carried out (the final frame
+/// follows). `reason`: why it was denied without a human "no"
+/// (`turn_stopped`, `too_many_bad_replies`).
 public struct ApprovalResolvedIn: Decodable, Equatable, Sendable {
     public var sessionKey: String
     public var approvalCode: String
     /// `approved`, `denied` or `expired`.
     public var decision: String
+    /// The client name of the answer that bound it; absent for expiry and
+    /// revocation.
     public var by: String?
+    public var reason: String?
+    public var resolving: Bool
 
     enum CodingKeys: String, CodingKey {
-        case decision, by
+        case decision, by, reason, resolving
         case sessionKey = "session_key"
         case approvalCode = "approval_code"
     }
 
-    public init(sessionKey: String, approvalCode: String, decision: String, by: String? = nil) {
+    public init(
+        sessionKey: String, approvalCode: String, decision: String, by: String? = nil, reason: String? = nil,
+        resolving: Bool = false
+    ) {
         self.sessionKey = sessionKey
         self.approvalCode = approvalCode
         self.decision = decision
         self.by = by
+        self.reason = reason
+        self.resolving = resolving
     }
 
     public init(from decoder: Decoder) throws {
@@ -184,5 +215,8 @@ public struct ApprovalResolvedIn: Decodable, Equatable, Sendable {
         approvalCode = ((try? c.decodeIfPresent(String.self, forKey: .approvalCode)) ?? nil) ?? ""
         decision = ((try? c.decodeIfPresent(String.self, forKey: .decision)) ?? nil) ?? ""
         by = (try? c.decodeIfPresent(String.self, forKey: .by)) ?? nil
+        let reason = ((try? c.decodeIfPresent(String.self, forKey: .reason)) ?? nil) ?? ""
+        self.reason = reason.isEmpty ? nil : reason
+        resolving = ((try? c.decodeIfPresent(Bool.self, forKey: .resolving)) ?? nil) ?? false
     }
 }

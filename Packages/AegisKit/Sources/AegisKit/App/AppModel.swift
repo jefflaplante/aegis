@@ -229,6 +229,9 @@ public final class AppModel: ObservableObject {
     @Published public internal(set) var approvals = ApprovalCards()
     var interruptRequests: Set<String> = []
     var stopSentAt: Date?
+    /// Requests sent from here whose turn has not ended, kept across a
+    /// reconnect (their turn then comes back as a mirror).
+    var ownTurns = OwnTurns()
     /// Memos (AppModel+ThreadMemos), behind the archived threads.
     @Published public internal(set) var memoList = MemoList()
     /// The archive view shows memos rather than archived threads.
@@ -672,6 +675,10 @@ public final class AppModel: ObservableObject {
     private func handle(_ event: ConnectionEvent, endpoint: Endpoint, token: String) {
         switch event {
         case .state(let state):
+            // A live gateway sends a turn this device started to its next
+            // connection (as a mirror; AppModel+ThreadsLive), so the turn
+            // is not over for the watch when the connection drops.
+            let wasLive = liveNegotiated
             connection = state
             noteConnectionState(state)
             if state == .online {
@@ -687,7 +694,7 @@ public final class AppModel: ObservableObject {
                 savedViewsWentOffline()
                 householdWentOffline()
                 threadSyncWentOffline()
-                if busy { onTurnError?("The connection to the gateway dropped.") }
+                if busy, !wasLive { onTurnError?("The connection to the gateway dropped.") }
                 // Whatever was running in any thread is lost with the
                 // connection.
                 for id in threads.map(\.id) {
@@ -922,7 +929,9 @@ public final class AppModel: ObservableObject {
     private func record(_ event: ToolEvent) {
         Trace.record(
             &trace, tool: event.toolName, event: event.eventType, requestID: event.requestID ?? "",
-            args: event.args, result: event.result, error: event.error, duration: event.duration)
+            args: MirrorText.cut(event.args, truncated: event.live?.truncated == true),
+            result: MirrorText.cut(event.result, truncated: event.live?.truncated == true),
+            error: event.error, duration: event.duration)
         switch event.eventType {
         case "start":
             if scopeIsActive { pulse(.tool) }
@@ -1151,6 +1160,9 @@ public final class AppModel: ObservableObject {
         // A typed approval answer settles its card ("approve CODE").
         approvals.typed(trimmed)
         if mode != nil { interruptRequests.insert(requestID) }
+        // A message (not a command or an approval answer) may start a
+        // turn of this device's own.
+        if !isCommand, ApprovalReply.parse(trimmed) == nil { ownTurns.sent(requestID) }
         let message = Conversation.Outgoing(requestID: requestID, text: trimmed, attachments: attachments, mode: mode)
         rememberSent(message)
         // A thread whose session the gateway has not created yet holds its
