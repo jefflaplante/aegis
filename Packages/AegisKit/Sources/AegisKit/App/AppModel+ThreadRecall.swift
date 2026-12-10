@@ -8,6 +8,11 @@ public struct ArchivedTranscript: Equatable {
     public var items: [ChatItem]
     /// The gateway has been asked and has not answered yet.
     public var loading: Bool
+    /// Its pages (`thread_history` reads archived threads too).
+    var pager = HistoryPager()
+
+    /// Older messages can be read.
+    public var canLoadEarlier: Bool { pager.loaded && pager.hasOlder }
 }
 
 /// What the user does with synced threads: make, rename, reorder, keep and
@@ -126,7 +131,7 @@ extension AppModel {
     /// Undo was not chosen in time: what was being written in the thread
     /// goes to Main's message box.
     func archiveUndoLapsed(_ thread: GatewayThread) {
-        guard let item = archiveSalvage.take(thread.id) else { return }
+        guard case .main(let item) = archiveSalvage.settle(thread.id, undone: false) else { return }
         let overflow = moveToMainDraft(item.text, attachments: item.attachments)
         pushNotice("What you were writing in \u{201C}\(thread.title)\u{201D} is now in Main\u{2019}s message box." + Self.overflowWords(overflow))
     }
@@ -150,7 +155,8 @@ extension AppModel {
         archivedThreads.remove(entry.id)
         submitThreadEdit(.unarchive(entry))
         if !order.isEmpty { submitThreadEdit(.reorder(order)) }
-        if let item = archiveSalvage.take(entry.id), let index = threads.firstIndex(where: { $0.id == entry.id }) {
+        if case .thread(let item) = archiveSalvage.settle(entry.id, undone: true),
+           let index = threads.firstIndex(where: { $0.id == entry.id }) {
             threads[index].draft = Self.joined(threads[index].draft, item.text)
             let overflow = stash(item.attachments, in: index)
             if overflow > 0 { pushNotice("\u{201C}\(entry.title)\u{201D}:" + Self.overflowWords(overflow)) }
@@ -327,21 +333,16 @@ extension AppModel {
             archivedTranscript?.loading = false
             return
         }
-        guard connection == .online, let gateway, !entry.sessionKey.isEmpty else {
+        guard connection == .online, let gateway,
+              let request = archivedTranscript?.pager.newest(requestID: Self.historyPrefix + UUID().uuidString, threadID: entry.id)
+        else {
             archivedTranscript?.loading = false
             return
         }
-        let request = SessionSwitchOut(action: "history", sessionKey: entry.sessionKey, requestID: Self.archivedHistoryPrefix + entry.id)
         Task { try? await gateway.send(request) }
     }
 
     public func closeArchivedTranscript() { archivedTranscript = nil }
-
-    func archivedHistoryArrived(thread id: String, history: [SessionSwitchIn.Message]) {
-        guard archivedTranscript?.thread.id == id else { return }
-        archivedTranscript?.items = Self.chatItems(from: history)
-        archivedTranscript?.loading = false
-    }
 
     // MARK: Retention
 

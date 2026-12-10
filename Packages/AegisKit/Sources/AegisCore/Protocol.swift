@@ -396,6 +396,11 @@ public enum Inbound: Equatable, Sendable {
     case threadAck(ThreadAckIn)
     case threadArchived(ThreadArchivedIn)
     case threadSettings(ThreadSettingsIn)
+    /// Paged history (ThreadHistory.swift) and memos (ThreadMemos.swift).
+    case threadHistory(ThreadHistoryIn)
+    case threadMessageGet(ThreadMessageGetIn)
+    case threadMemos(ThreadMemosIn)
+    case threadMemoGet(ThreadMemoGetIn)
     /// Plain notices such as "Gateway is restarting".
     case system(String)
     case healthCheck
@@ -418,7 +423,8 @@ extension Inbound {
         case .surfaceOp(let f): return f.scope == nil ? f.sessionKey : nil
         case .gatewayInfo, .clientCall, .entityState, .entityResult, .surfaceViews, .surfaceViewShown, .system,
              .healthCheck, .unknown, .sharedItems, .sharedItem, .sharedResult, .sharedChanged, .relayNotice, .relayMutes,
-             .threadOp, .threadAck, .threadArchived, .threadSettings:
+             .threadOp, .threadAck, .threadArchived, .threadSettings, .threadHistory, .threadMessageGet, .threadMemos,
+             .threadMemoGet:
             return nil
         }
     }
@@ -472,6 +478,10 @@ public enum WireCodec {
         case "thread_ack": return .threadAck(try decoder.decode(ThreadAckIn.self, from: data))
         case "thread_archived": return .threadArchived(try decoder.decode(ThreadArchivedIn.self, from: data))
         case "thread_settings": return .threadSettings(try decoder.decode(ThreadSettingsIn.self, from: data))
+        case "thread_history": return .threadHistory(try decoder.decode(ThreadHistoryIn.self, from: data))
+        case "thread_message_get": return .threadMessageGet(try decoder.decode(ThreadMessageGetIn.self, from: data))
+        case "thread_memos": return .threadMemos(try decoder.decode(ThreadMemosIn.self, from: data))
+        case "thread_memo_get": return .threadMemoGet(try decoder.decode(ThreadMemoGetIn.self, from: data))
         case "system": return .system(envelope.content ?? "")
         case "health_check": return .healthCheck
         default: return .unknown(envelope.type)

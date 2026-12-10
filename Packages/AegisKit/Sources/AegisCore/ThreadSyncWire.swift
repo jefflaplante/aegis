@@ -47,20 +47,12 @@ public struct GatewayThread: Decodable, Equatable, Sendable, Identifiable {
     /// Archived search answers only: where the query matched.
     public var snippet: String?
     public var messageID: String?
-    /// Memo before deletion (owner decision 8), archived threads only: the
-    /// memo kept for the thread, its state, why it waits, and when the
-    /// messages go once it exists.
-    public var memoID: String?
-    public var memoState: String?
-    public var memoReason: String?
-    public var deleteAfter: String?
+    /// Memo before deletion (owner decision 8), archived threads only
+    /// (ThreadMemos.swift). Nil when the gateway says nothing about it.
+    public var memo: ThreadMemoStatus?
 
     enum CodingKeys: String, CodingKey {
         case id, main, title, position, busy, keep, epoch, snippet
-        case memoID = "memo_id"
-        case memoState = "memo_state"
-        case memoReason = "memo_reason"
-        case deleteAfter = "delete_after"
         case titleAuto = "title_auto"
         case sessionKey = "session_key"
         case stopOnDisconnect = "stop_on_disconnect"
@@ -130,10 +122,7 @@ public struct GatewayThread: Decodable, Equatable, Sendable, Identifiable {
         retentionState = try? c.decodeIfPresent(String.self, forKey: .retentionState)
         snippet = try? c.decodeIfPresent(String.self, forKey: .snippet)
         messageID = try? c.decodeIfPresent(String.self, forKey: .messageID)
-        memoID = try? c.decodeIfPresent(String.self, forKey: .memoID)
-        memoState = try? c.decodeIfPresent(String.self, forKey: .memoState)
-        memoReason = try? c.decodeIfPresent(String.self, forKey: .memoReason)
-        deleteAfter = try? c.decodeIfPresent(String.self, forKey: .deleteAfter)
+        memo = ThreadMemoStatus.read(from: decoder)
     }
 }
 
@@ -384,6 +373,9 @@ public struct ThreadSettingsIn: Decodable, Equatable, Sendable {
     public var pruning: String
     public var maxOpen: Int
     public var maxKept: Int
+    /// The deletion mode and its clock (ThreadMemos.swift); nil from a
+    /// gateway without memos.
+    public var deletionStatus: ThreadDeletionStatus?
 
     enum CodingKeys: String, CodingKey {
         case chosen, pruning
@@ -426,6 +418,7 @@ public struct ThreadSettingsIn: Decodable, Equatable, Sendable {
         pruning = (try? c.decodeIfPresent(String.self, forKey: .pruning)) ?? ""
         maxOpen = (try? c.decodeIfPresent(Int.self, forKey: .maxOpen)) ?? ThreadBoard.defaultMaxOpen
         maxKept = (try? c.decodeIfPresent(Int.self, forKey: .maxKept)) ?? 200
+        deletionStatus = ThreadDeletionStatus.read(from: decoder)
     }
 }
 

@@ -24,6 +24,9 @@ public struct ChatImage: Identifiable, Equatable, Sendable {
     public var name: String
     /// PNG preview; nil when there is none to show (an SVG).
     public var thumbnail: Data?
+    /// A picture known only by its gateway media id (paged history): it is
+    /// fetched when shown.
+    public var mediaID: String? = nil
 }
 
 extension AppModel {

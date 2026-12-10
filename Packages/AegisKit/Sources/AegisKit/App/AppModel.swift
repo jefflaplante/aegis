@@ -13,13 +13,29 @@ public struct ChatItem: Identifiable, Equatable, Sendable {
     public var streaming: Bool
     /// Pictures sent with a user message.
     public var images: [ChatImage]
+    /// Paged history (AppModel+ThreadHistory): the stored message this is,
+    /// once known; `local` while it was sent or streamed here and not yet
+    /// seen stored.
+    public var messageID: String?
+    public var local: Bool
+    /// A compaction summary standing for older messages.
+    public var summary: Bool
+    /// The text was cut by the gateway: the whole message's size in bytes.
+    public var fullLength: Int?
 
-    public init(id: String = UUID().uuidString, role: Role, text: String, streaming: Bool = false, images: [ChatImage] = []) {
+    public init(
+        id: String = UUID().uuidString, role: Role, text: String, streaming: Bool = false, images: [ChatImage] = [],
+        messageID: String? = nil, local: Bool = false, summary: Bool = false, fullLength: Int? = nil
+    ) {
         self.id = id
         self.role = role
         self.text = text
         self.streaming = streaming
         self.images = images
+        self.messageID = messageID
+        self.local = local
+        self.summary = summary
+        self.fullLength = fullLength
     }
 }
 
@@ -188,6 +204,14 @@ public final class AppModel: ObservableObject {
     var deferredEdits = DeferredThreadEdits()
     /// When this device last asked to move Main (`/topic`, `/home`).
     var ownMainMoveAt: Date?
+    /// Long messages being read whole (AppModel+ThreadHistory).
+    var fullReads: [String: FullRead] = [:]
+    /// Memos (AppModel+ThreadMemos), behind the archived threads.
+    @Published public internal(set) var memoList = MemoList()
+    /// The archive view shows memos rather than archived threads.
+    @Published public var showingMemos = false
+    /// `gateway_info.supports` on this connection (nil: not said).
+    @Published var gatewaySupports: [String]?
     var homeCloseTimers: [String: Task<Void, Never>] = [:]
     public internal(set) var busy: Bool {
         get { threads[scopeIndex].busy }
@@ -672,7 +696,7 @@ public final class AppModel: ObservableObject {
             sentAttachments.removeValue(forKey: start.requestID)
             adopt(sessionKey: start.sessionKey)
             busy = true
-            append(ChatItem(id: start.requestID, role: .assistant, text: "", streaming: true))
+            append(ChatItem(id: start.requestID, role: .assistant, text: "", streaming: true, local: true))
 
         case .streamDelta(let delta):
             guard let index = items.lastIndex(where: { $0.id == delta.requestID }) else { return }
@@ -698,7 +722,7 @@ public final class AppModel: ObservableObject {
                 items[index].streaming = false
                 if items[index].text.isEmpty { items.remove(at: index) }
             } else if !end.content.isEmpty {
-                append(ChatItem(role: .assistant, text: end.content))
+                append(ChatItem(role: .assistant, text: end.content, local: true))
             }
             threads[scopeIndex].lastStreamEnd = Date()
             onReplyProgress?(end.requestID, finalText, true)
@@ -785,7 +809,8 @@ public final class AppModel: ObservableObject {
         case .sharedItems, .sharedItem, .sharedResult, .sharedChanged, .relayNotice, .relayMutes:
             break // taken before routing (AppModel+Household)
 
-        case .threadOp, .threadAck, .threadArchived, .threadSettings:
+        case .threadOp, .threadAck, .threadArchived, .threadSettings, .threadHistory, .threadMessageGet, .threadMemos,
+             .threadMemoGet:
             break // taken before routing (AppModel+ThreadSync)
 
         case .healthCheck, .unknown:
@@ -821,7 +846,11 @@ public final class AppModel: ObservableObject {
 
     func append(_ item: ChatItem) {
         items.append(item)
-        if items.count > Self.maxItems { items.removeFirst(items.count - Self.maxItems) }
+        if items.count > Self.maxItems {
+            items.removeFirst(items.count - Self.maxItems)
+            // Older messages can be read again from the gateway.
+            threads[scopeIndex].history.trimmed(oldestID: items.first { $0.messageID != nil }?.messageID)
+        }
     }
 
     func finishStreamingItems() {
@@ -1025,7 +1054,8 @@ public final class AppModel: ObservableObject {
         // screen even when it cannot be sent.
         append(ChatItem(
             role: .user, text: trimmed,
-            images: attachments.map { ChatImage(id: $0.id, name: $0.name, thumbnail: $0.thumbnail) }))
+            images: attachments.map { ChatImage(id: $0.id, name: $0.name, thumbnail: $0.thumbnail) },
+            local: !isCommand))
         guard connection == .online, gateway != nil else {
             append(ChatItem(role: .fault, text: "Not connected to the gateway, so that was not sent."))
             return false

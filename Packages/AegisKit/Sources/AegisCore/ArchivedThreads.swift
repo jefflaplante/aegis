@@ -166,6 +166,9 @@ public enum ArchivedThreadText {
     public enum Retention: Equatable, Sendable {
         /// The user kept it: it never expires.
         case kept
+        /// The gateway archived it (an extra home session on upgrade): kept
+        /// until the user lets it expire.
+        case archivedAutomatically
         /// Retention is set to forever.
         case forever
         /// Past its time, waiting for a summary before anything is
@@ -180,17 +183,19 @@ public enum ArchivedThreadText {
         case unknown
     }
 
-    static let summarisedStates: Set<String> = ["done", "summarised", "summarized", "kept", "ready"]
+    static let summarisedStates: Set<String> = ["ready"]
 
     public static func retention(_ thread: GatewayThread) -> Retention {
+        if thread.retentionState == "archived_automatically" { return .archivedAutomatically }
         if thread.keep || thread.retentionState == "kept" { return .kept }
         if thread.retentionState == "forever" { return .forever }
+        let memo = thread.memo
         if thread.retentionState == "waiting_for_summary" {
-            let reason = (thread.memoReason ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-            return .waitingForSummary(reason.isEmpty ? nil : reason)
+            let reason = MemoText.reasonWords(memo?.memoReason)
+            return .waitingForSummary(reason)
         }
-        if !(thread.memoID ?? "").isEmpty || summarisedStates.contains(thread.memoState ?? "") { return .summarised }
-        if let at = ThreadDates.parse(thread.deleteAfter) { return .deleteAfter(at) }
+        if summarisedStates.contains(memo?.memoState ?? "") { return .summarised }
+        if let at = ThreadDates.parse(memo?.deleteAfter) { return .deleteAfter(at) }
         if let at = ThreadDates.parse(thread.expiresAt) { return .expires(at) }
         return .unknown
     }
@@ -199,10 +204,11 @@ public enum ArchivedThreadText {
     public static func retentionLine(_ thread: GatewayThread) -> String {
         switch retention(thread) {
         case .kept: return "Kept"
+        case .archivedAutomatically: return "Kept (archived automatically)"
         case .forever: return "Kept forever"
         case .waitingForSummary(let reason): return "Waiting for summary" + (reason.map { ": \($0)" } ?? "")
-        case .summarised: return "Summarised"
-        case .deleteAfter(let at): return "Will be summarised and deleted after " + day(at)
+        case .summarised: return "Memo ready"
+        case .deleteAfter(let at): return "May be deleted after " + day(at)
         case .expires(let at): return "Expires " + day(at)
         case .unknown: return ""
         }

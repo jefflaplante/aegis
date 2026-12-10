@@ -151,10 +151,7 @@ extension AppModel {
         }
         // Changes made while a thread waited for its adopt answer go to the
         // thread it became.
-        var resolved: [ThreadEdit.Kind] = []
-        if !deferredEdits.isEmpty {
-            for (gatewayID, localID) in plan.claims { resolved += deferredEdits.resolve(localID, as: gatewayID) }
-        }
+        let resolved = deferredEdits.resolveAll(claims: plan.claims)
         threads = next
         settleActiveThread(was: activeBefore, key: activeKeyBefore, renamed: renamed, quiet: !salvaged.isEmpty)
         if scopeBefore != activeBefore {
@@ -200,6 +197,7 @@ extension AppModel {
         }
         scenesChanged()
         saveThreads()
+        refreshStaleEpochs(view)
         for kind in resolved { submitThreadEdit(kind) }
     }
 
@@ -287,6 +285,7 @@ extension AppModel {
         thread.historyRequested = false
         thread.mergeNextHistory = false
         thread.adoptBusyFromInfo = false
+        thread.history.reset()
     }
 
     // MARK: What the user wrote

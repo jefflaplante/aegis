@@ -357,6 +357,17 @@ public struct DeferredThreadEdits: Equatable, Sendable {
         }
     }
 
+    /// Every change whose thread the list now has, as edits to send, taken
+    /// out (`claims`: gateway id -> the local id it continues).
+    public mutating func resolveAll(claims: [String: String]) -> [ThreadEdit.Kind] {
+        guard !changes.isEmpty else { return [] }
+        var edits: [ThreadEdit.Kind] = []
+        for (gatewayID, localID) in claims.sorted(by: { $0.key < $1.key }) {
+            edits += resolve(localID, as: gatewayID)
+        }
+        return edits
+    }
+
     /// The changes for a local thread the gateway refused, taken out: they
     /// are applied on this device.
     public mutating func refused(_ localID: String) -> [Change] {

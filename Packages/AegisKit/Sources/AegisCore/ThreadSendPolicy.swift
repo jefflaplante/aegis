@@ -198,5 +198,20 @@ public struct ArchiveSalvage<Attachment: Equatable & Sendable>: Equatable, Senda
         items.removeValue(forKey: id)
     }
 
+    /// Where what was kept goes when the archive's Undo is settled.
+    public enum Settlement: Equatable, Sendable {
+        /// Undo: back to the thread.
+        case thread(Item)
+        /// The offer ran out, or Undo could not reopen it: Main's box.
+        case main(Item)
+        case nothing
+    }
+
+    /// Settles thread `id`'s Undo: `undone` when the thread was reopened.
+    public mutating func settle(_ id: String, undone: Bool) -> Settlement {
+        guard let item = take(id) else { return .nothing }
+        return undone ? .thread(item) : .main(item)
+    }
+
     public mutating func removeAll() { items = [:] }
 }
