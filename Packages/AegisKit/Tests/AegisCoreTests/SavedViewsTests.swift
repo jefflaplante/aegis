@@ -230,13 +230,19 @@ final class SavedViewsTests: XCTestCase {
 
     func testSessionKeyChoice() {
         // The thread on screen has a session: that one, never empty.
-        XCTAssertEqual(SavedViews.target(sessionKey: "s1", online: true), .session("s1"))
-        // Main on first launch or after a token reset, or a new thread:
-        // no session yet, so one is made first.
-        XCTAssertEqual(SavedViews.target(sessionKey: nil, online: true), .needsSession)
-        XCTAssertEqual(SavedViews.target(sessionKey: "", online: true), .needsSession)
-        XCTAssertEqual(SavedViews.target(sessionKey: "s1", online: false), .offline)
-        XCTAssertEqual(SavedViews.target(sessionKey: nil, online: false), .offline)
+        XCTAssertEqual(SavedViews.target(sessionKey: "s1", isMain: false, online: true), .session("s1"))
+        XCTAssertEqual(SavedViews.target(sessionKey: "s0", isMain: true, online: true), .session("s0"))
+        // A new thread: no session yet, so one is made first.
+        XCTAssertEqual(SavedViews.target(sessionKey: nil, isMain: false, online: true), .needsSession)
+        XCTAssertEqual(SavedViews.target(sessionKey: "", isMain: false, online: true), .needsSession)
+        // Main on first launch or after a token reset: its home session is
+        // resolved only by a chat message, so nothing is sent or created.
+        XCTAssertEqual(SavedViews.target(sessionKey: nil, isMain: true, online: true), .mainNeedsMessage)
+        XCTAssertEqual(SavedViews.target(sessionKey: "", isMain: true, online: true), .mainNeedsMessage)
+        // Offline first, whatever the thread.
+        XCTAssertEqual(SavedViews.target(sessionKey: "s1", isMain: false, online: false), .offline)
+        XCTAssertEqual(SavedViews.target(sessionKey: nil, isMain: true, online: false), .offline)
+        XCTAssertEqual(SavedViews.target(sessionKey: nil, isMain: false, online: false), .offline)
     }
 
     func testAnEmptySessionKeyIsNeverSent() {
@@ -247,13 +253,17 @@ final class SavedViewsTests: XCTestCase {
 
     func testOpenWaitsForTheThreadsSession() {
         var list = canvasList(["alpha", "beta"])
+        // Main never waits for a created session.
         list.wait(thread: Threads.mainID, for: "alpha")
+        XCTAssertTrue(list.waiting.isEmpty)
         list.wait(thread: "t2", for: "alpha")
         list.wait(thread: "t2", for: "beta")
+        list.wait(thread: "t4", for: "alpha")
         XCTAssertNil(list.sessionCreated(thread: "t3"))
+        XCTAssertNil(list.sessionCreated(thread: Threads.mainID))
         XCTAssertEqual(list.sessionCreated(thread: "t2"), "beta", "the latest open per thread")
-        XCTAssertEqual(list.sessionCreated(thread: Threads.mainID), "alpha")
-        XCTAssertNil(list.sessionCreated(thread: Threads.mainID), "sent once")
+        XCTAssertEqual(list.sessionCreated(thread: "t4"), "alpha")
+        XCTAssertNil(list.sessionCreated(thread: "t4"), "sent once")
         // No session in time: the notice is for the open still waiting.
         list.wait(thread: "t2", for: "alpha")
         XCTAssertFalse(list.sessionOverdue(thread: "t2", name: "beta"))

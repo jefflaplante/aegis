@@ -177,10 +177,12 @@ Aegis lists the saved canvas views and opens one instantly:
 - **Opening a view** shows it on the canvas of the thread on screen, with
   the data it had when it was last shown. It runs no agent turn and costs no
   tokens; for fresh numbers, ask the agent ("refresh the capacity view").
-  A thread that has no session on the gateway yet (a new thread, or the
-  main thread before its first message) gets one first, as when a message
-  is sent there, and the view opens once it exists. Offline, nothing is
-  sent and a notice says so.
+  A new thread that has no session on the gateway yet gets one first, as
+  when a message is sent there, and the view opens once it exists. Main is
+  different: it is the gateway's home session for this user, and the app
+  learns its key from the first reply in Main. Until then (first launch,
+  or after a token change) a notice asks for a message in Main first and
+  nothing is sent. Offline, nothing is sent and a notice says so.
 - **Empty list:** the menu says to ask the assistant to save a canvas as a
   view; when the saved views are all home tiles or pages, it says that.
 - **A view that cannot be opened:** a short line at the bottom of the

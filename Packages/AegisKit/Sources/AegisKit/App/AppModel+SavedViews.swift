@@ -18,7 +18,8 @@ public struct SavedViewMenuItem: Identifiable, Equatable, Sendable {
 /// reconnect until the new connection confirms or withdraws it, and dropped
 /// for another gateway or token. Opening a canvas view sends
 /// `surface_view_show` with the session of the thread on screen and a fresh
-/// request id; a thread with no session gets one first. The canvas arrives
+/// request id; a thread other than Main with no session gets one first,
+/// and Main without a session key asks for a message first. The canvas arrives
 /// as an ordinary `canvas.set`, which opens the canvas window, and the
 /// answer (`surface_view_shown` or `error_response`) is matched by request
 /// id. No agent turn runs. A gateway that never sends the list changes
@@ -66,14 +67,20 @@ extension AppModel {
             return
         }
         guard let thread = threads.first(where: { $0.id == activeThreadID }) else { return }
-        switch SavedViews.target(sessionKey: thread.sessionKey, online: connection == .online && gateway != nil) {
+        switch SavedViews.target(
+            sessionKey: thread.sessionKey, isMain: thread.id == Threads.mainID,
+            online: connection == .online && gateway != nil
+        ) {
         case .offline:
             showSavedViewNotice("Not connected to the gateway, so \u{201C}\(name)\u{201D} was not opened.")
+        case .mainNeedsMessage:
+            showSavedViewNotice(
+                "Send a message in \(Threads.mainTitle) first, then open the view. \(Threads.mainTitle) has no session on the gateway yet.")
         case .session(let key):
             sendSavedView(name, sessionKey: key)
         case .needsSession:
-            // The path a message in a new thread takes: the gateway makes
-            // the thread's session, and the view follows it.
+            // The path a message in a new thread (not Main) takes: the
+            // gateway makes the thread's session, and the view follows it.
             let threadID = thread.id
             savedViews.wait(thread: threadID, for: name)
             requestSession(for: threadID)

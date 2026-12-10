@@ -166,18 +166,26 @@ public enum SavedViews {
     }
 
     /// Where an open goes: the session of the thread on screen, which is
-    /// never empty on the wire. A thread with no session gets one first.
+    /// never empty on the wire.
     public enum Target: Equatable, Sendable {
         case session(String)
-        /// The thread has no session yet: ask for one, then send.
+        /// A thread other than Main with no session yet: ask for one
+        /// (session_switch "create"), then send.
         case needsSession
+        /// Main with no session key yet. Main is the chat's home session,
+        /// which the gateway resolves only for a chat message without a
+        /// key (topic pointer, then the user's home session); the app
+        /// learns its key from the first reply. "create" would make a new
+        /// session and detach Main from its history, and no other frame
+        /// resolves the home session, so nothing is sent.
+        case mainNeedsMessage
         /// No connection: nothing can be sent.
         case offline
     }
 
-    public static func target(sessionKey: String?, online: Bool) -> Target {
+    public static func target(sessionKey: String?, isMain: Bool, online: Bool) -> Target {
         guard online else { return .offline }
-        guard let key = sessionKey, !key.isEmpty else { return .needsSession }
+        guard let key = sessionKey, !key.isEmpty else { return isMain ? .mainNeedsMessage : .needsSession }
         return .session(key)
     }
 }

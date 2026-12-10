@@ -163,9 +163,10 @@ public struct SavedViewList: Equatable, Sendable {
         return true
     }
 
-    /// The thread has no session: the open waits for it.
+    /// The thread has no session: the open waits for it. Never Main, whose
+    /// session is not made this way (`SavedViews.Target.mainNeedsMessage`).
     public mutating func wait(thread: String, for name: String) {
-        guard canOpen(name) else { return }
+        guard canOpen(name), thread != Threads.mainID else { return }
         waiting[thread] = name
     }
 
