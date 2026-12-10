@@ -23,14 +23,12 @@ from the internet: choose Open.
 Demo mode
 ---------
 
-Open the Terminal app (in Applications > Utilities), paste this line and
-press Return:
+Open Aegis. It starts on its settings screen. Press "Try the demo" there.
 
-    open -a Aegis --args --demo
-
-Aegis opens with a made-up home screen and conversation. Nothing in demo
+Aegis fills with a made-up home screen and conversation. Nothing in demo
 mode is real and nothing leaves your Mac: the app makes no network
-connection in this mode.
+connection in this mode. The demo lasts until you quit Aegis (Command-Q);
+open it again and press the button to come back.
 
 Things to try:
 
@@ -46,24 +44,20 @@ Things to try:
   - Command-plus and Command-minus change the text size. Command-0 puts it
     back.
   - The gear in the upper right corner (or Command-comma) opens the
-    settings.
+    settings again.
 
-Two more ways to start it:
+The same demo can be started from the Terminal app, which is how to see it
+with the canvas already open:
 
-    open -a Aegis --args --demo --demo-home      (the home screen alone)
-    open -a Aegis --args --demo --demo-canvas    (with the canvas open)
-
-If Aegis is already running, quit it first (Command-Q), or the line above
-only brings the running copy to the front.
+    open -a Aegis --args --demo
 
 
-Without --demo
---------------
+Without the demo
+----------------
 
-Opened the normal way (from Applications or the Dock), Aegis starts on its
-settings screen and waits for a server address and an access token. You
-only have those if the person who sent you this gave them to you. Without
-them there is nothing to see, so use the Terminal line above.
+The settings screen also asks for a server address and an access token.
+You only have those if the person who sent you this gave them to you.
+Without them, the demo is all there is to see.
 
 If you press the microphone control, macOS asks for permission to use the
 microphone and speech recognition. You can say no; typing still works.

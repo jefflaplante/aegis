@@ -27,6 +27,23 @@ struct SettingsView: View {
                         HUDButton(title: "Close", tint: Theme.dim) { model.showSettings = false }
                     }
 
+                    // Someone trying the app with no gateway of their own:
+                    // offered until an address and a token are saved.
+                    if model.demoActive {
+                        Text("This is the demo: everything shown is invented and nothing is sent anywhere. Quit Aegis to leave it.")
+                            .font(Theme.body(11)).foregroundStyle(Theme.dim)
+                            .fixedSize(horizontal: false, vertical: true)
+                    } else if !model.isConfigured {
+                        HUDPanel(title: "No gateway yet?") {
+                            VStack(alignment: .leading, spacing: 10) {
+                                Text("Look around with invented content. Nothing is sent anywhere, and it lasts until you quit Aegis.")
+                                    .font(Theme.body(11)).foregroundStyle(Theme.dim)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                HUDButton(title: "Try the demo") { model.startDemo() }
+                            }
+                        }
+                    }
+
                     HUDPanel(title: "Gateway") {
                         HUDField(label: "Address", placeholder: "https://conduit.your-tailnet.ts.net", text: $draft.endpoint.baseURL)
                         HUDField(

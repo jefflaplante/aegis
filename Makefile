@@ -77,7 +77,7 @@ IOS_BUILD_DEPS :=
 endif
 
 .DEFAULT_GOAL := build
-.PHONY: help deps signing-identity signing-status notary-login dist dmg tailnet tailnet-ios no-framework project ios-spec ios-project ios-build ios-install build sign run install unquarantine test update clean clean-all
+.PHONY: help deps signing-identity signing-status notary-login dist dmg release-upload tailnet tailnet-ios no-framework project ios-spec ios-project ios-build ios-install build sign run install unquarantine test update clean clean-all
 
 help: ## Show this list
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-10s %s\n", $$1, $$2}'
@@ -278,6 +278,22 @@ dist: build ## Build, sign with Developer ID and notarize: dist/Aegis-<version>-
 # and stapled too, so it opens without a warning.
 dmg: dist ## dist, then a notarized disk image with a Read Me: dist/Aegis-<version>-macos.dmg
 	NOTARY_PROFILE="$(NOTARY_PROFILE)" ./scripts/make-dmg.sh "$(APP)" "$(VERSION)" "$(SIGN_IDENTITY)" "$(DIST)"
+
+# Attaches the notarized zip and disk image in dist/ to the GitHub release
+# for this version (the release must exist: v$(VERSION)). Needs the GitHub
+# CLI, signed in (`brew install gh`, `gh auth login`). Files already on the
+# release under the same names are replaced.
+release-upload: ## Attach dist/'s notarized zip and disk image to the GitHub release v<version>
+	@command -v gh >/dev/null || { echo "error: the GitHub CLI is missing (brew install gh, then gh auth login)"; exit 1; }
+	@for f in "$(DIST)/Aegis-$(VERSION)-macos.dmg" "$(DIST)/Aegis-$(VERSION)-macos.zip"; do \
+		test -f "$$f" || { echo "error: $$f is missing. Run 'make dmg' first (it makes both)."; exit 1; }; \
+	done
+	@if [ "$$(git rev-parse HEAD 2>/dev/null)" != "$$(git rev-parse "v$(VERSION)^{commit}" 2>/dev/null)" ]; then \
+		echo "warning: this checkout is not at the tag v$(VERSION); the files in $(DIST)/ may be from other code."; fi
+	gh release upload "v$(VERSION)" --clobber \
+		"$(DIST)/Aegis-$(VERSION)-macos.dmg" "$(DIST)/Aegis-$(VERSION)-macos.dmg.sha256" \
+		"$(DIST)/Aegis-$(VERSION)-macos.zip" "$(DIST)/Aegis-$(VERSION)-macos.zip.sha256"
+	@echo "Attached to v$(VERSION)."
 
 run: build ## Build, then open the app
 	open "$(APP)"

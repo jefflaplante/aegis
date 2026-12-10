@@ -130,6 +130,7 @@ jobs:
           test "$(readlink "$RUNNER_TEMP/mnt/Applications")" = "/Applications"
           grep -q "Aegis 0.0.0" "$RUNNER_TEMP/mnt/Read Me.txt"
           grep -q -- "--args --demo" "$RUNNER_TEMP/mnt/Read Me.txt"
+          grep -q "Try the demo" "$RUNNER_TEMP/mnt/Read Me.txt"
           codesign --verify --deep --strict "$RUNNER_TEMP/mnt/Aegis.app"
           hdiutil detach "$RUNNER_TEMP/mnt"
 
