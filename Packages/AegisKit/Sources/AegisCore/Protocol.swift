@@ -325,18 +325,23 @@ public struct ErrorResponse: Decodable, Equatable, Sendable {
     /// The request the error answers, when the gateway echoes one (saved
     /// views do; see SavedViews.swift).
     public var requestID: String?
+    /// The home tile the error is about (`read_only` on a member's shared
+    /// tile), when the gateway names one.
+    public var widgetID: String?
 
     enum CodingKeys: String, CodingKey {
         case sessionKey = "session_key"
         case requestID = "request_id"
+        case widgetID = "widget_id"
         case code, message
     }
 
-    public init(sessionKey: String? = nil, code: String, message: String, requestID: String? = nil) {
+    public init(sessionKey: String? = nil, code: String, message: String, requestID: String? = nil, widgetID: String? = nil) {
         self.sessionKey = sessionKey
         self.code = code
         self.message = message
         self.requestID = requestID
+        self.widgetID = widgetID
     }
 }
 
@@ -371,6 +376,8 @@ public enum Inbound: Equatable, Sendable {
     /// A message relayed by someone in the household: a notice, never a
     /// line in a conversation.
     case relayNotice(RelayNoticeIn)
+    /// Every sender this person muted.
+    case relayMutes(RelayMutesIn)
     /// Plain notices such as "Gateway is restarting".
     case system(String)
     case healthCheck
@@ -392,7 +399,7 @@ extension Inbound {
         case .error(let f): return f.sessionKey
         case .surfaceOp(let f): return f.scope == nil ? f.sessionKey : nil
         case .gatewayInfo, .clientCall, .entityState, .entityResult, .surfaceViews, .surfaceViewShown, .system,
-             .healthCheck, .unknown, .sharedItems, .sharedItem, .sharedResult, .sharedChanged, .relayNotice:
+             .healthCheck, .unknown, .sharedItems, .sharedItem, .sharedResult, .sharedChanged, .relayNotice, .relayMutes:
             return nil
         }
     }
@@ -441,6 +448,7 @@ public enum WireCodec {
         case "shared_result": return .sharedResult(try decoder.decode(SharedResultIn.self, from: data))
         case "shared_changed": return .sharedChanged(try decoder.decode(SharedChangedIn.self, from: data))
         case "relay_notice": return .relayNotice(try decoder.decode(RelayNoticeIn.self, from: data))
+        case "relay_mutes": return .relayMutes(try decoder.decode(RelayMutesIn.self, from: data))
         case "system": return .system(envelope.content ?? "")
         case "health_check": return .healthCheck
         default: return .unknown(envelope.type)

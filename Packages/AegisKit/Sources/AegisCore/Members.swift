@@ -12,7 +12,7 @@ import Foundation
 // declare in `client_hello` what the gateway would ignore.
 
 /// `gateway_info.principal`: who the connection acts for.
-public struct PrincipalInfo: Equatable, Sendable {
+public struct PrincipalInfo: Codable, Equatable, Sendable {
     /// "owner", or "m_<name>" for a member.
     public var id: String
     /// "owner", "member" or "system".
@@ -42,7 +42,7 @@ public struct PrincipalInfo: Equatable, Sendable {
 
 /// `gateway_info.features`: what a member's connection may use. Sent to
 /// members only. A missing or false flag means the feature is not there.
-public struct GatewayFeatures: Equatable, Sendable {
+public struct GatewayFeatures: Codable, Equatable, Sendable {
     public var homeScreen = false
     public var entities = false
     public var voice = false
@@ -85,7 +85,7 @@ public struct GatewayFeatures: Equatable, Sendable {
 /// missing gets none of them. Pages, saved views, client tools and client
 /// node types are never a member's: the gateway ignores them for members,
 /// so they have no flag.
-public struct MemberAccess: Equatable, Sendable {
+public struct MemberAccess: Codable, Equatable, Sendable {
     public var principal: PrincipalInfo?
     public var features: GatewayFeatures?
 
@@ -144,11 +144,60 @@ public struct MemberAccess: Equatable, Sendable {
         }
     }
 
+    /// What a `client_hello` built for this access declares. When a
+    /// `gateway_info` arrives mid-connection (a member's features changed)
+    /// and this differs from what the connection declared, the app
+    /// reconnects so the gateway hears the new set.
+    public var helloSignature: HelloSignature {
+        HelloSignature(capabilities: capabilities(), clientDeclarations: clientDeclarations)
+    }
+
+    /// What has to be forgotten when the access changes from `old` to this.
+    public func changes(from old: MemberAccess) -> AccessChanges {
+        AccessChanges(
+            clearHome: old.homeScreen && !homeScreen,
+            resetSavedViews: old.savedViews && !savedViews,
+            resetEntities: old.entities && !entities,
+            dropAttachments: old.imageAttachments && !imageAttachments,
+            hideHousehold: (old.householdSpace && !householdSpace) || (old.relay && !relay))
+    }
+
     /// The badge that says who is signed in; nil for the owner, who needs
     /// none.
     public var signedInAs: String? {
         guard isMember else { return nil }
         if let name = principal?.displayName { return "Signed in as \(HouseholdText.line(name, limit: 40))" }
         return "Signed in as a household member"
+    }
+}
+
+/// What a `client_hello` declared.
+public struct HelloSignature: Equatable, Sendable {
+    public var capabilities: [String]
+    public var clientDeclarations: Bool
+
+    public init(capabilities: [String], clientDeclarations: Bool) {
+        self.capabilities = capabilities
+        self.clientDeclarations = clientDeclarations
+    }
+}
+
+/// What the app forgets when a connection's access narrows.
+public struct AccessChanges: Equatable, Sendable {
+    public var clearHome = false
+    public var resetSavedViews = false
+    public var resetEntities = false
+    public var dropAttachments = false
+    public var hideHousehold = false
+
+    public init(
+        clearHome: Bool = false, resetSavedViews: Bool = false, resetEntities: Bool = false,
+        dropAttachments: Bool = false, hideHousehold: Bool = false
+    ) {
+        self.clearHome = clearHome
+        self.resetSavedViews = resetSavedViews
+        self.resetEntities = resetEntities
+        self.dropAttachments = dropAttachments
+        self.hideHousehold = hideHousehold
     }
 }

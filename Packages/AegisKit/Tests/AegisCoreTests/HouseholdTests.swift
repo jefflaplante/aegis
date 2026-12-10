@@ -432,4 +432,160 @@ final class HouseholdTests: XCTestCase {
         XCTAssertNotNil(inbox.receive(HouseholdDemo.notice))
         XCTAssertNotNil(inbox.receive(HouseholdDemo.ownerNotice))
     }
+
+    // MARK: Review fixes
+
+    func testWholeNoteIsNotReplacedByItsListCopy() {
+        // M1: a long note, open and fetched whole; another item changes and
+        // the list (with the note cut to 240 characters) comes back.
+        let long = String(repeating: "word ", count: 80)
+        var state = HouseholdState()
+        state.received(SharedItemsIn(items: [
+            SharedItem(id: "n", kind: "note", title: "Long", body: String(long.prefix(240)), truncated: true),
+            SharedItem(id: "x", kind: "note", title: "Other"),
+        ]))
+        state.openItem("n")
+        XCTAssertFalse(state.openWhole)
+        state.begin(.get("n"), requestID: "g1")
+        state.received(SharedItemIn(requestID: "g1", item: SharedItem(id: "n", kind: "note", title: "Long", body: long)))
+        XCTAssertTrue(state.openWhole)
+        XCTAssertEqual(state.changed(SharedChangedIn(itemID: "x", change: "updated")), HouseholdEffects(refreshList: true))
+        state.begin(.list, requestID: "l1")
+        XCTAssertTrue(state.received(SharedItemsIn(requestID: "l1", items: [
+            SharedItem(id: "n", kind: "note", title: "Long", body: String(long.prefix(240)), truncated: true),
+            SharedItem(id: "x", kind: "note", title: "Other, changed"),
+        ])))
+        XCTAssertEqual(state.open?.body, long, "the whole body stays")
+        XCTAssertEqual(state.open?.truncated, false, "not shown as loading")
+        // Before it is fetched whole, the list's copy is taken.
+        state.closeItem()
+        state.openItem("x")
+        state.begin(.list, requestID: "l2")
+        state.received(SharedItemsIn(requestID: "l2", items: [SharedItem(id: "x", kind: "note", title: "Other, again")]))
+        XCTAssertEqual(state.open?.title, "Other, again")
+    }
+
+    func testListAnswersMustBePendingRequests() {
+        var state = HouseholdState()
+        state.received(listed(["a"]))
+        // An id we never sent (or one already forgotten) is dropped.
+        XCTAssertFalse(state.received(SharedItemsIn(requestID: "stranger", items: listed(["z"]).items)))
+        state.begin(.list, requestID: "l1")
+        state.expire(requestID: "l1")
+        XCTAssertFalse(state.received(SharedItemsIn(requestID: "l1", items: listed(["z"]).items)))
+        // An id of another kind of request is not a list answer.
+        state.begin(.delete("a"), requestID: "d1")
+        XCTAssertFalse(state.received(SharedItemsIn(requestID: "d1", items: listed(["z"]).items)))
+        XCTAssertEqual(state.items?.map(\.id), ["a"])
+    }
+
+    func testExpiryNoticesForDeleteAndOpenItem() {
+        var state = HouseholdState()
+        state.received(listed(["a", "b"]))
+        state.begin(.list, requestID: "l1")
+        XCTAssertNil(state.expire(requestID: "l1"), "a list refresh is not waited on")
+        state.begin(.delete("a"), requestID: "d1")
+        XCTAssertEqual(state.expire(requestID: "d1"), "No answer from the household space; \u{201C}A\u{201D} may not have been deleted.")
+        XCTAssertNil(state.expire(requestID: "d1"), "once")
+        state.openItem("b")
+        state.begin(.get("b"), requestID: "g1")
+        XCTAssertNotNil(state.expire(requestID: "g1"))
+        // A fetch for an item already shown whole needs no notice.
+        state.begin(.get("b"), requestID: "g2")
+        state.received(SharedItemIn(requestID: "g2", item: SharedItem(id: "b", kind: "note", title: "B")))
+        state.begin(.get("b"), requestID: "g3")
+        XCTAssertNil(state.expire(requestID: "g3"))
+    }
+
+    func testDecodesRelayMutes() throws {
+        guard case .relayMutes(let frame) = try decode(#"""
+        {"type":"relay_mutes","mutes":[{"sender":"m_ana","name":"Ana"},{"sender":"s_3f9a1c2b7d","name":"a household member"},
+          {"sender":""},{"name":"x"},{"sender":"m_ana","name":"again"}]}
+        """#) else { return XCTFail("not relay_mutes") }
+        XCTAssertEqual(frame.mutes, [
+            RelayMutesIn.Muted(sender: "m_ana", name: "Ana"),
+            RelayMutesIn.Muted(sender: "s_3f9a1c2b7d", name: "a household member"),
+        ])
+        XCTAssertTrue(HouseholdRouting.owns(.relayMutes(frame)))
+        guard case .relayMutes(let empty) = try decode(#"{"type":"relay_mutes","mutes":null}"#) else {
+            return XCTFail("not relay_mutes")
+        }
+        XCTAssertEqual(empty.mutes, [])
+    }
+
+    func testRelayMutesAreTheTruth() {
+        var inbox = RelayInbox()
+        XCTAssertNil(inbox.mutedList, "an older gateway sends no list")
+        // Muted from another device: the list says so.
+        inbox.applyMutes(RelayMutesIn(mutes: [RelayMutesIn.Muted(sender: "s_0a1b2c3d4e", name: "a household member")]))
+        XCTAssertTrue(inbox.isMuted("s_0a1b2c3d4e"))
+        XCTAssertTrue(RelayInbox.canMute("s_0a1b2c3d4e"), "an opaque handle can be muted and unmuted")
+        // Unmute from here: shown at once, and the next list settles it.
+        XCTAssertNotNil(inbox.beginMute("s_0a1b2c3d4e", muted: false, requestID: "r1"))
+        XCTAssertEqual(inbox.received(SharedResultIn(requestID: "r1", ok: true))?.notice,
+                       "Messages from a household member are no longer muted.")
+        XCTAssertEqual(inbox.mutedList, [])
+        XCTAssertFalse(inbox.isMuted("s_0a1b2c3d4e"))
+        inbox.applyMutes(RelayMutesIn(mutes: [RelayMutesIn.Muted(sender: "m_bo", name: "Bo")]))
+        XCTAssertTrue(inbox.isMuted("m_bo"))
+        XCTAssertFalse(inbox.isMuted("s_0a1b2c3d4e"))
+        inbox.reset()
+        XCTAssertNil(inbox.mutedList)
+    }
+
+    func testHouseholdFramesAreRoutedBeforeThreads() throws {
+        // Gateway-wide frames: never offered to a thread.
+        for json in [
+            #"{"type":"shared_items","items":[]}"#,
+            #"{"type":"shared_item","request_id":"r","item":null}"#,
+            #"{"type":"shared_result","request_id":"r","ok":true}"#,
+            #"{"type":"shared_changed","item_id":"a","change":"deleted"}"#,
+            #"{"type":"relay_notice","from":"owner","from_name":"the owner","agent":"Rex","text":"hi"}"#,
+            #"{"type":"relay_mutes","mutes":[]}"#,
+            #"{"type":"error_response","session_key":"","code":"read_only","message":"x"}"#,
+        ] {
+            XCTAssertTrue(HouseholdRouting.owns(try decode(json)), json)
+        }
+        // Everything else goes on to the threads.
+        for json in [
+            #"{"type":"error_response","session_key":"","code":"forbidden","message":"x"}"#,
+            #"{"type":"stream_start","session_key":"s1","request_id":"r1"}"#,
+            #"{"type":"surface_op","scope":"home","op":"snapshot","rev":1}"#,
+        ] {
+            XCTAssertFalse(HouseholdRouting.owns(try decode(json)), json)
+        }
+    }
+
+    func testReadOnlyErrorNamesItsTile() throws {
+        guard case .error(let error) = try decode(#"""
+        {"type":"error_response","session_key":"","code":"read_only","message":"x","widget_id":"shared.trash"}
+        """#) else { return XCTFail("not error_response") }
+        XCTAssertEqual(error.widgetID, "shared.trash")
+        XCTAssertNotNil(MemberHome.notice(for: error))
+        guard case .error(let older) = try decode(#"{"type":"error_response","code":"read_only","message":"x"}"#) else {
+            return XCTFail("not error_response")
+        }
+        XCTAssertNil(older.widgetID, "an older gateway names no tile")
+    }
+
+    func testEmojiSurviveCleaning() {
+        // Joiner sequences, variation selectors and subdivision flags.
+        let family = "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}"
+        XCTAssertEqual(HouseholdText.line("Dinner \(family)"), "Dinner \(family)")
+        XCTAssertEqual(HouseholdText.line("\u{2764}\u{FE0F}"), "\u{2764}\u{FE0F}")
+        let wales = "\u{1F3F4}\u{E0067}\u{E0062}\u{E0077}\u{E006C}\u{E0073}\u{E007F}"
+        XCTAssertEqual(HouseholdText.line(wales), wales)
+        // Bidi controls and other zero-width characters still go.
+        XCTAssertEqual(HouseholdText.line("a\u{202E}b\u{200B}c\u{2066}d\u{FEFF}"), "abcd")
+    }
+
+    func testRelaySummaryCarriesNoText() {
+        var inbox = RelayInbox()
+        let notice = inbox.receive(
+            RelayNoticeIn(from: "m_ana", fromName: "Ana", agent: "Rex", text: "The door code is 1234"), id: "n", now: t0)
+        XCTAssertEqual(notice?.summary, "Message from Ana")
+        XCTAssertFalse(notice?.summary.contains("1234") ?? true)
+        let nameless = inbox.receive(RelayNoticeIn(from: "s_0a1b2c3d4e", fromName: "", agent: "Rex", text: "x"), id: "m", now: t0)
+        XCTAssertEqual(nameless?.summary, "Message from someone in the household")
+    }
 }

@@ -411,12 +411,12 @@ extension AppModel {
             ThreadSummary(id: $0.id, title: $0.title, sessionKey: $0.sessionKey, stopOnDisconnect: $0.stopOnDisconnect ? true : nil)
         }
         if let data = try? JSONEncoder().encode(summaries) {
-            UserDefaults.standard.set(data, forKey: Self.threadsDefaultsKey)
+            UserDefaults.standard.set(data, forKey: scoped(Self.threadsDefaultsKey))
         }
     }
 
-    static func loadThreads() -> [ThreadSummary] {
-        guard let data = UserDefaults.standard.data(forKey: threadsDefaultsKey),
+    static func loadThreads(key: String) -> [ThreadSummary] {
+        guard let data = UserDefaults.standard.data(forKey: key),
               var saved = try? JSONDecoder().decode([ThreadSummary].self, from: data) else { return [] }
         // The main thread is always there and always first.
         if !saved.contains(where: { $0.id == Threads.mainID }) {

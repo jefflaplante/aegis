@@ -56,7 +56,7 @@ extension AppModel {
         withAnimation(.easeInOut(duration: 0.22)) {
             if homeCollapsed.contains(id) { homeCollapsed.remove(id) } else { homeCollapsed.insert(id) }
         }
-        UserDefaults.standard.set(Array(homeCollapsed).sorted(), forKey: Self.homeCollapsedKey)
+        UserDefaults.standard.set(Array(homeCollapsed).sorted(), forKey: scoped(Self.homeCollapsedKey))
     }
 
     /// Puts the dragged tile where `target` is. From then on this device
@@ -66,13 +66,13 @@ extension AppModel {
         let next = HomeBoard.moved(shown, id: id, onto: target)
         guard next != shown else { return }
         withAnimation(.easeInOut(duration: 0.25)) { homeOrder = next }
-        UserDefaults.standard.set(next, forKey: Self.homeOrderKey)
+        UserDefaults.standard.set(next, forKey: scoped(Self.homeOrderKey))
     }
 
     /// Back to the order the agent gave the tiles.
     func resetHomeOrder() {
         withAnimation(.easeInOut(duration: 0.25)) { homeOrder = [] }
-        UserDefaults.standard.removeObject(forKey: Self.homeOrderKey)
+        UserDefaults.standard.removeObject(forKey: scoped(Self.homeOrderKey))
     }
 
     func closeHomeTile(_ tile: HomeTile) {
@@ -118,7 +118,7 @@ extension AppModel {
     /// Shows the built-in tiles closed on this device again.
     func restoreDismissedHomeTiles() {
         withAnimation(.easeInOut(duration: 0.2)) { homeDismissedBuiltIns = [] }
-        UserDefaults.standard.removeObject(forKey: Self.homeDismissedKey)
+        UserDefaults.standard.removeObject(forKey: scoped(Self.homeDismissedKey))
     }
 
     private func carryOutClose(id: String, builtIn: Bool) {
@@ -128,7 +128,7 @@ extension AppModel {
 
         if builtIn {
             homeDismissedBuiltIns.insert(id)
-            UserDefaults.standard.set(Array(homeDismissedBuiltIns).sorted(), forKey: Self.homeDismissedKey)
+            UserDefaults.standard.set(Array(homeDismissedBuiltIns).sorted(), forKey: scoped(Self.homeDismissedKey))
         }
         let heldByGateway = HomeBoard.heldByGateway(id, widgets: home.widgets)
         guard heldByGateway else {
@@ -185,9 +185,9 @@ extension AppModel {
 
     private func saveSharedTileHides() {
         if sharedTileHides.hidden.isEmpty {
-            UserDefaults.standard.removeObject(forKey: Self.sharedTileHidesKey)
+            UserDefaults.standard.removeObject(forKey: scoped(Self.sharedTileHidesKey))
         } else {
-            UserDefaults.standard.set(sharedTileHides.hidden, forKey: Self.sharedTileHidesKey)
+            UserDefaults.standard.set(sharedTileHides.hidden, forKey: scoped(Self.sharedTileHidesKey))
         }
     }
 

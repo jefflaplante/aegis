@@ -34,9 +34,11 @@ extension AppModel {
         household.supported && memberAccess.relay && !kiosk
     }
 
-    /// Shift-Command-H, and the Household button.
+    /// Shift-Command-H, and the Household button. Nothing while Config or a
+    /// status sheet covers the window, so notices are not marked read
+    /// unseen.
     public func toggleHousehold() {
-        guard householdAvailable || householdOpen else { return }
+        guard householdAvailable || householdOpen, !showSettings, statusSheet == nil else { return }
         withAnimation(.easeInOut(duration: 0.2)) { householdOpen.toggle() }
         if householdOpen { relayInbox.markAllRead() } else { closeSharedItem() }
     }
@@ -97,7 +99,9 @@ extension AppModel {
                 return
             }
             try? await Task.sleep(nanoseconds: UInt64(HouseholdState.answerWindow * 1_000_000_000))
-            self?.household.expire(requestID: requestID)
+            // Still unanswered: say so when someone waits on it.
+            guard let self, let notice = self.household.expire(requestID: requestID) else { return }
+            self.showSavedViewNotice(notice)
         }
     }
 
@@ -144,7 +148,9 @@ extension AppModel {
                 return
             }
             try? await Task.sleep(nanoseconds: UInt64(HouseholdState.answerWindow * 1_000_000_000))
-            self?.relayInbox.expire(requestID: requestID)
+            guard let self, self.relayInbox.pendingMutes[requestID] != nil else { return }
+            self.relayInbox.expire(requestID: requestID)
+            self.showSavedViewNotice("No answer from the gateway; the mute may not have changed.")
         }
     }
 
@@ -167,11 +173,14 @@ extension AppModel {
             return
         }
         if householdOpen { relayInbox.markRead(notice.id) }
-        AccessibilityNotification.Announcement("\(notice.heading): \(notice.text)").post()
+        // A summary only: the text is someone else's and is shown in the
+        // app, never read out or put on a lock screen.
+        let summary = notice.summary
+        AccessibilityNotification.Announcement(summary).post()
         guard !appInFront else { return }
-        let title = notice.heading
-        let body = notice.text
-        Task { _ = await SystemNotifier.shared.post(title: title, body: body) }
+        // Never the first notification permission prompt: a relay is
+        // remote content. Without permission it is shown in the app only.
+        Task { _ = await SystemNotifier.shared.post(title: summary, body: "Open Aegis to read it.", askPermission: false) }
     }
 
     private var appInFront: Bool {
@@ -189,6 +198,17 @@ extension AppModel {
     /// Whether `frame` belongs to the household space or the member's home
     /// screen and was handled here. Nothing here reaches a transcript.
     func householdTake(_ frame: Inbound) -> Bool {
+        guard HouseholdRouting.owns(frame) else {
+            switch frame {
+            case .surfaceOp(let op):
+                if op.scope == HomeBoard.slot, op.op == "snapshot" { householdHelloAnswered() }
+            case .sessionInfo:
+                householdHelloAnswered()
+            default:
+                break
+            }
+            return false
+        }
         switch frame {
         case .sharedItems(let items):
             guard !demoMode else { return true }
@@ -210,19 +230,35 @@ extension AppModel {
         case .relayNotice(let notice):
             receiveRelay(notice)
             return true
-        case .error(let error):
-            // A shared tile on a member's home screen is read-only.
-            guard let notice = MemberHome.notice(for: error) else { return false }
-            showSavedViewNotice(notice)
+        case .relayMutes(let mutes):
+            guard !demoMode else { return true }
+            relayInbox.applyMutes(mutes)
             return true
-        case .surfaceOp(let op):
-            if op.scope == HomeBoard.slot, op.op == "snapshot" { householdHelloAnswered() }
-            return false
-        case .sessionInfo:
-            householdHelloAnswered()
-            return false
+        case .error(let error):
+            // A shared tile on a member's home screen is read-only: said on
+            // the tile when the gateway names it and it is on screen.
+            guard let notice = MemberHome.notice(for: error) else { return false }
+            if let id = error.widgetID, homeTiles.contains(where: { $0.id == id }) {
+                showTileNotice(notice, on: id)
+            } else {
+                showSavedViewNotice(notice)
+            }
+            return true
         default:
             return false
+        }
+    }
+
+    /// A short note on one home tile; goes away by itself.
+    func showTileNotice(_ text: String, on id: String) {
+        tileNoticeTimers[id]?.cancel()
+        withAnimation(.easeInOut(duration: 0.2)) { tileNotices[id] = text }
+        AccessibilityNotification.Announcement(text).post()
+        tileNoticeTimers[id] = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(Self.savedViewNoticeLifetime * 1_000_000_000))
+            guard !Task.isCancelled, let self else { return }
+            self.tileNoticeTimers.removeValue(forKey: id)
+            withAnimation(.easeInOut(duration: 0.2)) { _ = self.tileNotices.removeValue(forKey: id) }
         }
     }
 
@@ -248,15 +284,56 @@ extension AppModel {
         }
     }
 
-    /// `gateway_info`: who this connection acts for. A member's connection
-    /// hides what a member cannot use; the owner's is as before.
+    /// `gateway_info`: who this connection acts for, at connect and again
+    /// when a member's features change (contract item 4). A member's
+    /// connection hides what a member cannot use at once; the owner's is
+    /// as before. When the capabilities the app would now declare differ
+    /// from what this connection's hello declared, it reconnects so the
+    /// gateway hears them.
     func adoptAccess(_ info: GatewayInfo) {
+        guard !demoMode else { return }
         let access = MemberAccess(info)
-        guard !demoMode, access != memberAccess else { return }
-        memberAccess = access
-        if !access.savedViews { savedViews.reset() }
-        if !access.homeScreen { clearHome() }
-        if !access.entities { resetEntityStore() }
-        if !access.imageAttachments { pendingAttachments.removeAll() }
+        if access != memberAccess {
+            let changes = access.changes(from: memberAccess)
+            memberAccess = access
+            if changes.resetSavedViews { savedViews.reset() }
+            if changes.clearHome || !access.homeScreen { clearHome() }
+            if changes.resetEntities { resetEntityStore() }
+            if changes.dropAttachments { pendingAttachments.removeAll() }
+            if changes.hideHousehold {
+                household.reset()
+                householdOpen = false
+            }
+        }
+        saveAccess()
+        if let declared = helloBox.value, declared != access.helloSignature {
+            Task { @MainActor [weak self] in self?.connect() }
+        }
+    }
+
+    /// Where speech is recognized and spoken on this connection: the stored
+    /// choice, except that gateway voice falls back to the device where the
+    /// connection may not use it. The stored choice is left as it is, for
+    /// when the role changes back.
+    var voiceInput: SpeechInputMode {
+        VoicePolicy.effective(settings.voice.input, server: .server, device: .onDevice, access: memberAccess)
+    }
+
+    var voiceOutput: SpeechOutputMode {
+        VoicePolicy.effective(settings.voice.output, server: .server, device: .onDevice, access: memberAccess)
+    }
+
+    /// Demo only (`--demo-member`): the app as a household member sees it,
+    /// with a home screen of their own and the owner's shared tiles.
+    public func loadDemoMember() {
+        guard demoMode else { return }
+        memberAccess = MemberAccess(principal: HouseholdDemo.member, features: HouseholdDemo.memberFeatures)
+        savedViews.reset()
+        var demoHome = SurfaceState()
+        demoHome.apply(HouseholdDemo.memberHome(now: Date()))
+        home = demoHome
+        relayInbox = RelayInbox()
+        relayInbox.receive(HouseholdDemo.ownerNotice, id: "demo-relay", now: Date().addingTimeInterval(-300))
+        relayInbox.applyMutes(HouseholdDemo.mutes)
     }
 }

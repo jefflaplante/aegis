@@ -74,7 +74,10 @@ public struct RootView: View {
                     .id(RootView.buildIdentity(model))
             }
             textSizeKeys
+            #if !os(macOS)
+            // The Mac has it in the View menu (AegisMacApp).
             HouseholdKey(model: model)
+            #endif
             #if !os(macOS)
             // The Mac has these in the View menu (AegisMacApp).
             HomePageKeys(model: model)

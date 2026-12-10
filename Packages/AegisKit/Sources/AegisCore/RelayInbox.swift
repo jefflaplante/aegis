@@ -15,6 +15,14 @@ public struct RelayNotice: Identifiable, Equatable, Sendable {
     public var receivedAt: Date
     public var read = false
 
+    /// "Message from Ana": what a system notification and VoiceOver say.
+    /// Never the text, which someone else wrote and is shown in the app
+    /// only.
+    public var summary: String {
+        let name = HouseholdText.line(fromName, limit: 40)
+        return "Message from \(name.isEmpty ? "someone in the household" : name)"
+    }
+
     /// "Message from Ana via Rex".
     public var heading: String {
         let name = HouseholdText.line(fromName, limit: 40)
@@ -32,12 +40,14 @@ public struct RelayMuteOutcome: Equatable, Sendable {
 }
 
 /// The relay notices of this run of the app, newest first, held in memory
-/// only, and the senders muted from here.
+/// only, and the senders muted.
 ///
 /// A notice is shown as a notice (a banner and this inbox), never inserted
 /// into a thread and never sent anywhere. Muting sends `relay_mute` with
-/// the sender's id; the gateway keeps the mute and stops delivering that
-/// sender's messages. The gateway has no frame that lists mutes, so
+/// the sender's handle; the gateway keeps the mute and stops delivering
+/// that sender's messages. A current gateway sends the whole list of mutes
+/// (`relay_mutes`) after the hello and after every change, from any
+/// device: then `mutedList` is the truth. An older gateway sends none, and
 /// `muted` holds only the senders muted or unmuted from this device since
 /// the app started.
 public struct RelayInbox: Equatable, Sendable {
@@ -46,6 +56,9 @@ public struct RelayInbox: Equatable, Sendable {
 
     public private(set) var notices: [RelayNotice] = []
     public private(set) var muted: Set<String> = []
+    /// The gateway's list of muted senders; nil from a gateway that does
+    /// not send one.
+    public private(set) var mutedList: [RelayMutesIn.Muted]?
     /// Mutes and unmutes in flight, by request id.
     public private(set) var pendingMutes: [String: RelayMuteOut] = [:]
 
@@ -92,7 +105,16 @@ public struct RelayInbox: Equatable, Sendable {
         return !id.isEmpty && id != "member"
     }
 
-    public func isMuted(_ sender: String) -> Bool { muted.contains(sender) }
+    public func isMuted(_ sender: String) -> Bool {
+        if let mutedList { return mutedList.contains { $0.sender == sender } }
+        return muted.contains(sender)
+    }
+
+    /// `relay_mutes`: the whole list, replacing what was held.
+    public mutating func applyMutes(_ frame: RelayMutesIn) {
+        mutedList = frame.mutes
+        muted = Set(frame.mutes.map(\.sender))
+    }
 
     /// Whether a mute or unmute of this sender is in flight.
     public func isChangingMute(_ sender: String) -> Bool {
@@ -111,10 +133,16 @@ public struct RelayInbox: Equatable, Sendable {
     /// `shared_result` for a mute. Nil when the request id is not ours.
     public mutating func received(_ result: SharedResultIn) -> RelayMuteOutcome? {
         guard let sent = pendingMutes.removeValue(forKey: result.requestID) else { return nil }
-        let name = notices.first { $0.from == sent.sender }.map { HouseholdText.line($0.fromName, limit: 40) } ?? ""
+        let listed = mutedList?.first { $0.sender == sent.sender }?.name
+        let name = HouseholdText.line(notices.first { $0.from == sent.sender }?.fromName ?? listed ?? "", limit: 40)
         let who = name.isEmpty ? "that sender" : name
         if result.ok {
             if sent.muted { muted.insert(sent.sender) } else { muted.remove(sent.sender) }
+            // Until the gateway's next list says the same.
+            if mutedList != nil {
+                mutedList?.removeAll { $0.sender == sent.sender }
+                if sent.muted { mutedList?.append(RelayMutesIn.Muted(sender: sent.sender, name: name)) }
+            }
             return RelayMuteOutcome(
                 sender: sent.sender, muted: sent.muted, ok: true,
                 notice: sent.muted ? "Messages from \(who) are muted." : "Messages from \(who) are no longer muted.")

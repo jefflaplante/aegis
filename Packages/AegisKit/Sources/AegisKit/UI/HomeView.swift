@@ -286,7 +286,19 @@ struct HomeView: View {
                 title: tile.title, trailing: ["shared", freshness(widget, now: now)].compactMap { $0 }.joined(separator: " "),
                 tint: Theme.info, padding: 12, fillHeight: true,
                 onClose: closer(tile), collapsed: folded, onToggle: toggle, dragID: drag, menu: nil
-            ) { scene(widget, shared: true) }
+            ) {
+                VStack(alignment: .leading, spacing: 8) {
+                    // The gateway refused a change to this tile.
+                    if let notice = model.tileNotices[tile.id] {
+                        Text(verbatim: notice)
+                            .font(Theme.body(11))
+                            .foregroundStyle(Theme.warn)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .transition(.opacity)
+                    }
+                    scene(widget, shared: true)
+                }
+            }
             .accessibilityElement(children: .contain)
             .accessibilityLabel("\(tile.title), shared by the owner, read-only")
         } else if let widget = tile.widget {

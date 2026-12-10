@@ -242,6 +242,58 @@ public struct RelayNoticeIn: Decodable, Equatable, Sendable {
     }
 }
 
+/// `relay_mutes`: every sender this person has muted, from any device or
+/// through the Relay tool. Sent after the hello's list and after every
+/// change. A gateway from before it never sends it.
+public struct RelayMutesIn: Decodable, Equatable, Sendable {
+    public struct Muted: Equatable, Sendable, Identifiable {
+        /// The handle `relay_mute` takes.
+        public var sender: String
+        public var name: String
+        public var id: String { sender }
+
+        public init(sender: String, name: String) {
+            self.sender = sender
+            self.name = name
+        }
+    }
+
+    public var mutes: [Muted]
+
+    enum CodingKeys: String, CodingKey { case mutes }
+
+    public init(mutes: [Muted]) {
+        self.mutes = mutes
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let raw = (try? c.decodeIfPresent(JSONValue.self, forKey: .mutes))?.arrayValue ?? []
+        var seen = Set<String>()
+        mutes = raw.compactMap { entry -> Muted? in
+            guard case .object(let f) = entry, let sender = f["sender"]?.stringValue,
+                  !sender.isEmpty, seen.insert(sender).inserted else { return nil }
+            return Muted(sender: sender, name: f["name"]?.stringValue ?? "")
+        }
+    }
+}
+
+/// The frames that belong to the household and to a member's read-only
+/// tiles: gateway-wide, handled before a frame is routed to a thread, and
+/// never shown in a conversation.
+public enum HouseholdRouting {
+    public static func owns(_ frame: Inbound) -> Bool {
+        switch frame {
+        case .sharedItems, .sharedItem, .sharedResult, .sharedChanged, .relayNotice, .relayMutes:
+            return true
+        case .error(let error):
+            return error.code == "read_only"
+        default:
+            return false
+        }
+    }
+}
+
 // MARK: Client -> gateway
 
 /// Asks for the items this person can see (`kind` nil: notes and lists).
@@ -320,8 +372,10 @@ public struct RelayMuteOut: Encodable, Equatable, Sendable {
 /// Household text is untrusted display text: someone else wrote it. It is
 /// drawn with `Text(verbatim:)`, so no Markdown, link or HTML is ever
 /// interpreted; this also takes out control and invisible formatting
-/// characters (bidi overrides, zero-width characters), which the gateway
-/// removes too, and bounds the length.
+/// characters (bidi overrides, zero-width spaces), which the gateway
+/// removes too, and bounds the length. The joiner and the tag characters
+/// that build emoji are kept (variation selectors are marks, not format
+/// characters, and are kept anyway).
 public enum HouseholdText {
     /// Text for a block: line breaks kept, at most `limit` characters.
     public static func block(_ raw: String, limit: Int = 8_000) -> String {
@@ -338,6 +392,12 @@ public enum HouseholdText {
         line(raw, limit: limit)
     }
 
+    /// Format characters emoji need: the zero-width joiner and the tag
+    /// characters of subdivision flags.
+    private static func keptFormat(_ scalar: Unicode.Scalar) -> Bool {
+        scalar.value == 0x200D || (0xE0020...0xE007F).contains(scalar.value)
+    }
+
     private static func clean(_ raw: String, keepNewlines: Bool, limit: Int) -> String {
         var out = String.UnicodeScalarView()
         for scalar in raw.unicodeScalars {
@@ -345,6 +405,8 @@ public enum HouseholdText {
                 out.append(keepNewlines ? "\n" : " ")
             } else if scalar == "\t" {
                 out.append(" ")
+            } else if keptFormat(scalar) {
+                out.append(scalar)
             } else if scalar.properties.generalCategory == .control
                         || scalar.properties.generalCategory == .format
                         || scalar.properties.generalCategory == .lineSeparator

@@ -79,6 +79,10 @@ struct AegisMacApp: App {
                     .disabled(!model.hasCanvas)
                 Button(model.showActivity ? "Hide Activity" : "Show Activity") { model.showActivity.toggle() }
                     .keyboardShortcut("a", modifiers: [.command, .shift])
+                // The household space, when the gateway offers it.
+                Button(model.householdOpen ? "Close Household" : "Household") { model.toggleHousehold() }
+                    .keyboardShortcut("h", modifiers: [.command, .shift])
+                    .disabled(!(model.householdAvailable || model.householdOpen) || model.showSettings || model.statusSheet != nil)
                 // Home pages. Option is added because plain Command-1 to 9
                 // select threads. Off while Config or a sheet is open, like Tab.
                 Button("Previous Home Page") { model.stepHomePage(by: -1) }

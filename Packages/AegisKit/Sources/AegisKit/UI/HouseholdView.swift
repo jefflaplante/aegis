@@ -51,7 +51,10 @@ struct HouseholdSheetView: View {
                         detail(item)
                     } else {
                         itemList
-                        if model.relayAvailable { messages }
+                        if model.relayAvailable {
+                            messages
+                            mutedSenders
+                        }
                     }
                 }
                 .padding(20)
@@ -245,6 +248,46 @@ struct HouseholdSheetView: View {
         .accessibilityHint(armed ? "Deletes it for everyone it is shared with" : "Asks to confirm")
     }
 
+    // MARK: Muted senders
+
+    /// The gateway's list of muted senders, with Unmute. A gateway that does
+    /// not send the list gets a hint instead: the assistant can list and
+    /// unmute (Relay `mutes`, `unmute`).
+    @ViewBuilder
+    private var mutedSenders: some View {
+        if let muted = model.relayInbox.mutedList {
+            if !muted.isEmpty {
+                HUDPanel(title: "Muted senders", trailing: "\(muted.count)", tint: Theme.dim) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        ForEach(muted) { entry in
+                            let name = HouseholdText.line(entry.name, limit: 40)
+                            HStack(spacing: 10) {
+                                Text(verbatim: name.isEmpty ? "Someone in the household" : name)
+                                    .font(Theme.body(13))
+                                    .foregroundStyle(Theme.text)
+                                    .lineLimit(1)
+                                Spacer(minLength: 8)
+                                HUDButton(
+                                    title: "Unmute", tint: Theme.dim,
+                                    enabled: !model.relayInbox.isChangingMute(entry.sender)
+                                ) {
+                                    model.setRelayMuted(entry.sender, muted: false)
+                                }
+                                .fixedSize()
+                                .accessibilityLabel("Unmute \(name.isEmpty ? "this sender" : name)")
+                            }
+                        }
+                    }
+                }
+            }
+        } else {
+            Text(verbatim: "Muted someone from another device? Ask \(model.assistantName) to list your muted senders or unmute one.")
+                .font(Theme.body(11))
+                .foregroundStyle(Theme.faint)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
     // MARK: Relayed messages
 
     private var messages: some View {
@@ -284,8 +327,11 @@ struct RelayNoticeCard: View {
                         .font(Theme.label(10))
                         .foregroundStyle(Theme.ok)
                         .lineLimit(2)
-                    if let age = HomeBoard.age(updatedAt: notice.at, now: Date()) {
-                        HUDLabel(text: age, color: Theme.faint, size: 9)
+                    // Kept current while the card is on screen.
+                    TimelineView(.everyMinute) { context in
+                        if let age = HomeBoard.age(updatedAt: notice.at, now: context.date) {
+                            HUDLabel(text: age, color: Theme.faint, size: 9)
+                        }
                     }
                 }
                 Text(verbatim: notice.text)
@@ -347,18 +393,22 @@ struct RelayBanner: View {
     }
 }
 
-/// Shift-Command-H opens and closes the household space. Never visible;
-/// off when the gateway does not offer it, and while Config is open.
+#if !os(macOS)
+/// Shift-Command-H opens and closes the household space with a hardware
+/// keyboard on iPad and iPhone (the Mac has it in the View menu). Never
+/// visible; off when the gateway does not offer it, and while Config or a
+/// sheet is open.
 struct HouseholdKey: View {
     @ObservedObject var model: AppModel
 
     var body: some View {
         Button("Household") { model.toggleHousehold() }
             .keyboardShortcut("h", modifiers: [.command, .shift])
-            .disabled(!(model.householdAvailable || model.householdOpen) || model.showSettings)
+            .disabled(!(model.householdAvailable || model.householdOpen) || model.showSettings || model.statusSheet != nil)
             .buttonStyle(.plain)
             .frame(width: 0, height: 0)
             .opacity(0)
             .accessibilityHidden(true)
     }
 }
+#endif

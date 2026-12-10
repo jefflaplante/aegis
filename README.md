@@ -238,10 +238,26 @@ Everything a member cannot use is hidden rather than shown and refused:
 
 The gateway enforces all of this; the app only avoids buttons that would
 be refused. Missing features mean none (a member whose frame has no
-`features` gets the conversation only). The flags are read on every
-connection; a change made by the owner while a member is connected
-shows after the next reconnect, except the home screen, which the gateway
-empties at once.
+`features` gets the conversation only). A current gateway sends
+`gateway_info` again when the owner changes a member's features: the
+app adopts it at once and, when what it would declare in the hello has
+changed, reconnects by itself. With an older gateway a change shows after
+the next reconnect, except the home screen, which the gateway empties at
+once. Gateway speech set in Config falls back to the device on a
+connection without `voice`; the setting itself is kept for when the
+role changes back.
+
+**Each gateway and token keeps its own state.** Threads and their
+sessions, the cached home screen and its arrangement, shared tiles closed
+on the device and the last known access are saved per identity: the
+gateway address with the token, kept as a digest from which the token
+cannot be read back. Entering another token shows that identity's own
+(possibly empty) threads and home screen; going back restores the first.
+Transcripts, images, saved views, the household and device state are held
+in memory and are dropped on any change of address or token. What was
+saved before this version moves to the identity in use at the first
+launch, once. A member's last access is applied at launch, so their cached
+home is drawn with member rules before the gateway answers.
 
 ### A member's home screen
 
@@ -258,8 +274,9 @@ so on appear only when the member's assistant fills them).
 - Closing a shared tile hides it on this device only, as the gateway
   asks, with Undo for a few seconds; it comes back when the owner changes
   it. The member's own tiles close as the owner's do.
-- If the gateway refuses something as read-only, a short line at the
-  bottom of the window says so; nothing goes into the conversation.
+- If the gateway refuses something as read-only, a short line says so,
+  on the tile when the gateway names it (otherwise at the bottom of the
+  window); nothing goes into the conversation.
 - When the owner switches the member's home off, or a guest's access
   expires, the gateway sends an empty home and the screen clears. Without
   `features.home_screen` the home area says that the home screen is not
@@ -307,11 +324,17 @@ never read to the assistant and never answered automatically.
   notices (the newest 20, in memory only; the assistant can read older
   ones with Relay `inbox`).
 - **Mute sender** asks the gateway to stop that person's messages to you
-  (kept on the gateway); **Unmute sender** lets them through again. The
-  gateway does not list mutes, so the button shows what was changed from
-  this device since the app started.
-- When the app is not in front, a system notification is posted, using the
-  same permission as the assistant's notifications.
+  (kept on the gateway); **Unmute sender** lets them through again. A
+  current gateway sends the list of muted senders (`relay_mutes`), from
+  any device, and Household shows it under **Muted senders** with Unmute.
+  An older gateway does not: the button then shows what was changed from
+  this device since the app started, and Household says the assistant can
+  list and unmute.
+- When the app is not in front, a system notification says only **Message
+  from Ana**; the text is shown in the app, never on the lock screen or
+  read out by VoiceOver's announcement. A relay never brings up the
+  notification permission prompt: if notifications were not allowed
+  already, the message is shown in the app only.
 - A wall display (kiosk mode) shows no notices and has no Household entry.
 
 **Demo:** `--demo` adds an invented household (four items, one message);
@@ -1445,7 +1468,7 @@ is saved on the device.
 | Command-R | Refresh Display: rebuild the home screen and canvas, fetch images again and ask the gateway for fresh copies. For a bad render or something an animation left behind |
 | Command-comma | Config (the gear in the upper right corner) |
 | Shift-Command-A | Show or hide the Activity pane (the bolt in the upper right corner) |
-| Shift-Command-H | Open or close Household (when the gateway offers the household space) |
+| Shift-Command-H | Open or close Household (when the gateway offers the household space; not while Config or a sheet is open) |
 | Command-period, Escape | Stop the running turn |
 | Escape | With Config, Household or the Gateway or Tailnet sheet open: close it (Config closes without saving; in Household an open item goes back to the list first). With a device confirmation card open: cancel it |
 | Option-Command-Q | Quit and stop the work in every thread (plain Command-Q leaves it running on the gateway) |
@@ -1453,8 +1476,7 @@ is saved on the device.
 | Command-plus, Command-minus, Command-0 | Text size |
 | Control-Command-K | Kiosk mode |
 
-All of them but Shift-Command-H are in the View and Edit menus;
-Shift-Command-H works in the window.
+All of them are in the View and Edit menus.
 
 The page keys also change the page while the canvas covers the home
 screen (the page changes underneath). When the macOS Zoom accessibility

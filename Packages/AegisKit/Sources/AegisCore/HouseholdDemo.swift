@@ -49,6 +49,9 @@ public enum HouseholdDemo {
         from: "owner", fromName: "the owner", agent: "Rex",
         text: "The plumber comes on Thursday morning; the side gate will be open.")
 
+    /// One sender the demo member has muted.
+    public static let mutes = RelayMutesIn(mutes: [RelayMutesIn.Muted(sender: "s_0a1b2c3d4e", name: "a household member")])
+
     /// A member's home screen: one tile of their own, one the owner shares
     /// with a device the member is not granted.
     public static func memberHome(now: Date) -> SurfaceOp {

@@ -48,6 +48,10 @@ public struct HouseholdState: Equatable, Sendable {
     /// The item open for reading: the list's copy until the gateway
     /// answers with the whole item.
     public private(set) var open: SharedItem?
+    /// Whether `open` is the whole item (`shared_item`), not a list's copy
+    /// (a note's body cut to 240 characters). A list answer never replaces
+    /// a whole item.
+    public private(set) var openWhole = false
     /// Requests in flight, by request id.
     public private(set) var pending: [String: Request] = [:]
     /// The newest list request; older answers are dropped.
@@ -128,11 +132,23 @@ public struct HouseholdState: Equatable, Sendable {
         }
     }
 
-    /// No answer in time.
-    public mutating func expire(requestID: String) {
-        pending.removeValue(forKey: requestID)
+    /// No answer in time. Returns a notice when someone is waiting on it
+    /// (a delete, or the open item being fetched).
+    @discardableResult
+    public mutating func expire(requestID: String) -> String? {
+        guard let request = pending.removeValue(forKey: requestID) else { return nil }
         if latestList == requestID { latestList = nil }
-        if latestGet == requestID { latestGet = nil }
+        let wasLatestGet = latestGet == requestID
+        if wasLatestGet { latestGet = nil }
+        switch request {
+        case .list:
+            return nil
+        case .get(let id):
+            guard wasLatestGet, open?.id == id, !openWhole else { return nil }
+            return "No answer from the household space; \(Self.quoted(itemTitle(of: id))) may be incomplete."
+        case .delete(let id):
+            return "No answer from the household space; \(Self.quoted(itemTitle(of: id))) may not have been deleted."
+        }
     }
 
     /// Opens an item for reading: shown at once from the list, and to be
@@ -141,11 +157,13 @@ public struct HouseholdState: Equatable, Sendable {
     public mutating func openItem(_ id: String) -> Bool {
         guard let item = items?.first(where: { $0.id == id }) else { return false }
         open = item
+        openWhole = false
         return true
     }
 
     public mutating func closeItem() {
         open = nil
+        openWhole = false
         latestGet = nil
     }
 
@@ -162,8 +180,10 @@ public struct HouseholdState: Equatable, Sendable {
     @discardableResult
     public mutating func received(_ frame: SharedItemsIn) -> Bool {
         if !frame.requestID.isEmpty {
-            pending.removeValue(forKey: frame.requestID)
-            if let latest = latestList, latest != frame.requestID { return false }
+            // Only an answer to a list request of ours that is still
+            // waiting, and the newest one.
+            guard pending.removeValue(forKey: frame.requestID) == .list,
+                  latestList == frame.requestID else { return false }
             latestList = nil
         } else if latestList != nil {
             // The hello's list, overtaken by a request of ours.
@@ -172,7 +192,7 @@ public struct HouseholdState: Equatable, Sendable {
         items = frame.items
         awaitingList = false
         helloAnsweredAt = nil
-        if let current = open, let listed = frame.items.first(where: { $0.id == current.id }), open?.entries.isEmpty == true {
+        if let current = open, !openWhole, let listed = frame.items.first(where: { $0.id == current.id }) {
             open = listed
         }
         return true
@@ -186,6 +206,7 @@ public struct HouseholdState: Equatable, Sendable {
         latestGet = nil
         guard let item = frame.item, item.id == open?.id else { return false }
         open = item
+        openWhole = true
         return true
     }
 
@@ -244,6 +265,7 @@ public struct HouseholdState: Equatable, Sendable {
     public mutating func setOpen(_ item: SharedItem) {
         guard open?.id == item.id else { return }
         open = item
+        openWhole = true
     }
 
     /// Takes an item away, as a confirmed delete does.
