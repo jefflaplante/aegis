@@ -22,6 +22,19 @@ extension EnvironmentValues {
     }
 }
 
+private struct SceneActionsEnabledKey: EnvironmentKey {
+    static let defaultValue = true
+}
+
+extension EnvironmentValues {
+    /// False on a tile the owner shares with a household member: the
+    /// gateway refuses its actions, so they are drawn disabled.
+    var sceneActionsEnabled: Bool {
+        get { self[SceneActionsEnabledKey.self] }
+        set { self[SceneActionsEnabledKey.self] = newValue }
+    }
+}
+
 private struct SceneMaxColumnsKey: EnvironmentKey {
     static let defaultValue = 6
 }
@@ -838,6 +851,7 @@ private struct ActionView: View {
     let node: SceneNode
     let onAction: (String) -> Void
 
+    @Environment(\.sceneActionsEnabled) private var enabled
     @State private var armed = false
 
     init(node: SceneNode, onAction: @escaping (String) -> Void) {
@@ -849,8 +863,8 @@ private struct ActionView: View {
         let label = node.string("label") ?? "Run"
         let confirm = node.string("confirm")
         let tint = armed ? Theme.warn : Theme.mark(node.tone)
-        HUDButton(title: armed ? "Confirm: \(confirm ?? label)" : label, tint: tint, prominent: armed) {
-            guard let actionID = node.string("action_id") else { return }
+        HUDButton(title: armed ? "Confirm: \(confirm ?? label)" : label, tint: tint, prominent: armed, enabled: enabled) {
+            guard enabled, let actionID = node.string("action_id") else { return }
             if confirm != nil, !armed {
                 armed = true
                 Task {

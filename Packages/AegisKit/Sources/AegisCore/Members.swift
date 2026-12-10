@@ -1,0 +1,203 @@
+import Foundation
+
+// Household members (Conduit's multi-user design; docs/rich-client.md,
+// "Household members" and "Member home screen and devices"). Once an
+// install has members, `gateway_info` says who the connection acts for
+// (`principal`) and, for a member, which owner features it may use
+// (`features`). An older gateway, or an install without members, sends
+// neither: that is the owner, and nothing changes.
+//
+// The gateway enforces every rule here. This app reads the flags only so
+// it does not offer what the gateway would refuse anyway, and does not
+// declare in `client_hello` what the gateway would ignore.
+
+/// `gateway_info.principal`: who the connection acts for.
+public struct PrincipalInfo: Codable, Equatable, Sendable {
+    /// "owner", or "m_<name>" for a member.
+    public var id: String
+    /// "owner", "member" or "system".
+    public var kind: String
+    /// The member's name as the owner set it; may be empty.
+    public var displayName: String?
+
+    public init(id: String, kind: String, displayName: String? = nil) {
+        self.id = id
+        self.kind = kind
+        self.displayName = displayName
+    }
+
+    public var isMember: Bool { kind == "member" }
+
+    /// Read leniently: without a string `kind` there is no principal.
+    init?(json: JSONValue?) {
+        guard case .object(let fields)? = json, case .string(let kind)? = fields["kind"], !kind.isEmpty else {
+            return nil
+        }
+        self.kind = kind
+        id = fields["id"]?.stringValue ?? ""
+        let name = (fields["display_name"]?.stringValue ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        displayName = name.isEmpty ? nil : name
+    }
+}
+
+/// `gateway_info.features`: what a member's connection may use. Sent to
+/// members only. A missing or false flag means the feature is not there.
+public struct GatewayFeatures: Codable, Equatable, Sendable {
+    public var homeScreen = false
+    public var entities = false
+    public var voice = false
+    public var mediaUpload = false
+    public var sharedSpace = false
+    public var relay = false
+
+    public init(
+        homeScreen: Bool = false, entities: Bool = false, voice: Bool = false,
+        mediaUpload: Bool = false, sharedSpace: Bool = false, relay: Bool = false
+    ) {
+        self.homeScreen = homeScreen
+        self.entities = entities
+        self.voice = voice
+        self.mediaUpload = mediaUpload
+        self.sharedSpace = sharedSpace
+        self.relay = relay
+    }
+
+    /// Only a JSON `true` turns a flag on.
+    init?(json: JSONValue?) {
+        guard case .object(let fields)? = json else { return nil }
+        func on(_ key: String) -> Bool { fields[key] == .bool(true) }
+        homeScreen = on("home_screen")
+        entities = on("entities")
+        voice = on("voice")
+        mediaUpload = on("media_upload")
+        sharedSpace = on("shared_space")
+        relay = on("relay")
+    }
+}
+
+/// What this connection may use, worked out from `gateway_info`. Every
+/// owner-only affordance asks this, so one table decides (see
+/// `MembersTests.testGatingTable`).
+///
+/// Without `principal`, or with a principal that is not a member, the
+/// connection is the owner's and everything is as it was before members.
+/// A member gets what its `features` turn on; a member whose features are
+/// missing gets none of them. Pages, saved views, client tools and client
+/// node types are never a member's: the gateway ignores them for members,
+/// so they have no flag.
+public struct MemberAccess: Codable, Equatable, Sendable {
+    public var principal: PrincipalInfo?
+    public var features: GatewayFeatures?
+
+    public init(principal: PrincipalInfo? = nil, features: GatewayFeatures? = nil) {
+        self.principal = principal
+        self.features = features
+    }
+
+    public init(_ info: GatewayInfo?) {
+        self.init(principal: info?.principal, features: info?.features)
+    }
+
+    /// The owner's access: everything, as before members existed.
+    public static let owner = MemberAccess()
+
+    public var isMember: Bool { principal?.isMember == true }
+
+    private func flag(_ value: (GatewayFeatures) -> Bool) -> Bool {
+        guard isMember else { return true }
+        return features.map(value) ?? false
+    }
+
+    /// The home screen (`surface.home.v1`).
+    public var homeScreen: Bool { flag(\.homeScreen) }
+    /// Home pages: the strip, the page keys and "Move to page".
+    public var homePages: Bool { !isMember }
+    /// Saved views: the Views menu and its keys.
+    public var savedViews: Bool { !isMember }
+    /// Home devices (`entities`).
+    public var entities: Bool { flag(\.entities) }
+    /// Attaching images to a message.
+    public var imageAttachments: Bool { flag(\.mediaUpload) }
+    /// Speech recognition and speech on the gateway.
+    public var gatewayVoice: Bool { flag(\.voice) }
+    /// Tools and node types this app declares in `client_hello`.
+    public var clientDeclarations: Bool { !isMember }
+    /// The household space. The owner learns whether it is there from the
+    /// answer to `shared.v1`; a member from `shared_space` as well.
+    public var householdSpace: Bool { flag(\.sharedSpace) }
+    /// Relay notices.
+    public var relay: Bool { flag(\.relay) }
+
+    /// The capabilities to declare in `client_hello`: `owner` (everything
+    /// this build declares) less what this connection may not use.
+    public func capabilities(from owner: [String] = Capability.declared) -> [String] {
+        guard isMember else { return owner }
+        return owner.filter { capability in
+            switch capability {
+            case Capability.surfaceHomeV1: return homeScreen
+            case Capability.surfaceHomePagesV1: return homePages
+            case Capability.surfaceViewsV1: return savedViews
+            case Capability.entities: return entities
+            case Capability.sharedV1: return householdSpace || relay
+            default: return true
+            }
+        }
+    }
+
+    /// What a `client_hello` built for this access declares. When a
+    /// `gateway_info` arrives mid-connection (a member's features changed)
+    /// and this differs from what the connection declared, the app
+    /// reconnects so the gateway hears the new set.
+    public var helloSignature: HelloSignature {
+        HelloSignature(capabilities: capabilities(), clientDeclarations: clientDeclarations)
+    }
+
+    /// What has to be forgotten when the access changes from `old` to this.
+    public func changes(from old: MemberAccess) -> AccessChanges {
+        AccessChanges(
+            clearHome: old.homeScreen && !homeScreen,
+            resetSavedViews: old.savedViews && !savedViews,
+            resetEntities: old.entities && !entities,
+            dropAttachments: old.imageAttachments && !imageAttachments,
+            hideHousehold: (old.householdSpace && !householdSpace) || (old.relay && !relay))
+    }
+
+    /// The badge that says who is signed in; nil for the owner, who needs
+    /// none.
+    public var signedInAs: String? {
+        guard isMember else { return nil }
+        if let name = principal?.displayName { return "Signed in as \(HouseholdText.line(name, limit: 40))" }
+        return "Signed in as a household member"
+    }
+}
+
+/// What a `client_hello` declared.
+public struct HelloSignature: Equatable, Sendable {
+    public var capabilities: [String]
+    public var clientDeclarations: Bool
+
+    public init(capabilities: [String], clientDeclarations: Bool) {
+        self.capabilities = capabilities
+        self.clientDeclarations = clientDeclarations
+    }
+}
+
+/// What the app forgets when a connection's access narrows.
+public struct AccessChanges: Equatable, Sendable {
+    public var clearHome = false
+    public var resetSavedViews = false
+    public var resetEntities = false
+    public var dropAttachments = false
+    public var hideHousehold = false
+
+    public init(
+        clearHome: Bool = false, resetSavedViews: Bool = false, resetEntities: Bool = false,
+        dropAttachments: Bool = false, hideHousehold: Bool = false
+    ) {
+        self.clearHome = clearHome
+        self.resetSavedViews = resetSavedViews
+        self.resetEntities = resetEntities
+        self.dropAttachments = dropAttachments
+        self.hideHousehold = hideHousehold
+    }
+}

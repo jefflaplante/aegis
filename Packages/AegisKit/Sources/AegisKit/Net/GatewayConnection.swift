@@ -26,7 +26,7 @@ public final class GatewayConnection: @unchecked Sendable {
     private let url: URL
     private let token: String
     private let session: URLSession
-    private let hello: @Sendable () -> ClientHello
+    private let hello: @Sendable (GatewayInfo?) -> ClientHello
 
     private let lock = NSLock()
     private var task: URLSessionWebSocketTask?
@@ -34,8 +34,11 @@ public final class GatewayConnection: @unchecked Sendable {
     private var stopped = false
 
     /// `hello` is asked for a fresh greeting on every (re)connect so it can
-    /// name the session the client is currently showing.
-    public init(url: URL, token: String, session: URLSession, hello: @escaping @Sendable () -> ClientHello) {
+    /// name the session the client is currently showing. It is given the
+    /// gateway's first frame when that is `gateway_info` (it always is from
+    /// a current gateway), so the greeting can follow who the connection
+    /// acts for: a household member's declares only what a member may use.
+    public init(url: URL, token: String, session: URLSession, hello: @escaping @Sendable (GatewayInfo?) -> ClientHello) {
         self.url = url
         self.token = token
         self.session = session
@@ -156,12 +159,15 @@ public final class GatewayConnection: @unchecked Sendable {
                 case .data(let raw): data = raw
                 @unknown default: continue
                 }
+                let frame = try? WireCodec.decode(data)
                 if !online {
                     online = true
                     continuation.yield(.state(.online))
-                    try? await send(hello())
+                    var info: GatewayInfo?
+                    if case .gatewayInfo(let first)? = frame { info = first }
+                    try? await send(hello(info))
                 }
-                if let frame = try? WireCodec.decode(data) {
+                if let frame {
                     continuation.yield(.frame(frame))
                 }
             }

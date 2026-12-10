@@ -102,7 +102,7 @@ public final class AppModel: ObservableObject {
     }
     /// The gateway's saved home screen. It belongs to no session, so it is
     /// kept apart from `surface` and survives session changes.
-    @Published public private(set) var home = SurfaceState() {
+    @Published public internal(set) var home = SurfaceState() {
         didSet { scenesChanged() }
     }
     /// Home tiles the user closed (see AppModel+Home). `homeClosing` are
@@ -111,19 +111,16 @@ public final class AppModel: ObservableObject {
     @Published var homeClosing: Set<String> = []
     @Published var homeAwaiting: Set<String> = []
     /// Built-in tiles closed on this device (saved).
-    @Published var homeDismissedBuiltIns: Set<String> =
-        Set(UserDefaults.standard.stringArray(forKey: AppModel.homeDismissedKey) ?? [])
+    @Published var homeDismissedBuiltIns: Set<String> = []
     /// The close that can still be undone: what the bar on the home
     /// screen offers.
     @Published var homeUndo: HomeUndo?
     /// Tiles folded down to their title bar, and the order the tiles were
     /// dragged into. Both belong to this device (see AppModel+Home).
-    @Published var homeCollapsed: Set<String> =
-        Set(UserDefaults.standard.stringArray(forKey: AppModel.homeCollapsedKey) ?? [])
-    @Published var homeOrder: [String] =
-        UserDefaults.standard.stringArray(forKey: AppModel.homeOrderKey) ?? []
+    @Published var homeCollapsed: Set<String> = []
+    @Published var homeOrder: [String] = []
     /// The home page this device shows, by id (saved; see AppModel+HomePages).
-    @Published var homePageID: String? = UserDefaults.standard.string(forKey: AppModel.homePageKey)
+    @Published var homePageID: String?
     /// Tiles moved to another page and not confirmed by the gateway yet.
     @Published var homeMoves = HomeMoves()
     var homePageResync = HomePageResync()
@@ -131,7 +128,29 @@ public final class AppModel: ObservableObject {
     /// AppModel+SavedViews). Nil list until the gateway sends one.
     @Published var savedViews = SavedViewList()
     /// A short line about a view that could not be opened; clears itself.
+    /// The household space and the member home screen use it too.
     @Published public internal(set) var savedViewNotice: String?
+    /// Who this connection acts for and what it may use (Members.swift in
+    /// AegisCore). The owner's until `gateway_info` says otherwise.
+    @Published public internal(set) var memberAccess = MemberAccess.owner
+    /// The household space and relay notices (AppModel+Household).
+    @Published var household = HouseholdState()
+    @Published var relayInbox = RelayInbox()
+    /// Whether the Household view is open.
+    @Published public internal(set) var householdOpen = false
+    var householdRefreshPending = false
+    /// Shared tiles a member closed on this device (AppModel+Home).
+    @Published var sharedTileHides = SharedTileHides()
+    /// A short note on a home tile, by tile id (a shared tile refused a
+    /// change); clears itself.
+    @Published var tileNotices: [String: String] = [:]
+    var tileNoticeTimers: [String: Task<Void, Never>] = [:]
+    /// The gateway address and token whose state is loaded: a digest, never
+    /// the token (AppModel+Identity). Every per-identity default is kept
+    /// under it.
+    var identity = IdentityScope.none
+    /// What the current connection's hello declared (contract item 4).
+    let helloBox = HelloBox()
     var savedViewNoticeTimer: Task<Void, Never>?
     var homeCloseTimers: [String: Task<Void, Never>] = [:]
     public internal(set) var busy: Bool {
@@ -232,41 +251,23 @@ public final class AppModel: ObservableObject {
     /// closes by itself this long after the agent last drew on it.
     public static let kioskCanvasLinger: TimeInterval = 300
 
-    private static let sessionDefaultsKey = "aegis.session.v1"
-    private static let homeCacheKey = "aegis.home.cache.v1"
+    static let sessionDefaultsKey = "aegis.session.v1"
+    static let homeCacheKey = "aegis.home.cache.v1"
     private static let maxItems = 400
 
     public init(store: SettingsStore = .shared) {
         self.store = store
         self.settings = store.load()
         self.hasToken = !(Keychain.read(.gatewayToken) ?? "").isEmpty
-        // Threads from last time (titles and sessions; transcripts are
-        // not kept). The main thread's session used to be saved by itself.
-        var restored = Self.loadThreads()
-        if restored.isEmpty {
-            restored = [ThreadSummary(
-                id: Threads.mainID, title: Threads.mainTitle,
-                sessionKey: UserDefaults.standard.string(forKey: Self.sessionDefaultsKey))]
-        }
-        self.sessionBox = SessionBox(restored.first { $0.id == Threads.mainID }?.sessionKey)
-        self.threads = restored.map {
-            var thread = Conversation(id: $0.id, title: $0.title, sessionKey: $0.sessionKey)
-            thread.stopOnDisconnect = $0.stopOnDisconnect == true
-            return thread
-        }
+        self.sessionBox = SessionBox(nil)
         let storedScale = UserDefaults.standard.double(forKey: TextScale.defaultsKey)
         self.textScale = storedScale > 0 ? TextScale.nearest(storedScale) : TextScale.standard
         Theme.textScale = CGFloat(self.textScale)
-        // Show the last home screen this device saw until the gateway sends
-        // the current one; each tile says how old it is.
-        if let data = UserDefaults.standard.data(forKey: Self.homeCacheKey),
-           let widgets = try? JSONDecoder().decode([SurfaceWidget].self, from: data), !widgets.isEmpty {
-            let pages = UserDefaults.standard.data(forKey: Self.homePagesCacheKey)
-                .flatMap { try? JSONDecoder().decode([HomePage].self, from: $0) }
-            home.apply(SurfaceOp(
-                scope: HomeBoard.slot, op: "snapshot", rev: 0, widgets: widgets,
-                pages: (pages ?? []).isEmpty ? nil : pages))
-        }
+        // Threads, the cached home screen and the last known access of
+        // this gateway and token (AppModel+Identity).
+        identity = Self.identityDigest(endpoint: settings.endpoint.normalizedBase, token: Keychain.read(.gatewayToken))
+        IdentityScope.migrateOnce(UserDefaults.standard, bases: Self.identityBases, identity: identity)
+        loadIdentityState()
         self.kiosk = settings.kiosk || ProcessInfo.processInfo.arguments.contains("--kiosk")
         voice.onWakeCommand = { [weak self] text in self?.heardWakeRequest(text) }
         #if os(iOS)
@@ -374,18 +375,7 @@ public final class AppModel: ObservableObject {
             // A different gateway: the old one's certificate is not its.
             next.endpoint.pinnedFingerprint = ""
         }
-        if token != nil || next.endpoint.normalizedBase != settings.endpoint.normalizedBase {
-            // A different gateway or identity: its home screen is not ours.
-            home.reset()
-            homeMoves = HomeMoves()
-            homePageResync = HomePageResync()
-            UserDefaults.standard.removeObject(forKey: Self.homeCacheKey)
-            UserDefaults.standard.removeObject(forKey: Self.homePagesCacheKey)
-            // Nor are its saved views.
-            savedViews.reset()
-            // Nor are its devices.
-            resetEntityStore()
-        }
+        let endpointChanged = next.endpoint.normalizedBase != settings.endpoint.normalizedBase
         settings = next
         store.save(next)
         kiosk = next.kiosk || ProcessInfo.processInfo.arguments.contains("--kiosk")
@@ -397,6 +387,9 @@ public final class AppModel: ObservableObject {
         if let tailnetAuthKey {
             Keychain.write(.tailnetAuthKey, tailnetAuthKey.trimmingCharacters(in: .whitespacesAndNewlines))
         }
+        // Another gateway or token: that identity's own state, nothing of
+        // this one's (AppModel+Identity).
+        if token != nil || endpointChanged { switchIdentityIfNeeded() }
         connect()
     }
 
@@ -425,6 +418,9 @@ public final class AppModel: ObservableObject {
         home = demoHome
         savedViews = SavedViewList(all: SavedViewsDemo.views)
         startDemoEntities()
+        household = HouseholdState(items: HouseholdDemo.items(now: Date()))
+        relayInbox = RelayInbox()
+        relayInbox.receive(HouseholdDemo.notice, id: "demo-relay", now: Date().addingTimeInterval(-300))
     }
 
     /// The demo, started from the Config screen ("Try the demo") by someone
@@ -508,14 +504,21 @@ public final class AppModel: ObservableObject {
             let box = self.sessionBox
             let clientName = Self.clientName
             let clientVersion = Self.clientVersion
-            let link = GatewayConnection(url: url, token: token, session: session) {
-                ClientHello(
+            let declared = self.helloBox
+            declared.value = nil
+            let link = GatewayConnection(url: url, token: token, session: session) { info in
+                // A household member's connection declares only what a
+                // member may use: no owner capabilities, tools or node
+                // types (the gateway would ignore them).
+                let access = MemberAccess(info)
+                declared.value = access.helloSignature
+                return ClientHello(
                     client: clientName, version: clientVersion,
-                    capabilities: Capability.declared,
+                    capabilities: access.capabilities(),
                     sessionKey: box.value,
                     templates: SceneTemplate.catalog,
-                    nodes: ClientNode.catalog,
-                    tools: ClientTool.catalog)
+                    nodes: access.clientDeclarations ? ClientNode.catalog : nil,
+                    tools: access.clientDeclarations ? ClientTool.catalog : nil)
             }
             self.gateway = link
             self.httpSession = session
@@ -588,11 +591,13 @@ public final class AppModel: ObservableObject {
             if state == .online {
                 refreshVoiceCapabilities(endpoint: endpoint, token: token)
                 savedViewsCameOnline()
+                householdCameOnline()
                 threadsCameOnline()
             } else {
                 entitiesWentOffline()
                 // A view being opened gets no answer now.
                 savedViewsWentOffline()
+                householdWentOffline()
                 if busy { onTurnError?("The connection to the gateway dropped.") }
                 // Whatever was running in any thread is lost with the
                 // connection.
@@ -612,6 +617,7 @@ public final class AppModel: ObservableObject {
     func handle(_ frame: Inbound) {
         switch frame {
         case .gatewayInfo(let info):
+            adoptAccess(info)
             if !info.assistantName.isEmpty, info.assistantName != assistantName {
                 assistantName = info.assistantName
                 refreshWake() // the default wake phrase follows the name
@@ -723,6 +729,9 @@ public final class AppModel: ObservableObject {
         case .surfaceViewShown:
             break // matched by request id before routing (AppModel+SavedViews)
 
+        case .sharedItems, .sharedItem, .sharedResult, .sharedChanged, .relayNotice, .relayMutes:
+            break // taken before routing (AppModel+Household)
+
         case .healthCheck, .unknown:
             break
         }
@@ -816,8 +825,9 @@ public final class AppModel: ObservableObject {
         withAnimation(.easeInOut(duration: 0.25)) { home = next }
         homeTilesChanged(by: op)
         homePagesChanged(by: op)
+        sharedTilesChanged()
         if let data = try? JSONEncoder().encode(next.widgets) {
-            UserDefaults.standard.set(data, forKey: Self.homeCacheKey)
+            UserDefaults.standard.set(data, forKey: scoped(Self.homeCacheKey))
         }
         cacheHomePages(next.pages)
     }
@@ -1033,7 +1043,7 @@ public final class AppModel: ObservableObject {
     /// Transcribes a recorded utterance the way Configuration asks: on this
     /// device, or on the gateway.
     public func transcribe(fileAt url: URL) async throws -> String {
-        if settings.voice.input == .server, voiceCapabilities.stt, let api = voiceAPI {
+        if voiceInput == .server, voiceCapabilities.stt, let api = voiceAPI {
             let audio = try Data(contentsOf: url)
             return try await api.transcribe(audio: audio, contentType: "audio/mp4")
         }
@@ -1079,7 +1089,7 @@ public final class AppModel: ObservableObject {
             Task { await finishListening() }
             return
         }
-        var mode = settings.voice.input
+        var mode = voiceInput
         if mode == .server, !voiceCapabilities.stt {
             mode = .onDevice
             append(ChatItem(role: .notice, text: "The gateway has no speech-to-text configured; listening on this device instead."))
@@ -1138,10 +1148,10 @@ public final class AppModel: ObservableObject {
     @discardableResult
     private func speakIfWanted(requestID: String, reply: String) -> Bool {
         let wasSpoken = spokenRequests.remove(requestID) != nil
-        guard !reply.isEmpty, settings.voice.output != .off else { return false }
+        guard !reply.isEmpty, voiceOutput != .off else { return false }
         if settings.voice.speakOnlyVoiceTurns, !wasSpoken { return false }
 
-        if settings.voice.output == .server, voiceCapabilities.tts, let api = voiceAPI {
+        if voiceOutput == .server, voiceCapabilities.tts, let api = voiceAPI {
             let text = SpeechText.speakable(reply, maxCharacters: voiceCapabilities.maxTextChars ?? 1200)
             // One request per sentence or two: sound starts when the first
             // is ready, and the next is fetched while one plays. This also

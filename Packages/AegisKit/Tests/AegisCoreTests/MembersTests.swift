@@ -1,0 +1,291 @@
+import XCTest
+@testable import AegisCore
+
+/// Household members, client side: `gateway_info.principal` and
+/// `features`, what each connection is offered, and the member's home
+/// screen. All names and ids here are invented.
+final class MembersTests: XCTestCase {
+    private func info(_ json: String) throws -> GatewayInfo {
+        guard case .gatewayInfo(let frame) = try WireCodec.decode(Data(json.utf8)) else {
+            XCTFail("not gateway_info")
+            return GatewayInfo(assistantName: "")
+        }
+        return frame
+    }
+
+    // MARK: gateway_info
+
+    func testOlderGatewaySendsNoPrincipal() throws {
+        let frame = try info(#"{"type":"gateway_info","assistant_name":"Rex","version":"1.0","tool_count":12}"#)
+        XCTAssertEqual(frame.assistantName, "Rex")
+        XCTAssertNil(frame.principal)
+        XCTAssertNil(frame.features)
+        XCTAssertFalse(MemberAccess(frame).isMember)
+        XCTAssertEqual(MemberAccess(frame), .owner)
+    }
+
+    func testOwnerOfAHouseholdHasAPrincipalAndNoFeatures() throws {
+        let frame = try info(#"""
+        {"type":"gateway_info","assistant_name":"Rex","principal":{"id":"owner","kind":"owner"}}
+        """#)
+        XCTAssertEqual(frame.principal, PrincipalInfo(id: "owner", kind: "owner"))
+        XCTAssertNil(frame.features)
+        let access = MemberAccess(frame)
+        XCTAssertFalse(access.isMember)
+        XCTAssertNil(access.signedInAs, "the owner gets no badge")
+        XCTAssertEqual(access.capabilities(), Capability.declared)
+    }
+
+    func testDecodesTheDocumentedMemberFrame() throws {
+        let frame = try info(#"""
+        {"type":"gateway_info","id":"gi_1","timestamp":"2026-01-01T00:00:00Z","assistant_name":"Rex","tool_count":5,
+         "principal": { "id": "m_ana", "kind": "member", "display_name": "Ana" },
+         "features":  { "home_screen": false, "entities": false, "voice": false,
+                        "media_upload": false, "shared_space": true, "relay": true }}
+        """#)
+        XCTAssertEqual(frame.principal, PrincipalInfo(id: "m_ana", kind: "member", displayName: "Ana"))
+        XCTAssertEqual(frame.features, GatewayFeatures(sharedSpace: true, relay: true))
+        let access = MemberAccess(frame)
+        XCTAssertTrue(access.isMember)
+        XCTAssertEqual(access.signedInAs, "Signed in as Ana")
+    }
+
+    func testDecodingIsLenient() throws {
+        // A principal without a kind, features of the wrong type, a flag
+        // that is not `true`: the frame still reads, and nothing is on.
+        let frame = try info(#"""
+        {"type":"gateway_info","assistant_name":"Rex","principal":{"id":"m_x"},
+         "features":{"home_screen":"yes","entities":1,"relay":true,"later_feature":true}}
+        """#)
+        XCTAssertNil(frame.principal)
+        XCTAssertEqual(frame.features, GatewayFeatures(relay: true))
+        let broken = try info(#"{"type":"gateway_info","assistant_name":"Rex","principal":"m_x","features":[1]}"#)
+        XCTAssertNil(broken.principal)
+        XCTAssertNil(broken.features)
+        XCTAssertEqual(MemberAccess(broken), .owner)
+    }
+
+    func testMemberWithoutNameOrFeatures() throws {
+        let frame = try info(#"{"type":"gateway_info","assistant_name":"Rex","principal":{"id":"m_x","kind":"member","display_name":"  "}}"#)
+        let access = MemberAccess(frame)
+        XCTAssertTrue(access.isMember)
+        XCTAssertEqual(access.signedInAs, "Signed in as a household member")
+        // Features missing: a member gets none of them.
+        XCTAssertFalse(access.homeScreen)
+        XCTAssertFalse(access.entities)
+        XCTAssertFalse(access.householdSpace)
+        XCTAssertFalse(access.relay)
+    }
+
+    func testSignedInNameIsCleaned() {
+        let access = MemberAccess(
+            principal: PrincipalInfo(id: "m_x", kind: "member", displayName: "Ro\u{202E}bin\nX"), features: GatewayFeatures())
+        XCTAssertEqual(access.signedInAs, "Signed in as Robin X")
+    }
+
+    // MARK: The gating table
+
+    private struct Row {
+        var features: GatewayFeatures?
+        var member: Bool
+        var homeScreen, homePages, savedViews, entities, images, voice, declarations, household, relay: Bool
+    }
+
+    /// Every owner-only affordance, for the owner (with and without a
+    /// principal), and for a member with each flag on alone, all on, and
+    /// none.
+    func testGatingTable() {
+        let all = GatewayFeatures(homeScreen: true, entities: true, voice: true, mediaUpload: true, sharedSpace: true, relay: true)
+        let rows: [(String, MemberAccess, Row)] = [
+            ("no info", .owner, Row(member: false, homeScreen: true, homePages: true, savedViews: true, entities: true,
+                                     images: true, voice: true, declarations: true, household: true, relay: true)),
+            ("owner principal", MemberAccess(principal: PrincipalInfo(id: "owner", kind: "owner")),
+             Row(member: false, homeScreen: true, homePages: true, savedViews: true, entities: true,
+                 images: true, voice: true, declarations: true, household: true, relay: true)),
+            ("member, no features", member(nil),
+             Row(member: true, homeScreen: false, homePages: false, savedViews: false, entities: false,
+                 images: false, voice: false, declarations: false, household: false, relay: false)),
+            ("member, all false", member(GatewayFeatures()),
+             Row(member: true, homeScreen: false, homePages: false, savedViews: false, entities: false,
+                 images: false, voice: false, declarations: false, household: false, relay: false)),
+            ("member, home", member(GatewayFeatures(homeScreen: true)),
+             Row(member: true, homeScreen: true, homePages: false, savedViews: false, entities: false,
+                 images: false, voice: false, declarations: false, household: false, relay: false)),
+            ("member, entities", member(GatewayFeatures(entities: true)),
+             Row(member: true, homeScreen: false, homePages: false, savedViews: false, entities: true,
+                 images: false, voice: false, declarations: false, household: false, relay: false)),
+            ("member, voice", member(GatewayFeatures(voice: true)),
+             Row(member: true, homeScreen: false, homePages: false, savedViews: false, entities: false,
+                 images: false, voice: true, declarations: false, household: false, relay: false)),
+            ("member, media", member(GatewayFeatures(mediaUpload: true)),
+             Row(member: true, homeScreen: false, homePages: false, savedViews: false, entities: false,
+                 images: true, voice: false, declarations: false, household: false, relay: false)),
+            ("member, shared space", member(GatewayFeatures(sharedSpace: true)),
+             Row(member: true, homeScreen: false, homePages: false, savedViews: false, entities: false,
+                 images: false, voice: false, declarations: false, household: true, relay: false)),
+            ("member, relay", member(GatewayFeatures(relay: true)),
+             Row(member: true, homeScreen: false, homePages: false, savedViews: false, entities: false,
+                 images: false, voice: false, declarations: false, household: false, relay: true)),
+            ("member, all", member(all),
+             Row(member: true, homeScreen: true, homePages: false, savedViews: false, entities: true,
+                 images: true, voice: true, declarations: false, household: true, relay: true)),
+        ]
+        for (name, access, want) in rows {
+            XCTAssertEqual(access.isMember, want.member, name)
+            XCTAssertEqual(access.homeScreen, want.homeScreen, "\(name): home screen")
+            XCTAssertEqual(access.homePages, want.homePages, "\(name): home pages")
+            XCTAssertEqual(access.savedViews, want.savedViews, "\(name): saved views")
+            XCTAssertEqual(access.entities, want.entities, "\(name): entities")
+            XCTAssertEqual(access.imageAttachments, want.images, "\(name): images")
+            XCTAssertEqual(access.gatewayVoice, want.voice, "\(name): voice")
+            XCTAssertEqual(access.clientDeclarations, want.declarations, "\(name): client tools and nodes")
+            XCTAssertEqual(access.householdSpace, want.household, "\(name): household")
+            XCTAssertEqual(access.relay, want.relay, "\(name): relay")
+        }
+    }
+
+    private func member(_ features: GatewayFeatures?) -> MemberAccess {
+        MemberAccess(principal: PrincipalInfo(id: "m_x", kind: "member"), features: features)
+    }
+
+    func testHelloCapabilitiesFollowAccess() {
+        XCTAssertTrue(Capability.declared.contains("shared.v1"), "the owner declares the household space")
+        XCTAssertEqual(MemberAccess.owner.capabilities(), Capability.declared)
+        // A member never declares pages or saved views, and declares the
+        // rest only as its features allow.
+        XCTAssertEqual(member(GatewayFeatures()).capabilities(), [Capability.surfaceV1, Capability.sessionInfoV1])
+        XCTAssertEqual(
+            member(GatewayFeatures(homeScreen: true, entities: true, sharedSpace: true, relay: true)).capabilities(),
+            [Capability.surfaceV1, Capability.surfaceHomeV1, Capability.sessionInfoV1, Capability.entities, Capability.sharedV1])
+        XCTAssertEqual(
+            member(GatewayFeatures(relay: true)).capabilities(),
+            [Capability.surfaceV1, Capability.sessionInfoV1, Capability.sharedV1],
+            "relay notices come with shared.v1")
+    }
+
+    func testMemberHelloLeavesOutClientTools() throws {
+        let access = member(GatewayFeatures(homeScreen: true))
+        let hello = ClientHello(
+            client: "t", version: "1", capabilities: access.capabilities(),
+            nodes: access.clientDeclarations ? ClientNode.catalog : nil,
+            tools: access.clientDeclarations ? ClientTool.catalog : nil)
+        let text = try XCTUnwrap(String(data: JSONEncoder().encode(hello), encoding: .utf8))
+        XCTAssertFalse(text.contains("\"tools\""))
+        XCTAssertFalse(text.contains("\"nodes\""))
+        XCTAssertFalse(text.contains("surface.home.pages.v1"))
+        XCTAssertFalse(text.contains("surface.views.v1"))
+    }
+
+    // MARK: The member's home screen
+
+    private let memberSnapshot = #"""
+    {"type": "surface_op", "id": "so_1", "timestamp": "2026-01-01T10:00:00Z",
+     "session_key": "", "scope": "home",
+     "op": "snapshot", "rev": 7, "widgets": [
+       {"id": "todo", "title": "My list", "slot": "home", "order": 10,
+        "updated_at": "2026-01-01T09:58:00Z",
+        "root": {"type": "checklist", "items": [{"id": "milk", "label": "Milk"}]}},
+       {"id": "shared.trash", "title": "Trash day", "slot": "home", "span": 2,
+        "updated_at": "2026-01-01T06:00:00Z", "shared": true,
+        "root": {"type": "stack", "children": [
+          {"type": "text", "value": "Monday"},
+          {"type": "entity", "entity": "light.guest_room", "label": "Guest light"},
+          {"type": "text", "value": "Unavailable", "style": "caption"}]}}]}
+    """#
+
+    private func op(_ json: String) throws -> SurfaceOp {
+        guard case .surfaceOp(let op) = try WireCodec.decode(Data(json.utf8)) else {
+            XCTFail("not surface_op")
+            return SurfaceOp(op: "snapshot", rev: 0)
+        }
+        return op
+    }
+
+    func testMemberSnapshotDecodesSharedTiles() throws {
+        let snapshot = try op(memberSnapshot)
+        var home = SurfaceState()
+        XCTAssertEqual(home.apply(snapshot), .applied)
+        XCTAssertNil(home.pages, "a member's home has one page")
+        let shared = try XCTUnwrap(home.widgets.first { $0.id == "shared.trash" })
+        XCTAssertEqual(shared.shared, true)
+        XCTAssertTrue(MemberHome.isShared(shared, id: shared.id))
+        let own = try XCTUnwrap(home.widgets.first { $0.id == "todo" })
+        XCTAssertNil(own.shared)
+        XCTAssertFalse(MemberHome.isShared(own, id: own.id))
+        // Either mark makes a tile read-only.
+        XCTAssertTrue(MemberHome.isShared(nil, id: "shared.other"))
+        var flagged = own
+        flagged.shared = true
+        XCTAssertTrue(MemberHome.isShared(flagged, id: flagged.id))
+    }
+
+    func testMemberHomeHasNoBuiltInPlaceholders() throws {
+        var home = SurfaceState()
+        home.apply(try op(memberSnapshot))
+        let owner = HomeBoard.tiles(widgets: home.widgets, placeholders: true).map(\.id)
+        XCTAssertTrue(owner.contains("weather"), "the owner's board keeps its built-in tiles")
+        let member = HomeBoard.tiles(widgets: home.widgets, placeholders: false).map(\.id)
+        XCTAssertEqual(member, ["todo", "shared.trash"])
+        // A member tile that reuses a built-in id is still shown.
+        let reused = SurfaceWidget(id: "weather", slot: "home", root: .object(["type": .string("text")]))
+        XCTAssertEqual(HomeBoard.tiles(widgets: [reused], placeholders: false).map(\.id), ["weather"])
+    }
+
+    func testEmptySnapshotClearsTheMemberHome() throws {
+        var home = SurfaceState()
+        home.apply(try op(memberSnapshot))
+        XCTAssertFalse(home.widgets.isEmpty)
+        // Home switched off: one empty snapshot, no widgets key at all.
+        XCTAssertEqual(home.apply(try op(#"{"type":"surface_op","session_key":"","scope":"home","op":"snapshot","rev":8}"#)), .applied)
+        XCTAssertTrue(home.widgets.isEmpty)
+        XCTAssertTrue(HomeBoard.tiles(widgets: home.widgets, placeholders: false).isEmpty)
+    }
+
+    func testSnapshotsAreTakenWhateverTheirRev() throws {
+        // Member home revs restart with the gateway; a snapshot is always
+        // the whole home.
+        var home = SurfaceState()
+        home.apply(try op(memberSnapshot))
+        XCTAssertEqual(home.apply(SurfaceOp(scope: "home", op: "snapshot", rev: 1, widgets: [])), .applied)
+        XCTAssertEqual(home.rev, 1)
+        XCTAssertTrue(home.widgets.isEmpty)
+    }
+
+    func testReadOnlyErrorBecomesANotice() throws {
+        guard case .error(let error) = try WireCodec.decode(Data(#"""
+        {"type":"error_response","session_key":"","code":"read_only","message":"That tile is shared by the owner and is read-only"}
+        """#.utf8)) else { return XCTFail("not error_response") }
+        XCTAssertNotNil(MemberHome.notice(for: error))
+        XCTAssertNil(MemberHome.notice(for: ErrorResponse(code: "forbidden", message: "x")))
+    }
+
+    func testSharedTileHides() {
+        let tile = SurfaceWidget(id: "shared.trash", slot: "home", updatedAt: "2026-01-01T06:00:00Z", root: .null)
+        var hides = SharedTileHides()
+        hides.hide(tile)
+        XCTAssertTrue(hides.isHidden(tile))
+        XCTAssertEqual(hides.hiddenIDs(in: [tile]), ["shared.trash"])
+        XCTAssertFalse(hides.prune([tile]), "unchanged: kept")
+        // The owner changed it: it comes back and is forgotten.
+        var changed = tile
+        changed.updatedAt = "2026-01-02T06:00:00Z"
+        XCTAssertFalse(hides.isHidden(changed))
+        XCTAssertTrue(hides.prune([changed]))
+        XCTAssertTrue(hides.hidden.isEmpty)
+        // No longer shared (gone): forgotten.
+        hides.hide(tile)
+        XCTAssertTrue(hides.prune([]))
+        // Undo.
+        hides.hide(tile)
+        hides.unhide(tile.id)
+        XCTAssertFalse(hides.isHidden(tile))
+    }
+
+    func testDemoMemberHomeReadsLikeTheGateway() {
+        let op = HouseholdDemo.memberHome(now: Date(timeIntervalSince1970: 1_000_000))
+        var home = SurfaceState()
+        XCTAssertEqual(home.apply(op), .applied)
+        XCTAssertEqual(home.widgets.filter { MemberHome.isShared($0, id: $0.id) }.map(\.id), ["shared.bins"])
+        XCTAssertTrue(MemberAccess(principal: HouseholdDemo.member, features: HouseholdDemo.memberFeatures).isMember)
+    }
+}

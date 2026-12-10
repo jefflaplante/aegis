@@ -8,11 +8,14 @@ final class SystemNotifier: NSObject, UNUserNotificationCenterDelegate, @uncheck
     static let shared = SystemNotifier()
 
     /// Posts one notification. False when the user has not allowed them.
-    func post(title: String, body: String) async -> Bool {
+    /// `askPermission` false never shows the permission prompt (for
+    /// notifications caused by someone else, such as a relayed message):
+    /// without permission already given, nothing is posted.
+    func post(title: String, body: String, askPermission: Bool = true) async -> Bool {
         let center = UNUserNotificationCenter.current()
         center.delegate = self
         var settings = await center.notificationSettings()
-        if settings.authorizationStatus == .notDetermined {
+        if settings.authorizationStatus == .notDetermined, askPermission {
             _ = try? await center.requestAuthorization(options: [.alert, .sound, .badge])
             settings = await center.notificationSettings()
         }

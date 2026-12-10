@@ -29,7 +29,16 @@ struct HomeView: View {
             VStack(alignment: .leading, spacing: 16) {
                 header(now: context.date)
                 homeUndoBar
-                if board.count > 1 {
+                if !model.memberAccess.homeScreen {
+                    // A household member the owner gave no home screen.
+                    memberNote(MemberHome.unavailableText)
+                    Spacer(minLength: 0)
+                } else if model.memberAccess.isMember, board.allSatisfy({ $0.tiles.isEmpty }), pinned.isEmpty {
+                    // A member's home is only their own tiles and shared
+                    // ones; an empty snapshot clears it.
+                    memberNote(MemberHome.emptyText(assistant: model.assistantName))
+                    Spacer(minLength: 0)
+                } else if board.count > 1 {
                     HomePageStrip(pages: board, current: model.homePageInView.id) { id in
                         model.showHomePage(id)
                     }
@@ -150,6 +159,14 @@ struct HomeView: View {
         }
     }
 
+    private func memberNote(_ text: String) -> some View {
+        Text(verbatim: text)
+            .font(Theme.body(12))
+            .foregroundStyle(Theme.faint)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
     @ViewBuilder
     private var homeUndoBar: some View {
         if let undo = model.homeUndo {
@@ -205,14 +222,17 @@ struct HomeView: View {
         }
     }
 
-    /// Open canvas (when the agent drew one and it is closed) and the saved
-    /// views (when the gateway lists them). Neither on a wall display.
+    /// Open canvas (when the agent drew one and it is closed), the saved
+    /// views (when the gateway lists them) and the household space (when
+    /// the gateway offers it). None on a wall display.
     @ViewBuilder
     private var canvasButton: some View {
         let views = model.savedViewsAvailable && !model.kiosk
         let canvas = model.surface.canvas != nil && !model.canvasPresented && !model.kiosk
-        if views || canvas {
+        let household = model.householdAvailable
+        if views || canvas || household {
             HStack(spacing: 8) {
+                if household { HouseholdButton(model: model) }
                 if views { SavedViewsMenu(model: model) }
                 if canvas {
                     HUDButton(title: "Open canvas") { model.canvasPresented = true }
@@ -259,6 +279,28 @@ struct HomeView: View {
                         .frame(maxWidth: .infinity, minHeight: 54, alignment: .topLeading)
                 }
             }
+        } else if let widget = tile.widget, model.isSharedHomeTile(tile) {
+            // The owner's tile, shared with this member: read-only, marked
+            // as shared. Closing it hides it on this device only.
+            HUDPanel(
+                title: tile.title, trailing: ["shared", freshness(widget, now: now)].compactMap { $0 }.joined(separator: " "),
+                tint: Theme.info, padding: 12, fillHeight: true,
+                onClose: closer(tile), collapsed: folded, onToggle: toggle, dragID: drag, menu: nil
+            ) {
+                VStack(alignment: .leading, spacing: 8) {
+                    // The gateway refused a change to this tile.
+                    if let notice = model.tileNotices[tile.id] {
+                        Text(verbatim: notice)
+                            .font(Theme.body(11))
+                            .foregroundStyle(Theme.warn)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .transition(.opacity)
+                    }
+                    scene(widget, shared: true)
+                }
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("\(tile.title), shared by the owner, read-only")
         } else if let widget = tile.widget {
             HUDPanel(
                 title: tile.title, trailing: freshness(widget, now: now), padding: 12, fillHeight: true,
@@ -304,16 +346,20 @@ struct HomeView: View {
         return { model.closeHomeTile(tile) }
     }
 
+    /// A tile's scene. On a shared tile (`shared`) checklists cannot be
+    /// ticked and actions are disabled: the gateway refuses both.
     @ViewBuilder
-    private func scene(_ widget: SurfaceWidget) -> some View {
+    private func scene(_ widget: SurfaceWidget, shared: Bool = false) -> some View {
         if let root = SceneNode(widget.root) {
             SceneNodeView(node: root) { actionID in
+                guard !shared else { return }
                 model.activate(actionID: actionID, widgetID: widget.id)
             }
             // Checklists can be ticked on the gateway's home tiles.
-            .environment(\.sceneCheck, model.home.widgets.contains { $0.id == widget.id }
+            .environment(\.sceneCheck, !shared && model.home.widgets.contains { $0.id == widget.id }
                 ? { itemID, done in model.checkHomeItem(widgetID: widget.id, itemID: itemID, done: done) }
                 : nil)
+            .environment(\.sceneActionsEnabled, !shared)
         }
     }
 }

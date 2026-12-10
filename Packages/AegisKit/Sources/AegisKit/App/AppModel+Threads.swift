@@ -136,6 +136,9 @@ extension AppModel {
         // Saved views are gateway-wide, and the answer to an open (by
         // request id) is a short notice, never a line in a transcript.
         if savedViewsTake(frame) { return }
+        // The household space, relay notices and a member's read-only
+        // tiles are gateway-wide too, and never lines in a transcript.
+        if householdTake(frame) { return }
         let summaries = threads.map { ThreadSummary(id: $0.id, title: $0.title, sessionKey: $0.sessionKey) }
         guard let target = Threads.route(
             sessionKey: frame.sessionKey, requestID: frame.requestID, threads: summaries,
@@ -408,12 +411,12 @@ extension AppModel {
             ThreadSummary(id: $0.id, title: $0.title, sessionKey: $0.sessionKey, stopOnDisconnect: $0.stopOnDisconnect ? true : nil)
         }
         if let data = try? JSONEncoder().encode(summaries) {
-            UserDefaults.standard.set(data, forKey: Self.threadsDefaultsKey)
+            UserDefaults.standard.set(data, forKey: scoped(Self.threadsDefaultsKey))
         }
     }
 
-    static func loadThreads() -> [ThreadSummary] {
-        guard let data = UserDefaults.standard.data(forKey: threadsDefaultsKey),
+    static func loadThreads(key: String) -> [ThreadSummary] {
+        guard let data = UserDefaults.standard.data(forKey: key),
               var saved = try? JSONDecoder().decode([ThreadSummary].self, from: data) else { return [] }
         // The main thread is always there and always first.
         if !saved.contains(where: { $0.id == Threads.mainID }) {

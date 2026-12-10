@@ -31,7 +31,7 @@ extension AppModel {
     /// Whether the page keys do anything now: there is more than one page,
     /// and neither Config nor a sheet is open (like Tab for the canvas).
     public var homePageKeysActive: Bool {
-        HomePages.normalized(home.pages).count > 1 && !showSettings && statusSheet == nil
+        memberAccess.homePages && HomePages.normalized(home.pages).count > 1 && !showSettings && statusSheet == nil
     }
 
     /// Option-Command-1 to 9. A page that does not exist is ignored.
@@ -55,7 +55,7 @@ extension AppModel {
         homePageID = id
         // The demo's pages are not this device's: it does not replace the
         // page saved for the gateway.
-        if !demoMode { UserDefaults.standard.set(id, forKey: Self.homePageKey) }
+        if !demoMode { UserDefaults.standard.set(id, forKey: scoped(Self.homePageKey)) }
     }
 
     // MARK: Moving a tile to another page
@@ -63,7 +63,7 @@ extension AppModel {
     /// Whether a tile's "Move to page" menu is offered: more than one page,
     /// a live connection (or the demo), and not on a wall display.
     var canMoveHomeTiles: Bool {
-        guard HomePages.normalized(home.pages).count > 1, !kiosk else { return false }
+        guard memberAccess.homePages, HomePages.normalized(home.pages).count > 1, !kiosk else { return false }
         return demoMode || (connection == .online && gateway != nil)
     }
 
@@ -99,9 +99,9 @@ extension AppModel {
         homeOrder.removeAll { $0 == id }
         guard !demoMode else { return }
         if homeOrder.isEmpty {
-            UserDefaults.standard.removeObject(forKey: Self.homeOrderKey)
+            UserDefaults.standard.removeObject(forKey: scoped(Self.homeOrderKey))
         } else {
-            UserDefaults.standard.set(homeOrder, forKey: Self.homeOrderKey)
+            UserDefaults.standard.set(homeOrder, forKey: scoped(Self.homeOrderKey))
         }
     }
 
@@ -118,9 +118,9 @@ extension AppModel {
     /// Kept with the cached tiles so a launch shows the pages at once.
     func cacheHomePages(_ pages: [HomePage]?) {
         if let pages, let data = try? JSONEncoder().encode(pages) {
-            UserDefaults.standard.set(data, forKey: Self.homePagesCacheKey)
+            UserDefaults.standard.set(data, forKey: scoped(Self.homePagesCacheKey))
         } else {
-            UserDefaults.standard.removeObject(forKey: Self.homePagesCacheKey)
+            UserDefaults.standard.removeObject(forKey: scoped(Self.homePagesCacheKey))
         }
     }
 }
