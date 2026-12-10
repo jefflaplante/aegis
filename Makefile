@@ -57,6 +57,7 @@ endif
 # Where `make dist` puts the notarized zip, and the name the notary
 # credentials are saved under in your keychain (`make notary-login`).
 DIST := dist
+comma := ,
 NOTARY_PROFILE ?= aegis-notary
 
 # TAILNET=1 (default) links the embedded tailnet into the Mac app (Apple
@@ -77,7 +78,7 @@ IOS_BUILD_DEPS :=
 endif
 
 .DEFAULT_GOAL := build
-.PHONY: help deps signing-identity signing-status notary-login dist dmg release-upload tailnet tailnet-ios no-framework project ios-spec ios-project ios-build ios-install build sign run install unquarantine test update clean clean-all
+.PHONY: help deps signing-identity signing-status notary-login dist dmg release-upload release tailnet tailnet-ios no-framework project ios-spec ios-project ios-build ios-install build sign run install unquarantine test update clean clean-all
 
 help: ## Show this list
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-10s %s\n", $$1, $$2}'
@@ -294,6 +295,41 @@ release-upload: ## Attach dist/'s notarized zip and disk image to the GitHub rel
 		"$(DIST)/Aegis-$(VERSION)-macos.dmg" "$(DIST)/Aegis-$(VERSION)-macos.dmg.sha256" \
 		"$(DIST)/Aegis-$(VERSION)-macos.zip" "$(DIST)/Aegis-$(VERSION)-macos.zip.sha256"
 	@echo "Attached to v$(VERSION)."
+
+# The whole release from this Mac, where the signing certificate is:
+#   make release VERSION=1.2.3
+# builds, notarizes and makes the disk image for that version, and only
+# when that has worked tags the commit, pushes the tag and publishes the
+# GitHub release with the notes in docs/releases/<version>.md and the four
+# files. Needs the GitHub CLI, signed in. PRERELEASE=0 publishes it as a
+# full release.
+PRERELEASE ?= 1
+RELEASE_NOTES = docs/releases/$(VERSION).md
+release: ## Build, notarize, tag and publish a GitHub release (VERSION=1.2.3)
+	@if [ "$(origin VERSION)" != "command line" ]; then \
+		echo "error: say which version, for example: make release VERSION=1.2.3"; exit 1; fi
+	@command -v gh >/dev/null || { echo "error: the GitHub CLI is missing (brew install gh, then gh auth login)"; exit 1; }
+	@gh auth status >/dev/null 2>&1 || { echo "error: the GitHub CLI is not signed in (gh auth login)"; exit 1; }
+	@test -f "$(RELEASE_NOTES)" || { echo "error: write the notes first: $(RELEASE_NOTES)"; exit 1; }
+	@if [ -n "$$(git status --porcelain)" ]; then \
+		echo "error: there are uncommitted changes. A release is built from a commit."; exit 1; fi
+	@git fetch --quiet origin main
+	@if [ "$$(git rev-parse HEAD)" != "$$(git rev-parse origin/main)" ]; then \
+		echo "error: this checkout is not at origin/main (git pull, or push your commits first)."; exit 1; fi
+	@if git rev-parse -q --verify "refs/tags/v$(VERSION)" >/dev/null \
+		&& [ "$$(git rev-parse "v$(VERSION)^{commit}")" != "$$(git rev-parse HEAD)" ]; then \
+		echo "error: the tag v$(VERSION) already exists on another commit."; exit 1; fi
+	@if gh release view "v$(VERSION)" >/dev/null 2>&1; then \
+		echo "error: the release v$(VERSION) already exists. 'make release-upload' replaces its files."; exit 1; fi
+	$(MAKE) --no-print-directory dmg VERSION="$(VERSION)"
+	@git rev-parse -q --verify "refs/tags/v$(VERSION)" >/dev/null || git tag "v$(VERSION)"
+	git push origin "v$(VERSION)"
+	gh release create "v$(VERSION)" --verify-tag $(if $(filter 1,$(PRERELEASE)),--prerelease,) \
+		--title "Aegis $(VERSION) (macOS$(if $(filter 1,$(PRERELEASE)),$(comma) pre-release,))" \
+		--notes-file "$(RELEASE_NOTES)" \
+		"$(DIST)/Aegis-$(VERSION)-macos.dmg" "$(DIST)/Aegis-$(VERSION)-macos.dmg.sha256" \
+		"$(DIST)/Aegis-$(VERSION)-macos.zip" "$(DIST)/Aegis-$(VERSION)-macos.zip.sha256"
+	@echo "Released v$(VERSION)."
 
 run: build ## Build, then open the app
 	open "$(APP)"
