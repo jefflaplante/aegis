@@ -7,9 +7,20 @@ name: Release (macOS)
 # source: that build is Apple silicon only and needs macOS 15.6. Without it the
 # app is universal and runs on macOS 14.
 #
-# The app is signed ad hoc ("sign to run locally"), not with a Developer ID,
-# and is not notarized. macOS will refuse to open a downloaded copy until the
-# quarantine flag is cleared; the release notes say how.
+# Signing. With the repository secrets below, the app is signed with a
+# Developer ID Application certificate and notarized by Apple, so a
+# downloaded copy opens without a warning:
+#
+#   MACOS_CERTIFICATE_P12        the certificate and its key, exported from
+#                                Keychain Access as .p12, then base64
+#   MACOS_CERTIFICATE_PASSWORD   the password chosen for that export
+#   NOTARY_KEY_P8                an App Store Connect API key (.p8), base64
+#   NOTARY_KEY_ID                that key's id
+#   NOTARY_ISSUER_ID             the issuer id shown beside the keys
+#
+# Without them the app is signed ad hoc ("sign to run locally") and is not
+# notarized: macOS refuses to open a downloaded copy until the quarantine
+# flag is cleared, and the release notes say how.
 
 on:
   workflow_dispatch:
@@ -32,6 +43,8 @@ jobs:
     timeout-minutes: 30
     env:
       VERSION: ${{ inputs.version }}
+      # Secrets cannot be read in a step's `if`, so the answer goes here.
+      DEVELOPER_ID: ${{ secrets.MACOS_CERTIFICATE_P12 != '' && secrets.NOTARY_KEY_P8 != '' && secrets.NOTARY_KEY_ID != '' && secrets.NOTARY_ISSUER_ID != '' }}
     steps:
       - uses: actions/checkout@v5
 
@@ -72,6 +85,33 @@ jobs:
             MARKETING_VERSION="$VERSION" CURRENT_PROJECT_VERSION="${GITHUB_RUN_NUMBER}" \
             -quiet 2>&1 | tail -n 80
 
+      # A keychain of its own, removed at the end: the certificate never
+      # touches the runner's login keychain.
+      - name: Sign with Developer ID
+        if: env.DEVELOPER_ID == 'true'
+        env:
+          MACOS_CERTIFICATE_P12: ${{ secrets.MACOS_CERTIFICATE_P12 }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          KEYCHAIN="$RUNNER_TEMP/signing.keychain-db"
+          KEYCHAIN_PASSWORD="$(uuidgen)"
+          printf '%s' "$MACOS_CERTIFICATE_P12" | base64 --decode > "$RUNNER_TEMP/certificate.p12"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security set-keychain-settings -lut 3600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security import "$RUNNER_TEMP/certificate.p12" -k "$KEYCHAIN" -P "$MACOS_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          rm -f "$RUNNER_TEMP/certificate.p12"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN" >/dev/null
+          # Searched first, with the keychains that were already there.
+          security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
+          IDENTITY="$(./scripts/signing.sh identity)"
+          case "$IDENTITY" in
+            "Developer ID Application: "*) ;;
+            *) echo "error: the certificate in MACOS_CERTIFICATE_P12 is not a Developer ID Application certificate (found: ${IDENTITY:-none})"; exit 1 ;;
+          esac
+          ./scripts/sign-mac-app.sh build/Build/Products/Release/Aegis.app "$IDENTITY" --timestamp
+
       - name: Inspect
         run: |
           APP=build/Build/Products/Release/Aegis.app
@@ -107,7 +147,23 @@ jobs:
           swift /tmp/window.swift
           pkill -x Aegis || true
 
+      - name: Notarize and package
+        if: env.DEVELOPER_ID == 'true'
+        env:
+          NOTARY_KEY_P8: ${{ secrets.NOTARY_KEY_P8 }}
+          NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
+          NOTARY_ISSUER_ID: ${{ secrets.NOTARY_ISSUER_ID }}
+        run: |
+          set -euo pipefail
+          export NOTARY_KEY_PATH="$RUNNER_TEMP/notary.p8"
+          printf '%s' "$NOTARY_KEY_P8" | base64 --decode > "$NOTARY_KEY_PATH"
+          ./scripts/notarize-mac-app.sh build/Build/Products/Release/Aegis.app "$VERSION" .
+          rm -f "$NOTARY_KEY_PATH"
+          ls -la "Aegis-${VERSION}-macos.zip"
+          cat "Aegis-${VERSION}-macos.zip.sha256"
+
       - name: Package
+        if: env.DEVELOPER_ID != 'true'
         run: |
           APP=build/Build/Products/Release/Aegis.app
           ZIP="Aegis-${VERSION}-macos.zip"
@@ -115,30 +171,41 @@ jobs:
           shasum -a 256 "$ZIP" | tee "$ZIP.sha256"
           ls -la "$ZIP"
 
+      - name: Remove the signing keychain
+        if: always() && env.DEVELOPER_ID == 'true'
+        run: |
+          security delete-keychain "$RUNNER_TEMP/signing.keychain-db" || true
+          rm -f "$RUNNER_TEMP/notary.p8" "$RUNNER_TEMP/certificate.p12"
+
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           ZIP="Aegis-${VERSION}-macos.zip"
+          if [ "$DEVELOPER_ID" = "true" ]; then
+            SIGNED_LINE="signed with a Developer ID and notarized by Apple"
+            OPEN_STEP="Open Aegis. It starts on the Configuration screen. (If you run it from Downloads, macOS asks once whether to open an app from the internet.)"
+            BLOCKED_STEP="Move Aegis to Applications if you like. This build is notarized, so there is nothing to unblock."
+          else
+            SIGNED_LINE="signed ad hoc"
+            OPEN_STEP="Open Aegis. It starts on the Configuration screen."
+            BLOCKED_STEP="This build is not notarized, so macOS will block it. Clear the download flag once: \`xattr -dr com.apple.quarantine ~/Downloads/Aegis.app\` (or try to open it, then allow it under System Settings > Privacy & Security > Open Anyway)."
+          fi
           if [ "${{ inputs.tailnet }}" = "true" ]; then
-            BUILD_LINE="Apple silicon, macOS 15.6 or later, sandboxed, signed ad hoc."
+            BUILD_LINE="Apple silicon, macOS 15.6 or later, sandboxed, ${SIGNED_LINE}."
             TAILNET_LINE="**Embedded tailnet included**: Aegis can join your tailnet as its own device (Configuration > Tailnet) and reach the gateway at its tailnet address. First use opens a Tailscale approval page, or paste an auth key."
           else
-            BUILD_LINE="Universal (Apple silicon and Intel), macOS 14 or later, sandboxed, signed ad hoc."
+            BUILD_LINE="Universal (Apple silicon and Intel), macOS 14 or later, sandboxed, ${SIGNED_LINE}."
             TAILNET_LINE="**No embedded tailnet.** Turn \"Reach the gateway through the embedded tailnet\" off in Configuration. It can reach a gateway at \`http://localhost:<port>\` on this Mac, or any \`https://\` address."
           fi
           cat > notes.md <<NOTES
-          First build to try. **Pre-release: it has only ever run in demo mode on a CI machine**, never against a real gateway.
+          Pre-release build of the Mac app.
 
           ## Install
 
           1. Download \`${ZIP}\` and unzip it.
-          2. This build is not notarized, so macOS will block it. Clear the download flag once:
-             \`\`\`
-             xattr -dr com.apple.quarantine ~/Downloads/Aegis.app
-             \`\`\`
-             (Or try to open it, then allow it under System Settings > Privacy & Security > Open Anyway.)
-          3. Open Aegis. It starts on the Configuration screen.
+          2. ${BLOCKED_STEP}
+          3. ${OPEN_STEP}
 
           To look around with invented data and no gateway:
           \`\`\`
@@ -150,7 +217,7 @@ jobs:
           - ${BUILD_LINE}
           - Chat, voice, canvas and widgets.
           - ${TAILNET_LINE}
-          - Canvas and widgets need the \`feat/aegis-surface\` branch of Conduit. Against Conduit \`main\`, chat works and the canvas stays empty.
+          - Needs a current Conduit \`main\` for the canvas, widgets and home devices.
 
           Built from ${GITHUB_SHA}.
           NOTES
