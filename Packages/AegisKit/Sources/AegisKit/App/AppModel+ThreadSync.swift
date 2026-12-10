@@ -203,11 +203,11 @@ extension AppModel {
         case "thread.busy":
             threadBusyChanged(op)
         default:
-            if op.op == "thread.remove", op.reason == "deleted", let id = op.id,
-               let gone = threads.first(where: { $0.id == id }) {
-                showSavedViewNotice("\u{201C}\(gone.title)\u{201D} was deleted on the gateway.")
-            }
+            let deleted: String? = op.op == "thread.remove" && op.reason == "deleted"
+                ? op.id.flatMap { id in threads.first(where: { $0.id == id })?.title } : nil
             rebuildThreads()
+            // Said after the list settles, so it is the notice left shown.
+            if let deleted { showSavedViewNotice("\u{201C}\(deleted)\u{201D} was deleted on the gateway.") }
             scheduleArchivedRefresh()
         }
     }
@@ -498,7 +498,7 @@ extension AppModel {
                 active = moved
             } else {
                 active = threads.contains(where: { $0.id == Threads.mainID }) ? Threads.mainID : threads.first?.id ?? Threads.mainID
-                showSavedViewNotice("That thread was archived on another device.")
+                showSavedViewNotice("The thread on screen was archived on another device.")
             }
         }
         let wasSameConversation = active == previous || renamed[previous] == active

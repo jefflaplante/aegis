@@ -78,7 +78,10 @@ public struct ThreadBoard: Equatable, Sendable {
             put(thread)
         case "thread.remove":
             // An id this device does not hold moves the revision only.
-            if let id = op.id { threads.removeAll { $0.id == id && !$0.main } }
+            if let id = op.id {
+                threads.removeAll { $0.id == id && !$0.main }
+                threads = Self.ordered(threads)
+            }
         case "thread.order":
             guard let order = op.order else { return .needsSync }
             threads = Self.reordered(threads, by: order)
@@ -93,11 +96,12 @@ public struct ThreadBoard: Equatable, Sendable {
     private mutating func put(_ thread: GatewayThread) {
         if let index = threads.firstIndex(where: { $0.id == thread.id }) {
             threads[index] = thread
+        } else if thread.main {
+            threads.insert(thread, at: 0)
         } else {
-            // New threads (create, unarchive, adopt) go where the gateway
-            // put them, which is the end of the list.
-            let at = thread.main ? 0 : min(max(thread.position, 1), threads.count)
-            threads.insert(thread, at: min(at, threads.count))
+            // The gateway puts a new thread (create, unarchive, adopt) at
+            // the end of the list; positions are renumbered here.
+            threads.append(thread)
         }
         threads = Self.ordered(threads)
     }
