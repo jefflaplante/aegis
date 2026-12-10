@@ -3,15 +3,17 @@ import XCTest
 
 /// Thread sync Phase 3: approval cards on every device.
 final class ApprovalCardTests: XCTestCase {
+    private let t0 = Date(timeIntervalSince1970: 1_000_000)
+
     private func card(_ cards: ApprovalCards, _ code: String = "AB12CD") -> ApprovalCard {
         cards.card(code) ?? ApprovalCard(
-            code: "", sessionKey: "", text: "", truncated: false, by: nil, turn: nil, state: .closed, shownHere: false,
-            settled: false, alreadyAnswered: false, result: nil)
+            code: "", sessionKey: "", text: "", truncated: false, by: nil, turn: nil, state: .closed,
+            settled: false, alreadyAnswered: false, result: nil, doneAt: nil)
     }
 
-    private func prompted(turn: String? = "req_9") -> ApprovalCards {
+    private func prompted(turn: String? = "req_9", truncated: Bool = false) -> ApprovalCards {
         var cards = ApprovalCards()
-        cards.prompt(code: "AB12CD", sessionKey: "s1", text: "APPROVAL NEEDED [AB12CD]", by: "aegis-mac", turn: turn)
+        cards.prompt(code: "AB12CD", sessionKey: "s1", text: "APPROVAL NEEDED [AB12CD]", by: "aegis-mac", turn: turn, truncated: truncated)
         return cards
     }
 
@@ -23,50 +25,45 @@ final class ApprovalCardTests: XCTestCase {
         XCTAssertTrue(cards.cards(in: "s2").isEmpty)
         cards.prompt(code: "", sessionKey: "s1", text: "no code", by: nil)
         XCTAssertEqual(cards.cards.count, 1, "no code, no card")
-        for n in 0..<30 { cards.prompt(code: "C\(n)", sessionKey: "s1", text: "x", by: nil) }
-        XCTAssertEqual(cards.cards.count, ApprovalCards.maxCards)
         cards.clear()
         XCTAssertTrue(cards.cards.isEmpty, "a new identity sees none")
     }
 
     func testApprovedHereThenRunningThenDone() {
         var cards = prompted()
-        XCTAssertTrue(card(cards).isOpen)
+        XCTAssertTrue(card(cards).canApprove(live: true))
         XCTAssertEqual(ApprovalCards.line(card(cards)), "Waiting for an answer")
-        XCTAssertEqual(cards.answer("AB12CD", approve: true), "yes AB12CD")
-        XCTAssertNil(cards.answer("AB12CD", approve: false), "answered once")
+        XCTAssertEqual(cards.answer("AB12CD", approve: true, live: true), "yes AB12CD")
+        XCTAssertNil(cards.answer("AB12CD", approve: false, live: true), "answered once")
         XCTAssertEqual(ApprovalCards.line(card(cards)), "Approving\u{2026}")
         // The "yes" bound: the prompt is closed at once, the action runs.
-        cards.resolved(code: "AB12CD", decision: "approved", by: "aegis-macos", resolving: true, ownName: "aegis-macos")
+        cards.resolved(code: "AB12CD", decision: "approved", by: "aegis-macos", resolving: true, ownName: "aegis-macos", now: t0)
         XCTAssertEqual(card(cards).state, .resolving(by: "aegis-macos"))
-        XCTAssertFalse(card(cards).isOpen)
+        XCTAssertNil(card(cards).doneAt, "still running: stays on screen")
         XCTAssertFalse(card(cards).alreadyAnswered, "this device's answer won")
         XCTAssertEqual(ApprovalCards.line(card(cards)), "Approved on aegis-macos, running\u{2026}")
-        cards.resolved(code: "AB12CD", decision: "approved", by: "aegis-macos", ownName: "aegis-macos")
+        cards.resolved(code: "AB12CD", decision: "approved", by: "aegis-macos", ownName: "aegis-macos", now: t0)
         XCTAssertEqual(card(cards).state, .approved(by: "aegis-macos"))
-        XCTAssertEqual(ApprovalCards.line(card(cards)), "Approved on aegis-macos")
+        XCTAssertEqual(card(cards).doneAt, t0)
         // A late resolving frame never undoes the final state.
         cards.resolved(code: "AB12CD", decision: "approved", by: "aegis-macos", resolving: true)
         XCTAssertEqual(card(cards).state, .approved(by: "aegis-macos"))
-        XCTAssertNil(cards.answer("AB12CD", approve: true))
+        XCTAssertNil(cards.answer("AB12CD", approve: true, live: true))
     }
 
     func testASecondAnswerIsAlreadyAnsweredNotAnError() {
         var cards = prompted()
-        _ = cards.answer("AB12CD", approve: false)
-        // Another device's "yes" bound first; this device's "no" is
-        // answered with the ticket's state.
+        _ = cards.answer("AB12CD", approve: false, live: true)
         cards.resolved(code: "AB12CD", decision: "approved", by: "aegis-ios", resolving: true, ownName: "aegis-macos")
         XCTAssertTrue(card(cards).alreadyAnswered)
         XCTAssertEqual(ApprovalCards.line(card(cards)), "Already answered. Approved on aegis-ios, running\u{2026}")
         cards.resolved(code: "AB12CD", decision: "approved", by: "aegis-ios", ownName: "aegis-macos")
         XCTAssertEqual(ApprovalCards.line(card(cards)), "Already answered. Approved on aegis-ios")
-        // Typed: the same.
         var typed = prompted()
-        typed.typed("no ab12cd")
+        typed.typed("no ab12cd", live: true)
         XCTAssertEqual(card(typed).state, .answering(approve: false))
         typed.answerFailed("AB12CD")
-        XCTAssertTrue(card(typed).isOpen, "open again when the reply could not be sent")
+        XCTAssertTrue(card(typed).canAnswer(live: true), "open again when the reply could not be sent")
     }
 
     func testEveryWayAPromptEnds() {
@@ -84,10 +81,9 @@ final class ApprovalCardTests: XCTestCase {
         XCTAssertEqual(ApprovalCards.line(card(cards, "ST12OP")), "Cancelled: the turn was stopped")
         XCTAssertEqual(ApprovalCards.line(card(cards, "BA12DR")), "Cancelled: too many wrong codes")
         XCTAssertEqual(ApprovalCards.line(card(cards, "UN12KN")), "Answered")
-        XCTAssertTrue(cards.cards.allSatisfy { !$0.isOpen && $0.settled })
-        // A code without a card (a joiner that was not sent the prompt).
+        XCTAssertTrue(cards.cards.allSatisfy { !$0.isOpen && $0.settled && $0.doneAt != nil })
         cards.resolved(code: "ZZ99ZZ", decision: "approved", by: nil)
-        XCTAssertNil(cards.card("ZZ99ZZ"))
+        XCTAssertNil(cards.card("ZZ99ZZ"), "a joiner that was not sent the prompt ignores it")
     }
 
     func testStoppedTurnResolvedBeforeTheCancelledEnd() {
@@ -102,20 +98,29 @@ final class ApprovalCardTests: XCTestCase {
     func testStoppedTurnResolvedAfterTheCancelledEnd() {
         var cards = prompted()
         cards.turnStopped("req_9")
-        XCTAssertFalse(card(cards).isOpen, "closed at the stop: no Approve on a revoked prompt")
+        XCTAssertFalse(card(cards).canAnswer(live: true), "closed at the stop: no Approve on a revoked prompt")
         XCTAssertEqual(ApprovalCards.line(card(cards)), "Cancelled: the turn was stopped")
-        XCTAssertNil(cards.answer("AB12CD", approve: true))
+        XCTAssertNil(cards.answer("AB12CD", approve: true, live: true))
         cards.resolved(code: "AB12CD", decision: "denied", by: nil, reason: "turn_stopped")
         XCTAssertEqual(card(cards).state, .cancelled(reason: "turn_stopped"))
         XCTAssertTrue(card(cards).settled)
-        // A stop never touches another turn's card, nor one already bound.
         var other = prompted(turn: "req_other")
         other.turnStopped("req_9")
-        XCTAssertTrue(card(other).isOpen)
+        XCTAssertTrue(card(other).isOpen, "another turn's stop")
         var bound = prompted()
         bound.resolved(code: "AB12CD", decision: "approved", by: "aegis-ios", resolving: true)
         bound.turnStopped("req_9")
         XCTAssertEqual(card(bound).state, .resolving(by: "aegis-ios"))
+    }
+
+    func testAPromptOutsideATurnIsClosedOnlyByItsOwnResolution() {
+        // A prompt without seq is tied to no turn: no stop closes it.
+        var cards = prompted(turn: nil)
+        cards.turnStopped("req_9")
+        cards.turnStopped("")
+        XCTAssertTrue(card(cards).isOpen)
+        cards.resolved(code: "AB12CD", decision: "expired", by: nil)
+        XCTAssertEqual(card(cards).state, .expired)
     }
 
     func testResultNoticeGoesOnItsCard() {
@@ -125,43 +130,97 @@ final class ApprovalCardTests: XCTestCase {
         XCTAssertEqual(card(cards).result, "Approved (AB12CD) and done: Send the mail")
         XCTAssertEqual(card(cards).state, .approved(by: "aegis-ios"))
         XCTAssertFalse(cards.result(code: "QQ11QQ", text: "Denied (QQ11QQ): x"), "no card: a notice as before")
-
-        // The notice before the final state: the card closes, then settles.
         var early = prompted()
         XCTAssertTrue(early.result(code: "AB12CD", text: "Denied (AB12CD): x. Nothing was done."))
-        XCTAssertFalse(card(early).isOpen)
+        XCTAssertFalse(card(early).canAnswer(live: true))
         XCTAssertEqual(card(early).state, .closed)
         early.resolved(code: "AB12CD", decision: "denied", by: "aegis-ios")
         XCTAssertEqual(card(early).state, .denied(by: "aegis-ios"))
         XCTAssertEqual(card(early).result, "Denied (AB12CD): x. Nothing was done.")
     }
 
-    func testOnlyAPromptThisConnectionWasShownIsAnswerable() {
-        var cards = prompted()
-        _ = cards.answer("AB12CD", approve: true)
-        cards.connectionLost()
-        XCTAssertEqual(card(cards).state, .open)
-        XCTAssertFalse(card(cards).isOpen, "shown on the connection that dropped")
-        XCTAssertNil(cards.answer("AB12CD", approve: true))
-        cards.typed("yes AB12CD")
-        XCTAssertEqual(card(cards).state, .open, "a typed reply goes as text; the card is not answered from here")
+    func testAShortenedPromptOffersDenyOnly() {
+        var cards = prompted(truncated: true)
+        XCTAssertTrue(card(cards).canAnswer(live: true))
+        XCTAssertFalse(card(cards).canApprove(live: true), "the cut part is the end of what would run")
+        XCTAssertNil(cards.answer("AB12CD", approve: true, live: true))
         XCTAssertEqual(
-            ApprovalCards.line(card(cards)), "Shown before reconnecting; answerable here once it is shown again")
-        // The catch-up shows it again, cut to 4 KiB; then whole.
-        cards.prompt(code: "AB12CD", sessionKey: "s1", text: "APPROVAL NEEDED [AB12CD] cut", by: "aegis-mac", truncated: true)
-        XCTAssertTrue(card(cards).isOpen)
-        XCTAssertEqual(card(cards).text, "APPROVAL NEEDED [AB12CD]", "the whole text is kept")
-        var cut = ApprovalCards()
-        cut.prompt(code: "AB12CD", sessionKey: "s1", text: "part", by: nil, truncated: true)
-        cut.prompt(code: "AB12CD", sessionKey: "s1", text: "whole", by: nil)
-        XCTAssertEqual(card(cut).text, "whole")
-        XCTAssertFalse(card(cut).truncated)
-        // A settled card stays settled across a reconnect.
+            ApprovalCards.line(card(cards)),
+            "The request was shortened here. Approve it on the device that started it, or deny.")
+        // A whole copy of the same prompt: Approve again.
+        cards.prompt(code: "AB12CD", sessionKey: "s1", text: "APPROVAL NEEDED [AB12CD] whole", by: "aegis-mac")
+        XCTAssertTrue(card(cards).canApprove(live: true))
+        XCTAssertEqual(card(cards).text, "APPROVAL NEEDED [AB12CD] whole")
+        // A cut copy never replaces a whole one.
+        cards.prompt(code: "AB12CD", sessionKey: "s1", text: "cut", by: nil, truncated: true)
+        XCTAssertTrue(card(cards).canApprove(live: true))
+        var deny = prompted(truncated: true)
+        XCTAssertEqual(deny.answer("AB12CD", approve: false, live: true), "no AB12CD")
+    }
+
+    func testAnsweredFromAnyLiveConnectionOfTheSignIn() {
+        var cards = prompted()
+        _ = cards.answer("AB12CD", approve: true, live: true)
+        cards.connectionLost()
+        XCTAssertEqual(card(cards).state, .open, "an answer on its way is not known to have arrived")
+        // The reconnected connection is live: the gateway takes its answer.
+        XCTAssertTrue(card(cards).canApprove(live: true))
+        // Not live (an older gateway after a reconnect): no buttons.
+        XCTAssertFalse(card(cards).canAnswer(live: false))
+        XCTAssertEqual(ApprovalCards.line(card(cards), live: false), "Not answerable from this connection")
+        XCTAssertNil(cards.answer("AB12CD", approve: false, live: false))
+        cards.typed("yes AB12CD", live: false)
+        XCTAssertEqual(card(cards).state, .open)
         var done = prompted()
         done.resolved(code: "AB12CD", decision: "expired", by: nil)
         done.connectionLost()
         done.prompt(code: "AB12CD", sessionKey: "s1", text: "again", by: nil)
-        XCTAssertEqual(card(done).state, .expired)
+        XCTAssertEqual(card(done).state, .expired, "a settled card stays settled")
+    }
+
+    func testDoneCardsLeaveAfterAWhileOrWhenClosed() {
+        var cards = prompted()
+        cards.prompt(code: "CD34EF", sessionKey: "s1", text: "x", by: nil)
+        cards.resolved(code: "AB12CD", decision: "denied", by: nil, now: t0)
+        XCTAssertTrue(cards.lingering)
+        XCTAssertFalse(cards.prune(now: t0.addingTimeInterval(ApprovalCards.doneLinger - 1)))
+        XCTAssertTrue(cards.prune(now: t0.addingTimeInterval(ApprovalCards.doneLinger)))
+        XCTAssertNil(cards.card("AB12CD"))
+        XCTAssertNotNil(cards.card("CD34EF"), "an open card never leaves by itself")
+        XCTAssertFalse(cards.lingering)
+        cards.dismiss("CD34EF")
+        XCTAssertNotNil(cards.card("CD34EF"), "an open card cannot be closed by hand")
+        cards.resolved(code: "CD34EF", decision: "expired", by: nil)
+        cards.dismiss("CD34EF")
+        XCTAssertNil(cards.card("CD34EF"))
+    }
+
+    func testEvictionDropsDoneCardsNeverOpenOnes() {
+        var cards = ApprovalCards()
+        cards.prompt(code: "DONE01", sessionKey: "s1", text: "x", by: nil)
+        cards.resolved(code: "DONE01", decision: "denied", by: nil)
+        cards.prompt(code: "RUN001", sessionKey: "s1", text: "x", by: nil)
+        cards.resolved(code: "RUN001", decision: "approved", by: nil, resolving: true)
+        for n in 0..<(ApprovalCards.maxCards - 1) { cards.prompt(code: "OPEN\(n)", sessionKey: "s1", text: "x", by: nil) }
+        XCTAssertEqual(cards.cards.count, ApprovalCards.maxCards + 1 - 1, "the done card went first")
+        XCTAssertNil(cards.card("DONE01"))
+        XCTAssertNotNil(cards.card("RUN001"), "an action still running is never dropped")
+        for n in 0..<5 { cards.prompt(code: "MORE\(n)", sessionKey: "s1", text: "x", by: nil) }
+        XCTAssertEqual(cards.cards.count, ApprovalCards.maxCards + 5, "all waiting: none dropped")
+        XCTAssertNotNil(cards.card("OPEN0"))
+    }
+
+    func testTheStripShowsTheNewestFewAndHowManyMore() {
+        var cards = ApprovalCards()
+        for n in 0..<5 { cards.prompt(code: "C\(n)AAAA", sessionKey: "s1", text: "x", by: nil) }
+        cards.prompt(code: "OTHER1", sessionKey: "s2", text: "x", by: nil)
+        let few = cards.visible(in: "s1", expanded: false)
+        XCTAssertEqual(few.cards.map(\.code), ["C2AAAA", "C3AAAA", "C4AAAA"])
+        XCTAssertEqual(few.more, 2)
+        let all = cards.visible(in: "s1", expanded: true)
+        XCTAssertEqual(all.cards.count, 5)
+        XCTAssertEqual(all.more, 0)
+        XCTAssertEqual(cards.visible(in: "s2", expanded: false).more, 0)
     }
 
     func testPromptOrResultNotice() {

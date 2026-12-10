@@ -222,16 +222,11 @@ public final class AppModel: ObservableObject {
     /// timer that gives up on them (AppModel+HistoryRequests).
     var requestClock = RequestClock()
     var requestClockTask: Task<Void, Never>?
-    /// Phase 3 (AppModel+ThreadsLive): the turns being received, by
-    /// request; approval cards; interrupting sends not yet answered; when
-    /// this device last asked to stop.
-    var liveTurns = LiveTurns()
+    /// Phase 3 (AppModel+ThreadsLive, AppModel+LiveState): its state,
+    /// approval cards, and a stop of another device's turn being confirmed.
+    var liveState = LiveClient()
     @Published public internal(set) var approvals = ApprovalCards()
-    var interruptRequests: Set<String> = []
-    var stopSentAt: Date?
-    /// Requests sent from here whose turn has not ended, kept across a
-    /// reconnect (their turn then comes back as a mirror).
-    var ownTurns = OwnTurns()
+    @Published public internal(set) var stopConfirmation: StopConfirmation?
     /// Memos (AppModel+ThreadMemos), behind the archived threads.
     @Published public internal(set) var memoList = MemoList()
     /// The archive view shows memos rather than archived threads.
@@ -304,9 +299,11 @@ public final class AppModel: ObservableObject {
 
     /// Observers for a companion surface (the watch relay). `onReplyProgress`
     /// receives the request id, the reply text so far and whether it is
-    /// final; `onTurnError` receives a failure that ends the current turn.
+    /// final; `onTurnError` receives a failure that ends the current turn;
+    /// `onRequestFailed` one request's failure (id, message).
     public var onReplyProgress: ((String, String, Bool) -> Void)?
     public var onTurnError: ((String) -> Void)?
+    public var onRequestFailed: ((String, String) -> Void)?
 
     private let store: SettingsStore
     var gateway: GatewayConnection?
@@ -740,7 +737,7 @@ public final class AppModel: ObservableObject {
         case .streamDelta(let delta):
             guard let index = items.lastIndex(where: { $0.id == delta.requestID }) else { return }
             items[index].text += delta.delta
-            onReplyProgress?(delta.requestID, items[index].text, false)
+            replyProgress(delta.requestID, items[index].text, final: false)
 
         case .streamEnd(let end):
             busy = false
@@ -770,7 +767,7 @@ public final class AppModel: ObservableObject {
             }
             threads[scopeIndex].lastStreamEnd = Date()
             ownTurnEnded()
-            onReplyProgress?(end.requestID, finalText, true)
+            replyProgress(end.requestID, finalText, final: true)
             pulse(.done) // also for a background thread: something finished
             var spoken = false
             if scopeIsActive {
@@ -1158,18 +1155,15 @@ public final class AppModel: ObservableObject {
             ownMainMoveAt = Date()
         }
         // A typed approval answer settles its card ("approve CODE").
-        approvals.typed(trimmed)
-        if mode != nil { interruptRequests.insert(requestID) }
-        // A message (not a command or an approval answer) may start a
-        // turn of this device's own.
-        if !isCommand, ApprovalReply.parse(trimmed) == nil { ownTurns.sent(requestID) }
+        approvals.typed(trimmed, live: liveNegotiated)
+        liveSent(requestID, text: trimmed, source: source, isCommand: isCommand, interrupt: mode != nil)
         let message = Conversation.Outgoing(requestID: requestID, text: trimmed, attachments: attachments, mode: mode)
         rememberSent(message)
         // A thread whose session the gateway has not created yet holds its
         // messages until it has one; sending now would land in the main
         // thread's session.
         if scopeThreadID != Threads.mainID, sessionKey == nil {
-            threads[scopeIndex].outbox.append(message)
+            threads[scopeIndex].outbox.append(held(message))
             requestSession(for: scopeThreadID)
             return true
         }
@@ -1179,7 +1173,7 @@ public final class AppModel: ObservableObject {
             synced: threadMode == .synced, snapshotThisConnection: threadRound.snapshotThisConnection,
             localOnly: threads[scopeIndex].localOnly, isMain: scopeThreadID == Threads.mainID,
             isCommand: isCommand) == .hold {
-            threads[scopeIndex].outbox.append(message)
+            threads[scopeIndex].outbox.append(held(message))
             if !threadRound.holdNoticed {
                 threadRound.holdNoticed = true
                 pushNotice("Waiting for the gateway\u{2019}s thread list; your message goes as soon as it arrives.")
@@ -1210,7 +1204,7 @@ public final class AppModel: ObservableObject {
 
     /// Stops the running turn, and anything queued behind it.
     public func stop() {
-        stopSentAt = Date()
+        liveState.stopSentAt[scopeThreadID] = Date()
         send("/stop")
     }
 
@@ -1358,7 +1352,7 @@ public final class AppModel: ObservableObject {
     /// Reads the reply aloud when the settings call for it. True when it
     /// is being spoken.
     @discardableResult
-    private func speakIfWanted(requestID: String, reply: String) -> Bool {
+    func speakIfWanted(requestID: String, reply: String) -> Bool {
         let wasSpoken = spokenRequests.remove(requestID) != nil
         guard !reply.isEmpty, voiceOutput != .off else { return false }
         if settings.voice.speakOnlyVoiceTurns, !wasSpoken { return false }

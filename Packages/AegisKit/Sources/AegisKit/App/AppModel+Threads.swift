@@ -137,6 +137,10 @@ extension AppModel {
                 // that interrupts (never a command or an approval reply).
                 let mode = SendChoice.mode(
                     interrupt: message.mode == ChatMode.interrupt, live: self?.liveNegotiated == true, text: message.text)
+                if message.mode != nil, mode == nil {
+                    self?.interruptDropped(
+                        message.requestID, notice: "Sent as a normal message: this connection cannot interrupt, so nothing was stopped.")
+                }
                 try await gateway.send(ChatMessageOut(
                     sessionKey: key, requestID: message.requestID, text: message.text, attachments: ids, mode: mode))
             } catch {

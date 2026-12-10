@@ -188,6 +188,24 @@ public enum MirrorText {
         return "Stopped on \(by)."
     }
 
+    /// How long after sending a stop a stopped turn counts as stopped here.
+    public static let stopWindow: TimeInterval = 15
+
+    /// Whether this device stopped the turn: it sent a stop for that very
+    /// thread just now, and the turn's `by` (who stopped it) is this
+    /// app's client name or unknown.
+    public static func stoppedHere(by: String?, ownName: String?, stopSentAt: Date?, now: Date = Date()) -> Bool {
+        guard let sent = stopSentAt, now.timeIntervalSince(sent) < stopWindow, now >= sent else { return false }
+        guard let stopper = clean(by) else { return true }
+        return stopper == clean(ownName)
+    }
+
+    /// The one notice a stopped turn gets: none when it was stopped here
+    /// (the stop's own answer says so), else who stopped it.
+    public static func stopNotice(by: String?, here: Bool) -> String? {
+        here ? nil : stopped(by: by, here: false)
+    }
+
     /// A catch-up that misses the turn's beginning.
     public static let truncated = "Joined while it was running; the start of this reply comes when it ends."
 
@@ -239,6 +257,13 @@ public enum SendChoice {
     /// connection and only for text that interrupts.
     public static func mode(interrupt: Bool, live: Bool, text: String) -> String? {
         interrupt && live && interrupts(text) ? ChatMode.interrupt : nil
+    }
+
+    /// The Send button's name while a turn runs: a live gateway adds the
+    /// message to the running turn; otherwise it waits behind it.
+    public static func sendLabel(running: Bool, live: Bool) -> String {
+        guard running else { return "Send" }
+        return live ? "Add to the running turn" : "Send (waits for the running turn)"
     }
 
     /// Text that an interrupt carries: a message, not a command or an

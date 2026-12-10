@@ -164,11 +164,11 @@ struct ChatView: View {
             if voice.isListening { listeningReadout }
             if !readOnly, !model.pendingAttachments.isEmpty { attachmentStrip }
             if !readOnly, let open = menuView { open }
-            if !readOnly { LiveStrip(model: model) }
+            if !readOnly { LiveStrip(model: model, draft: draft) { deliver(interrupt: true) } }
             SessionBar(
                 status: model.session, busy: model.canStop, readOnly: readOnly,
                 modelsOpen: menu == .models, commandsOpen: menu == .commands || !typedMatches.isEmpty,
-                onModels: { toggle(.models) }, onCommands: { toggle(.commands) }, onStop: { model.stop() })
+                onModels: { toggle(.models) }, onCommands: { toggle(.commands) }, onStop: { model.stopTapped() })
                 // The bar and the message box keep their height; the
                 // transcript and an open menu share what is left.
                 .layoutPriority(1)
@@ -214,16 +214,18 @@ struct ChatView: View {
             model.pasteImages(unlessText: true)
         })
         #endif
+        .modifier(LiveStopDialog(model: model))
         .animation(.easeOut(duration: 0.15), value: model.pendingAttachments.count)
         .animation(.easeOut(duration: 0.15), value: menu)
         .animation(.easeOut(duration: 0.15), value: typedMatches.count)
         #if os(macOS)
-        // Escape closes a menu, or stops the turn that is running.
+        // Escape closes a menu, or stops this device's own running turn
+        // (never one running on another device).
         .onExitCommand {
             if menu != nil {
                 menu = nil
                 confirming = nil
-            } else if model.canStop {
+            } else if model.escapeStops {
                 model.stop()
             }
         }
@@ -503,15 +505,10 @@ struct ChatView: View {
             ) {
                 model.toggleListening()
             }
-            if model.offersInterrupt(draft) {
-                // Plain send adds the message to the running turn; this
-                // stops that turn and sends the message as the next one.
-                BarChip(
-                    title: "Interrupt", tint: Theme.warn,
-                    accessibilityName: "Stop the running turn and send this instead") { deliver(interrupt: true) }
-            }
+            // "Interrupt and send" is in the strip above (LiveViews), away
+            // from Send.
             GlyphButton(
-                glyph: SendGlyph(), label: model.canStop ? "Add to the running turn" : "Send",
+                glyph: SendGlyph(), label: model.sendLabel,
                 enabled: !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !model.pendingAttachments.isEmpty,
                 action: submit)
         }

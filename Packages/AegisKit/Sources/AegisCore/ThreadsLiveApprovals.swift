@@ -44,34 +44,49 @@ public struct ApprovalCard: Equatable, Sendable, Identifiable {
     public var sessionKey: String
     /// The gateway's prompt.
     public var text: String
-    /// The gateway cut the prompt's text (a catch-up keeps 4 KiB).
+    /// The gateway cut the prompt's text (a catch-up keeps 4 KiB): the cut
+    /// part is the end of what would run, so it is not approved from here.
     public var truncated: Bool
     /// The device whose turn asks.
     public var by: String?
-    /// The turn that asked, when it was running here as the prompt came.
+    /// The turn that asked: set only for a prompt that was a numbered
+    /// frame of a running turn, so only that turn's stop closes it.
     public var turn: String?
     public var state: State
-    /// The prompt came on this connection: only then may it be answered
-    /// from this card (the gateway takes an answer only from a connection
-    /// it showed the prompt to).
-    public var shownHere: Bool
     /// The gateway's final word on it; a later frame changes nothing.
     public var settled: Bool
     /// This device answered, and another answer had already bound it.
     public var alreadyAnswered: Bool
     /// The result notice ("Approved (CODE) and done: …").
     public var result: String?
+    /// When it stopped waiting for an answer (approved, denied, expired,
+    /// cancelled, closed); it leaves the strip a while after.
+    public var doneAt: Date?
 
     public var id: String { code }
 
-    /// Approve and Deny are offered.
-    public var isOpen: Bool { state == .open && shownHere }
+    /// Still waiting for an answer.
+    public var isOpen: Bool { state == .open }
+
+    /// Deny is offered: open, on a live connection (the gateway takes an
+    /// answer to a WebSocket ticket from any live connection of the
+    /// sign-in, the reconnected one included).
+    public func canAnswer(live: Bool) -> Bool { isOpen && live }
+
+    /// Approve is offered too: never for a prompt the gateway shortened.
+    public func canApprove(live: Bool) -> Bool { canAnswer(live: live) && !truncated }
 }
 
 /// The approval cards of this identity. Cleared when the identity changes;
 /// the gateway never sends another principal's prompts.
 public struct ApprovalCards: Equatable, Sendable {
+    /// Past this many cards the oldest that no longer waits for an answer
+    /// goes; a card waiting for an answer is never dropped.
     public static let maxCards = 20
+    /// How long a card that no longer waits stays on screen.
+    public static let doneLinger: TimeInterval = 20
+    /// Cards shown in a thread before "+k more".
+    public static let visibleLimit = 3
 
     public private(set) var cards: [ApprovalCard] = []
 
@@ -81,17 +96,24 @@ public struct ApprovalCards: Equatable, Sendable {
 
     public func card(_ code: String) -> ApprovalCard? { cards.first { $0.code == code } }
 
+    /// The cards a thread shows: all when expanded or few, else the newest
+    /// `visibleLimit` and how many more there are.
+    public func visible(in sessionKey: String, expanded: Bool) -> (cards: [ApprovalCard], more: Int) {
+        let all = cards(in: sessionKey)
+        guard !expanded, all.count > Self.visibleLimit else { return (all, 0) }
+        return (Array(all.suffix(Self.visibleLimit)), all.count - Self.visibleLimit)
+    }
+
     /// A prompt with its code (`command_response` `approval` on a live
     /// connection). One card per code: the same prompt again (a catch-up
-    /// after a reconnect) makes a card that is still open answerable
-    /// here again, with its whole text if this copy has it.
+    /// after a reconnect) gives a card still open its whole text when this
+    /// copy has it.
     public mutating func prompt(
         code: String, sessionKey: String, text: String, by: String?, turn: String? = nil, truncated: Bool = false
     ) {
         guard !code.isEmpty else { return }
         if let index = cards.firstIndex(where: { $0.code == code }) {
-            guard cards[index].state == .open else { return }
-            cards[index].shownHere = true
+            guard cards[index].isOpen else { return }
             if cards[index].truncated, !truncated {
                 cards[index].text = text
                 cards[index].truncated = false
@@ -101,22 +123,27 @@ public struct ApprovalCards: Equatable, Sendable {
         }
         cards.append(ApprovalCard(
             code: code, sessionKey: sessionKey, text: text, truncated: truncated, by: by, turn: turn, state: .open,
-            shownHere: true, settled: false, alreadyAnswered: false, result: nil))
-        if cards.count > Self.maxCards { cards.removeFirst(cards.count - Self.maxCards) }
+            settled: false, alreadyAnswered: false, result: nil, doneAt: nil))
+        // Evict the oldest card that no longer waits; one that waits for
+        // an answer (or for its action) is never dropped.
+        while cards.count > Self.maxCards, let old = cards.firstIndex(where: { $0.doneAt != nil }) {
+            cards.remove(at: old)
+        }
     }
 
     /// An explicit tap on Approve or Deny: the reply to send, or nil when
-    /// the card may not be answered from here.
-    public mutating func answer(_ code: String, approve: Bool) -> String? {
-        guard let index = cards.firstIndex(where: { $0.code == code }), cards[index].isOpen else { return nil }
+    /// the card may not be answered that way from here.
+    public mutating func answer(_ code: String, approve: Bool, live: Bool) -> String? {
+        guard let index = cards.firstIndex(where: { $0.code == code }),
+              approve ? cards[index].canApprove(live: live) : cards[index].canAnswer(live: live) else { return nil }
         cards[index].state = .answering(approve: approve)
         return ApprovalReply.text(approve: approve, code: code)
     }
 
     /// A reply typed in the message box ("approve CODE") answers its card.
-    public mutating func typed(_ text: String) {
+    public mutating func typed(_ text: String, live: Bool) {
         guard let reply = ApprovalReply.parse(text),
-              let index = cards.firstIndex(where: { $0.code == reply.code }), cards[index].isOpen else { return }
+              let index = cards.firstIndex(where: { $0.code == reply.code }), cards[index].canAnswer(live: live) else { return }
         cards[index].state = .answering(approve: reply.approve)
     }
 
@@ -132,7 +159,8 @@ public struct ApprovalCards: Equatable, Sendable {
     /// assumed (a stopped turn, a result notice). `ownName`: this
     /// device's client name, to tell a lost race from a won one.
     public mutating func resolved(
-        code: String, decision: String, by: String?, reason: String? = nil, resolving: Bool = false, ownName: String? = nil
+        code: String, decision: String, by: String?, reason: String? = nil, resolving: Bool = false, ownName: String? = nil,
+        now: Date = Date()
     ) {
         guard let index = cards.firstIndex(where: { $0.code == code }), !cards[index].settled else { return }
         let who = MirrorText.clean(by)
@@ -141,9 +169,11 @@ public struct ApprovalCards: Equatable, Sendable {
         }
         if resolving {
             cards[index].state = .resolving(by: who)
+            cards[index].doneAt = nil
             return
         }
         cards[index].settled = true
+        cards[index].doneAt = now
         let why: String? = (reason ?? "").isEmpty ? nil : reason
         switch decision {
         case "approved":
@@ -159,15 +189,18 @@ public struct ApprovalCards: Equatable, Sendable {
 
     /// The result notice of a code (it carries the code on a live
     /// connection): kept on its card instead of a second notice. True
-    /// when a card took it. A card still open is no longer answerable.
+    /// when a card took it. A card still waiting no longer is.
     @discardableResult
-    public mutating func result(code: String, text: String) -> Bool {
+    public mutating func result(code: String, text: String, now: Date = Date()) -> Bool {
         guard let index = cards.firstIndex(where: { $0.code == code }) else { return false }
         cards[index].result = text
         if !cards[index].settled {
             switch cards[index].state {
-            case .open, .answering, .resolving: cards[index].state = .closed
-            default: break
+            case .open, .answering, .resolving:
+                cards[index].state = .closed
+                cards[index].doneAt = now
+            default:
+                break
             }
         }
         return true
@@ -177,29 +210,43 @@ public struct ApprovalCards: Equatable, Sendable {
     /// revokes its pending approvals at the stop, so its cards that are
     /// still open close now. The `approval_resolved` for them may come
     /// before this (the card is then settled and stays as it is) or after
-    /// (it settles the card).
-    public mutating func turnStopped(_ requestID: String) {
+    /// (it settles the card). A prompt not numbered in a turn has no
+    /// `turn` and is closed only by its own resolution.
+    public mutating func turnStopped(_ requestID: String, now: Date = Date()) {
         for index in cards.indices where cards[index].turn == requestID && !cards[index].settled {
             switch cards[index].state {
-            case .open, .answering: cards[index].state = .cancelled(reason: ApprovalCards.turnStopped)
-            default: break
-            }
-        }
-    }
-
-    /// The connection dropped. A card still open stays on screen but may
-    /// not be answered from it until the gateway shows its prompt again;
-    /// an answer that was on its way is not known to have arrived.
-    public mutating func connectionLost() {
-        for index in cards.indices {
-            switch cards[index].state {
             case .open, .answering:
-                cards[index].state = .open
-                cards[index].shownHere = false
+                cards[index].state = .cancelled(reason: ApprovalCards.turnStopped)
+                cards[index].doneAt = now
             default:
                 break
             }
         }
+    }
+
+    /// The connection dropped: an answer that was on its way is not known
+    /// to have arrived, so its card waits again.
+    public mutating func connectionLost() {
+        for index in cards.indices {
+            if case .answering = cards[index].state { cards[index].state = .open }
+        }
+    }
+
+    /// Cards that stopped waiting `doneLinger` ago leave. True when any
+    /// did.
+    @discardableResult
+    public mutating func prune(now: Date = Date()) -> Bool {
+        let before = cards.count
+        cards.removeAll { card in card.doneAt.map { now.timeIntervalSince($0) >= Self.doneLinger } ?? false }
+        return cards.count != before
+    }
+
+    /// Some card will leave by itself.
+    public var lingering: Bool { cards.contains { $0.doneAt != nil } }
+
+    /// Closed by hand: only a card that no longer waits for an answer.
+    public mutating func dismiss(_ code: String) {
+        cards.removeAll { $0.code == code && $0.doneAt != nil }
     }
 
     public mutating func clear() { cards = [] }
@@ -207,12 +254,19 @@ public struct ApprovalCards: Equatable, Sendable {
     public static let turnStopped = "turn_stopped"
     public static let tooManyBadReplies = "too_many_bad_replies"
 
-    /// How a card reads below its prompt.
-    public static func line(_ card: ApprovalCard) -> String {
+    /// How a card reads below its prompt. `live`: this connection may
+    /// answer.
+    public static func line(_ card: ApprovalCard, live: Bool = true) -> String {
         let state: String
         switch card.state {
         case .open:
-            state = card.shownHere ? "Waiting for an answer" : "Shown before reconnecting; answerable here once it is shown again"
+            if !live {
+                state = "Not answerable from this connection"
+            } else if card.truncated {
+                state = "The request was shortened here. Approve it on the device that started it, or deny."
+            } else {
+                state = "Waiting for an answer"
+            }
         case .answering(let approve):
             state = approve ? "Approving\u{2026}" : "Denying\u{2026}"
         case .resolving(let by):

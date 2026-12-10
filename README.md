@@ -580,24 +580,35 @@ list exactly as described above.
   here or on another device, is added to that turn (or waits behind it);
   the line says *Added to the running turn*, *Waiting for the running
   turn* or *Dropped* if a stop removed it. A message another device added
-  appears in place. **Interrupt** next to the message box stops the
-  running turn and sends the message as the next one (offered only for a
-  message: not with an empty message box, a slash command or an approval
-  answer, which always go as themselves); Stop (and Escape on the Mac)
-  stops a turn whichever device started it, and every device says who
-  stopped it. A turn this device started that is still running after a
+  appears in place. A question from the watch or said aloud that is added
+  to a turn running elsewhere gets that turn's reply (relayed to the
+  watch, or spoken); if a stop drops it, the watch says so at once.
+  **Interrupt and send**, above the message box and away from Send, stops
+  the running turn and sends the message as the next one (offered only
+  for a message: not with an empty message box, a slash command or an
+  approval answer, which always go as themselves). Stop stops a turn
+  whichever device started it; stopping (or interrupting) a turn running
+  on another device asks first, since its unfinished reply and pending
+  approvals are dropped. Escape on the Mac stops only this device's own
+  turn. The other devices say which app stopped a turn (*Stopped on
+  aegis-macos* or *aegis-ios*: the name is the app's, so two Macs read the
+  same). A turn this device started that is still running after a
   reconnect streams here again and is spoken and relayed to the watch as
-  before.
+  before; if it does not come back, the answer is read from history, and
+  the watch is told within about a minute if there is none.
 - **Approvals** asked for by a turn show as a card on every device with
-  the thread open: **Approve** or **Deny** (a tap, never Return in the
-  message box), then *Approved on …, running…* while the action runs,
-  and how it ended (approved, denied, expired, or *Cancelled: the turn
-  was stopped*) with the gateway's result on the card. An answer that
-  comes second says *Already answered*. Buttons appear only on a card
-  whose prompt this connection was shown; after a reconnect a card waits
-  until the gateway shows it again. Typing `yes CODE` or `no CODE` works
-  as before. The watch never approves. Cards belong to the sign-in that
-  saw them.
+  the thread open: **Approve** or **Deny** (buttons you can reach with
+  Tab, never Return in the message box), then *Approved on …, running…*
+  while the action runs, and how it ended (approved, denied, expired, or
+  *Cancelled: the turn was stopped*) with the gateway's result on the
+  card. An answer that comes second says *Already answered*. A prompt the
+  gateway shortened offers Deny only: approve it on the device that
+  started it. A card that is done leaves after 20 seconds (or with
+  Close); one waiting for an answer never does, and past three a thread
+  shows *+k more*. After a reconnect the cards stay answerable (the
+  gateway takes an answer from any live connection of the sign-in).
+  Typing `yes CODE` or `no CODE` works as before. The watch never
+  approves. Cards belong to the sign-in that saw them.
 - **Upgrading.** The first time a gateway keeps threads for this device's
   sign-in, Aegis hands it the threads it kept on its own. The gateway may
   already have chosen another device's Main as the shared one; this

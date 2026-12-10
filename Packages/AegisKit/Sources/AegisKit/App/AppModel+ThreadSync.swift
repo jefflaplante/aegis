@@ -112,6 +112,7 @@ extension AppModel {
     /// its first frame (`threadSyncInfo`); if none can be read, the old
     /// rule applies after `ThreadSyncGate.snapshotWait`.
     func threadSyncCameOnline() {
+        liveCameOnline()
         threadBoard.connectionLost()
         threadUpdates.connectionLost()
         archivedThreads.connectionLost()
