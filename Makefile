@@ -40,20 +40,24 @@ VERSION := 0.0.0
 endif
 BUILD_NUMBER ?= $(shell git rev-list --count HEAD 2>/dev/null || echo 1)
 
-# Who signs the app. A stable identity makes every build the same app to
-# macOS, so it stops asking for the microphone after each rebuild. In order:
-# an Apple Development certificate if you have one (Xcode > Settings >
-# Accounts), else the local one `make signing-identity` creates, else none
-# ("sign to run locally", a new identity per build).
+# Who signs the Mac app. A stable identity makes every build the same app
+# to macOS, so it stops asking for the microphone after each rebuild. In
+# order (scripts/signing.sh): a Developer ID Application certificate (paid
+# Apple Developer membership; trusted by other Macs, can be notarized), an
+# Apple Development certificate (Xcode > Settings > Accounts), the local
+# one `make signing-identity` creates, else none ("sign to run locally", a
+# new identity per build). `make signing-status` shows which one applies.
 # SIGN_IDENTITY="Name" picks one; SIGN_IDENTITY=- forces the last.
 SIGN_NAME ?= Aegis Local Signing
-SIGN_IDENTITY ?= $(shell security find-identity -v -p codesigning 2>/dev/null | grep -o '"Apple Development[^"]*"' | head -n 1 | tr -d '"')
-ifeq ($(strip $(SIGN_IDENTITY)),)
-SIGN_IDENTITY := $(shell security find-identity -p codesigning 2>/dev/null | grep -o '"$(SIGN_NAME)"' | head -n 1 | tr -d '"')
-endif
+SIGN_IDENTITY ?= $(shell ./scripts/signing.sh identity "$(SIGN_NAME)" 2>/dev/null)
 ifeq ($(strip $(SIGN_IDENTITY)),-)
 SIGN_IDENTITY :=
 endif
+
+# Where `make dist` puts the notarized zip, and the name the notary
+# credentials are saved under in your keychain (`make notary-login`).
+DIST := dist
+NOTARY_PROFILE ?= aegis-notary
 
 # TAILNET=1 (default) links the embedded tailnet into the Mac app (Apple
 # silicon, macOS 15.6) and the iPhone app (iOS 18.1), building the framework
@@ -73,7 +77,7 @@ IOS_BUILD_DEPS :=
 endif
 
 .DEFAULT_GOAL := build
-.PHONY: help deps signing-identity tailnet tailnet-ios no-framework project ios-spec ios-project ios-build ios-install build sign run install unquarantine test update clean clean-all
+.PHONY: help deps signing-identity signing-status notary-login dist tailnet tailnet-ios no-framework project ios-spec ios-project ios-build ios-install build sign run install unquarantine test update clean clean-all
 
 help: ## Show this list
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-10s %s\n", $$1, $$2}'
@@ -85,8 +89,22 @@ help: ## Show this list
 deps: ## Install XcodeGen and Go with Homebrew
 	brew install xcodegen go
 
-signing-identity: ## Create a local signing identity, once (stops repeat permission prompts)
+signing-identity: ## Create a local signing identity, once (only without an Apple certificate)
 	./scripts/make-signing-identity.sh
+
+signing-status: ## Show the signing certificates on this Mac and which ones are used
+	@./scripts/signing.sh status "$(SIGN_NAME)" "$(NOTARY_PROFILE)"
+	@if [ -n "$(PINNED_TEAM)" ]; then echo "The team is set by hand: $(PINNED_TEAM)."; fi
+
+# Saves what Apple's notary service needs in your keychain, once. It asks
+# for your Apple ID and an app-specific password (appleid.apple.com >
+# Sign-In and Security > App-Specific Passwords), not your account password.
+notary-login: ## Save notary credentials in your keychain, once (for make dist)
+	@if [ -n "$(TEAM)" ]; then \
+		xcrun notarytool store-credentials "$(NOTARY_PROFILE)" --team-id "$(TEAM)"; \
+	else \
+		xcrun notarytool store-credentials "$(NOTARY_PROFILE)"; \
+	fi
 
 tailnet: $(FRAMEWORK_STAMP) ## Build the tailnet framework for the Mac (about 5 minutes, once)
 
@@ -130,9 +148,22 @@ project: ## Generate Aegis.xcodeproj from project.yml
 # and opens Xcode; the Mac app's identifier is left alone.
 #   make ios-project IOS_BUNDLE_PREFIX=com.yourname.aegis [TEAM=ABCDE12345]
 IOS_BUNDLE_PREFIX ?=
-# Your team id. Found by itself once Xcode has made you an Apple
-# Development certificate (after the first Run on a device).
-TEAM ?= $(shell security find-certificate -c "Apple Development" -p 2>/dev/null | /usr/bin/openssl x509 -noout -subject 2>/dev/null | sed -n 's/.*OU *= *\([A-Z0-9]\{10\}\).*/\1/p' | head -n 1)
+# Your team id, in order: TEAM=... on the command line (kept from then on
+# in project.local.yml), a TEAM environment variable (not kept), the one
+# kept in project.local.yml, else what scripts/signing.sh finds in the
+# keychain (the Developer ID certificate's team, else an Apple Development
+# certificate's).
+ifeq ($(origin TEAM),command line)
+PINNED_TEAM := $(TEAM)
+else ifeq ($(origin TEAM),environment)
+PINNED_TEAM :=
+else
+PINNED_TEAM := $(shell sed -n 's/^ *AEGIS_PINNED_TEAM: *//p' project.local.yml 2>/dev/null | head -n 1)
+TEAM := $(PINNED_TEAM)
+ifeq ($(strip $(TEAM)),)
+TEAM := $(shell ./scripts/signing.sh team 2>/dev/null)
+endif
+endif
 ios-project: ios-spec ## Set up and open the project for your iPhone (IOS_BUNDLE_PREFIX=com.you.aegis)
 	@echo "Opening Xcode: scheme AegisIOS, destination your phone, then Run."
 	open Aegis.xcodeproj
@@ -152,6 +183,7 @@ ios-spec:
 	  echo "include:"; echo "  - project.yml"; \
 	  echo "settings:"; echo "  base:"; \
 	  echo "    AEGIS_IOS_BUNDLE_PREFIX: $$prefix"; \
+	  if [ -n "$(PINNED_TEAM)" ]; then echo "    AEGIS_PINNED_TEAM: $(PINNED_TEAM)"; fi; \
 	  if ls -d $(FRAMEWORK)/ios-* >/dev/null 2>&1; then echo "    IPHONEOS_DEPLOYMENT_TARGET: \"18.1\""; fi; \
 	  if [ -n "$(TEAM)" ]; then \
 	    echo "targets:"; \
@@ -214,23 +246,32 @@ build: $(BUILD_DEPS) project ## Build the Mac app in Release
 	@echo "Built $(APP) ($(VERSION), build $(BUILD_NUMBER))"
 
 # Xcode signs the build to run locally. With a stable identity the app is
-# signed again with it: frameworks first, then the app with the same
-# entitlements and the hardened runtime.
+# signed again with it (scripts/sign-mac-app.sh): the code inside first,
+# then the app with its entitlements and the hardened runtime.
 sign:
 	@if [ -z "$(SIGN_IDENTITY)" ]; then \
-		echo "Signed to run locally. 'make signing-identity' creates a stable identity (fewer permission prompts)."; \
+		echo "Signed to run locally. 'make signing-status' shows how to get a stable identity."; \
 	else \
-		set -e; \
-		ent="$$(mktemp)"; trap 'rm -f "$$ent"' EXIT; \
-		codesign -d --entitlements - --xml "$(APP)" > "$$ent" 2>/dev/null; \
-		test -s "$$ent" || { echo "error: could not read the app's entitlements"; exit 1; }; \
-		for item in "$(APP)"/Contents/Frameworks/*.framework; do \
-			[ -e "$$item" ] || continue; \
-			codesign --force --options runtime --timestamp=none --sign "$(SIGN_IDENTITY)" "$$item"; \
-		done; \
-		codesign --force --options runtime --timestamp=none --entitlements "$$ent" --sign "$(SIGN_IDENTITY)" "$(APP)"; \
-		echo "Signed as $(SIGN_IDENTITY)"; \
+		./scripts/sign-mac-app.sh "$(APP)" "$(SIGN_IDENTITY)"; \
 	fi
+
+# A build for other Macs: signed with your Developer ID and a secure
+# timestamp, accepted by Apple's notary service, with the ticket stapled
+# to the app. It opens without a warning and without clearing the download
+# flag. Needs a paid Apple Developer membership, a Developer ID Application
+# certificate in the keychain, and `make notary-login` once.
+dist: build ## Build, sign with Developer ID and notarize: dist/Aegis-<version>-macos.zip
+	@case "$(SIGN_IDENTITY)" in \
+		"Developer ID Application: "*) ;; \
+		"") false ;; \
+		*[!0-9A-Fa-f]*) false ;; \
+		*) ;; \
+	esac || { echo "error: make dist needs a Developer ID Application certificate."; \
+		   echo "       This Mac would sign as: $(if $(strip $(SIGN_IDENTITY)),$(SIGN_IDENTITY),nothing (run locally))"; \
+		   echo "       Create one in Xcode > Settings > Accounts > Manage Certificates > +,"; \
+		   echo "       then check with 'make signing-status'."; exit 1; }
+	./scripts/sign-mac-app.sh "$(APP)" "$(SIGN_IDENTITY)" --timestamp
+	NOTARY_PROFILE="$(NOTARY_PROFILE)" ./scripts/notarize-mac-app.sh "$(APP)" "$(VERSION)" "$(DIST)"
 
 run: build ## Build, then open the app
 	open "$(APP)"
@@ -258,7 +299,7 @@ update: ## Pull main, then build and open
 	$(MAKE) run
 
 clean: ## Remove build output (keeps the tailnet framework)
-	rm -rf $(DERIVED) $(IOS_DERIVED) Aegis.xcodeproj Packages/AegisKit/.build
+	rm -rf $(DERIVED) $(IOS_DERIVED) $(DIST) Aegis.xcodeproj Packages/AegisKit/.build
 
 clean-all: clean ## Also remove the tailnet framework
 	rm -rf Packages/AegisKit/Vendor

@@ -66,19 +66,22 @@ targets:
         com.apple.security.device.audio-input: true
         # Reading image files the user picks to attach to a message.
         com.apple.security.files.user-selected.read-only: true
-        # The app is signed without a developer team ("Sign to Run
+        # Xcode signs the app without a developer team ("Sign to Run
         # Locally"), so it and the embedded TailscaleKit framework have no
         # Team ID in common. The hardened runtime then refuses to load the
         # framework at launch ("different Team IDs") unless library
-        # validation is off. Remove this when signing with a real team.
+        # validation is off. scripts/sign-mac-app.sh takes this out again
+        # when it signs both with a team certificate.
         com.apple.security.cs.disable-library-validation: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(AEGIS_BUNDLE_PREFIX).mac
         PRODUCT_NAME: Aegis
         ENABLE_HARDENED_RUNTIME: YES
-        # "Sign to Run Locally": builds and runs on this Mac with no
-        # developer team. Switch to Automatic and set a team to distribute.
+        # "Sign to Run Locally": Xcode builds with no developer team, on
+        # any Mac and in CI. `make` then signs the result with the best
+        # certificate in the keychain (scripts/signing.sh), and `make dist`
+        # notarizes it.
         CODE_SIGN_STYLE: Manual
         CODE_SIGN_IDENTITY: "-"
   AegisIOS:

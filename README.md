@@ -859,8 +859,9 @@ scripts/build-tailscalekit.sh
 1. Download `Aegis-<version>-macos.zip` from
    [Releases](https://github.com/jefflaplante/aegis/releases) and unzip it.
    It is a universal build (Apple silicon and Intel), macOS 14 or later.
-2. The build is ad hoc signed and not notarized, so macOS blocks the first
-   launch and the warning offers no Open button. Clear the quarantine flag:
+2. A release that says "notarized" in its notes opens like any other app.
+   One that says "signed ad hoc" is blocked on first launch and the warning
+   offers no Open button. For those, clear the quarantine flag:
 
    ```bash
    xattr -dr com.apple.quarantine ~/Downloads/Aegis.app
@@ -928,7 +929,9 @@ the watch target fails, remove the `- target: AegisWatch` line under
 
 With a free Apple ID the install stops opening after 7 days (Run again to
 renew) and at most three such apps can be installed at once. A paid
-membership lifts both limits and allows TestFlight.
+membership lifts both limits: an install then lasts a year. See
+[Signing with an Apple Developer membership](#signing-with-an-apple-developer-membership)
+for what changes when you move from a free Apple ID to a paid one.
 
 `make ios-build` and `make ios-install` build the phone app **with the
 embedded tailnet**: they build the framework's iPhone slices first when they
@@ -974,7 +977,7 @@ make ios-install    # iPhone: build, sign, install on the connected phone
 | 3 | `make ios-project IOS_BUNDLE_PREFIX=com.yourname.aegis` | Writes your bundle prefix to `project.local.yml` (not tracked), generates the project and opens Xcode. Pick your team for **AegisIOS** and **AegisWatch** under Signing & Capabilities and Run once on the phone. See [iPhone and Apple Watch](#iphone-and-apple-watch-build-and-install-with-xcode). |
 
 After that first Run, Xcode's window is not needed again: the team is read
-from your Apple Development certificate on every build.
+from your certificates on every build (`make signing-status` shows which).
 
 **Every target**
 
@@ -990,10 +993,13 @@ from your Apple Development certificate on every build.
 | `make ios-project` | Regenerates the project with your phone settings and opens Xcode. Needed for the first install, and for anything Xcode's window is for (the watch, the debugger). |
 | `make project` | Regenerates `Aegis.xcodeproj` without opening it. Keeps your phone settings when `project.local.yml` exists. |
 | `make tailnet` / `make tailnet-ios` | Builds the tailnet framework: Mac only, or Mac and iPhone. The builds above run these when needed, and again when the build script changes; once the iPhone slices exist a rebuild keeps them. |
-| `make signing-identity` | Creates a self-signed "Aegis Local Signing" certificate in your login keychain. Only useful without an Apple Development certificate. |
+| `make signing-status` | Lists the signing certificates in your keychain with their teams, and says which one signs the Mac app, which team signs the phone app and whether notary credentials are saved. |
+| `make dist` | `build`, then signs with your Developer ID Application certificate and a secure timestamp, has Apple notarize the app and staples the ticket: `dist/Aegis-<version>-macos.zip`, which opens on any Mac without a warning. Needs a paid membership and `make notary-login` once. |
+| `make notary-login` | Saves the notary service credentials in your keychain (your Apple ID and an app-specific password), once. |
+| `make signing-identity` | Creates a self-signed "Aegis Local Signing" certificate in your login keychain. Only useful without any Apple certificate. |
 | `make unquarantine` | Clears the download flag on a release downloaded from GitHub. |
 | `make test` | Runs the package tests. |
-| `make clean` | Removes `build/`, `build-ios/` and the generated project. Keeps the tailnet framework. |
+| `make clean` | Removes `build/`, `build-ios/`, `dist/` and the generated project. Keeps the tailnet framework. |
 | `make clean-all` | `clean`, and removes the tailnet framework too. |
 
 **Options** (put them after the command, or before it as environment)
@@ -1005,8 +1011,10 @@ from your Apple Development certificate on every build.
 | `INSTALL_DIR=/path` | `/Applications`, else `~/Applications` | Where `make install` copies the Mac app. |
 | `DEVICE="Phone name"` | first connected iPhone | Which phone `make ios-install` uses. |
 | `IOS_BUNDLE_PREFIX=com.you.aegis` | kept from last time | The iPhone and watch bundle identifier prefix. The Mac app's is not touched. |
-| `TEAM=ABCDE12345` | from your Apple Development certificate | The signing team for the iPhone and watch apps. |
-| `SIGN_IDENTITY="Name"` | Apple Development, else Aegis Local Signing, else none | Who signs the Mac app. `SIGN_IDENTITY=-` signs to run locally. |
+| `TEAM=ABCDE12345` | the Developer ID certificate's team, else an Apple Development certificate's | The signing team for the iPhone and watch apps. Given after the command once (`make ios-project TEAM=...`), it is kept in `project.local.yml` (`AEGIS_PINNED_TEAM`; delete that line to go back to finding it). As an environment variable it applies to that run only. |
+| `SIGN_IDENTITY="Name"` | Developer ID Application, else Apple Development, else Aegis Local Signing, else none | Who signs the Mac app. `SIGN_IDENTITY=-` signs ad hoc. |
+| `NOTARY_PROFILE=name` | `aegis-notary` | The keychain name `make notary-login` saves the notary credentials under and `make dist` reads. |
+| `KEEP_LIBRARY_VALIDATION_OFF=1` | off | Keeps the library-validation exception when signing with a team certificate (see below). |
 | `XCODE_APP=/path/Xcode.app` | `/Applications/Xcode.app` | Which Xcode to use when the Command Line Tools are the active developer directory. |
 | `DOWNLOADED=/path/Aegis.app` | `~/Downloads/Aegis.app` | The app `make unquarantine` works on. |
 
@@ -1014,9 +1022,15 @@ from your Apple Development certificate on every build.
 
 - **Why signing matters.** A build signed "to run locally" is a different
   app to macOS every time, so it asks for the microphone again after each
-  rebuild. Signed with one certificate, every build is the same app. An
-  Apple Development certificate (created by Xcode on the first device Run)
-  is used when present; `make signing-identity` is the fallback.
+  rebuild. Signed with one certificate, every build is the same app. The
+  Makefile uses the best certificate in your keychain: Developer ID
+  Application, else Apple Development (created by Xcode on the first
+  device Run), else the one `make signing-identity` creates.
+- **Changing who signs the Mac app makes it a new app to macOS, once.**
+  The first build signed with a different certificate (for example your
+  new Developer ID) asks for the microphone and speech recognition again,
+  and may ask to read the saved gateway token from the keychain. After
+  that it stays quiet.
 - **One copy at a time.** `make run` opens the copy in `build/`;
   `make install` puts another in Applications. Two copies running at once
   can make the microphone prompt repeat. Quit one.
@@ -1031,7 +1045,7 @@ from your Apple Development certificate on every build.
 - **Plain `xcodegen generate` drops the phone settings.** Use
   `make project` or `make ios-project` instead.
 
-Schemes: **AegisMac** (runs on this Mac with no signing team) and
+Schemes: **AegisMac** (Xcode builds it with no signing team; `make` signs it afterwards) and
 **AegisIOS** (iPhone and iPad, with the watch app embedded).
 
 From the command line:
@@ -1049,6 +1063,100 @@ xcodebuild build -project Aegis.xcodeproj -scheme AegisMac \
 AEGIS_SNAPSHOT_DIR=out swift test --package-path Packages/AegisKit \
   --filter AvatarSnapshotTests
 ```
+
+### Signing with an Apple Developer membership
+
+A paid membership changes three things: Mac builds can be signed with a
+Developer ID and notarized, so they open on any Mac without a warning; an
+iPhone install lasts a year instead of 7 days; and the release workflow can
+do the Mac signing for you.
+
+**Once, on your Mac**
+
+1. Xcode > Settings > Accounts: select your Apple ID. If you used it
+   before joining, it now lists two teams: "Your Name" (the paid one) and
+   "Your Name (Personal Team)" (the free one). They have different team
+   ids.
+2. Select the paid team > Manage Certificates > **+** > **Developer ID
+   Application**. Only the account holder can create this one. Add
+   **Apple Development** for the paid team the same way if it is not
+   listed.
+3. `make signing-status`. It should show the Developer ID certificate, say
+   the Mac app is signed with it, and name the paid team for the phone. If
+   it warns about two teams and picked the wrong one for the phone, set it
+   once: `make ios-project TEAM=<paid team id>`.
+4. For notarized builds: create an app-specific password at
+   appleid.apple.com (Sign-In and Security > App-Specific Passwords), then
+   `make notary-login` and enter your Apple ID and that password.
+
+**Then**
+
+```bash
+make install        # Mac: now signed with your Developer ID
+make dist           # Mac: notarized zip in dist/, for other Macs
+make ios-install    # iPhone: signed for the paid team, lasts a year
+```
+
+The first phone install under the paid team goes through Xcode once more,
+like the very first one did: `make ios-project`, pick the paid team for
+**AegisIOS** and **AegisWatch**, and Run on the phone. That is what
+registers the phone (and a paired watch) with the new team; a build from
+the command line does not. Delete the old Aegis from the phone first: iOS
+will not install an app from another team over it. After that,
+`make ios-install` works as before.
+
+| What | Free Apple ID | Paid membership |
+|---|---|---|
+| Mac app on this Mac | Apple Development or local certificate | Developer ID Application |
+| Mac app on another Mac | blocked until the download flag is cleared | opens normally once notarized (`make dist`) |
+| iPhone install | stops opening after 7 days, three apps at most | lasts a year |
+| Library validation in the Mac app | off (no team in common with the tailnet framework) | on: the app loads only Apple's code and code signed by your team |
+
+**What to expect when you switch**
+
+- **The Mac app asks for its permissions once more**, because a different
+  certificate makes it a different app to macOS (see above).
+- **The phone app starts empty.** A new team is a new app to iOS even under
+  the same identifier, so the gateway address and token have to be entered
+  again.
+- **The phone's bundle identifier may be refused for the paid team** if the
+  free team registered it first ("cannot be registered to your development
+  team"). Use another prefix, `make ios-project
+  IOS_BUNDLE_PREFIX=com.yourname.aegis2`.
+- **Two certificates with one name** (after renewing one) are fine: the
+  first one listed by `make signing-status` is used.
+- **Library validation.** Xcode builds the Mac app with no team, so the app
+  and the embedded tailnet framework share none, and the project switches
+  library validation off to let the framework load. When the Makefile signs
+  both with a team certificate they do share a team, so it removes that
+  exception again. If the app then fails to launch with a "different Team
+  IDs" message in Console, build with `KEEP_LIBRARY_VALIDATION_OFF=1` and
+  report it.
+
+**Signed releases from GitHub**
+
+The release workflow signs and notarizes when these repository secrets
+exist (Settings > Secrets and variables > Actions), and falls back to an
+ad hoc signature when they do not:
+
+| Secret | What it is |
+|---|---|
+| `MACOS_CERTIFICATE_P12` | The Developer ID Application certificate with its key: in Keychain Access, My Certificates, right-click it > Export as `.p12` with a password, then `base64 -i certificate.p12 \| pbcopy`. |
+| `MACOS_CERTIFICATE_PASSWORD` | The password you chose for that export. |
+| `NOTARY_KEY_P8` | An App Store Connect API key (App Store Connect > Users and Access > Integrations > Team Keys, role Developer), downloaded once as `.p8`: `base64 -i AuthKey_XXXX.p8 \| pbcopy`. The first time, the account holder has to press Request Access on that page before keys can be made. |
+| `NOTARY_KEY_ID` | That key's id. |
+| `NOTARY_ISSUER_ID` | The issuer id shown above the list of keys. |
+
+The exported `.p12` holds your signing key. Delete the file after pasting
+it into the secret. Anyone with write access to the repository can read
+these secrets, because a manually started workflow runs the workflow file
+from whichever branch is chosen; pull requests from forks cannot. To
+narrow that, put the secrets in a GitHub Environment restricted to `main`
+with yourself as required reviewer, and add `environment: <name>` to the
+release job.
+
+Not set up here: TestFlight and the App Store. Both need an app record in
+App Store Connect and an Apple Distribution certificate.
 
 ### Wake word
 
@@ -1160,7 +1268,7 @@ GitHub Actions, all on a macOS runner:
 | CI, app targets job | manual | Generates the project and builds the Mac, iPhone and watch apps, unsigned |
 | Screenshots | manual | Launches the Mac and iPhone (simulator) apps in demo mode; captures go to the `ci-screenshots` branch |
 | Generate project | manual | Publishes a generated `Aegis.xcodeproj` to the `ci-project` branch |
-| Release | manual, input `version` | Universal Mac build, launch check, zip, pre-release `v<version>` |
+| Release | manual, input `version` | Mac build, signed with a Developer ID and notarized when the [signing secrets](#signing-with-an-apple-developer-membership) are set (ad hoc otherwise), launch check, zip, pre-release `v<version>` |
 
 To cut a Mac release: Actions > Release > Run workflow, and enter the
 version (for example `0.2.0`).
@@ -1389,6 +1497,7 @@ address works through the system's tailnet, on any Mac Aegis supports.
 | Networking, voice, UI | Compile in CI; UI seen in demo mode only (Mac app, iPhone simulator). Networking has run only in the one iPhone session noted under the tailnet; voice never run. SwiftUI views are not covered by tests |
 | Watch module and iPhone relay | Compile for watchOS and iOS in CI; never run on a watch |
 | App targets (`project.yml`) | The Mac app is built with the tailnet and launched in demo mode by CI on every pull request. The iPhone and watch apps are built (unsigned) only by the manual app targets job, not on pull requests. Signing and install on a real iPhone or watch untested |
+| Signing (`scripts/signing.sh`, `sign-mac-app.sh`, `notarize-mac-app.sh`) | The certificate and team choice and the signing order are tested against stand-ins (`scripts/test-signing.sh`, run by CI), and CI signs the built Mac app again ad hoc and launches it. Signing with a real Developer ID certificate, notarization, `make dist`, the release workflow's signing steps and the switch from a free team to a paid one have not been run |
 | TailscaleKit integration | Written against libtailscale `da5e102`; compiled, linked and launched on the Mac in CI; seen working on one iPhone against a live gateway |
 | WebSocket through the tailnet SOCKS proxy | Seen working only in that iPhone session; relies on `URLSessionConfiguration.proxyConfigurations` applying to WebSocket tasks |
 
