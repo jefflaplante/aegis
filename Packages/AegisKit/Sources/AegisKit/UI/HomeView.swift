@@ -7,10 +7,14 @@ import SwiftUI
 /// customized by asking.
 struct HomeView: View {
     @ObservedObject var model: AppModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private var tiles: [HomeTile] { model.homeTiles }
     /// The tile a dragged one is over.
     @State private var dropTarget: String?
+    /// The page the pager is scrolled to (more than one page only). Kept in
+    /// step with the model's page in view both ways: a swipe sets the
+    /// model's, the strip and the keys set the model's and this follows.
+    @State private var scrolledPage: String?
     private var pinned: [SurfaceWidget] { HomeBoard.pinned(widgets: model.surface.widgets) }
 
     var body: some View {
@@ -19,79 +23,131 @@ struct HomeView: View {
         // the time changes exactly when the minute does. Tile ages are
         // recomputed on the same tick.
         TimelineView(.everyMinute) { context in
-            // The time and date stay put; only the tiles scroll under them.
+            let board = model.homeBoard
+            // The time and date stay put; only the tiles scroll under them,
+            // and with pages, only the tiles move sideways.
             VStack(alignment: .leading, spacing: 16) {
                 header(now: context.date)
                 homeUndoBar
-                ScrollView(.vertical, showsIndicators: false) {
-                    VStack(alignment: .leading, spacing: 16) {
-                        // As many columns as fit at a width that shows a small
-                        // table or a few lines without cutting them off; a
-                        // tile takes the columns the agent gave it. No gaps:
-                        // a row that is not full is widened to the edge, and
-                        // every tile is as tall as the tallest in its row.
-                        SpanGridLayout(
-                            wanted: nil, minCell: Theme.scaled(CGFloat(HomeBoard.minTileWidth)), cap: 12, spacing: 14,
-                            spans: tiles.map { Optional($0.span) }
-                        ) {
-                            ForEach(tiles) { tile in
-                                tileView(tile, now: context.date)
-                                    // Scenes inside a tile get two columns per
-                                    // column of the board the tile covers.
-                                    .environment(\.sceneMaxColumns, 2 * tile.span)
-                                    .overlay(
-                                        ChamferedRect(cut: 12)
-                                            .strokeBorder(Theme.accent, lineWidth: 2)
-                                            .opacity(dropTarget == tile.id ? 1 : 0)
-                                            .allowsHitTesting(false))
-                                    .dropDestination(for: String.self) { dropped, _ in
-                                        dropTarget = nil
-                                        // Only another tile's header: any text
-                                        // can be dropped here.
-                                        guard !model.kiosk, let id = dropped.first, id != tile.id,
-                                              tiles.contains(where: { $0.id == id })
-                                        else { return false }
-                                        model.moveHomeTile(id, onto: tile.id)
-                                        return true
-                                    } isTargeted: { over in
-                                        if over { dropTarget = tile.id } else if dropTarget == tile.id { dropTarget = nil }
-                                    }
-                                    .transition(.opacity.combined(with: .scale(scale: 0.96)))
-                            }
-                        }
-                        if !model.kiosk, !model.homeDismissedBuiltIns.isEmpty || !model.homeOrder.isEmpty {
-                            HStack(spacing: 10) {
-                                if !model.homeDismissedBuiltIns.isEmpty {
-                                    HUDButton(title: "Show closed tiles (\(model.homeDismissedBuiltIns.count))", tint: Theme.dim) {
-                                        model.restoreDismissedHomeTiles()
-                                    }
-                                    .fixedSize()
-                                }
-                                if !model.homeOrder.isEmpty {
-                                    HUDButton(title: "Reset tile order", tint: Theme.dim) { model.resetHomeOrder() }
-                                        .fixedSize()
-                                }
-                            }
-                        }
-                        if !pinned.isEmpty {
-                            HUDLabel(text: "Pinned", color: Theme.faint)
-                                .padding(.top, 4)
-                            SpanGridLayout(wanted: nil, minCell: 250, cap: 6, spacing: 14, spans: []) {
-                                ForEach(pinned) { widget in
-                                    HUDPanel(title: widget.title ?? widget.id, padding: 12, fillHeight: true) {
-                                        scene(widget)
-                                    }
-                                    .transition(.opacity.combined(with: .scale(scale: 0.96)))
-                                }
-                            }
-                        }
+                if board.count > 1 {
+                    HomePageStrip(pages: board, current: model.homePageInView.id) { id in
+                        model.showHomePage(id)
                     }
-                    .padding(.bottom, 12)
+                    pager(board, now: context.date)
+                } else {
+                    // One page: exactly the home screen from before pages.
+                    page(board.first?.tiles ?? [], targets: [], showsPinned: true, now: context.date)
                 }
             }
         }
         // Pinned widgets are small: scenes inside them get two columns.
         .environment(\.sceneMaxColumns, 2)
+    }
+
+    // MARK: Pages
+
+    /// The pages side by side, one in view: swipe (touch, or two fingers on
+    /// a trackpad) or use the strip or the keys to move. A page scrolls
+    /// vertically by itself. Controls in a tile that follow a drag from its
+    /// first touch (sliders, steppers, buttons) keep the touches that start
+    /// on them, as they do inside the vertical scroll; a swipe that starts
+    /// anywhere else turns the page.
+    private func pager(_ board: [HomePageTiles], now: Date) -> some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(alignment: .top, spacing: 0) {
+                ForEach(board) { entry in
+                    // Pinned widgets are not home tiles: they stay with the
+                    // first page.
+                    page(entry.tiles, targets: targets(from: entry, in: board), showsPinned: entry.number == 1, now: now)
+                        .containerRelativeFrame(.horizontal)
+                        .accessibilityElement(children: .contain)
+                        .accessibilityLabel(entry.spokenName)
+                }
+            }
+            .scrollTargetLayout()
+        }
+        .scrollTargetBehavior(.paging)
+        .scrollPosition(id: $scrolledPage)
+        .onAppear { scrolledPage = model.homePageInView.id }
+        .onChange(of: scrolledPage) { _, shown in
+            if let shown { model.showHomePage(shown) }
+        }
+        .onChange(of: model.homePageInView.id) { _, wanted in
+            if let entry = board.first(where: { $0.id == wanted }) { HomePageStrip.announce(entry) }
+            guard scrolledPage != wanted else { return }
+            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.3)) { scrolledPage = wanted }
+        }
+    }
+
+    /// One page of tiles, scrolling vertically when they do not fit.
+    /// `targets` are the pages a tile on this one can be moved to.
+    private func page(_ tiles: [HomeTile], targets: [HomePageTiles], showsPinned: Bool, now: Date) -> some View {
+        ScrollView(.vertical, showsIndicators: false) {
+            VStack(alignment: .leading, spacing: 16) {
+                // As many columns as fit at a width that shows a small
+                // table or a few lines without cutting them off; a
+                // tile takes the columns the agent gave it. No gaps:
+                // a row that is not full is widened to the edge, and
+                // every tile is as tall as the tallest in its row.
+                SpanGridLayout(
+                    wanted: nil, minCell: Theme.scaled(CGFloat(HomeBoard.minTileWidth)), cap: 12, spacing: 14,
+                    spans: tiles.map { Optional($0.span) }
+                ) {
+                    ForEach(tiles) { tile in
+                        tileView(tile, now: now, menu: pageMenu(for: tile, targets: targets))
+                            // Scenes inside a tile get two columns per
+                            // column of the board the tile covers.
+                            .environment(\.sceneMaxColumns, 2 * tile.span)
+                            .overlay(
+                                ChamferedRect(cut: 12)
+                                    .strokeBorder(Theme.accent, lineWidth: 2)
+                                    .opacity(dropTarget == tile.id ? 1 : 0)
+                                    .allowsHitTesting(false))
+                            .dropDestination(for: String.self) { dropped, _ in
+                                dropTarget = nil
+                                // Only another tile's header, and only one
+                                // on this page: any text can be dropped here,
+                                // and a drag does not cross pages.
+                                guard !model.kiosk, let id = dropped.first, id != tile.id,
+                                      tiles.contains(where: { $0.id == id })
+                                else { return false }
+                                model.moveHomeTile(id, onto: tile.id)
+                                return true
+                            } isTargeted: { over in
+                                if over { dropTarget = tile.id } else if dropTarget == tile.id { dropTarget = nil }
+                            }
+                            .transition(.opacity.combined(with: .scale(scale: 0.96)))
+                    }
+                }
+                if !model.kiosk, !model.homeDismissedBuiltIns.isEmpty || !model.homeOrder.isEmpty {
+                    HStack(spacing: 10) {
+                        if !model.homeDismissedBuiltIns.isEmpty {
+                            HUDButton(title: "Show closed tiles (\(model.homeDismissedBuiltIns.count))", tint: Theme.dim) {
+                                model.restoreDismissedHomeTiles()
+                            }
+                            .fixedSize()
+                        }
+                        if !model.homeOrder.isEmpty {
+                            HUDButton(title: "Reset tile order", tint: Theme.dim) { model.resetHomeOrder() }
+                                .fixedSize()
+                        }
+                    }
+                }
+                if showsPinned, !pinned.isEmpty {
+                    HUDLabel(text: "Pinned", color: Theme.faint)
+                        .padding(.top, 4)
+                    SpanGridLayout(wanted: nil, minCell: 250, cap: 6, spacing: 14, spans: []) {
+                        ForEach(pinned) { widget in
+                            HUDPanel(title: widget.title ?? widget.id, padding: 12, fillHeight: true) {
+                                scene(widget)
+                            }
+                            .transition(.opacity.combined(with: .scale(scale: 0.96)))
+                        }
+                    }
+                }
+            }
+            .padding(.bottom, 12)
+        }
     }
 
     @ViewBuilder
@@ -170,14 +226,17 @@ struct HomeView: View {
     }
 
     @ViewBuilder
-    private func tileView(_ tile: HomeTile, now: Date) -> some View {
+    private func tileView(_ tile: HomeTile, now: Date, menu: PanelMenu?) -> some View {
         let folded = model.homeCollapsed.contains(tile.id)
         // Click the title to fold a tile, drag it to move the tile. Kiosk
         // mode has no controls.
         let toggle: (() -> Void)? = model.kiosk ? nil : { model.toggleHomeTile(tile.id) }
         let drag: String? = model.kiosk ? nil : tile.id
         if tile.id == "system" {
-            HUDPanel(title: tile.title, padding: 12, fillHeight: true, collapsed: folded, onToggle: toggle, dragID: drag) {
+            HUDPanel(
+                title: tile.title, padding: 12, fillHeight: true, collapsed: folded, onToggle: toggle, dragID: drag,
+                menu: menu
+            ) {
                 // Connection details are behind the status badges by the
                 // assistant's name; this tile is the agent's to fill.
                 if let widget = tile.widget {
@@ -193,12 +252,12 @@ struct HomeView: View {
         } else if let widget = tile.widget {
             HUDPanel(
                 title: tile.title, trailing: freshness(widget, now: now), padding: 12, fillHeight: true,
-                onClose: closer(tile), collapsed: folded, onToggle: toggle, dragID: drag
+                onClose: closer(tile), collapsed: folded, onToggle: toggle, dragID: drag, menu: menu
             ) { scene(widget) }
         } else {
             HUDPanel(
                 title: tile.title, trailing: "empty", tint: Theme.dim, padding: 12, fillHeight: true,
-                onClose: closer(tile), collapsed: folded, onToggle: toggle, dragID: drag
+                onClose: closer(tile), collapsed: folded, onToggle: toggle, dragID: drag, menu: menu
             ) {
                 Text("Nothing here yet. Ask \(model.assistantName) to fill this tile and keep it up to date, or to replace it.")
                     .font(Theme.body(12))
@@ -207,6 +266,25 @@ struct HomeView: View {
                     .frame(maxWidth: .infinity, minHeight: 54, alignment: .topLeading)
             }
         }
+    }
+
+    /// The pages a tile on `here` can be moved to: the others, and only
+    /// with a live connection (or the demo), not on a wall display.
+    private func targets(from here: HomePageTiles, in board: [HomePageTiles]) -> [HomePageTiles] {
+        guard model.canMoveHomeTiles else { return [] }
+        return board.filter { $0.id != here.id }
+    }
+
+    /// A tile's "Move to page" menu. Built-in tiles too: the gateway
+    /// records where they go.
+    private func pageMenu(for tile: HomeTile, targets: [HomePageTiles]) -> PanelMenu? {
+        guard !targets.isEmpty else { return nil }
+        let items = targets.map { target in
+            PanelMenu.Item(id: target.id, label: "\(target.number)  \(target.page.name)") {
+                model.moveHomeTile(tile.id, toPage: target.id)
+            }
+        }
+        return PanelMenu(title: "Move to page", items: items)
     }
 
     /// The x on a tile. None in kiosk mode, which has no controls, and

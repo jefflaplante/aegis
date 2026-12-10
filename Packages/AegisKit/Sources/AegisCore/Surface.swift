@@ -37,18 +37,25 @@ public struct SurfaceWidget: Codable, Equatable, Sendable, Identifiable {
     public var span: Int?
     /// When the content last changed (RFC 3339), stamped by the gateway.
     public var updatedAt: String?
+    /// Home tiles: the id of the page the tile is on (`surface.home.pages.v1`).
+    /// Nil from a gateway without pages, and for a tile on no page yet.
+    public var page: String?
+    /// The scene. `.null` for a placement-only home tile: the gateway sent
+    /// where one of this app's built-in tiles goes (page, order, span) and
+    /// no content, so the app keeps drawing its own.
     public var root: JSONValue
 
     enum CodingKeys: String, CodingKey {
-        case id, title, slot, order, hidden, dismissed, refresh, root, span
+        case id, title, slot, order, hidden, dismissed, refresh, root, span, page
         case updatedAt = "updated_at"
     }
 
     public init(
         id: String, title: String? = nil, slot: String? = nil, order: Int? = nil,
         hidden: Bool? = nil, refresh: Refresh? = nil, updatedAt: String? = nil, span: Int? = nil,
-        root: JSONValue
+        page: String? = nil, root: JSONValue
     ) {
+        self.page = page
         self.span = span
         self.id = id
         self.title = title
@@ -59,6 +66,28 @@ public struct SurfaceWidget: Codable, Equatable, Sendable, Identifiable {
         self.updatedAt = updatedAt
         self.root = root
     }
+
+    // Written out so that a widget without a scene decodes (a placement-only
+    // home tile has none, or a null one) and a malformed `page` is dropped
+    // instead of failing the frame. Every other field decodes as before.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        title = try c.decodeIfPresent(String.self, forKey: .title)
+        slot = try c.decodeIfPresent(String.self, forKey: .slot)
+        order = try c.decodeIfPresent(Int.self, forKey: .order)
+        hidden = try c.decodeIfPresent(Bool.self, forKey: .hidden)
+        dismissed = try c.decodeIfPresent(Bool.self, forKey: .dismissed)
+        refresh = try c.decodeIfPresent(Refresh.self, forKey: .refresh)
+        span = try c.decodeIfPresent(Int.self, forKey: .span)
+        updatedAt = try c.decodeIfPresent(String.self, forKey: .updatedAt)
+        let page = try? c.decodeIfPresent(String.self, forKey: .page)
+        self.page = (page ?? "").isEmpty ? nil : page
+        root = try c.decodeIfPresent(JSONValue.self, forKey: .root) ?? .null
+    }
+
+    /// A home tile entry that only says where a built-in tile goes.
+    public var isPlacementOnly: Bool { root == .null }
 }
 
 /// One surface mutation as sent by the gateway (`surface_op` frame).
@@ -75,20 +104,25 @@ public struct SurfaceOp: Codable, Equatable, Sendable {
     public var widgetID: String?
     public var nodeID: String?
     public var node: JSONValue?
+    /// Home scope, `snapshot` and `home.pages`: the home screen's pages in
+    /// order. Nil when the gateway sent none (one without pages) or none
+    /// that could be read (see `HomePages.lenient`).
+    public var pages: [HomePage]?
 
     enum CodingKeys: String, CodingKey {
         case sessionKey = "session_key"
         case scope, op, rev, canvas, widget, widgets
         case widgetID = "widget_id"
         case nodeID = "node_id"
-        case node
+        case node, pages
     }
 
     public init(
         sessionKey: String? = nil, scope: String? = nil, op: String, rev: UInt64, canvas: SurfaceCanvas? = nil,
         widget: SurfaceWidget? = nil, widgets: [SurfaceWidget]? = nil,
-        widgetID: String? = nil, nodeID: String? = nil, node: JSONValue? = nil
+        widgetID: String? = nil, nodeID: String? = nil, node: JSONValue? = nil, pages: [HomePage]? = nil
     ) {
+        self.pages = pages
         self.sessionKey = sessionKey
         self.scope = scope
         self.op = op
@@ -100,6 +134,23 @@ public struct SurfaceOp: Codable, Equatable, Sendable {
         self.nodeID = nodeID
         self.node = node
     }
+
+    // Written out so that a page list this build cannot read is treated as
+    // none instead of failing the frame. Every other field decodes as before.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        sessionKey = try c.decodeIfPresent(String.self, forKey: .sessionKey)
+        scope = try c.decodeIfPresent(String.self, forKey: .scope)
+        op = try c.decode(String.self, forKey: .op)
+        rev = try c.decode(UInt64.self, forKey: .rev)
+        canvas = try c.decodeIfPresent(SurfaceCanvas.self, forKey: .canvas)
+        widget = try c.decodeIfPresent(SurfaceWidget.self, forKey: .widget)
+        widgets = try c.decodeIfPresent([SurfaceWidget].self, forKey: .widgets)
+        widgetID = try c.decodeIfPresent(String.self, forKey: .widgetID)
+        nodeID = try c.decodeIfPresent(String.self, forKey: .nodeID)
+        node = try c.decodeIfPresent(JSONValue.self, forKey: .node)
+        pages = HomePages.lenient(try? c.decodeIfPresent(JSONValue.self, forKey: .pages))
+    }
 }
 
 /// The client's copy of a session's surface. `apply` is a pure reducer so
@@ -108,6 +159,9 @@ public struct SurfaceState: Equatable, Sendable {
     public private(set) var rev: UInt64 = 0
     public private(set) var canvas: SurfaceCanvas?
     public private(set) var widgets: [SurfaceWidget] = []
+    /// Home scope: the pages the gateway sent, in order. Nil for a gateway
+    /// without pages (and for a session's surface): one page.
+    public private(set) var pages: [HomePage]?
 
     public init() {}
 
@@ -128,6 +182,7 @@ public struct SurfaceState: Equatable, Sendable {
             rev = op.rev
             canvas = op.canvas?.root == nil ? nil : op.canvas
             widgets = (op.widgets ?? []).sorted { $0.id < $1.id }
+            pages = op.pages
             return .applied
         }
         // Ops must arrive in order. Anything else means a frame was lost.
@@ -159,6 +214,11 @@ public struct SurfaceState: Equatable, Sendable {
             widgets.removeAll { $0.id == op.widgetID }
         case "widget.clear":
             widgets = []
+        case HomePages.op:
+            // A list that could not be read is not a list of one page: ask
+            // for the snapshot instead of dropping the user's pages.
+            guard let next = op.pages else { return .needsSync }
+            pages = next
         default:
             // An op kind this build does not know. A snapshot brings us to
             // a state we can render.

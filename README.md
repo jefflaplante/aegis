@@ -128,6 +128,41 @@ this device shows your order instead of the agent's, with tiles added later
 at the end; **Reset tile order** under the tiles goes back to the agent's.
 Kiosk mode has neither.
 
+**Pages.** The home screen can have up to nine pages, side by side, one
+in view; for example Home, Energy and House. Until a second page is made
+there is one, and the home screen looks exactly as before. The gateway
+owns the list: ask the agent to make, rename, reorder or remove pages ("put
+the energy tiles on a page of their own", "call page 3 Garden", "move the
+calendar to page 2"); it can put a tile on a page by name or by number.
+Removing a page moves its tiles to the first page. A tile on no page, and
+each built-in tile until it is moved, is on the first page.
+
+- **Moving between pages:** swipe sideways (touch, or two fingers on a
+  trackpad), click or tap a page in the strip above the tiles (its number
+  and name, the page in view marked), or use Option-Command-1 to 9 and
+  Option-Command-Left and Right on the Mac or with a hardware keyboard
+  (plain Command-1 to 9 still select threads). The clock and date stay put;
+  only the tiles move, and each page scrolls up and down by itself. On a
+  narrow screen the strip shows numbers and the name of the page in view.
+- **Moving a tile:** right-click a tile on the Mac, or press and hold its
+  title on a touch screen, and choose **Move to page**. The tile goes to the
+  end of that page at once and goes back if the gateway does not confirm
+  it. Built-in tiles can be moved too. Offered with more than one page and a
+  live connection, and not in kiosk mode. Dragging a tile onto another
+  reorders within a page; a drag does not cross pages.
+- **Which page is in view** belongs to the device: the Mac and the phone can
+  show different pages, the choice is kept across launches, and if that
+  page is removed the first page is shown. Nothing about it is sent to the
+  gateway.
+- Swiping does not take over device controls: a drag that starts on a
+  slider, a thermostat's buttons or any other control in a tile works that
+  control, as it does when the page scrolls up and down.
+- Kiosk mode shows the strip and pages can be swiped; pages never turn by
+  themselves. Pinned widgets (other slots) are shown on the first page.
+
+Pages need a Conduit with home pages (`surface.home.pages.v1`). Against an
+older gateway the home screen is one page with no strip, as before.
+
 Needs a current Conduit `main`, and Aegis 0.2.1 or later. Aegis 0.2.0 does not ask for the
 saved home screen and shows its tiles empty against that gateway.
 
@@ -691,14 +726,14 @@ or leave code-protected devices off that screen.
 **Demo.** `--demo` shows invented devices that answer a tap after 150 ms,
 without a gateway:
 
-- A Home tile with two lights (one labelled, so its gateway name shows
+- On the House page (the second), a Home tile with two lights (one labelled, so its gateway name shows
   under it), a switch, a thermostat, a lock, the alarm panel, a leak
   sensor, an outdoor temperature sensor, a read-only water main, a scene
   labelled "Movies" and a script. Some devices carry an area; the scene
   says when it last ran.
 - A Garage panel on the canvas: the garage door's buttons, a position
   slider for the same door, and a water flow sensor.
-- A Readings tile: a metric bound to the outdoor temperature, a gauge bound
+- On the same page, a Readings tile: a metric bound to the outdoor temperature, a gauge bound
   to the thermostat's temperature, and a spark bound to an invented plug
   whose power reading changes every three seconds.
 
@@ -1241,6 +1276,8 @@ is saved on the device.
 | Command-T | New thread |
 | Shift-Command-] and Shift-Command-[ | Next and previous thread |
 | Command-1 to Command-9 | Go to a thread by position |
+| Option-Command-1 to Option-Command-9 | Go to a home page by number (with more than one page; not while Config or a sheet is open) |
+| Option-Command-Left and Option-Command-Right | Previous and next home page |
 | Shift-Command-W | Close the thread |
 | Command-R | Refresh Display: rebuild the home screen and canvas, fetch images again and ask the gateway for fresh copies. For a bad render or something an animation left behind |
 | Command-comma | Config (the gear in the upper right corner) |
@@ -1265,7 +1302,9 @@ are saved) fills the app with invented content, makes no network
 connection and lasts until the app is quit. It is there on the Mac, iPhone
 and iPad. The `--demo` launch argument does the same from the start. Add `--demo-home` for the home screen alone,
 `--demo-canvas` to open the canvas window, or `--demo-chat` for the
-conversation on a narrow layout.
+conversation on a narrow layout. The demo home screen has three pages
+(Home, House, Desk); `--demo-page=2` opens on the second. Moving a tile to
+another page works in the demo without a gateway.
 
 The macOS app is sandboxed with network client, network server (the tailnet
 node's loopback listener) and microphone entitlements.
@@ -1533,6 +1572,7 @@ address works through the system's tailnet, on any Mac Aegis supports.
 | Home devices, live values, scenes and scripts | The decisions are unit-tested in `AegisCore`: decoding, what a row shows, what a tap sends, guesses and their revert, confirmations, codes and timeouts, alarm states, held values, the thermostat, live values and spark lines. The SwiftUI rows, the card and VoiceOver labels are not covered by tests. No run against a live gateway or real devices is recorded |
 | Reply cues, notifications, client tools | Reply kinds, the generated tones, notification lifetimes and de-duplication of repeated calls are unit-tested. The sound, the flash and the menu bar opening are not covered by tests |
 | Wake word | Phrase matching is unit-tested. Microphone, recognition and end-of-request timing have never been run (CI has no microphone) |
+| Home pages | Decoding (pages, a tile's page, the `home.pages` op, placement-only tiles, lenient and older frames), which page each tile is on and in what order, the page in view and its fallback, page numbers and stepping, the `surface_place` frame, the shown-at-once move and its rollback, and the single resync for an unknown page are unit-tested in `AegisCore`. The pager, the strip, the keys, the menu items and the tile menu compile in CI; they have not been seen on screen, swiping has not been tried on a trackpad or a touch screen (nor next to a slider), and nothing has been run against a gateway with pages |
 | Kiosk mode, iPad | Seen in captures: Mac full screen, iPad simulator. Display-sleep prevention and the long-press exit not exercised |
 | Networking, voice, UI | Compile in CI; UI seen in demo mode only (Mac app, iPhone simulator). Networking has run only in the one iPhone session noted under the tailnet; voice never run. SwiftUI views are not covered by tests |
 | Watch module and iPhone relay | Compile for watchOS and iOS in CI; never run on a watch |

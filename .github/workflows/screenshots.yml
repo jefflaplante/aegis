@@ -98,6 +98,7 @@ jobs:
             sleep 2
           }
           capture macos-home --demo-home
+          capture macos-home-page2 "--demo-home --demo-page=2"
           capture macos-canvas --demo-canvas
           capture macos-report --demo-report
           capture macos-subagent "--demo-home --demo-subagent"
@@ -131,6 +132,10 @@ jobs:
           xcrun simctl launch "$UDID" dev.aegis.ios --demo --demo-home
           sleep 12
           xcrun simctl io "$UDID" screenshot shots/ios-home.png
+          xcrun simctl terminate "$UDID" dev.aegis.ios
+          xcrun simctl launch "$UDID" dev.aegis.ios --demo --demo-home --demo-page=2
+          sleep 8
+          xcrun simctl io "$UDID" screenshot shots/ios-home-page2.png
           xcrun simctl terminate "$UDID" dev.aegis.ios
           xcrun simctl launch "$UDID" dev.aegis.ios --demo --demo-chat
           sleep 8

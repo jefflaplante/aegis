@@ -129,6 +129,28 @@ public struct SurfaceDismissOut: Encodable, Sendable {
     }
 }
 
+/// The user moved a home tile to another page. The gateway stores it at
+/// once, without an agent turn, puts the tile at the end of that page and
+/// sends the tile to every client that shows the home screen. Works for a
+/// built-in tile the gateway holds nothing for.
+public struct SurfacePlaceOut: Encodable, Sendable {
+    public let type = "surface_place"
+    public var scope = "home"
+    public var widgetID: String
+    /// The page's id.
+    public var page: String
+
+    enum CodingKeys: String, CodingKey {
+        case type, scope, page
+        case widgetID = "widget_id"
+    }
+
+    public init(widgetID: String, page: String) {
+        self.widgetID = widgetID
+        self.page = page
+    }
+}
+
 /// The user ticked or unticked an item of a checklist on a home tile. The
 /// gateway stores it at once, without an agent turn.
 public struct SurfaceCheckOut: Encodable, Sendable {
