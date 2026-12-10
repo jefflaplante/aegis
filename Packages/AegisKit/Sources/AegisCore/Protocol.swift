@@ -378,6 +378,12 @@ public enum Inbound: Equatable, Sendable {
     case relayNotice(RelayNoticeIn)
     /// Every sender this person muted.
     case relayMutes(RelayMutesIn)
+    /// Thread sync (ThreadSyncWire.swift). None of these belongs to a
+    /// transcript: they are taken before a frame is routed to a thread.
+    case threadOp(ThreadOpIn)
+    case threadAck(ThreadAckIn)
+    case threadArchived(ThreadArchivedIn)
+    case threadSettings(ThreadSettingsIn)
     /// Plain notices such as "Gateway is restarting".
     case system(String)
     case healthCheck
@@ -399,7 +405,8 @@ extension Inbound {
         case .error(let f): return f.sessionKey
         case .surfaceOp(let f): return f.scope == nil ? f.sessionKey : nil
         case .gatewayInfo, .clientCall, .entityState, .entityResult, .surfaceViews, .surfaceViewShown, .system,
-             .healthCheck, .unknown, .sharedItems, .sharedItem, .sharedResult, .sharedChanged, .relayNotice, .relayMutes:
+             .healthCheck, .unknown, .sharedItems, .sharedItem, .sharedResult, .sharedChanged, .relayNotice, .relayMutes,
+             .threadOp, .threadAck, .threadArchived, .threadSettings:
             return nil
         }
     }
@@ -449,6 +456,10 @@ public enum WireCodec {
         case "shared_changed": return .sharedChanged(try decoder.decode(SharedChangedIn.self, from: data))
         case "relay_notice": return .relayNotice(try decoder.decode(RelayNoticeIn.self, from: data))
         case "relay_mutes": return .relayMutes(try decoder.decode(RelayMutesIn.self, from: data))
+        case "thread_op": return .threadOp(try decoder.decode(ThreadOpIn.self, from: data))
+        case "thread_ack": return .threadAck(try decoder.decode(ThreadAckIn.self, from: data))
+        case "thread_archived": return .threadArchived(try decoder.decode(ThreadArchivedIn.self, from: data))
+        case "thread_settings": return .threadSettings(try decoder.decode(ThreadSettingsIn.self, from: data))
         case "system": return .system(envelope.content ?? "")
         case "health_check": return .healthCheck
         default: return .unknown(envelope.type)

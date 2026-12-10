@@ -13,7 +13,9 @@ struct Conversation: Identifiable {
         var attachments: [PendingAttachment]
     }
 
-    let id: String
+    /// Changes only with thread sync, when the gateway knows the thread
+    /// under another id (AppModel+ThreadSync).
+    var id: String
     var title: String
     var sessionKey: String?
     var items: [ChatItem] = []
@@ -49,6 +51,24 @@ struct Conversation: Identifiable {
     /// (the app reconnected while it ran).
     var reattached = false
 
+    // Thread sync (AppModel+ThreadSync): what the gateway's list says.
+    /// A turn runs in the thread, possibly started on another device.
+    var remoteBusy = false
+    /// The session the gateway's list last named for the thread.
+    var syncedKey: String?
+    /// The title is automatic: a name from the first message may replace it.
+    var titleAuto = true
+    /// Exempt from archive retention.
+    var keep = false
+    /// Kept on this device only: the gateway did not take it.
+    var localOnly = false
+    var note: String?
+    /// The id the thread had on this device before the gateway's list
+    /// gave it another (an adopt answer names threads by their old id).
+    var origin: String?
+    /// When this device last finished receiving a reply in the thread.
+    var lastStreamEnd: Date?
+
     init(id: String, title: String, sessionKey: String? = nil) {
         self.id = id
         self.title = title
@@ -73,6 +93,10 @@ public struct ThreadInfo: Identifiable, Equatable, Sendable {
     public var isMain: Bool
     /// Sub-agents of the thread that are still running.
     public var runningSubAgents: Int
+    /// Exempt from archive retention (thread sync).
+    public var keep: Bool = false
+    /// Kept on this device only: the gateway did not take it (thread sync).
+    public var localOnly: Bool = false
 }
 
 extension AppModel {
@@ -84,12 +108,15 @@ extension AppModel {
     public var threadList: [ThreadInfo] {
         threads.map {
             ThreadInfo(
-                id: $0.id, title: $0.title, busy: $0.busy, unread: $0.unread, isMain: $0.id == Threads.mainID,
-                runningSubAgents: $0.subagents.filter(\.isRunning).count)
+                id: $0.id, title: $0.title, busy: $0.busy || $0.remoteBusy, unread: $0.unread, isMain: $0.id == Threads.mainID,
+                runningSubAgents: $0.subagents.filter(\.isRunning).count, keep: $0.keep, localOnly: $0.localOnly)
         }
     }
 
-    public var canAddThread: Bool { threads.count < Threads.limit }
+    public var canAddThread: Bool {
+        guard threadMode == .synced else { return threads.count < Threads.limit }
+        return threads.filter { !$0.localOnly }.count < threadBoard.maxOpen
+    }
 
     /// Sub-agents of the thread on screen: running ones first, then the
     /// most recently finished.
@@ -133,6 +160,8 @@ extension AppModel {
             handleEntityResult(result)
             return
         }
+        // The thread list itself (thread sync) belongs to no thread.
+        if threadSyncTake(frame) { return }
         // Saved views are gateway-wide, and the answer to an open (by
         // request id) is a short notice, never a line in a transcript.
         if savedViewsTake(frame) { return }
@@ -159,6 +188,16 @@ extension AppModel {
     /// Names a thread after the first thing said in it.
     func nameThread(after text: String) {
         let index = scopeIndex
+        if threadMode == .synced {
+            // The gateway applies a name from the first message only while
+            // the title is still automatic, so two devices naming a new
+            // thread at once do not fight, and a manual name always wins.
+            guard threads[index].id != Threads.mainID, !threads[index].localOnly, threads[index].titleAuto,
+                  Threads.isPlaceholder(threads[index].title),
+                  let title = Threads.title(fromFirstMessage: text) else { return }
+            submitThreadEdit(.rename(id: threads[index].id, title: title, auto: true))
+            return
+        }
         guard threads[index].id != Threads.mainID, Threads.isPlaceholder(threads[index].title),
               let title = Threads.title(fromFirstMessage: text) else { return }
         threads[index].title = title
@@ -202,6 +241,8 @@ extension AppModel {
     /// Asks the gateway to create a session for a thread. The answer names
     /// the thread by its id.
     func requestSession(for threadID: String) {
+        // A synced thread gets its session from the gateway's `create`.
+        guard threadMode == .local || threads.first(where: { $0.id == threadID })?.localOnly == true else { return }
         guard connection == .online, let gateway,
               let index = threads.firstIndex(where: { $0.id == threadID }),
               threads[index].sessionKey == nil, !threads[index].awaitingSession else { return }
@@ -228,6 +269,10 @@ extension AppModel {
         case "created":
             guard let threadID = change.requestID, let key = change.sessionKey, !key.isEmpty,
                   let index = threads.firstIndex(where: { $0.id == threadID }) else { return }
+            // Asked for before the gateway's list arrived: a synced thread
+            // gets its session from the list (its `create`), and its
+            // waiting messages go there.
+            guard threadMode == .local || threads[index].localOnly else { return }
             threads[index].awaitingSession = false
             withThread(threadID) { sessionKey = key }
             let waiting = threads[index].outbox
@@ -240,6 +285,10 @@ extension AppModel {
                   let index = threads.firstIndex(where: { $0.sessionKey == key }) else { return }
             caughtUp(thread: threads[index].id, history: change.history ?? [])
         case "history":
+            if let request = change.requestID, request.hasPrefix(Self.archivedHistoryPrefix) {
+                archivedHistoryArrived(thread: String(request.dropFirst(Self.archivedHistoryPrefix.count)), history: change.history ?? [])
+                return
+            }
             if let request = change.requestID, request.hasPrefix(Self.catchUpPrefix) {
                 caughtUp(thread: String(request.dropFirst(Self.catchUpPrefix.count)), history: change.history ?? [])
                 return
@@ -347,6 +396,10 @@ extension AppModel {
     /// gateway right away when connected, or with the next connection.
     public func newThread() {
         guard canAddThread else { return }
+        if threadMode == .synced {
+            newSyncedThread()
+            return
+        }
         let thread = Conversation(id: "t-\(UUID().uuidString)", title: Threads.nextTitle(existing: threads.map(\.title)))
         threads.append(thread)
         saveThreads()
@@ -391,12 +444,26 @@ extension AppModel {
     /// cannot be closed.
     public func closeThread(_ id: String) {
         guard id != Threads.mainID, let index = threads.firstIndex(where: { $0.id == id }) else { return }
+        // With a gateway that keeps the list, closing is archiving: the
+        // thread leaves every device and can be recalled.
+        if threadMode == .synced, !threads[index].localOnly {
+            archiveThread(id)
+            return
+        }
         if threads[index].busy, let key = threads[index].sessionKey, let gateway, connection == .online {
             Task { try? await gateway.send(ChatMessageOut(sessionKey: key, requestID: "req_\(UUID().uuidString)", text: "/stop")) }
         }
         if activeThreadID == id {
             let fallback = index > 0 ? threads[index - 1].id : Threads.mainID
             selectThread(fallback)
+        }
+        forgetThread(id)
+    }
+
+    /// Takes a thread off this device's list.
+    func forgetThread(_ id: String) {
+        if activeThreadID == id, let index = threads.firstIndex(where: { $0.id == id }) {
+            selectThread(index > 0 ? threads[index - 1].id : Threads.mainID)
         }
         threads.removeAll { $0.id == id }
         scenesChanged() // its canvas and widgets bound no more sparks
@@ -407,9 +474,7 @@ extension AppModel {
 
     func saveThreads() {
         guard !demoMode else { return }
-        let summaries = threads.map {
-            ThreadSummary(id: $0.id, title: $0.title, sessionKey: $0.sessionKey, stopOnDisconnect: $0.stopOnDisconnect ? true : nil)
-        }
+        let summaries = threads.map(threadSummary)
         if let data = try? JSONEncoder().encode(summaries) {
             UserDefaults.standard.set(data, forKey: scoped(Self.threadsDefaultsKey))
         }
@@ -422,7 +487,15 @@ extension AppModel {
         if !saved.contains(where: { $0.id == Threads.mainID }) {
             saved.insert(ThreadSummary(id: Threads.mainID, title: Threads.mainTitle), at: 0)
         }
-        return Array(saved.prefix(Threads.limit))
+        return Array(saved.prefix(Threads.savedLimit))
+    }
+
+    /// What is saved of a thread, and what thread sync compares.
+    func threadSummary(_ thread: Conversation) -> ThreadSummary {
+        ThreadSummary(
+            id: thread.id, title: thread.title, sessionKey: thread.sessionKey,
+            stopOnDisconnect: thread.stopOnDisconnect ? true : nil,
+            localOnly: thread.localOnly ? true : nil, note: thread.localOnly ? thread.note : nil)
     }
 
     // MARK: Demo
@@ -444,6 +517,8 @@ extension AppModel {
             SessionSubAgent(sessionKey: "sub-1", label: "rollout-history", task: "Collect the rollout history", status: "running"),
             SessionSubAgent(sessionKey: "sub-2", label: "error-rates", task: "Compare error rates", status: "completed"),
         ]
+        // The list is shown as the gateway keeps it, with an archive.
+        loadDemoThreadSync()
     }
 
     /// Demo only: a running sub-agent's transcript open.

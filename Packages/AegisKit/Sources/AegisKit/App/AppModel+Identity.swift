@@ -31,7 +31,7 @@ extension AppModel {
     /// identities existed is moved under the first identity once.
     static var identityBases: [String] {
         [threadsDefaultsKey, sessionDefaultsKey, homeCacheKey, homePagesCacheKey, homeDismissedKey,
-         homeCollapsedKey, homeOrderKey, homePageKey, sharedTileHidesKey, accessKey]
+         homeCollapsedKey, homeOrderKey, homePageKey, sharedTileHidesKey, accessKey, threadSyncFlagsKey]
     }
 
     /// The identity of a gateway address and token: 16 hex digits of a
@@ -159,6 +159,9 @@ extension AppModel {
         householdOpen = false
         tileNotices = [:]
         resetEntityStore()
+        // Whether this identity's gateway keeps its threads (a new owner
+        // identity offers its threads again: adopting is harmless).
+        loadThreadSync()
     }
 
     /// Keeps a member's access for the next launch; the owner's is the

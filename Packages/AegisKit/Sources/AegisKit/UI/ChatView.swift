@@ -128,7 +128,13 @@ struct ChatView: View {
             if !readOnly {
                 ThreadBar(
                     threads: model.threadList, active: model.activeThreadID, canAdd: model.canAddThread,
-                    onSelect: { model.selectThread($0) }, onClose: { model.closeThread($0) }, onAdd: { model.newThread() })
+                    onSelect: { model.selectThread($0) }, onClose: { model.closeThread($0) }, onAdd: { model.newThread() },
+                    actions: ThreadChipActions(
+                        synced: model.threadsSynced,
+                        rename: { model.beginRename($0) },
+                        keep: { model.setKeep($0, $1) },
+                        move: { model.moveThread($0, by: $1) },
+                        openArchived: { model.openArchivedThreads() }))
                     .layoutPriority(1)
             }
             if !model.subagents.isEmpty {
@@ -503,7 +509,7 @@ struct ChatView: View {
     }
 }
 
-private struct ChatRow: View {
+struct ChatRow: View {
     let item: ChatItem
 
     var body: some View {

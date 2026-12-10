@@ -152,6 +152,26 @@ public final class AppModel: ObservableObject {
     /// What the current connection's hello declared (contract item 4).
     let helloBox = HelloBox()
     var savedViewNoticeTimer: Task<Void, Never>?
+    /// Thread sync (AppModel+ThreadSync, AppModel+ThreadRecall): whose list
+    /// the device follows, the gateway's list, the changes waiting for an
+    /// answer, and the archive and retention views.
+    @Published public internal(set) var threadMode = ThreadSyncMode.local
+    var threadBoard = ThreadBoard()
+    var threadUpdates = ThreadUpdates()
+    var threadFlags = ThreadSyncFlags()
+    var threadRound = ThreadSyncRound()
+    var snapshotWait: Task<Void, Never>?
+    var archivedRefresh: Task<Void, Never>?
+    @Published public internal(set) var archivedThreads = ArchivedThreadList()
+    @Published public internal(set) var archivedOpen = false
+    @Published public internal(set) var archivedTranscript: ArchivedTranscript?
+    @Published public internal(set) var threadSettings: ThreadSettingsIn?
+    /// "Saving…", or why the retention could not be set.
+    @Published public internal(set) var threadSettingsNote: String?
+    /// A thread with work running that the user asked to archive.
+    @Published public internal(set) var archiveConfirmation: String?
+    /// The thread whose title is being edited.
+    @Published public var renamingThread: String?
     var homeCloseTimers: [String: Task<Void, Never>] = [:]
     public internal(set) var busy: Bool {
         get { threads[scopeIndex].busy }
@@ -592,12 +612,15 @@ public final class AppModel: ObservableObject {
                 refreshVoiceCapabilities(endpoint: endpoint, token: token)
                 savedViewsCameOnline()
                 householdCameOnline()
-                threadsCameOnline()
+                // A gateway that keeps the thread list sends it first;
+                // until then (or without one) the device's own list.
+                if threadSyncCameOnline() { threadsCameOnline() }
             } else {
                 entitiesWentOffline()
                 // A view being opened gets no answer now.
                 savedViewsWentOffline()
                 householdWentOffline()
+                threadSyncWentOffline()
                 if busy { onTurnError?("The connection to the gateway dropped.") }
                 // Whatever was running in any thread is lost with the
                 // connection.
@@ -657,6 +680,7 @@ public final class AppModel: ObservableObject {
             } else if !end.content.isEmpty {
                 append(ChatItem(role: .assistant, text: end.content))
             }
+            threads[scopeIndex].lastStreamEnd = Date()
             onReplyProgress?(end.requestID, finalText, true)
             pulse(.done) // also for a background thread: something finished
             var spoken = false
@@ -688,7 +712,10 @@ public final class AppModel: ObservableObject {
             sessionStateArrived(info)
 
         case .error(let error):
-            if error.code == "forbidden", let key = error.sessionKey, key == sessionKey {
+            // A synced thread's session is the gateway's to change; only a
+            // thread this device keeps itself starts a new one.
+            if error.code == "forbidden", let key = error.sessionKey, key == sessionKey,
+               threadMode == .local || threads[scopeIndex].localOnly {
                 // The session we tried to resume is gone or is not ours
                 // (for example after the token changed). Start fresh.
                 sessionKey = nil
@@ -731,6 +758,9 @@ public final class AppModel: ObservableObject {
 
         case .sharedItems, .sharedItem, .sharedResult, .sharedChanged, .relayNotice, .relayMutes:
             break // taken before routing (AppModel+Household)
+
+        case .threadOp, .threadAck, .threadArchived, .threadSettings:
+            break // taken before routing (AppModel+ThreadSync)
 
         case .healthCheck, .unknown:
             break
@@ -989,6 +1019,16 @@ public final class AppModel: ObservableObject {
         }
         transmit(Conversation.Outgoing(requestID: requestID, text: trimmed, attachments: attachments), thread: scopeThreadID)
         return true
+    }
+
+    /// Sends in Main, whichever thread is on screen: the watch's questions
+    /// go there (owner decision 4), so a reply is found in the same place
+    /// on every device.
+    @discardableResult
+    public func sendInMain(_ text: String, requestID: String) -> Bool {
+        var sent = false
+        withThread(Threads.mainID) { sent = send(text, spoken: false, requestID: requestID) }
+        return sent
     }
 
     // MARK: Commands

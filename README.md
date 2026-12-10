@@ -494,6 +494,53 @@ To have it the other way:
 
 Needs a current Conduit `main`.
 
+### The same threads on every device
+
+With a Conduit that keeps thread lists (`threads.v1`), the gateway holds
+the list, so the Mac and the iPhone (and every other device signed in as
+the same person, owner or household member) show the same threads in the
+same order, and a conversation started on one can be picked up on another.
+An older gateway never answers `threads.v1`, and Aegis then keeps its own
+list exactly as described above.
+
+- **Main is shared.** Every device's Main is the same conversation. A
+  `/topic` or `/home` typed on one device moves Main on all of them, and
+  the others switch to the new conversation.
+- **New, rename, reorder, keep.** **+** makes a thread on every device. A
+  thread is still named after the first thing said in it, unless someone
+  named it: a name you give (right-click or long-press the thread, then
+  Rename) always wins. The same menu moves a thread left or right and
+  marks it **Keep Forever**. Command-1 to 9 still select threads in list
+  order. Up to 24 threads are open at once; past that the gateway says to
+  archive one first.
+- **Closing a thread archives it.** It leaves the list on every device and
+  any work running in it stops (Aegis asks first when work is running,
+  maybe on another device). Nothing is deleted.
+- **Archived threads**: the ARCHIVED button at the end of the thread bar.
+  Newest first, with when each was archived, when it was last active, how
+  many messages it has and what happens to it: *Expires* (date), *Kept*,
+  *Kept forever* (retention is forever) or *Waiting for summary* (past its
+  time; the gateway deletes nothing until a summary of it can be kept).
+  Search finds archived threads by title and by what was said in them.
+  Open one to read it (read-only, its last 200 messages), keep it, or
+  **Unarchive** it: it goes back to the end of the list on every device and
+  opens with its history.
+- **Retention**: Configuration > Archived threads sets how long archived
+  threads are kept (7, 30, 90, 180 or 365 days, or forever). It is stored
+  on the gateway, applies to every device at once and changes on the
+  others while they are open. A household may allow its members less.
+- **When another device works in a thread**, its dot pulses here too, and
+  when the turn ends a thread you have open reads what was written. (Live
+  streaming of the other device's reply comes later.)
+- **Upgrading.** The first time a gateway keeps threads for this device's
+  sign-in, Aegis hands it the threads it kept on its own. The gateway may
+  already have chosen another device's Main as the shared one; this
+  device's earlier Main is then a thread called *Main (aegis-macos)* (or
+  *aegis-ios*), and Aegis says so. A thread the gateway does not take is
+  kept on this device, marked LOCAL, with a line saying why; one archived
+  meanwhile on another device is under Archived threads. Until the gateway
+  answers after a launch, the list saved on the device is shown.
+
 ## Commands, model and context
 
 The line above the message box shows the model the conversation runs on
@@ -1064,6 +1111,9 @@ What that means in use:
 - Allow speech recognition in Aegis on the iPhone once before using the
   watch; the permission prompt cannot appear in the background.
 - Voice only for now: no typing, no canvas, no widgets on the watch.
+- Questions from the watch always go to the Main thread, whichever thread
+  is on the iPhone's screen, so the answer is in the same place on every
+  device.
 
 ## Layout
 

@@ -152,14 +152,18 @@ final class MembersTests: XCTestCase {
         XCTAssertTrue(Capability.declared.contains("shared.v1"), "the owner declares the household space")
         XCTAssertEqual(MemberAccess.owner.capabilities(), Capability.declared)
         // A member never declares pages or saved views, and declares the
-        // rest only as its features allow.
-        XCTAssertEqual(member(GatewayFeatures()).capabilities(), [Capability.surfaceV1, Capability.sessionInfoV1])
+        // rest only as its features allow. Threads sync for a member the
+        // same way as for the owner: no feature flag gates them.
+        XCTAssertEqual(
+            member(GatewayFeatures()).capabilities(),
+            [Capability.surfaceV1, Capability.sessionInfoV1, Capability.threadsV1])
         XCTAssertEqual(
             member(GatewayFeatures(homeScreen: true, entities: true, sharedSpace: true, relay: true)).capabilities(),
-            [Capability.surfaceV1, Capability.surfaceHomeV1, Capability.sessionInfoV1, Capability.entities, Capability.sharedV1])
+            [Capability.surfaceV1, Capability.surfaceHomeV1, Capability.sessionInfoV1, Capability.entities,
+             Capability.sharedV1, Capability.threadsV1])
         XCTAssertEqual(
             member(GatewayFeatures(relay: true)).capabilities(),
-            [Capability.surfaceV1, Capability.sessionInfoV1, Capability.sharedV1],
+            [Capability.surfaceV1, Capability.sessionInfoV1, Capability.sharedV1, Capability.threadsV1],
             "relay notices come with shared.v1")
     }
 
