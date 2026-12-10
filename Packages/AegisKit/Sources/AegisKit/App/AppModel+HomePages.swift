@@ -69,13 +69,11 @@ extension AppModel {
 
     func moveHomeTile(_ id: String, toPage page: String) {
         guard canMoveHomeTiles, HomePages.normalized(home.pages).contains(where: { $0.id == page }) else { return }
-        // The tile goes to the end of its new page, so this device's drag
-        // order must not pull it back up.
-        dropFromHomeOrder(id)
         if demoMode {
             guard let entry = HomePages.placement(of: id, on: page, widgets: home.widgets, pages: home.pages)
             else { return }
             withAnimation(.easeInOut(duration: 0.25)) { putHomeTileLocally(entry) }
+            dropFromHomeOrder(id)
             return
         }
         guard let gateway else { return }
@@ -92,9 +90,14 @@ extension AppModel {
         }
     }
 
+    /// A moved tile goes to the end of its new page, so this device's drag
+    /// order must not pull it back up. Done once the gateway confirms the
+    /// move: a move that is rolled back keeps the user's order. The demo
+    /// does not touch the saved order.
     private func dropFromHomeOrder(_ id: String) {
         guard homeOrder.contains(id) else { return }
         homeOrder.removeAll { $0 == id }
+        guard !demoMode else { return }
         if homeOrder.isEmpty {
             UserDefaults.standard.removeObject(forKey: Self.homeOrderKey)
         } else {
@@ -106,7 +109,8 @@ extension AppModel {
     /// and a tile on a page this device has not heard of asks for the home
     /// screen again (once per such page).
     func homePagesChanged(by op: SurfaceOp) {
-        withAnimation(.easeInOut(duration: 0.25)) { homeMoves.settle(by: op) }
+        let confirmed = withAnimation(.easeInOut(duration: 0.25)) { homeMoves.settle(by: op) }
+        for id in confirmed { dropFromHomeOrder(id) }
         guard homePageResync.needsSync(widgets: home.widgets, pages: home.pages) else { return }
         Task { [gateway] in try? await gateway?.send(SurfaceSyncOut(sessionKey: nil, scope: HomeBoard.slot)) }
     }

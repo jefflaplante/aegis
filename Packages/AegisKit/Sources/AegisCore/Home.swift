@@ -62,6 +62,18 @@ public enum HomeBoard {
         return (index + 1) * 10
     }
 
+    public static func isBuiltIn(_ id: String) -> Bool {
+        builtIns.contains { $0.id == id }
+    }
+
+    /// Whether the gateway holds content for this tile, so that closing it
+    /// is the gateway's business (`surface_dismiss`). A placement-only entry
+    /// is not: it only says where a built-in tile goes, and closing that
+    /// tile stays on this device, as it did before pages, keeping its page.
+    public static func heldByGateway(_ id: String, widgets: [SurfaceWidget]) -> Bool {
+        widgets.contains { $0.id == id && !$0.isPlacementOnly }
+    }
+
     /// The tile that always stays: it shows this device's own state.
     public static let fixedTile = "system"
 

@@ -202,23 +202,21 @@ struct PanelMenu {
     var items: [Item]
 }
 
-/// Adds the menu when there is one. Without one nothing is added at all, so
-/// a long press or right-click does what it did before.
+/// Always applied, so the panel's structure stays the same when the menu
+/// comes and goes (a reconnect, a second page): its content keeps its state.
+/// With no menu the builder is empty and no menu is shown.
 private struct PanelMenuModifier: ViewModifier {
     let menu: PanelMenu?
 
-    @ViewBuilder
     func body(content: Content) -> some View {
-        if let menu, !menu.items.isEmpty {
-            content.contextMenu {
+        content.contextMenu {
+            if let menu, !menu.items.isEmpty {
                 Menu(menu.title) {
                     ForEach(menu.items) { item in
                         Button(item.label, action: item.action)
                     }
                 }
             }
-        } else {
-            content
         }
     }
 }

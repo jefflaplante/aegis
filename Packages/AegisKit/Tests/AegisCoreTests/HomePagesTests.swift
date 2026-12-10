@@ -282,7 +282,7 @@ final class HomePagesTests: XCTestCase {
         // A snapshot that still has the tile on its old page: it goes back.
         let again = try op(snapshot.replacingOccurrences(of: #""rev":7"#, with: #""rev":8"#))
         XCTAssertEqual(home.apply(again), .applied)
-        moves.settle(by: again)
+        XCTAssertEqual(moves.settle(by: again), [], "not confirmed: the drag order is kept")
         XCTAssertTrue(moves.pending.isEmpty)
         XCTAssertEqual(ids(board(home, moving: moves.pending))[0].first, "weather")
 
@@ -290,21 +290,28 @@ final class HomePagesTests: XCTestCase {
         moves.begin("weather", to: "energy")
         let back = try op(#"{"type":"surface_op","scope":"home","op":"widget.put","rev":9,"widget":{"id":"weather","slot":"home","page":"main","root":{"type":"divider"}}}"#)
         XCTAssertEqual(home.apply(back), .applied)
-        moves.settle(by: back)
+        XCTAssertEqual(moves.settle(by: back), [])
         XCTAssertEqual(ids(board(home, moving: moves.pending))[0].first, "weather")
 
         moves.begin("weather", to: "energy")
         let agreed = try op(#"{"type":"surface_op","scope":"home","op":"widget.put","rev":10,"widget":{"id":"weather","slot":"home","page":"energy","order":21,"root":{"type":"divider"}}}"#)
         XCTAssertEqual(home.apply(agreed), .applied)
-        moves.settle(by: agreed)
+        XCTAssertEqual(moves.settle(by: agreed), ["weather"], "confirmed")
         pages = board(home, moving: moves.pending)
         XCTAssertEqual(ids(pages)[1], ["meter", "solar", "weather"])
         assertWhole(pages)
 
         // A put for another tile settles nothing.
         moves.begin("news", to: "house")
-        moves.settle(by: back)
+        XCTAssertEqual(moves.settle(by: back), [])
         XCTAssertEqual(moves.pending, ["news": "house"])
+        // A snapshot confirms the moves it shows done and ends the others.
+        var confirming = try op(snapshot)
+        confirming.widgets = (confirming.widgets ?? []) + [SurfaceWidget(id: "news", slot: "home", page: "house", root: .null)]
+        var both = moves
+        both.begin("weather", to: "house")
+        XCTAssertEqual(both.settle(by: confirming), ["news"])
+        XCTAssertTrue(both.pending.isEmpty)
         // No answer in time: back it goes, unless moved again since.
         moves.expire("news", to: "energy")
         XCTAssertEqual(moves.pending, ["news": "house"])
@@ -369,5 +376,58 @@ final class HomePagesTests: XCTestCase {
         let closing = HomeBoard.tiles(widgets: home.widgets, closing: ["meter"])
         XCTAssertEqual(HomePages.board(closing, pages: home.pages)[1].tiles.map(\.id), [])
         XCTAssertEqual(HomePages.board(HomeBoard.tiles(widgets: home.widgets), pages: home.pages)[1].tiles.map(\.id), ["meter"])
+    }
+
+    // MARK: Review fixes: closing, scene-less widgets, placements over content
+
+    func testClosingAMovedEmptyBuiltInStaysOnThisDevice() throws {
+        let home = try state(
+            snapshot,
+            #"{"type":"surface_op","scope":"home","op":"widget.put","rev":8,"widget":{"id":"calendar","slot":"home","page":"energy","order":30}}"#)
+        // Only a placement: closing it sends nothing (the device remembers it).
+        XCTAssertFalse(HomeBoard.heldByGateway("calendar", widgets: home.widgets))
+        XCTAssertFalse(HomeBoard.heldByGateway("markets", widgets: home.widgets))
+        // A tile with content is the gateway's to close (surface_dismiss).
+        XCTAssertTrue(HomeBoard.heldByGateway("weather", widgets: home.widgets))
+        XCTAssertTrue(HomeBoard.heldByGateway("solar", widgets: home.widgets))
+        XCTAssertFalse(HomeBoard.heldByGateway("news", widgets: home.widgets))
+        // Closed here, it keeps its page and comes back on it.
+        let closed = HomeBoard.tiles(widgets: home.widgets, dismissedBuiltIns: ["calendar"])
+        XCTAssertEqual(HomePages.board(closed, pages: home.pages)[1].tiles.map(\.id), ["meter", "solar"])
+        XCTAssertEqual(home.widgets.first { $0.id == "calendar" }?.page, "energy")
+        XCTAssertEqual(ids(board(home))[1], ["meter", "solar", "calendar"])
+    }
+
+    func testOnlyHomeWidgetsMayComeWithoutAScene() throws {
+        // A session's widget without a root fails the frame, as before.
+        XCTAssertThrowsError(try WireCodec.decode(Data(
+            #"{"type":"surface_op","session_key":"s","op":"widget.put","rev":1,"widget":{"id":"a","slot":"dock"}}"#.utf8)))
+        XCTAssertThrowsError(try WireCodec.decode(Data(
+            #"{"type":"surface_op","session_key":"s","op":"snapshot","rev":1,"widgets":[{"id":"a","root":{"type":"divider"}},{"id":"b"}]}"#.utf8)))
+        // With a root (null included, which always decoded) it is read.
+        XCTAssertNoThrow(try WireCodec.decode(Data(
+            #"{"type":"surface_op","session_key":"s","op":"widget.put","rev":1,"widget":{"id":"a","root":null}}"#.utf8)))
+        // A home tile without one is a placement.
+        let home = try op(#"{"type":"surface_op","scope":"home","op":"widget.put","rev":1,"widget":{"id":"weather","page":"energy"}}"#)
+        XCTAssertEqual(home.widget?.isPlacementOnly, true)
+    }
+
+    func testPlacementOverATileWithContent() throws {
+        var home = try state(snapshot)
+        // A built-in tile with the agent's content: moved, content kept.
+        XCTAssertEqual(home.apply(try op(#"{"type":"surface_op","scope":"home","op":"widget.put","rev":8,"widget":{"id":"weather","slot":"home","page":"energy","order":3,"span":2}}"#)), .applied)
+        let weather = try XCTUnwrap(home.widgets.first { $0.id == "weather" })
+        XCTAssertEqual(weather.root, divider)
+        XCTAssertEqual(weather.page, "energy")
+        XCTAssertEqual(weather.order, 3)
+        XCTAssertEqual(weather.span, 2)
+        XCTAssertEqual(ids(board(home))[1], ["weather", "meter", "solar"])
+        XCTAssertNotNil(board(home)[1].tiles.first?.widget)
+        // Any other tile with content: not replaced, and the home screen is
+        // asked for again.
+        XCTAssertEqual(home.apply(try op(#"{"type":"surface_op","scope":"home","op":"widget.put","rev":9,"widget":{"id":"solar","slot":"home","page":"house"}}"#)), .needsSync)
+        XCTAssertEqual(home.rev, 8)
+        XCTAssertEqual(home.widgets.first { $0.id == "solar" }?.root, divider)
+        XCTAssertEqual(home.widgets.first { $0.id == "solar" }?.page, "energy")
     }
 }

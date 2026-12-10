@@ -164,7 +164,7 @@ public enum HomePages {
             existing.order = highest + 1
             return existing
         }
-        guard HomeBoard.builtIns.contains(where: { $0.id == id }) else { return nil }
+        guard HomeBoard.isBuiltIn(id) else { return nil }
         return SurfaceWidget(id: id, slot: HomeBoard.slot, order: highest + 1, page: page, root: .null)
     }
 }
@@ -206,17 +206,30 @@ public struct HomeMoves: Equatable, Sendable {
     }
 
     /// The gateway sent `op` (scope home): moves it speaks for are settled.
-    public mutating func settle(by op: SurfaceOp) {
+    /// Returns the tiles whose move it confirmed (the tile is now on the page
+    /// it was moved to), sorted.
+    @discardableResult
+    public mutating func settle(by op: SurfaceOp) -> [String] {
+        var confirmed: [String] = []
         switch op.op {
-        case "snapshot", "widget.clear":
+        case "snapshot":
+            let shown = op.widgets ?? []
+            for (id, page) in pending where shown.contains(where: { $0.id == id && $0.page == page }) {
+                confirmed.append(id)
+            }
+            pending = [:]
+        case "widget.clear":
             pending = [:]
         case "widget.put":
-            if let id = op.widget?.id { pending.removeValue(forKey: id) }
+            if let widget = op.widget, let page = pending.removeValue(forKey: widget.id), widget.page == page {
+                confirmed.append(widget.id)
+            }
         case "widget.remove":
             if let id = op.widgetID { pending.removeValue(forKey: id) }
         default:
             break
         }
+        return confirmed.sorted()
     }
 
     /// No answer came in time: the tile goes back. Only the move to `page`

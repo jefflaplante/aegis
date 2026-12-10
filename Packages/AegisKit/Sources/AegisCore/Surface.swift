@@ -150,6 +150,20 @@ public struct SurfaceOp: Codable, Equatable, Sendable {
         nodeID = try c.decodeIfPresent(String.self, forKey: .nodeID)
         node = try c.decodeIfPresent(JSONValue.self, forKey: .node)
         pages = HomePages.lenient(try? c.decodeIfPresent(JSONValue.self, forKey: .pages))
+        // Only home tiles may come without a scene (placement-only). A
+        // session's widget without one fails the frame as it always did, and
+        // the revision gap that leaves asks for a snapshot.
+        if scope != HomeBoard.slot {
+            var raw: [JSONValue] = []
+            if let one = try c.decodeIfPresent(JSONValue.self, forKey: .widget) { raw.append(one) }
+            if case .array(let many)? = try c.decodeIfPresent(JSONValue.self, forKey: .widgets) { raw += many }
+            for entry in raw {
+                if case .object(let fields) = entry, fields["root"] == nil {
+                    throw DecodingError.dataCorruptedError(
+                        forKey: .widget, in: c, debugDescription: "a session widget without a root")
+                }
+            }
+        }
     }
 }
 
@@ -200,7 +214,20 @@ public struct SurfaceState: Equatable, Sendable {
         case "canvas.clear":
             canvas = nil
         case "widget.put":
-            guard let widget = op.widget else { return .needsSync }
+            guard var widget = op.widget else { return .needsSync }
+            if op.scope == HomeBoard.slot, widget.isPlacementOnly,
+               let held = widgets.first(where: { $0.id == widget.id }), !held.isPlacementOnly {
+                // A placement for a tile that has content. For a built-in
+                // tile it moves the tile and keeps what it shows. For any
+                // other tile it cannot be right (the gateway sends such a
+                // tile whole): keep the tile and ask for the home screen.
+                guard HomeBoard.isBuiltIn(widget.id) else { return .needsSync }
+                var moved = held
+                moved.page = widget.page
+                moved.order = widget.order
+                moved.span = widget.span
+                widget = moved
+            }
             widgets.removeAll { $0.id == widget.id }
             widgets.append(widget)
             widgets.sort { $0.id < $1.id }

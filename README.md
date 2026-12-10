@@ -1291,6 +1291,11 @@ is saved on the device.
 
 All of them are in the View and Edit menus.
 
+The page keys also change the page while the canvas covers the home
+screen (the page changes underneath). When the macOS Zoom accessibility
+shortcuts are on, Option-Command-8 toggles Zoom instead, so page 8 is then
+reached through the strip or with Option-Command-Right.
+
 Text size: Command-plus and Command-minus step through six sizes (85% to
 175%) and Command-0 returns to the designed size; on the Mac they are also in
 the View menu. The choice is saved on the device. Changing it rebuilds the
@@ -1572,7 +1577,7 @@ address works through the system's tailnet, on any Mac Aegis supports.
 | Home devices, live values, scenes and scripts | The decisions are unit-tested in `AegisCore`: decoding, what a row shows, what a tap sends, guesses and their revert, confirmations, codes and timeouts, alarm states, held values, the thermostat, live values and spark lines. The SwiftUI rows, the card and VoiceOver labels are not covered by tests. No run against a live gateway or real devices is recorded |
 | Reply cues, notifications, client tools | Reply kinds, the generated tones, notification lifetimes and de-duplication of repeated calls are unit-tested. The sound, the flash and the menu bar opening are not covered by tests |
 | Wake word | Phrase matching is unit-tested. Microphone, recognition and end-of-request timing have never been run (CI has no microphone) |
-| Home pages | Decoding (pages, a tile's page, the `home.pages` op, placement-only tiles, lenient and older frames), which page each tile is on and in what order, the page in view and its fallback, page numbers and stepping, the `surface_place` frame, the shown-at-once move and its rollback, and the single resync for an unknown page are unit-tested in `AegisCore`. The pager, the strip, the keys, the menu items and the tile menu compile in CI; they have not been seen on screen, swiping has not been tried on a trackpad or a touch screen (nor next to a slider), and nothing has been run against a gateway with pages |
+| Home pages | Decoding (pages, a tile's page, the `home.pages` op, placement-only tiles, lenient and older frames), which page each tile is on and in what order, the page in view and its fallback, page numbers and stepping, the `surface_place` frame, the shown-at-once move and its rollback, and the single resync for an unknown page are unit-tested in `AegisCore`. The pager, the strip, the keys, the menu items and the tile menu compile in CI; they have not been seen on screen, swiping has not been tried on a trackpad or a touch screen, and how it shares gestures with sliders, steppers and tables wide enough to scroll sideways inside a tile has not been checked on a device. Nothing has been run against a gateway with pages |
 | Kiosk mode, iPad | Seen in captures: Mac full screen, iPad simulator. Display-sleep prevention and the long-press exit not exercised |
 | Networking, voice, UI | Compile in CI; UI seen in demo mode only (Mac app, iPhone simulator). Networking has run only in the one iPhone session noted under the tailnet; voice never run. SwiftUI views are not covered by tests |
 | Watch module and iPhone relay | Compile for watchOS and iOS in CI; never run on a watch |
