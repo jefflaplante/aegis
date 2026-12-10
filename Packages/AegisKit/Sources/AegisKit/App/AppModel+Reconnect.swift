@@ -43,6 +43,12 @@ extension AppModel {
     /// gets what it is missing.
     func caughtUp(thread threadID: String, history: [SessionSwitchIn.Message]) {
         guard let index = threads.firstIndex(where: { $0.id == threadID }) else { return }
+        if pagedHistory(index) {
+            // What was written since comes from paged history (`after`).
+            threads[index].mergeNextHistory = false
+            refreshHistory(threadID)
+            return
+        }
         let wanted = threads[index].mergeNextHistory
         threads[index].mergeNextHistory = false
         if threads[index].items.isEmpty {
@@ -95,7 +101,7 @@ extension AppModel {
         if let stopped = info.disconnectStoppedAt, !stopped.isEmpty {
             busy = false
             threads[index].reattached = false
-            finishStreamingItems()
+            finishStreamingItems(.ended)
             activity.removeAll()
             append(ChatItem(
                 role: .notice,
@@ -127,6 +133,10 @@ extension AppModel {
         guard connection == .online, let gateway,
               let index = threads.firstIndex(where: { $0.id == threadID }),
               let key = threads[index].sessionKey else { return }
+        if pagedHistory(index) {
+            refreshHistory(threadID)
+            return
+        }
         threads[index].mergeNextHistory = true
         Task {
             try? await gateway.send(SessionSwitchOut(action: "history", sessionKey: key, requestID: Self.catchUpPrefix + threadID))

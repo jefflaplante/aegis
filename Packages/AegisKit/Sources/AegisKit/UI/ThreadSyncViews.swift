@@ -77,8 +77,15 @@ struct ArchivedThreadsSheet: View {
                     HUDButton(title: "Close", tint: Theme.dim) { model.closeArchivedThreads() }
                         .fixedSize()
                 }
+                if model.memosAvailable, model.archivedTranscript == nil, model.memoList.open == nil {
+                    HUDSegments(
+                        options: [(value: false, label: "Archived threads"), (value: true, label: "Memos")],
+                        selection: Binding(get: { model.showingMemos }, set: { model.showMemos($0) }))
+                }
                 if let open = model.archivedTranscript {
                     ArchivedTranscriptPanel(model: model, transcript: open)
+                } else if model.showingMemos, model.memosAvailable {
+                    MemoRecallView(model: model)
                 } else {
                     search
                     ScrollView(.vertical, showsIndicators: false) {
@@ -184,6 +191,13 @@ struct ArchivedThreadsSheet: View {
                     .font(Theme.mono(10))
                     .foregroundStyle(Theme.faint)
                     .lineLimit(1)
+                let memo = MemoText.archivedLine(entry.memo)
+                if !memo.isEmpty {
+                    Text(memo)
+                        .font(Theme.mono(10))
+                        .foregroundStyle(Theme.dim)
+                        .lineLimit(2)
+                }
                 if let snippet = entry.snippet, !snippet.isEmpty {
                     Text(snippet)
                         .font(Theme.body(11))
@@ -204,7 +218,7 @@ struct ArchivedThreadsSheet: View {
 
     private func color(_ state: ArchivedThreadText.Retention) -> Color {
         switch state {
-        case .kept, .forever, .summarised: return Theme.ok
+        case .kept, .forever, .summarised, .archivedAutomatically, .deletionOff: return Theme.ok
         case .waitingForSummary, .deleteAfter: return Theme.warn
         case .expires, .unknown: return Theme.dim
         }
@@ -234,12 +248,34 @@ private struct ArchivedTranscriptPanel: View {
                 .foregroundStyle(Theme.faint)
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 14) {
-                    if transcript.items.isEmpty {
+                    if transcript.canLoadEarlier {
+                        BarChip(
+                            title: transcript.loading ? "Loading\u{2026}" : "Earlier messages",
+                            accessibilityName: "Load earlier messages") { model.loadEarlierArchived() }
+                            .frame(maxWidth: .infinity)
+                    } else if transcript.capped {
+                        HUDLabel(
+                            text: "Only the last \(TranscriptMerge.maxScrolledLines) messages can be read here.",
+                            color: Theme.faint, size: 9)
+                            .frame(maxWidth: .infinity)
+                    }
+                    if let failure = transcript.failure {
+                        HStack(spacing: 8) {
+                            Text(failure)
+                                .font(Theme.body(11))
+                                .foregroundStyle(Theme.warn)
+                                .fixedSize(horizontal: false, vertical: true)
+                            Spacer(minLength: 4)
+                            BarChip(title: "Try again", accessibilityName: "Read the transcript again") {
+                                model.retryArchivedTranscript()
+                            }
+                        }
+                    } else if transcript.items.isEmpty {
                         HUDLabel(
                             text: transcript.loading ? "Fetching the transcript" : "Nothing stored",
                             color: Theme.faint)
                     }
-                    ForEach(transcript.items) { item in ChatRow(item: item) }
+                    ForEach(transcript.items) { item in ChatRow(item: item) { model.loadFullMessage($0) } }
                 }
                 .padding(.vertical, 6)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -289,6 +325,14 @@ struct ThreadRetentionPanel: View {
                 Text(ThreadRetention.summary(settings))
                     .font(Theme.body(11)).foregroundStyle(Theme.dim)
                     .fixedSize(horizontal: false, vertical: true)
+                if let deletion = settings.deletionStatus {
+                    // The deletion mode is the owner's configuration: shown,
+                    // never set here.
+                    Text(MemoText.deletionSummary(deletion))
+                        .font(Theme.body(11))
+                        .foregroundStyle(deletion.clockAnomaly == nil ? Theme.dim : Theme.warn)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 if let note = model.threadSettingsNote {
                     Text(note).font(Theme.body(11)).foregroundStyle(Theme.warn)
                         .fixedSize(horizontal: false, vertical: true)

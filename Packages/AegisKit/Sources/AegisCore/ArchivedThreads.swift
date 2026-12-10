@@ -166,6 +166,9 @@ public enum ArchivedThreadText {
     public enum Retention: Equatable, Sendable {
         /// The user kept it: it never expires.
         case kept
+        /// The gateway archived it (an extra home session on upgrade): kept
+        /// until the user lets it expire.
+        case archivedAutomatically
         /// Retention is set to forever.
         case forever
         /// Past its time, waiting for a summary before anything is
@@ -175,22 +178,28 @@ public enum ArchivedThreadText {
         case summarised
         /// It will be summarised and its messages deleted after this date.
         case deleteAfter(Date)
+        /// The gateway's deletion mode is off: nothing is deleted.
+        case deletionOff
         case expires(Date)
         /// The gateway said nothing this build can read.
         case unknown
     }
 
-    static let summarisedStates: Set<String> = ["done", "summarised", "summarized", "kept", "ready"]
+    static let summarisedStates: Set<String> = ["ready"]
 
     public static func retention(_ thread: GatewayThread) -> Retention {
+        if thread.retentionState == "archived_automatically" { return .archivedAutomatically }
         if thread.keep || thread.retentionState == "kept" { return .kept }
         if thread.retentionState == "forever" { return .forever }
+        let memo = thread.memo
         if thread.retentionState == "waiting_for_summary" {
-            let reason = (thread.memoReason ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-            return .waitingForSummary(reason.isEmpty ? nil : reason)
+            let reason = MemoText.reasonWords(memo?.memoReason)
+            return .waitingForSummary(reason)
         }
-        if !(thread.memoID ?? "").isEmpty || summarisedStates.contains(thread.memoState ?? "") { return .summarised }
-        if let at = ThreadDates.parse(thread.deleteAfter) { return .deleteAfter(at) }
+        // One statement about deletion: with it off, no date is offered.
+        if memo?.deletion == "off" { return .deletionOff }
+        if summarisedStates.contains(memo?.memoState ?? "") { return .summarised }
+        if let at = ThreadDates.parse(memo?.deleteAfter) { return .deleteAfter(at) }
         if let at = ThreadDates.parse(thread.expiresAt) { return .expires(at) }
         return .unknown
     }
@@ -199,12 +208,27 @@ public enum ArchivedThreadText {
     public static func retentionLine(_ thread: GatewayThread) -> String {
         switch retention(thread) {
         case .kept: return "Kept"
+        case .archivedAutomatically: return "Kept (archived automatically)"
         case .forever: return "Kept forever"
         case .waitingForSummary(let reason): return "Waiting for summary" + (reason.map { ": \($0)" } ?? "")
-        case .summarised: return "Summarised"
-        case .deleteAfter(let at): return "Will be summarised and deleted after " + day(at)
+        case .summarised: return "Memo ready"
+        case .deleteAfter(let at): return "May be deleted after " + day(at)
+        case .deletionOff: return "Not deleted (deletion is off)"
         case .expires(let at): return "Expires " + day(at)
         case .unknown: return ""
+        }
+    }
+
+    /// Why an archived thread's transcript is not shown (never "Nothing
+    /// stored", which is what an empty answer says).
+    public static func transcriptFailure(code: String?, message: String?) -> String {
+        switch code {
+        case "not_found": return "This thread is no longer stored on the gateway."
+        case "timeout": return "The gateway did not answer. Try again."
+        case "offline": return "Not connected to the gateway. It is read when the connection is back."
+        default:
+            let detail = (message ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            return "The transcript could not be read" + (detail.isEmpty ? "." : ": \(detail)")
         }
     }
 

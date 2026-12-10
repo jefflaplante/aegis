@@ -52,7 +52,6 @@ struct ThreadSyncRound {
 /// device's own list exactly as before (`ThreadSyncMode.local`).
 extension AppModel {
     static let threadSyncFlagsKey = "aegis.threads.sync.v1"
-    static let archivedHistoryPrefix = "arch:"
 
     /// Adoption is over for this identity: a thread the gateway's list does
     /// not have is offered again rather than waited for.
@@ -89,6 +88,10 @@ extension AppModel {
         savedViewNoticeTimer = nil
         composerRestore = nil
         archiveSalvage.removeAll()
+        fullReads = [:]
+        memoList.reset()
+        showingMemos = false
+        requestsLost()
         deferredEdits.removeAll()
         ownMainMoveAt = nil
         if threadMode == .synced {
@@ -140,6 +143,7 @@ extension AppModel {
     /// `gateway_info` arrived: whether the gateway said it keeps threads.
     func threadSyncInfo(_ info: GatewayInfo) {
         guard !demoMode, connection == .online else { return }
+        gatewaySupports = info.supports
         if threadRound.start != nil {
             // Sent again on this connection (a member's features changed).
             switch ThreadSyncGate.recheck(
@@ -184,7 +188,14 @@ extension AppModel {
         threadRound.snapshotThisConnection = false
         threadRound.settingsRequest = nil
         if archivedTranscript?.loading == true { archivedTranscript?.loading = false }
-        for index in threads.indices { threads[index].remoteBusy = false }
+        archivedTranscript?.pager.connectionLost()
+        for index in threads.indices {
+            threads[index].remoteBusy = false
+            threads[index].history.connectionLost()
+        }
+        fullReads = [:]
+        memoList.connectionLost()
+        requestsLost()
     }
 
     /// The wait for a snapshot ended without one.
@@ -237,6 +248,10 @@ extension AppModel {
             threads[index].localOnly = false
             threads[index].localRetry = false
             threads[index].note = nil
+            // Lines written while the device keeps its own transcript have
+            // no stored ids: when sync returns, the newest page replaces
+            // them rather than adding them twice.
+            threads[index].history.reset(clean: true)
         }
         saveThreads()
         let waiting = threadUpdates.queue.count
@@ -268,6 +283,18 @@ extension AppModel {
             archivedThreads.receive(page)
         case .threadSettings(let settings):
             handleThreadSettings(settings)
+        case .threadHistory(let page):
+            requestAnswered(page.requestID)
+            handleHistory(page)
+        case .threadMessageGet(let answer):
+            requestAnswered(answer.requestID)
+            handleMessageGet(answer)
+        case .threadMemos(let page):
+            requestAnswered(page.requestID)
+            memoList.receive(page)
+        case .threadMemoGet(let answer):
+            requestAnswered(answer.requestID)
+            memoList.receive(answer)
         case .error(let error):
             return threadSyncError(error)
         default:
@@ -283,6 +310,12 @@ extension AppModel {
                 return true
             }
             if archivedThreads.failed(requestID: requestID, message: error.message) { return true }
+            requestAnswered(requestID)
+            if requestID.hasPrefix(Self.historyPrefix), historyFailed(requestID, code: error.code, message: error.message) {
+                return true
+            }
+            if fullReadFailed(requestID, message: error.message) { return true }
+            if memoList.failed(requestID: requestID, message: error.message) { return true }
             if requestID == threadRound.settingsRequest {
                 threadRound.settingsRequest = nil
                 threadSettingsNote = error.message
@@ -371,6 +404,16 @@ extension AppModel {
             requestThreadSettings()
             if archivedOpen { refreshArchived() }
             releaseHeldSends()
+            // Paged history: what was written while away, for every thread
+            // with a transcript loaded, and the thread on screen.
+            for thread in threads where thread.history.loaded || thread.id == activeThreadID {
+                refreshHistory(thread.id)
+            }
+            // An archived thread left open: read again what failed or
+            // never came.
+            if let open = archivedTranscript, open.failure != nil || (open.items.isEmpty && !open.pager.isLoading(.newest)) {
+                retryArchivedTranscript()
+            }
         }
         sendNextThreadEdit()
     }
@@ -393,37 +436,6 @@ extension AppModel {
               !thread.items.isEmpty || thread.id == activeThreadID else { return }
         if let end = thread.lastStreamEnd, Date().timeIntervalSince(end) < 5 { return }
         fetchMissed(thread: id)
-    }
-
-    func requestThreadSync() {
-        guard connection == .online, let gateway, !demoMode,
-              Date().timeIntervalSince(threadRound.lastSyncRequest) > 1 else { return }
-        threadRound.lastSyncRequest = Date()
-        let rev = threadBoard.rev
-        Task { try? await gateway.send(ThreadSyncOut(rev: rev)) }
-    }
-
-    /// The gateway could not send its list (A3, or a bare `unavailable`).
-    func scheduleThreadSyncRetry(suggestedMs: Int?) {
-        scheduleThreadSync(after: ThreadSyncGate.retryDelay(attempt: threadRound.retryAttempt, suggestedMs: suggestedMs))
-    }
-
-    /// Asks for the list again after `delay`, then again with backoff for
-    /// as long as this connection has none. After a few unanswered tries
-    /// the user is told once that messages are waiting.
-    func scheduleThreadSync(after delay: TimeInterval) {
-        threadSyncRetry?.cancel()
-        threadSyncRetry = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
-            guard !Task.isCancelled, let self, self.connection == .online, !self.threadRound.snapshotThisConnection else { return }
-            self.threadRound.lastSyncRequest = .distantPast
-            self.requestThreadSync()
-            self.threadRound.retryAttempt += 1
-            if self.threadRound.retryAttempt == ThreadSyncGate.watchdogWarnAfter {
-                self.pushNotice("The gateway has not sent its thread list; messages are waiting.")
-            }
-            self.scheduleThreadSync(after: ThreadSyncGate.watchdogDelay(attempt: self.threadRound.retryAttempt))
-        }
     }
 
     // MARK: Changes made here

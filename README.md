@@ -524,25 +524,49 @@ list exactly as described above.
   moves to Main's message box, and the notice offers Unarchive. A message
   sent to a thread that turns out to be archived is not lost either: it
   comes back to the message box with the same offer. Right after
-  connecting, messages to synced threads wait until the gateway's list
-  has arrived, then go.
+  connecting, messages to synced threads other than Main wait until the
+  gateway's list has arrived, then go; messages to Main and slash
+  commands (such as `/stop`) are never held.
+- **History, paged.** A thread opened on a device that has not shown it
+  yet loads its newest messages from the gateway; **Earlier messages** at
+  the top reads the page before. After a reconnect, after a turn here,
+  and when another device writes in a thread you have open, what was
+  written since is read; after a long time away (more than two pages of
+  it) the newest page replaces the transcript instead. Reading far back
+  drops the newest lines (**Newest messages** at the bottom brings them
+  back). A message you send waits to be confirmed only once the gateway
+  has taken it; one that failed or was refused keeps its place. A
+  `/reset` or a compaction (here or elsewhere) replaces the transcript;
+  a compaction summary is marked *Earlier messages were summarised*. A
+  very long message arrives cut, with **Show full message**. Pictures sent
+  with a message are fetched from the gateway. Transcripts are kept in
+  memory only (at most a few hundred lines per thread) and belong to the
+  sign-in they were read with.
 - **Archived threads**: the ARCHIVED button at the end of the thread bar.
   Newest first, with when each was archived, when it was last active, how
   many messages it has and what happens to it: *Expires* (date), *Kept*,
   *Kept forever* (retention is forever) or *Waiting for summary* (past its
   time; the gateway deletes nothing until a summary of it can be kept).
   Search finds archived threads by title and by what was said in them.
-  Open one to read it (read-only, its last 200 messages), keep it, or
+  Open one to read it (read-only, paged like an open thread), keep it, or
   **Unarchive** it (also on each row): it goes back to the end of the list
-  on every device and opens with its history. Once the gateway summarises
-  threads before deleting them, the list also says *Summarised* or *Will
-  be summarised and deleted after* (date).
+  on every device and opens with its history. A thread the gateway
+  archived itself (an extra home session on upgrade) shows *Kept
+  (archived automatically)*. With a gateway that writes memos, each row
+  also says where its memo stands (*Memo ready*, *Summarising*, *Memo
+  waiting* and why) and when it may be deleted, and a **Memos** tab lists
+  and searches the memos, including those of threads already deleted. A
+  memo written by a model is labelled as a model's summary: it may be
+  incomplete or wrong.
 - **Retention**: Configuration > Archived threads sets how long archived
   threads are kept (7, 30, 90, 180 or 365 days, or forever). It is stored
   on the gateway, applies to every device at once and changes on the
   others while they are open. A household may allow its members less.
-  The gateway never deletes a thread's messages before a summary of it is
+  The gateway never deletes a thread's messages before a memo of it is
   kept; until it can, a thread past its time shows *Waiting for summary*.
+  Whether the gateway deletes at all is the owner's choice in its
+  configuration (off by default); Configuration shows that mode and any
+  suspension (a clock in doubt) but cannot change it.
 - **When another device works in a thread**, its dot pulses here too, and
   when the turn ends a thread you have open reads what was written. (Live
   streaming of the other device's reply comes later.)

@@ -231,10 +231,15 @@ public struct GatewayInfo: Decodable, Equatable, Sendable {
 public struct StreamStart: Decodable, Equatable, Sendable {
     public var sessionKey: String
     public var requestID: String
+    /// The stored id of the user message this turn answers, when the
+    /// gateway names it (thread sync Phase 3). Paged history then matches
+    /// the line by id only.
+    public var userMessageID: String?
 
     enum CodingKeys: String, CodingKey {
         case sessionKey = "session_key"
         case requestID = "request_id"
+        case userMessageID = "user_message_id"
     }
 }
 
@@ -269,11 +274,15 @@ public struct StreamEnd: Decodable, Equatable, Sendable {
     /// itself marked it. Nil when the gateway does not say (an older one,
     /// or a turn where the assistant was not asked to mark its replies).
     public var awaitingUser: Bool?
+    /// The stored id of this reply, when the gateway names it (thread sync
+    /// Phase 3).
+    public var messageID: String?
 
     enum CodingKeys: String, CodingKey {
         case sessionKey = "session_key"
         case requestID = "request_id"
         case awaitingUser = "awaiting_user"
+        case messageID = "message_id"
         case content, model
         case promptTokens = "prompt_tokens"
         case completionTokens = "completion_tokens"
@@ -396,6 +405,11 @@ public enum Inbound: Equatable, Sendable {
     case threadAck(ThreadAckIn)
     case threadArchived(ThreadArchivedIn)
     case threadSettings(ThreadSettingsIn)
+    /// Paged history (ThreadHistory.swift) and memos (ThreadMemos.swift).
+    case threadHistory(ThreadHistoryIn)
+    case threadMessageGet(ThreadMessageGetIn)
+    case threadMemos(ThreadMemosIn)
+    case threadMemoGet(ThreadMemoGetIn)
     /// Plain notices such as "Gateway is restarting".
     case system(String)
     case healthCheck
@@ -418,7 +432,8 @@ extension Inbound {
         case .surfaceOp(let f): return f.scope == nil ? f.sessionKey : nil
         case .gatewayInfo, .clientCall, .entityState, .entityResult, .surfaceViews, .surfaceViewShown, .system,
              .healthCheck, .unknown, .sharedItems, .sharedItem, .sharedResult, .sharedChanged, .relayNotice, .relayMutes,
-             .threadOp, .threadAck, .threadArchived, .threadSettings:
+             .threadOp, .threadAck, .threadArchived, .threadSettings, .threadHistory, .threadMessageGet, .threadMemos,
+             .threadMemoGet:
             return nil
         }
     }
@@ -472,6 +487,10 @@ public enum WireCodec {
         case "thread_ack": return .threadAck(try decoder.decode(ThreadAckIn.self, from: data))
         case "thread_archived": return .threadArchived(try decoder.decode(ThreadArchivedIn.self, from: data))
         case "thread_settings": return .threadSettings(try decoder.decode(ThreadSettingsIn.self, from: data))
+        case "thread_history": return .threadHistory(try decoder.decode(ThreadHistoryIn.self, from: data))
+        case "thread_message_get": return .threadMessageGet(try decoder.decode(ThreadMessageGetIn.self, from: data))
+        case "thread_memos": return .threadMemos(try decoder.decode(ThreadMemosIn.self, from: data))
+        case "thread_memo_get": return .threadMemoGet(try decoder.decode(ThreadMemoGetIn.self, from: data))
         case "system": return .system(envelope.content ?? "")
         case "health_check": return .healthCheck
         default: return .unknown(envelope.type)

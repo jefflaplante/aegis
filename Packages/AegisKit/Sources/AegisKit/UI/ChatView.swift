@@ -251,12 +251,26 @@ struct ChatView: View {
                 // Not lazy: the transcript is capped at a few hundred rows, and
                 // exact heights are what let it sit precisely at the bottom.
                 VStack(alignment: .leading, spacing: 14) {
+                    if model.canLoadEarlier {
+                        // Paged history: older messages from the gateway.
+                        BarChip(
+                            title: model.loadingEarlier ? "Loading\u{2026}" : "Earlier messages",
+                            accessibilityName: "Load earlier messages") { model.loadEarlierMessages() }
+                            .frame(maxWidth: .infinity)
+                    }
                     if model.items.isEmpty {
                         HUDLabel(text: "Channel open. Say something.", color: Theme.faint)
                             .padding(.top, 8)
                     }
                     ForEach(model.items) { item in
-                        ChatRow(item: item).id(item.id)
+                        ChatRow(item: item) { model.loadFullMessage($0) }.id(item.id)
+                    }
+                    if model.newestMissing {
+                        // Reading back dropped the newest lines.
+                        BarChip(title: "Newest messages", accessibilityName: "Load the newest messages") {
+                            model.loadNewestMessages()
+                        }
+                        .frame(maxWidth: .infinity)
                     }
                     if voice.isListening {
                         // Words appear in the conversation as they are
@@ -519,6 +533,8 @@ struct ChatView: View {
 
 struct ChatRow: View {
     let item: ChatItem
+    /// "Show full message" for a message the gateway sent cut.
+    var onShowFull: ((String) -> Void)?
 
     var body: some View {
         switch item.role {
@@ -529,7 +545,7 @@ struct ChatRow: View {
                     if !item.images.isEmpty {
                         HStack(spacing: 6) {
                             ForEach(item.images) { image in
-                                Thumbnail(data: image.thumbnail, side: 72)
+                                Thumbnail(data: image.thumbnail, side: 72, mediaID: image.mediaID)
                                     .accessibilityLabel("Image: \(image.name)")
                             }
                         }
@@ -540,6 +556,7 @@ struct ChatRow: View {
                             .foregroundStyle(Theme.text)
                             .textSelection(.enabled)
                     }
+                    showFull
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
@@ -548,10 +565,26 @@ struct ChatRow: View {
             }
         case .assistant:
             HStack(alignment: .top, spacing: 10) {
-                Rectangle().fill(Theme.accent.opacity(0.7)).frame(width: 2)
-                // Replies are typeset as Markdown, the same way as on the
-                // canvas; the caret rides on the last block while streaming.
-                MarkdownView(text: item.text, size: 14, trailing: item.streaming ? " ▍" : "")
+                Rectangle().fill((item.summary ? Theme.dim : Theme.accent).opacity(0.7)).frame(width: 2)
+                VStack(alignment: .leading, spacing: 6) {
+                    if item.summary {
+                        // A compaction summary stands for messages that are
+                        // no longer stored.
+                        HUDLabel(text: "Earlier messages were summarised", color: Theme.dim, size: 9)
+                    }
+                    // Replies are typeset as Markdown, the same way as on the
+                    // canvas; the caret rides on the last block while streaming.
+                    if RangedRead.rendersMarkdown(item.text) {
+                        MarkdownView(text: item.text, size: 14, trailing: item.streaming ? " ▍" : "")
+                    } else {
+                        // Megabytes of Markdown would stall the layout.
+                        Text(item.text)
+                            .font(Theme.mono(12))
+                            .foregroundStyle(Theme.text)
+                            .textSelection(.enabled)
+                    }
+                    showFull
+                }
             }
             .fixedSize(horizontal: false, vertical: true)
         case .notice:
@@ -569,16 +602,33 @@ struct ChatRow: View {
     }
 }
 
+extension ChatRow {
+    @ViewBuilder
+    fileprivate var showFull: some View {
+        if let length = item.fullLength, let onShowFull {
+            BarChip(
+                title: "Show full message",
+                detail: ByteCountFormatter.string(fromByteCount: Int64(length), countStyle: .file),
+                accessibilityName: "Show the full message") { onShowFull(item.id) }
+        }
+    }
+}
+
 /// A small square preview of an image. An image with no preview (an SVG)
-/// shows a labelled tile instead.
+/// shows a labelled tile instead; one known by its gateway media id (paged
+/// history) is fetched when shown.
 private struct Thumbnail: View {
     let data: Data?
     let side: CGFloat
+    var mediaID: String?
+
+    @Environment(\.mediaFetch) private var fetch
+    @State private var fetched: Data?
 
     var body: some View {
         let size = Theme.scaled(side)
         Group {
-            if let data, let image = ImagePrep.decode(data, maxSide: 256) {
+            if let data = data ?? fetched, let image = ImagePrep.decode(data, maxSide: 256) {
                 Image(decorative: image, scale: 1)
                     .resizable()
                     .aspectRatio(contentMode: .fill)
@@ -594,6 +644,10 @@ private struct Thumbnail: View {
         .overlay(ChamferedRect(cut: 6).strokeBorder(Theme.line, lineWidth: 1))
         .accessibilityElement()
         .accessibilityAddTraits(.isImage)
+        .task(id: mediaID) {
+            guard data == nil, fetched == nil, let mediaID, let fetch else { return }
+            fetched = try? await fetch(mediaID).data
+        }
     }
 }
 
