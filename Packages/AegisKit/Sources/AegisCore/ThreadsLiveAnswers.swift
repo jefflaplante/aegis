@@ -184,7 +184,7 @@ public struct AnswerRoutes: Equatable, Sendable {
 }
 
 /// A line of a transcript, as far as finding an answer needs it.
-public struct TranscriptLine: Equatable, Sendable {
+public struct AnswerLine: Equatable, Sendable {
     public var id: String
     public var messageID: String?
     public var isUser: Bool
@@ -206,7 +206,7 @@ public enum ReplyLookup {
     /// The reply that answers a question: the first finished reply after
     /// its line (by line id, or by stored id once history replaced it),
     /// before the next question.
-    public static func reply(lineID: String, messageID: String?, in lines: [TranscriptLine]) -> String? {
+    public static func reply(lineID: String, messageID: String?, in lines: [AnswerLine]) -> String? {
         guard let at = lines.lastIndex(where: {
             $0.id == lineID || (messageID != nil && $0.messageID == messageID)
         }) else { return nil }

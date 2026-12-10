@@ -135,8 +135,8 @@ final class AnswerRoutesTests: XCTestCase {
     }
 
     func testTheReplyAfterAQuestionInTheTranscript() {
-        func line(_ id: String, _ messageID: String?, user: Bool = false, text: String = "", final: Bool = true) -> TranscriptLine {
-            TranscriptLine(id: id, messageID: messageID, isUser: user, isReply: !user, text: text, final: final)
+        func line(_ id: String, _ messageID: String?, user: Bool = false, text: String = "", final: Bool = true) -> AnswerLine {
+            AnswerLine(id: id, messageID: messageID, isUser: user, isReply: !user, text: text, final: final)
         }
         let lines = [
             line("u-old", "m-1", user: true, text: "old"),

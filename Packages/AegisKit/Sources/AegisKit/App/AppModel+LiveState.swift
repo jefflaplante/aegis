@@ -190,7 +190,7 @@ extension AppModel {
             var reply: String?
             withThread(question.threadID) {
                 let lines = items.map {
-                    TranscriptLine(
+                    AnswerLine(
                         id: $0.id, messageID: $0.messageID, isUser: $0.role == .user, isReply: $0.role == .assistant,
                         text: $0.text, final: !$0.streaming && $0.messageID != nil)
                 }
