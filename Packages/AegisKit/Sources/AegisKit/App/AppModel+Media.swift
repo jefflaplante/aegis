@@ -32,7 +32,12 @@ extension AppModel {
 
     /// Whether the connected gateway takes images. False against an older
     /// Conduit, and until the gateway has answered.
-    public var canAttachImages: Bool { mediaCapable || demoActive }
+    public var canAttachImages: Bool { (mediaCapable || demoActive) && memberAccess.imageAttachments }
+
+    /// Whether the message box offers images at all (the + control, drops
+    /// and pasting). Not on a household member's connection without
+    /// `media_upload`, which the gateway would refuse.
+    public var attachmentsOffered: Bool { memberAccess.imageAttachments }
 
     // MARK: Showing images
 
@@ -68,6 +73,7 @@ extension AppModel {
 
     /// Adds an image to the message being written.
     public func attach(data: Data, name: String?) {
+        guard attachmentsOffered else { return }
         guard pendingAttachments.count < Self.maxAttachments else {
             noteAttachmentProblem("A message can carry at most \(Self.maxAttachments) images.")
             return
@@ -143,6 +149,7 @@ extension AppModel {
     /// passes false and takes the picture regardless.
     @discardableResult
     public func pasteImages(unlessText: Bool) -> Bool {
+        guard attachmentsOffered else { return false }
         let board = NSPasteboard.general
         let files = (board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []
         let imageFiles = files.filter { UTType(filenameExtension: $0.pathExtension)?.conforms(to: .image) == true }
@@ -180,6 +187,7 @@ extension AppModel {
     /// the paste, since the content comes from another app.
     @discardableResult
     public func pasteImages(unlessText: Bool = false) -> Bool {
+        guard attachmentsOffered else { return false }
         let board = UIPasteboard.general
         guard board.hasImages else { return false }
         if unlessText, board.hasStrings { return false }

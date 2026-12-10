@@ -136,6 +136,9 @@ extension AppModel {
         // Saved views are gateway-wide, and the answer to an open (by
         // request id) is a short notice, never a line in a transcript.
         if savedViewsTake(frame) { return }
+        // The household space, relay notices and a member's read-only
+        // tiles are gateway-wide too, and never lines in a transcript.
+        if householdTake(frame) { return }
         let summaries = threads.map { ThreadSummary(id: $0.id, title: $0.title, sessionKey: $0.sessionKey) }
         guard let target = Threads.route(
             sessionKey: frame.sessionKey, requestID: frame.requestID, threads: summaries,

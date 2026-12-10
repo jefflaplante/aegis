@@ -31,7 +31,7 @@ extension AppModel {
     /// Whether the page keys do anything now: there is more than one page,
     /// and neither Config nor a sheet is open (like Tab for the canvas).
     public var homePageKeysActive: Bool {
-        HomePages.normalized(home.pages).count > 1 && !showSettings && statusSheet == nil
+        memberAccess.homePages && HomePages.normalized(home.pages).count > 1 && !showSettings && statusSheet == nil
     }
 
     /// Option-Command-1 to 9. A page that does not exist is ignored.
@@ -63,7 +63,7 @@ extension AppModel {
     /// Whether a tile's "Move to page" menu is offered: more than one page,
     /// a live connection (or the demo), and not on a wall display.
     var canMoveHomeTiles: Bool {
-        guard HomePages.normalized(home.pages).count > 1, !kiosk else { return false }
+        guard memberAccess.homePages, HomePages.normalized(home.pages).count > 1, !kiosk else { return false }
         return demoMode || (connection == .online && gateway != nil)
     }
 

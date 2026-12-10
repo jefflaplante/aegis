@@ -175,7 +175,7 @@ struct ChatView: View {
                     .allowsHitTesting(false)
             }
         }
-        .onDrop(of: readOnly ? [] : [UTType.image, UTType.fileURL], isTargeted: $dropTargeted) { providers in
+        .onDrop(of: readOnly || !model.attachmentsOffered ? [] : [UTType.image, UTType.fileURL], isTargeted: $dropTargeted) { providers in
             model.attach(providers: providers)
         }
         .fileImporter(isPresented: $pickingFiles, allowedContentTypes: [.image], allowsMultipleSelection: true) { result in
@@ -200,7 +200,9 @@ struct ChatView: View {
         }
         #if os(macOS)
         // Command-V in the message box attaches an image on the clipboard.
-        .modifier(ImagePasteMonitor(active: !readOnly && !model.showSettings) { model.pasteImages(unlessText: true) })
+        .modifier(ImagePasteMonitor(active: !readOnly && !model.showSettings && model.attachmentsOffered) {
+            model.pasteImages(unlessText: true)
+        })
         #endif
         .animation(.easeOut(duration: 0.15), value: model.pendingAttachments.count)
         .animation(.easeOut(duration: 0.15), value: menu)
@@ -425,15 +427,19 @@ struct ChatView: View {
 
     private var composer: some View {
         HStack(alignment: .bottom, spacing: 8) {
-            GlyphButton(glyph: PlusGlyph(), label: "Attach an image", active: menu == .attach) {
-                confirming = nil
-                #if os(macOS)
-                // On the Mac, straight to the file panel. (Dragging images
-                // onto the conversation works as well.)
-                pickingFiles = true
-                #else
-                menu = menu == .attach ? nil : .attach
-                #endif
+            // Not on a connection that may not send images (a household
+            // member without image uploads).
+            if model.attachmentsOffered {
+                GlyphButton(glyph: PlusGlyph(), label: "Attach an image", active: menu == .attach) {
+                    confirming = nil
+                    #if os(macOS)
+                    // On the Mac, straight to the file panel. (Dragging images
+                    // onto the conversation works as well.)
+                    pickingFiles = true
+                    #else
+                    menu = menu == .attach ? nil : .attach
+                    #endif
+                }
             }
             ZStack(alignment: .topLeading) {
                 if draft.isEmpty {

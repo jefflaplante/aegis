@@ -12,6 +12,7 @@ home device controls, reached privately over an embedded tailnet.
 
 - [Home screen](#home-screen) and [Canvas layout](#canvas-layout): what the agent controls
 - [Home devices](#home-devices): lights, locks, the alarm, thermostats, sensors, scenes and scripts
+- [Household](#household): members, shared notes and lists, relayed messages
 - [Install](#install): get it running on a Mac or an iPhone
 - [Build](#build): from source, tests, CI and releases
 - [Replies, notifications and the menu bar](#replies-notifications-and-the-menu-bar): reply cues, the assistant's notifications, the Mac menu bar
@@ -202,6 +203,130 @@ and menu entries go away.
 
 Needs a current Conduit `main`, and Aegis 0.2.1 or later. Aegis 0.2.0 does not ask for the
 saved home screen and shows its tiles empty against that gateway.
+
+## Household
+
+Conduit can serve a household: the owner invites members (`conduit member
+invite <name>`), each with a member token of their own. Aegis works for
+both, and for a gateway or install without members nothing changes.
+
+### Signed in as a member
+
+Once an install has members, Conduit's first frame (`gateway_info`) says
+who the connection acts for (`principal`) and, for a member, which owner
+features they may use (`features`). On a member's connection a badge
+beside the status badges says **Signed in as Ana** (the name the owner
+gave them; "a household member" without one). The owner sees no badge.
+
+The app reads `gateway_info` before it greets the gateway, so a member's
+`client_hello` declares only what a member may use: no home pages, no
+saved views, no tools or node types of this app's, and the home screen,
+home devices and the household space only when the features say so.
+Everything a member cannot use is hidden rather than shown and refused:
+
+| Affordance | Owner (or no `principal`) | Member |
+|---|---|---|
+| Home screen | as before | `features.home_screen` |
+| Home pages (strip, Option-Command keys, Move to page) | with gateway pages | never (one page) |
+| Saved views (Views, Control-Command keys) | when listed | never |
+| Home devices (`entities`) | as before | `features.entities` |
+| Attaching images (+, drop, paste) | as before | `features.media_upload` |
+| Gateway speech in Config | as before | `features.voice` |
+| Tools and node types this app offers the agent | declared | not declared |
+| Household notes and lists | when the gateway lists them | `features.shared_space`, when listed |
+| Relayed messages | when the gateway lists the household | `features.relay` |
+
+The gateway enforces all of this; the app only avoids buttons that would
+be refused. Missing features mean none (a member whose frame has no
+`features` gets the conversation only). The flags are read on every
+connection; a change made by the owner while a member is connected
+shows after the next reconnect, except the home screen, which the gateway
+empties at once.
+
+### A member's home screen
+
+With `features.home_screen` a member has a home screen of their own: the
+tiles their assistant puts there and the tiles the owner shares. It has
+one page and none of the built-in placeholder tiles (Weather, Calendar and
+so on appear only when the member's assistant fills them).
+
+- A tile the owner shares (an id starting `shared.`, sent with
+  `"shared": true`) is drawn read-only with a **shared** mark in its
+  corner: its checklists cannot be ticked and its buttons are disabled.
+  Its devices are only the ones the owner granted; any other comes as a
+  plain "Unavailable" line. Granted devices work as on the owner's tiles.
+- Closing a shared tile hides it on this device only, as the gateway
+  asks, with Undo for a few seconds; it comes back when the owner changes
+  it. The member's own tiles close as the owner's do.
+- If the gateway refuses something as read-only, a short line at the
+  bottom of the window says so; nothing goes into the conversation.
+- When the owner switches the member's home off, or a guest's access
+  expires, the gateway sends an empty home and the screen clears. Without
+  `features.home_screen` the home area says that the home screen is not
+  turned on, and the conversation works as usual.
+
+### Household notes and lists
+
+Conduit's household space holds notes and lists people share on purpose
+(by asking their assistant). When the gateway offers it (`shared.v1`),
+**Household** appears in the home screen's header beside Views, and
+Shift-Command-H opens it (also with a hardware keyboard on iPad and
+iPhone). It is laid over the window like the gateway details and closes
+with Escape or a click outside.
+
+- **The list:** every note and list shared with you, with its title, who
+  wrote it, when it last changed, a preview of a note and the number of
+  entries in a list. A pinned item says so.
+- **Reading:** tap an item to open it: a note's whole text, or a list's
+  entries with their ticks, and who it is shared with. Lists are read-only
+  here; ask the assistant to add or tick entries.
+- **Deleting:** an item you may change (your own; the owner: any item the
+  owner can see) has **Delete**, which asks once more before it sends
+  anything.
+- **Live:** when someone changes an item the list is fetched again, and an
+  open item too; a deleted item, or one no longer shared with you, goes
+  away with a short note.
+- **Empty:** it says to ask the assistant to add a note or a list.
+- **Plain text only.** Everything here was written by someone in the
+  household, so it is drawn as plain text: no Markdown, no links that
+  open, no HTML. Invisible formatting characters are removed.
+
+As with saved views, the list is confirmed again after every reconnect:
+if the gateway does not send it right after the hello, Household goes
+away. An older gateway, or a member whose sharing is off, never shows it.
+
+### Relayed messages
+
+Someone in the household can ask their assistant to pass you a message
+(Conduit's Relay; they confirm the exact text first). It arrives as a
+notice at the top of the window, **Message from Ana via Rex**, with the
+text exactly as they confirmed it. It is never added to a conversation,
+never read to the assistant and never answered automatically.
+
+- Close it, or open Household, where **Messages** keeps this session's
+  notices (the newest 20, in memory only; the assistant can read older
+  ones with Relay `inbox`).
+- **Mute sender** asks the gateway to stop that person's messages to you
+  (kept on the gateway); **Unmute sender** lets them through again. The
+  gateway does not list mutes, so the button shows what was changed from
+  this device since the app started.
+- When the app is not in front, a system notification is posted, using the
+  same permission as the assistant's notifications.
+- A wall display (kiosk mode) shows no notices and has no Household entry.
+
+**Demo:** `--demo` adds an invented household (four items, one message);
+`--demo-member` shows the app as a member sees it (a badge, a member home
+screen with one shared tile, no Views or pages, no image attachments), and
+`--demo-household` opens Household.
+
+Needs a Conduit with members (`gateway_info.principal`, phases 1 to 4) for
+the member parts and `shared.v1` (phase 3) for Household.
+
+### The watch for a member
+
+The watch asks through the iPhone's connection, so on a member's iPhone it
+is the member's assistant and conversation, with their own sessions. It
+shows no home screen, household or relayed messages, as for the owner.
 
 ## The avatar
 
@@ -1320,14 +1445,16 @@ is saved on the device.
 | Command-R | Refresh Display: rebuild the home screen and canvas, fetch images again and ask the gateway for fresh copies. For a bad render or something an animation left behind |
 | Command-comma | Config (the gear in the upper right corner) |
 | Shift-Command-A | Show or hide the Activity pane (the bolt in the upper right corner) |
+| Shift-Command-H | Open or close Household (when the gateway offers the household space) |
 | Command-period, Escape | Stop the running turn |
-| Escape | With Config or the Gateway or Tailnet sheet open: close it (Config closes without saving). With a device confirmation card open: cancel it |
+| Escape | With Config, Household or the Gateway or Tailnet sheet open: close it (Config closes without saving; in Household an open item goes back to the list first). With a device confirmation card open: cancel it |
 | Option-Command-Q | Quit and stop the work in every thread (plain Command-Q leaves it running on the gateway) |
 | Command-V, Shift-Command-V | Paste an image into the message |
 | Command-plus, Command-minus, Command-0 | Text size |
 | Control-Command-K | Kiosk mode |
 
-All of them are in the View and Edit menus.
+All of them but Shift-Command-H are in the View and Edit menus;
+Shift-Command-H works in the window.
 
 The page keys also change the page while the canvas covers the home
 screen (the page changes underneath). When the macOS Zoom accessibility
@@ -1608,6 +1735,13 @@ address works through the system's tailnet, on any Mac Aegis supports.
   command for a device that only a `source` names.
 - **Kiosk is not special.** A wall display holds an owner token like any
   other screen and still gets every confirmation and code card.
+- **Household text is someone else's.** Notes, lists and relayed messages
+  are drawn as plain text, never as Markdown or HTML, and nothing in them
+  opens. A relayed message is a notice: it is not put in a conversation and
+  nothing is sent because of it.
+- **A member's limits are the gateway's.** The app hides what a household
+  member cannot use, but Conduit decides: a member's token cannot reach the
+  owner's sessions, home screen or devices whatever the app sends.
 
 ## Verification
 

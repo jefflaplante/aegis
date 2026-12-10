@@ -28,8 +28,9 @@ extension AppModel {
     static let savedViewNoticeLifetime: TimeInterval = 4
 
     /// Whether the Views menu is offered: the gateway lists saved views,
-    /// and this is not a wall display.
-    public var savedViewsAvailable: Bool { savedViews.supported && !kiosk }
+    /// this is not a wall display, and the connection is not a household
+    /// member's (saved views are the owner's).
+    public var savedViewsAvailable: Bool { savedViews.supported && !kiosk && memberAccess.savedViews }
 
     /// The canvas views, in the gateway's order.
     public var savedViewMenu: [SavedViewMenuItem] {

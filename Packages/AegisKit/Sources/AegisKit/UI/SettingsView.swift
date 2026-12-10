@@ -111,16 +111,26 @@ struct SettingsView: View {
                     }
 
                     HUDPanel(title: "Voice") {
+                        // Gateway voice is offered only where the gateway
+                        // takes it (not on a household member's connection
+                        // without voice).
+                        let gatewayVoice = model.memberAccess.gatewayVoice
                         HUDLabel(text: "Listening")
                         HUDSegments(
-                            options: [(SpeechInputMode.onDevice, "On device"), (SpeechInputMode.server, "Gateway")],
+                            options: gatewayVoice
+                                ? [(value: SpeechInputMode.onDevice, label: "On device"), (value: SpeechInputMode.server, label: "Gateway")]
+                                : [(value: SpeechInputMode.onDevice, label: "On device")],
                             selection: $draft.voice.input)
                         HUDLabel(text: "Speaking")
                         HUDSegments(
-                            options: [(SpeechOutputMode.off, "Off"), (SpeechOutputMode.onDevice, "On device"), (SpeechOutputMode.server, "Gateway")],
+                            options: gatewayVoice
+                                ? [(value: SpeechOutputMode.off, label: "Off"), (value: SpeechOutputMode.onDevice, label: "On device"), (value: SpeechOutputMode.server, label: "Gateway")]
+                                : [(value: SpeechOutputMode.off, label: "Off"), (value: SpeechOutputMode.onDevice, label: "On device")],
                             selection: $draft.voice.output)
                         HUDSwitch(title: "Only answer aloud when I spoke", isOn: $draft.voice.speakOnlyVoiceTurns)
-                        Text("On device keeps audio on this device. Gateway sends it to your Conduit server over the same connection.")
+                        Text(verbatim: gatewayVoice
+                            ? "On device keeps audio on this device. Gateway sends it to your Conduit server over the same connection."
+                            : "Speech is recognized and spoken on this device. Gateway voice is not available on this connection.")
                             .font(Theme.body(11)).foregroundStyle(Theme.dim)
                             .fixedSize(horizontal: false, vertical: true)
                     }

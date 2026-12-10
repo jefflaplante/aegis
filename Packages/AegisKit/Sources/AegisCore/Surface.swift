@@ -40,13 +40,16 @@ public struct SurfaceWidget: Codable, Equatable, Sendable, Identifiable {
     /// Home tiles: the id of the page the tile is on (`surface.home.pages.v1`).
     /// Nil from a gateway without pages, and for a tile on no page yet.
     public var page: String?
+    /// A member's home only: a tile the owner shares, read-only here
+    /// (`MemberHome`). Never set on the owner's tiles.
+    public var shared: Bool?
     /// The scene. `.null` for a placement-only home tile: the gateway sent
     /// where one of this app's built-in tiles goes (page, order, span) and
     /// no content, so the app keeps drawing its own.
     public var root: JSONValue
 
     enum CodingKeys: String, CodingKey {
-        case id, title, slot, order, hidden, dismissed, refresh, root, span, page
+        case id, title, slot, order, hidden, dismissed, refresh, root, span, page, shared
         case updatedAt = "updated_at"
     }
 
@@ -83,6 +86,7 @@ public struct SurfaceWidget: Codable, Equatable, Sendable, Identifiable {
         updatedAt = try c.decodeIfPresent(String.self, forKey: .updatedAt)
         let page = try? c.decodeIfPresent(String.self, forKey: .page)
         self.page = (page ?? "").isEmpty ? nil : page
+        shared = (try? c.decodeIfPresent(Bool.self, forKey: .shared)) == true ? true : nil
         root = try c.decodeIfPresent(JSONValue.self, forKey: .root) ?? .null
     }
 

@@ -131,7 +131,20 @@ public final class AppModel: ObservableObject {
     /// AppModel+SavedViews). Nil list until the gateway sends one.
     @Published var savedViews = SavedViewList()
     /// A short line about a view that could not be opened; clears itself.
+    /// The household space and the member home screen use it too.
     @Published public internal(set) var savedViewNotice: String?
+    /// Who this connection acts for and what it may use (Members.swift in
+    /// AegisCore). The owner's until `gateway_info` says otherwise.
+    @Published public internal(set) var memberAccess = MemberAccess.owner
+    /// The household space and relay notices (AppModel+Household).
+    @Published var household = HouseholdState()
+    @Published var relayInbox = RelayInbox()
+    /// Whether the Household view is open.
+    @Published public internal(set) var householdOpen = false
+    var householdRefreshPending = false
+    /// Shared tiles a member closed on this device (AppModel+Home).
+    @Published var sharedTileHides = SharedTileHides(
+        hidden: UserDefaults.standard.dictionary(forKey: AppModel.sharedTileHidesKey) as? [String: String] ?? [:])
     var savedViewNoticeTimer: Task<Void, Never>?
     var homeCloseTimers: [String: Task<Void, Never>] = [:]
     public internal(set) var busy: Bool {
@@ -383,6 +396,13 @@ public final class AppModel: ObservableObject {
             UserDefaults.standard.removeObject(forKey: Self.homePagesCacheKey)
             // Nor are its saved views.
             savedViews.reset()
+            // Nor its household, or who this device acts for.
+            household.reset()
+            relayInbox.reset()
+            householdOpen = false
+            memberAccess = .owner
+            sharedTileHides = SharedTileHides()
+            UserDefaults.standard.removeObject(forKey: Self.sharedTileHidesKey)
             // Nor are its devices.
             resetEntityStore()
         }
@@ -425,6 +445,22 @@ public final class AppModel: ObservableObject {
         home = demoHome
         savedViews = SavedViewList(all: SavedViewsDemo.views)
         startDemoEntities()
+        household = HouseholdState(items: HouseholdDemo.items(now: Date()))
+        relayInbox = RelayInbox()
+        relayInbox.receive(HouseholdDemo.notice, id: "demo-relay", now: Date().addingTimeInterval(-300))
+    }
+
+    /// Demo only (`--demo-member`): the app as a household member sees it,
+    /// with a home screen of their own and the owner's shared tiles.
+    public func loadDemoMember() {
+        guard demoMode else { return }
+        memberAccess = MemberAccess(principal: HouseholdDemo.member, features: HouseholdDemo.memberFeatures)
+        savedViews.reset()
+        var demoHome = SurfaceState()
+        demoHome.apply(HouseholdDemo.memberHome(now: Date()))
+        home = demoHome
+        relayInbox = RelayInbox()
+        relayInbox.receive(HouseholdDemo.ownerNotice, id: "demo-relay", now: Date().addingTimeInterval(-300))
     }
 
     /// The demo, started from the Config screen ("Try the demo") by someone
@@ -508,14 +544,18 @@ public final class AppModel: ObservableObject {
             let box = self.sessionBox
             let clientName = Self.clientName
             let clientVersion = Self.clientVersion
-            let link = GatewayConnection(url: url, token: token, session: session) {
-                ClientHello(
+            let link = GatewayConnection(url: url, token: token, session: session) { info in
+                // A household member's connection declares only what a
+                // member may use: no owner capabilities, tools or node
+                // types (the gateway would ignore them).
+                let access = MemberAccess(info)
+                return ClientHello(
                     client: clientName, version: clientVersion,
-                    capabilities: Capability.declared,
+                    capabilities: access.capabilities(),
                     sessionKey: box.value,
                     templates: SceneTemplate.catalog,
-                    nodes: ClientNode.catalog,
-                    tools: ClientTool.catalog)
+                    nodes: access.clientDeclarations ? ClientNode.catalog : nil,
+                    tools: access.clientDeclarations ? ClientTool.catalog : nil)
             }
             self.gateway = link
             self.httpSession = session
@@ -588,11 +628,13 @@ public final class AppModel: ObservableObject {
             if state == .online {
                 refreshVoiceCapabilities(endpoint: endpoint, token: token)
                 savedViewsCameOnline()
+                householdCameOnline()
                 threadsCameOnline()
             } else {
                 entitiesWentOffline()
                 // A view being opened gets no answer now.
                 savedViewsWentOffline()
+                householdWentOffline()
                 if busy { onTurnError?("The connection to the gateway dropped.") }
                 // Whatever was running in any thread is lost with the
                 // connection.
@@ -612,6 +654,7 @@ public final class AppModel: ObservableObject {
     func handle(_ frame: Inbound) {
         switch frame {
         case .gatewayInfo(let info):
+            adoptAccess(info)
             if !info.assistantName.isEmpty, info.assistantName != assistantName {
                 assistantName = info.assistantName
                 refreshWake() // the default wake phrase follows the name
@@ -723,6 +766,9 @@ public final class AppModel: ObservableObject {
         case .surfaceViewShown:
             break // matched by request id before routing (AppModel+SavedViews)
 
+        case .sharedItems, .sharedItem, .sharedResult, .sharedChanged, .relayNotice:
+            break // taken before routing (AppModel+Household)
+
         case .healthCheck, .unknown:
             break
         }
@@ -805,6 +851,16 @@ public final class AppModel: ObservableObject {
         home.apply(SurfaceOp(scope: HomeBoard.slot, op: "widget.put", rev: home.rev &+ 1, widget: widget))
     }
 
+    /// Forgets the home screen and its cached copy: this connection has
+    /// none (a household member without a home screen).
+    func clearHome() {
+        home.reset()
+        homeMoves = HomeMoves()
+        homePageResync = HomePageResync()
+        UserDefaults.standard.removeObject(forKey: Self.homeCacheKey)
+        UserDefaults.standard.removeObject(forKey: Self.homePagesCacheKey)
+    }
+
     private func applyHome(_ op: SurfaceOp) {
         var next = home
         if next.apply(op) == .needsSync {
@@ -816,6 +872,7 @@ public final class AppModel: ObservableObject {
         withAnimation(.easeInOut(duration: 0.25)) { home = next }
         homeTilesChanged(by: op)
         homePagesChanged(by: op)
+        sharedTilesChanged()
         if let data = try? JSONEncoder().encode(next.widgets) {
             UserDefaults.standard.set(data, forKey: Self.homeCacheKey)
         }

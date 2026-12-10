@@ -87,10 +87,15 @@ public enum HomeBoard {
     ///   - dismissedBuiltIns: built-in tiles the user closed on this
     ///     device. One stays away while it is empty and comes back when
     ///     the agent next puts something in it.
+    ///   - placeholders: whether built-in tiles with no content are shown.
+    ///     A member's home screen has none: it is only the member's own
+    ///     tiles and the ones the owner shares.
     public static func tiles(
-        widgets: [SurfaceWidget], closing: Set<String> = [], dismissedBuiltIns: Set<String> = []
+        widgets: [SurfaceWidget], closing: Set<String> = [], dismissedBuiltIns: Set<String> = [],
+        placeholders: Bool = true
     ) -> [HomeTile] {
         tiles(widgets: widgets).filter { tile in
+            if !placeholders, tile.builtIn, tile.widget == nil { return false }
             if tile.id == fixedTile { return true }
             if closing.contains(tile.id) { return false }
             return !(tile.builtIn && tile.widget == nil && dismissedBuiltIns.contains(tile.id))

@@ -185,12 +185,42 @@ public struct GatewayInfo: Decodable, Equatable, Sendable {
     public var version: String?
     public var toolCount: Int?
     public var skillCount: Int?
+    /// Who the connection acts for (Members.swift). Nil from an older
+    /// gateway and from an install without members: the owner.
+    public var principal: PrincipalInfo?
+    /// What a member's connection may use. Sent to members only.
+    public var features: GatewayFeatures?
 
     enum CodingKeys: String, CodingKey {
         case assistantName = "assistant_name"
         case version
         case toolCount = "tool_count"
         case skillCount = "skill_count"
+        case principal, features
+    }
+
+    public init(
+        assistantName: String, version: String? = nil, toolCount: Int? = nil, skillCount: Int? = nil,
+        principal: PrincipalInfo? = nil, features: GatewayFeatures? = nil
+    ) {
+        self.assistantName = assistantName
+        self.version = version
+        self.toolCount = toolCount
+        self.skillCount = skillCount
+        self.principal = principal
+        self.features = features
+    }
+
+    // Written out so that a principal or feature list this build cannot
+    // read is left out instead of failing the frame.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        assistantName = try c.decodeIfPresent(String.self, forKey: .assistantName) ?? ""
+        version = try? c.decodeIfPresent(String.self, forKey: .version)
+        toolCount = try? c.decodeIfPresent(Int.self, forKey: .toolCount)
+        skillCount = try? c.decodeIfPresent(Int.self, forKey: .skillCount)
+        principal = PrincipalInfo(json: try? c.decodeIfPresent(JSONValue.self, forKey: .principal))
+        features = GatewayFeatures(json: try? c.decodeIfPresent(JSONValue.self, forKey: .features))
     }
 }
 
@@ -332,6 +362,15 @@ public enum Inbound: Equatable, Sendable {
     case surfaceViews(SurfaceViewsIn)
     /// A saved view this app asked for is on the session's canvas.
     case surfaceViewShown(SurfaceViewShownIn)
+    /// The household space (Household.swift). None of these belongs to a
+    /// session or a thread.
+    case sharedItems(SharedItemsIn)
+    case sharedItem(SharedItemIn)
+    case sharedResult(SharedResultIn)
+    case sharedChanged(SharedChangedIn)
+    /// A message relayed by someone in the household: a notice, never a
+    /// line in a conversation.
+    case relayNotice(RelayNoticeIn)
     /// Plain notices such as "Gateway is restarting".
     case system(String)
     case healthCheck
@@ -353,7 +392,7 @@ extension Inbound {
         case .error(let f): return f.sessionKey
         case .surfaceOp(let f): return f.scope == nil ? f.sessionKey : nil
         case .gatewayInfo, .clientCall, .entityState, .entityResult, .surfaceViews, .surfaceViewShown, .system,
-             .healthCheck, .unknown:
+             .healthCheck, .unknown, .sharedItems, .sharedItem, .sharedResult, .sharedChanged, .relayNotice:
             return nil
         }
     }
@@ -397,6 +436,11 @@ public enum WireCodec {
         case "entity_result": return .entityResult(try decoder.decode(EntityResultIn.self, from: data))
         case "surface_views": return .surfaceViews(try decoder.decode(SurfaceViewsIn.self, from: data))
         case "surface_view_shown": return .surfaceViewShown(try decoder.decode(SurfaceViewShownIn.self, from: data))
+        case "shared_items": return .sharedItems(try decoder.decode(SharedItemsIn.self, from: data))
+        case "shared_item": return .sharedItem(try decoder.decode(SharedItemIn.self, from: data))
+        case "shared_result": return .sharedResult(try decoder.decode(SharedResultIn.self, from: data))
+        case "shared_changed": return .sharedChanged(try decoder.decode(SharedChangedIn.self, from: data))
+        case "relay_notice": return .relayNotice(try decoder.decode(RelayNoticeIn.self, from: data))
         case "system": return .system(envelope.content ?? "")
         case "health_check": return .healthCheck
         default: return .unknown(envelope.type)

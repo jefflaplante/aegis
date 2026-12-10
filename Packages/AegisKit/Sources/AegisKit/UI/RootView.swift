@@ -65,11 +65,16 @@ public struct RootView: View {
                 StatusSheetView(model: model, sheet: sheet)
                     .id(RootView.buildIdentity(model))
             }
+            if model.householdOpen, model.statusSheet == nil, !model.showSettings {
+                HouseholdSheetView(model: model)
+                    .id(RootView.buildIdentity(model))
+            }
             if model.showSettings {
                 SettingsView(model: model)
                     .id(RootView.buildIdentity(model))
             }
             textSizeKeys
+            HouseholdKey(model: model)
             #if !os(macOS)
             // The Mac has these in the View menu (AegisMacApp).
             HomePageKeys(model: model)
@@ -90,10 +95,17 @@ public struct RootView: View {
         .environment(\.entityModel, model)
         .animation(.easeInOut(duration: 0.2), value: model.showSettings)
         .animation(.easeInOut(duration: 0.2), value: model.statusSheet)
+        .animation(.easeInOut(duration: 0.2), value: model.householdOpen)
         // What the assistant asked the user to look at, floating in the
         // middle of the window over everything.
         .overlay(alignment: .center) {
             if !model.attention.isEmpty { AttentionBanner(model: model) }
+        }
+        // A message someone in the household relayed: a notice at the top,
+        // never a line in a conversation.
+        .overlay(alignment: .top) {
+            RelayBanner(model: model)
+                .animation(.easeInOut(duration: 0.25), value: model.relayInbox.banner?.id)
         }
         // A saved view that could not be opened: a short line that goes
         // away by itself.
@@ -142,6 +154,10 @@ public struct RootView: View {
                     model.showHomePage(number: number)
                 }
                 if arguments.contains("--demo-wake") { voice.previewWake() }
+                // --demo-member: as a household member sees it.
+                if arguments.contains("--demo-member") { model.loadDemoMember() }
+                // --demo-household: the household space open.
+                if arguments.contains("--demo-household") { model.toggleHousehold() }
                 if arguments.contains("--demo-activity") {
                     model.showActivity = true
                     pane = .activity
@@ -445,6 +461,11 @@ public struct RootView: View {
     @ViewBuilder
     private var statusPillItems: some View {
         Group {
+            // Who this is, on a household member's connection: their
+            // name, in the colour of information, not of a warning.
+            if let who = model.memberAccess.signedInAs {
+                StatusPill(label: who, color: Theme.info)
+            }
             switch model.connection {
             case .online:
                 badge(StatusPill(label: "Online", color: Theme.ok), opens: .gateway)
