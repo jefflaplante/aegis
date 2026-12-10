@@ -65,6 +65,12 @@ struct Conversation: Identifiable {
     /// Offered to the gateway again at the next connection.
     var localRetry = false
     var note: String?
+    /// The last "kept on this device" note put in the transcript, so a
+    /// fall back and resync does not say it again.
+    var notedLocal: String?
+    /// Images put back for this thread while it is not on screen; they go
+    /// to the message box when it is shown.
+    var draftAttachments: [PendingAttachment] = []
     /// The id the thread had on this device before the gateway's list
     /// gave it another (an adopt answer names threads by their old id).
     var origin: String?
@@ -432,6 +438,12 @@ extension AppModel {
         threads[next].unread = false
         unsentDraft = threads[next].draft
         canvasPresented = threads[next].canvasOpen && threads[next].surface.canvas != nil
+        // Images put back for it while it was not on screen.
+        if !threads[next].draftAttachments.isEmpty {
+            let waiting = threads[next].draftAttachments
+            threads[next].draftAttachments = []
+            addToTray(waiting, about: threads[next].title)
+        }
         // Reopen it on the gateway: this connection's active session moves
         // with the thread on screen, and a thread with nothing on screen
         // gets its history.

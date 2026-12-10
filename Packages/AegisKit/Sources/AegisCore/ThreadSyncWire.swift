@@ -236,17 +236,28 @@ public struct ThreadAckIn: Decodable, Equatable, Sendable {
         /// The existing thread the entry was mapped to, when no op was
         /// sent for it (addendum A5).
         public var mappedTo: String?
+        /// The resulting thread (addendum A5).
+        public var thread: GatewayThread?
 
         enum CodingKeys: String, CodingKey {
-            case id
+            case id, thread
             case localID = "local_id"
             case mappedTo = "mapped_to"
         }
 
-        public init(localID: String, id: String, mappedTo: String? = nil) {
+        public init(localID: String, id: String, mappedTo: String? = nil, thread: GatewayThread? = nil) {
             self.localID = localID
             self.id = id
             self.mappedTo = mappedTo
+            self.thread = thread
+        }
+
+        public init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            localID = try c.decode(String.self, forKey: .localID)
+            id = try c.decode(String.self, forKey: .id)
+            mappedTo = try? c.decodeIfPresent(String.self, forKey: .mappedTo)
+            thread = try? c.decodeIfPresent(GatewayThread.self, forKey: .thread)
         }
     }
 
@@ -282,7 +293,8 @@ public struct ThreadAckIn: Decodable, Equatable, Sendable {
     public var id: String?
     public var adopted: [Adopted]
     public var refused: [Refused]
-    /// The resulting threads (addendum A5: adopt and unarchive).
+    /// The resulting threads (addendum A5): each adopted entry's `thread`
+    /// and an unarchive's `thread`.
     public var threads: [GatewayThread]
 
     enum CodingKeys: String, CodingKey {
@@ -313,8 +325,14 @@ public struct ThreadAckIn: Decodable, Equatable, Sendable {
         id = try? c.decodeIfPresent(String.self, forKey: .id)
         adopted = c.lossyList(Adopted.self, forKey: .adopted) ?? []
         refused = c.lossyList(Refused.self, forKey: .refused) ?? []
-        var resulting = c.lossyList(GatewayThread.self, forKey: .threads) ?? []
+        // The contract puts each adopted thread in its entry, and an
+        // unarchived one in `thread`; a top-level `threads` list is taken
+        // too.
+        var resulting = adopted.compactMap(\.thread)
         if let one = try? c.decodeIfPresent(GatewayThread.self, forKey: .thread) { resulting.append(one) }
+        for extra in c.lossyList(GatewayThread.self, forKey: .threads) ?? [] where !resulting.contains(where: { $0.id == extra.id }) {
+            resulting.append(extra)
+        }
         threads = resulting
     }
 }

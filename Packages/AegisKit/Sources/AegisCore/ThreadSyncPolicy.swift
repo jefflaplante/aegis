@@ -56,6 +56,43 @@ public enum ThreadSyncGate {
         return min(maxRetryDelay, max(suggested, doubling))
     }
 
+    /// With a promised list (A1) and neither a snapshot nor `unavailable`:
+    /// `thread_sync` is sent again after `watchdogFirst`, then with the
+    /// usual backoff, for as long as the connection lasts.
+    public static let watchdogFirst: TimeInterval = 10
+    /// After this many unanswered tries the user is told, once.
+    public static let watchdogWarnAfter = 3
+
+    public static func watchdogDelay(attempt: Int) -> TimeInterval {
+        attempt <= 0 ? watchdogFirst : retryDelay(attempt: attempt, suggestedMs: nil)
+    }
+
+    /// What a `gateway_info` sent again on the same connection (a member's
+    /// features changed) means for thread sync.
+    public enum Recheck: Equatable, Sendable {
+        case nothing
+        /// The gateway no longer keeps threads for this connection.
+        case fallBack
+        /// It now does, and this connection has no list: connect again so
+        /// the hello is taken with `threads.v1`.
+        case reconnect
+    }
+
+    public static func recheck(supports: [String]?, mode: ThreadSyncMode, snapshotThisConnection: Bool) -> Recheck {
+        guard let supports else { return .nothing }
+        let keeps = supports.contains(Capability.threadsV1)
+        if !keeps { return mode == .synced ? .fallBack : .nothing }
+        return snapshotThisConnection ? .nothing : .reconnect
+    }
+
+    /// Whether a Main move is worth a notice: not one this device caused
+    /// (`by` is its client name or, without `by`, it asked for one just
+    /// now with `/topic` or `/home`).
+    public static func saysMainMove(by: String?, ownClient: String, ownMoveRecent: Bool) -> Bool {
+        if let by { return by != ownClient }
+        return !ownMoveRecent
+    }
+
     /// A snapshot arrived.
     public static func snapshotArrived(_ flags: inout ThreadSyncFlags) {
         flags.gatewayThreads = true
@@ -128,6 +165,12 @@ public struct AdoptionRound: Equatable, Sendable {
     public var complete: Bool { done && !retry }
 
     public mutating func reset() { self = AdoptionRound() }
+
+    /// Whether to offer this device's threads on this snapshot: not yet
+    /// adopted for the identity, and no round already under way.
+    public func shouldStart(_ flags: ThreadSyncFlags) -> Bool {
+        !flags.adopted && !started
+    }
 
     public mutating func begin() { started = true }
 
@@ -255,4 +298,70 @@ public struct ThreadListPlan: Equatable, Sendable {
         }
         return ThreadListPlan(claims: found.byGateway, fates: fates, offer: offer, create: create, mainMissing: mainMissing)
     }
+}
+
+/// Where a change the user makes to a thread goes.
+public enum ThreadEditTarget: Equatable, Sendable {
+    /// The gateway's list has it: a `thread_update`.
+    case gateway
+    /// Kept on this device only (or the gateway does not keep the list):
+    /// changed here.
+    case local
+    /// Offered to the gateway and not answered yet: kept, and applied to
+    /// the thread it becomes once the answer comes.
+    case deferred
+
+    public static func decide(synced: Bool, inList: Bool, localOnly: Bool) -> ThreadEditTarget {
+        guard synced, !localOnly else { return .local }
+        return inList ? .gateway : .deferred
+    }
+}
+
+/// Changes made to threads still waiting for the gateway's answer to an
+/// `adopt`, by the local id they were made to.
+public struct DeferredThreadEdits: Equatable, Sendable {
+    public enum Change: Equatable, Sendable {
+        case rename(String)
+        case archive
+        case keep(Bool)
+    }
+
+    public private(set) var changes: [String: [Change]] = [:]
+
+    public init() {}
+
+    public var isEmpty: Bool { changes.isEmpty }
+
+    public mutating func add(_ change: Change, to id: String) {
+        var list = changes[id] ?? []
+        // A later rename or keep replaces an earlier one.
+        switch change {
+        case .rename: list.removeAll { if case .rename = $0 { return true }; return false }
+        case .keep: list.removeAll { if case .keep = $0 { return true }; return false }
+        case .archive: list.removeAll { $0 == .archive }
+        }
+        list.append(change)
+        changes[id] = list
+    }
+
+    /// The changes for a local thread that is now gateway thread
+    /// `gatewayID`, as edits to send, taken out.
+    public mutating func resolve(_ localID: String, as gatewayID: String) -> [ThreadEdit.Kind] {
+        guard let list = changes.removeValue(forKey: localID) else { return [] }
+        return list.map { change in
+            switch change {
+            case .rename(let title): return .rename(id: gatewayID, title: title, auto: false)
+            case .archive: return .archive(id: gatewayID)
+            case .keep(let on): return .keep(id: gatewayID, on: on)
+            }
+        }
+    }
+
+    /// The changes for a local thread the gateway refused, taken out: they
+    /// are applied on this device.
+    public mutating func refused(_ localID: String) -> [Change] {
+        changes.removeValue(forKey: localID) ?? []
+    }
+
+    public mutating func removeAll() { changes = [:] }
 }

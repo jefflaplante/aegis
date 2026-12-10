@@ -48,16 +48,28 @@ final class ThreadSyncGateTests: XCTestCase {
             #"{"type":"error_response","code":"archived","message":"This thread is archived","request_id":"req_1","thread_id":"t-a","session_key":"s-a"}"#.utf8))
         else { return XCTFail("error") }
         XCTAssertEqual(refused.threadID, "t-a")
+        // The contract's shape: each adopted entry carries its thread.
         guard case .threadAck(let ack) = try WireCodec.decode(Data(#"""
-        {"type":"thread_ack","request_id":"r","action":"adopt","rev":4,"changed":false,
-         "adopted":[{"local_id":"main","id":"main","mapped_to":"main"}],
-         "refused":[{"local_id":"t-x","code":"forbidden","reason":"is_main_home","registered_as":"t-home-1"}],
-         "threads":[{"id":"main","main":true,"title":"Main","session_key":"s-t"}]}
+        {"type":"thread_ack","request_id":"r","action":"adopt","rev":4,"changed":true,
+         "adopted":[{"local_id":"main","id":"main","mapped_to":"main","thread":{"id":"main","main":true,"title":"Main","session_key":"s-t"}},
+                    {"local_id":"t-old","id":"t-old","thread":{"id":"t-old","title":"Release draft","session_key":"s-old"}}],
+         "refused":[{"local_id":"main","code":"archived","reason":"registered_archived","registered_as":"t-home-0123456789abcdef"}]}
         """#.utf8)) else { return XCTFail("ack") }
         XCTAssertEqual(ack.adopted.first?.mappedTo, "main")
-        XCTAssertEqual(ack.refused.first?.registeredAs, "t-home-1")
-        XCTAssertEqual(ack.refused.first?.reason, "is_main_home")
-        XCTAssertEqual(ack.threads.map(\.id), ["main"])
+        XCTAssertEqual(ack.adopted.first?.thread?.sessionKey, "s-t")
+        XCTAssertNil(ack.adopted.last?.mappedTo, "made by the adopt")
+        XCTAssertEqual(ack.refused.first?.registeredAs, "t-home-0123456789abcdef")
+        XCTAssertEqual(ack.refused.first?.reason, "registered_archived")
+        XCTAssertEqual(ack.threads.map(\.id), ["main", "t-old"])
+        // An unarchive carries `thread`; a top-level list is tolerated.
+        guard case .threadAck(let unarchived) = try WireCodec.decode(Data(
+            #"{"type":"thread_ack","request_id":"u","action":"unarchive","rev":5,"changed":true,"id":"t-a","thread":{"id":"t-a","title":"A","session_key":"s-a"}}"#.utf8))
+        else { return XCTFail("unarchive ack") }
+        XCTAssertEqual(unarchived.threads.map(\.id), ["t-a"])
+        guard case .threadAck(let tolerated) = try WireCodec.decode(Data(
+            #"{"type":"thread_ack","request_id":"x","action":"adopt","rev":5,"threads":[{"id":"t-b","title":"B","session_key":"s-b"}]}"#.utf8))
+        else { return XCTFail("tolerated ack") }
+        XCTAssertEqual(tolerated.threads.map(\.id), ["t-b"])
     }
 }
 
@@ -140,13 +152,15 @@ final class ThreadListPlanTests: XCTestCase {
     func testAThreadMadeDuringAFallBackIsOfferedWhenSyncReturns() {
         var flags = ThreadSyncFlags(gatewayThreads: true, adopted: true)
         var round = AdoptionRound()
-        round.begin()
-        XCTAssertTrue(round.done)
-        // Fall back: the round starts over and the identity adopts again.
+        round.offered(requestID: "r", entries: [ThreadSpecOut(id: "t-synced", sessionKey: "s-synced")])
+        round.answered("r", retryNeeded: false)
+        XCTAssertFalse(round.shouldStart(flags), "synced and adopted: nothing to offer")
+        // Fall back: the round starts over and the identity adopts again,
+        // so the next snapshot offers what was made meanwhile.
         ThreadSyncGate.noSnapshot(&flags)
+        XCTAssertFalse(round.shouldStart(flags), "without the reset the round still counts as under way")
         round.reset()
-        XCTAssertFalse(flags.adopted)
-        XCTAssertFalse(round.started)
+        XCTAssertTrue(round.shouldStart(flags))
         // Made in local mode: a session of its own.
         let local = [
             ThreadSummary(id: "main", title: "Main", sessionKey: "s-main"),
@@ -267,6 +281,9 @@ final class ThreadSendPolicyTests: XCTestCase {
 
     func testSendsWaitForTheConnectionsList() {
         XCTAssertEqual(SendHold.decide(synced: true, snapshotThisConnection: false, localOnly: false), .hold)
+        // Main cannot be archived, and /stop must go at once.
+        XCTAssertEqual(SendHold.decide(synced: true, snapshotThisConnection: false, localOnly: false, isMain: true), .send)
+        XCTAssertEqual(SendHold.decide(synced: true, snapshotThisConnection: false, localOnly: false, isCommand: true), .send)
         XCTAssertEqual(SendHold.decide(synced: true, snapshotThisConnection: true, localOnly: false), .send)
         XCTAssertEqual(SendHold.decide(synced: true, snapshotThisConnection: false, localOnly: true), .send)
         XCTAssertEqual(SendHold.decide(synced: false, snapshotThisConnection: false, localOnly: false), .send, "older gateways: as before")
@@ -283,6 +300,14 @@ final class ThreadSendPolicyTests: XCTestCase {
         XCTAssertEqual(log.take(refusedBy: ErrorResponse(sessionKey: "s-a", code: "archived", message: ""))?.text, "two")
         XCTAssertEqual(log.take(refusedBy: ErrorResponse(code: "archived", message: "", threadID: "t-b"))?.text, "three")
         XCTAssertNil(log.take(refusedBy: ErrorResponse(sessionKey: "s-a", code: "archived", message: "")))
+        // An error naming a request matches that request only: a later
+        // error for the session does not put back a message the gateway
+        // already took (steered, queued).
+        log.record(SentRecord(requestID: "r5", threadID: "t-a", sessionKey: "s-a", text: "five", title: "A"))
+        XCTAssertNil(log.take(refusedBy: ErrorResponse(sessionKey: "s-a", code: "archived", message: "", requestID: "r-other")))
+        // Without a request id, only an archived refusal is matched.
+        XCTAssertNil(log.take(refusedBy: ErrorResponse(sessionKey: "s-a", code: "rate_limited", message: "")))
+        XCTAssertEqual(log.take(refusedBy: ErrorResponse(sessionKey: "s-a", code: "archived", message: ""))?.text, "five")
         log.record(SentRecord(requestID: "r4", threadID: "t-a", sessionKey: "s-a", text: "four", title: "A"))
         log.accepted("r4")
         XCTAssertNil(log.take(refusedBy: ErrorResponse(code: "archived", message: "", requestID: "r4")), "taken by the gateway")
@@ -310,8 +335,11 @@ final class ThreadSendPolicyTests: XCTestCase {
         let first = queue.current?.id ?? 0
         XCTAssertEqual(queue.pop(first)?.text, "one")
         XCTAssertEqual(queue.current?.action, "undo-two")
-        for index in 0..<10 { queue.push("n\(index)") }
+        var evicted: [NoticeQueue<String>.Notice] = []
+        queue.push("undo", actionTitle: "Undo", action: "undo-a")
+        for index in 0..<10 { evicted += queue.push("n\(index)") }
         XCTAssertEqual(queue.items.count, NoticeQueue<String>.capacity)
+        XCTAssertTrue(evicted.contains { $0.action == "undo-a" }, "an evicted action is handed back to be settled")
         XCTAssertEqual(queue.current?.text, "two", "the notice on screen stays")
         XCTAssertNil(queue.pop(9999))
     }
@@ -330,5 +358,73 @@ final class ThreadSendPolicyTests: XCTestCase {
         XCTAssertTrue(ArchivedThreadText.retentionLine(thread).hasPrefix("Will be summarised and deleted after "))
         let memoFirst = ThreadSettingsIn(retentionDays: 90, pruning: "memo_first")
         XCTAssertTrue(ThreadRetention.summary(memoFirst).contains("summarised first"))
+    }
+}
+
+final class ThreadSyncRoundTwoTests: XCTestCase {
+    func testWatchdogForAPromisedList() {
+        XCTAssertEqual(ThreadSyncGate.watchdogDelay(attempt: 0), 10)
+        XCTAssertEqual(ThreadSyncGate.watchdogDelay(attempt: 1), 2)
+        XCTAssertEqual(ThreadSyncGate.watchdogDelay(attempt: 20), ThreadSyncGate.maxRetryDelay, "keeps trying at the cap")
+        XCTAssertEqual(ThreadSyncGate.watchdogWarnAfter, 3)
+    }
+
+    func testASecondGatewayInfoIsRechecked() {
+        XCTAssertEqual(ThreadSyncGate.recheck(supports: [], mode: .synced, snapshotThisConnection: true), .fallBack)
+        XCTAssertEqual(ThreadSyncGate.recheck(supports: ["threads.v1"], mode: .local, snapshotThisConnection: false), .reconnect)
+        XCTAssertEqual(ThreadSyncGate.recheck(supports: ["threads.v1"], mode: .synced, snapshotThisConnection: true), .nothing)
+        XCTAssertEqual(ThreadSyncGate.recheck(supports: nil, mode: .synced, snapshotThisConnection: true), .nothing)
+        XCTAssertEqual(ThreadSyncGate.recheck(supports: [], mode: .local, snapshotThisConnection: false), .nothing)
+    }
+
+    func testMainMoveNotices() {
+        XCTAssertFalse(ThreadSyncGate.saysMainMove(by: "aegis-ios", ownClient: "aegis-ios", ownMoveRecent: false))
+        XCTAssertTrue(ThreadSyncGate.saysMainMove(by: "aegis-macos", ownClient: "aegis-ios", ownMoveRecent: true))
+        XCTAssertFalse(ThreadSyncGate.saysMainMove(by: nil, ownClient: "aegis-ios", ownMoveRecent: true), "this device's /topic")
+        XCTAssertTrue(ThreadSyncGate.saysMainMove(by: nil, ownClient: "aegis-ios", ownMoveRecent: false))
+    }
+
+    /// N1: archiving keeps what was waiting to be sent, images too.
+    func testArchivingKeepsHeldMessages() {
+        var salvage = ArchiveSalvage<String>()
+        XCTAssertFalse(salvage.archived("t-empty", draft: "  ", held: []))
+        XCTAssertTrue(salvage.archived("t-a", draft: "still typing", held: [
+            (text: "held one", attachments: ["img-1"]), (text: "", attachments: ["img-2"]),
+        ]))
+        let undone = salvage.take("t-a")
+        XCTAssertEqual(undone?.text, "held one\n\nstill typing")
+        XCTAssertEqual(undone?.attachments, ["img-1", "img-2"])
+        XCTAssertNil(salvage.take("t-a"), "given back once")
+        salvage.archived("t-b", draft: "", held: [(text: "only held", attachments: [])])
+        salvage.removeAll()
+        XCTAssertNil(salvage.take("t-b"))
+    }
+
+    func testImagesFitTheMessageBox() {
+        XCTAssertEqual(AttachmentRoom.fit(existing: 0, adding: 3, max: 6).taken, 3)
+        let full = AttachmentRoom.fit(existing: 5, adding: 3, max: 6)
+        XCTAssertEqual(full.taken, 1)
+        XCTAssertEqual(full.overflow, 2)
+        XCTAssertEqual(AttachmentRoom.fit(existing: 8, adding: 1, max: 6).overflow, 1)
+    }
+
+    /// N8: a change to a thread still waiting for its adopt answer.
+    func testChangesWaitForAdoption() {
+        XCTAssertEqual(ThreadEditTarget.decide(synced: true, inList: true, localOnly: false), .gateway)
+        XCTAssertEqual(ThreadEditTarget.decide(synced: true, inList: false, localOnly: false), .deferred)
+        XCTAssertEqual(ThreadEditTarget.decide(synced: true, inList: false, localOnly: true), .local)
+        XCTAssertEqual(ThreadEditTarget.decide(synced: false, inList: false, localOnly: false), .local)
+        var edits = DeferredThreadEdits()
+        edits.add(.rename("First"), to: "t-local")
+        edits.add(.rename("Second"), to: "t-local")
+        edits.add(.archive, to: "t-local")
+        XCTAssertEqual(
+            edits.resolve("t-local", as: "t-gw"),
+            [.rename(id: "t-gw", title: "Second", auto: false), .archive(id: "t-gw")],
+            "applied to the id the gateway gave it; the last rename wins")
+        XCTAssertTrue(edits.isEmpty)
+        edits.add(.keep(true), to: "t-x")
+        XCTAssertEqual(edits.refused("t-x"), [.keep(true)])
+        XCTAssertTrue(edits.resolve("t-x", as: "t-y").isEmpty)
     }
 }

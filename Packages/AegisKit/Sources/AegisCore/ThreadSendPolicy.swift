@@ -32,11 +32,15 @@ public enum SendHold: Equatable, Sendable {
     case hold
 
     /// While the gateway keeps the list and this connection's snapshot has
-    /// not arrived, the thread may have been archived meanwhile on another
-    /// device, and a message sent to it would be refused: it waits. A
-    /// thread kept on this device only is sent as before.
-    public static func decide(synced: Bool, snapshotThisConnection: Bool, localOnly: Bool) -> SendHold {
-        guard synced, !localOnly, !snapshotThisConnection else { return .send }
+    /// not arrived, a thread may have been archived meanwhile on another
+    /// device, and a message sent to it would be refused: it waits. Never
+    /// held: Main (it cannot be archived), a slash command (`/stop` must go
+    /// at once), a thread kept on this device only, and anything with a
+    /// gateway that does not keep the list.
+    public static func decide(
+        synced: Bool, snapshotThisConnection: Bool, localOnly: Bool, isMain: Bool = false, isCommand: Bool = false
+    ) -> SendHold {
+        guard synced, !localOnly, !isMain, !isCommand, !snapshotThisConnection else { return .send }
         return .hold
     }
 }
@@ -77,14 +81,19 @@ public struct SentLog: Equatable, Sendable {
         records.removeAll { $0.requestID == requestID }
     }
 
-    /// The message an error refuses, taken out of the log: by its request
-    /// id (addendum A2), else the last message sent to its session, else
-    /// the last one sent to its thread.
+    /// The message an error refuses, taken out of the log. An error that
+    /// names a request matches that request only (another message of the
+    /// same session may long since have been taken). Without one, only an
+    /// `archived` refusal is matched, to the last message sent to its
+    /// session, else to its thread.
     public mutating func take(refusedBy error: ErrorResponse) -> SentRecord? {
         var index: Int?
-        if let id = error.requestID, !id.isEmpty { index = records.lastIndex { $0.requestID == id } }
-        if index == nil, let key = error.sessionKey, !key.isEmpty { index = records.lastIndex { $0.sessionKey == key } }
-        if index == nil, let thread = error.threadID, !thread.isEmpty { index = records.lastIndex { $0.threadID == thread } }
+        if let id = error.requestID, !id.isEmpty {
+            index = records.lastIndex { $0.requestID == id }
+        } else if SendRefusal.isArchived(error) {
+            if let key = error.sessionKey, !key.isEmpty { index = records.lastIndex { $0.sessionKey == key } }
+            if index == nil, let thread = error.threadID, !thread.isEmpty { index = records.lastIndex { $0.threadID == thread } }
+        }
         guard let index else { return nil }
         return records.remove(at: index)
     }
@@ -125,12 +134,16 @@ public struct NoticeQueue<Action: Equatable & Sendable>: Equatable, Sendable {
     public var current: Notice? { items.first }
 
     /// Adds a notice; the same text right behind itself is not repeated.
-    /// Past the capacity the oldest waiting ones (never the one shown) go.
-    public mutating func push(_ text: String, actionTitle: String? = nil, action: Action? = nil) {
-        if let last = items.last, last.text == text, last.action == action { return }
+    /// Past the capacity the oldest waiting ones (never the one shown) go,
+    /// and are returned so an action they carried can be settled.
+    @discardableResult
+    public mutating func push(_ text: String, actionTitle: String? = nil, action: Action? = nil) -> [Notice] {
+        if let last = items.last, last.text == text, last.action == action { return [] }
         items.append(Notice(id: nextID, text: text, actionTitle: actionTitle, action: action))
         nextID += 1
-        while items.count > Self.capacity { items.remove(at: 1) }
+        var evicted: [Notice] = []
+        while items.count > Self.capacity { evicted.append(items.remove(at: 1)) }
+        return evicted
     }
 
     /// The notice shown is done (its time ran out, or its action ran).
@@ -141,4 +154,49 @@ public struct NoticeQueue<Action: Equatable & Sendable>: Equatable, Sendable {
     }
 
     public mutating func removeAll() { items = [] }
+}
+
+/// Room for images in a message box that holds at most `max`.
+public enum AttachmentRoom {
+    /// How many of `adding` fit after `existing`, and how many do not.
+    public static func fit(existing: Int, adding: Int, max: Int) -> (taken: Int, overflow: Int) {
+        let room = Swift.max(0, max - existing)
+        let taken = Swift.min(room, Swift.max(0, adding))
+        return (taken, Swift.max(0, adding) - taken)
+    }
+}
+
+/// What the user was writing in threads they archived here: the draft and
+/// the messages that were waiting to be sent (held for the gateway's list,
+/// or for a session). Undo gives it back to the thread; otherwise it goes
+/// to Main's message box. Nothing of it is shown as sent.
+public struct ArchiveSalvage<Attachment: Equatable & Sendable>: Equatable, Sendable {
+    public struct Item: Equatable, Sendable {
+        public var text: String
+        public var attachments: [Attachment]
+    }
+
+    public private(set) var items: [String: Item] = [:]
+
+    public init() {}
+
+    /// Keeps what was written in thread `id`, archived now. Returns
+    /// whether there was anything.
+    @discardableResult
+    public mutating func archived(_ id: String, draft: String, held: [(text: String, attachments: [Attachment])]) -> Bool {
+        var parts = held.map { $0.text.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+        let typed = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !typed.isEmpty { parts.append(typed) }
+        let item = Item(text: parts.joined(separator: "\n\n"), attachments: held.flatMap { $0.attachments })
+        guard !item.text.isEmpty || !item.attachments.isEmpty else { return false }
+        items[id] = item
+        return true
+    }
+
+    /// Undo, or the Undo offer ran out: what was kept, taken out.
+    public mutating func take(_ id: String) -> Item? {
+        items.removeValue(forKey: id)
+    }
+
+    public mutating func removeAll() { items = [:] }
 }

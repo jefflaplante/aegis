@@ -32,9 +32,15 @@ extension AppModel {
     }
 
     /// Archives a thread. One with work running asks first: archiving stops
-    /// that work, on whichever device it was started.
+    /// that work, on whichever device it was started. One still waiting
+    /// for the gateway's adopt answer is archived once it is answered.
     func archiveThread(_ id: String) {
         guard let thread = threads.first(where: { $0.id == id }) else { return }
+        if editTarget(id) == .deferred {
+            deferredEdits.add(.archive, to: id)
+            pushNotice("\u{201C}\(thread.title)\u{201D} is still being added to the synced list; it is archived as soon as it is.")
+            return
+        }
         if thread.busy || thread.remoteBusy || thread.subagents.contains(where: \.isRunning) {
             guard chromeHost != nil || demoMode else {
                 // Nowhere to ask: not archived, and said.
@@ -45,6 +51,33 @@ extension AppModel {
             return
         }
         performArchive(id)
+    }
+
+    /// Where a change to thread `id` goes (AegisCore `ThreadEditTarget`).
+    func editTarget(_ id: String) -> ThreadEditTarget {
+        let thread = threads.first { $0.id == id }
+        let listed = threadUpdates.view(of: threadBoard).contains { $0.id == id }
+        return ThreadEditTarget.decide(synced: threadMode == .synced, inList: listed, localOnly: thread?.localOnly ?? true)
+    }
+
+    /// The gateway did not take a thread that had changes waiting for its
+    /// answer: they are made here.
+    func applyDeferredLocally(_ id: String) {
+        for change in deferredEdits.refused(id) {
+            guard let index = threads.firstIndex(where: { $0.id == id }) else { return }
+            switch change {
+            case .rename(let title):
+                threads[index].title = title
+                threads[index].titleAuto = false
+            case .keep:
+                break
+            case .archive:
+                pushNotice("\u{201C}\(threads[index].title)\u{201D} was not synced, so it was closed on this device only.")
+                forgetThread(id)
+                return
+            }
+        }
+        saveThreads()
     }
 
     public func confirmArchive() {
@@ -68,26 +101,59 @@ extension AppModel {
             // Leaving it saves what was being written in it.
             selectThread(index > 0 ? threads[index - 1].id : Threads.mainID)
         }
-        let draft = threads.first { $0.id == id }?.draft ?? ""
+        // What was being written, and messages still waiting to go (held
+        // for the list or for a session), are kept for Undo, else go to
+        // Main's message box: never sent to an archived thread, never lost.
+        if let index = threads.firstIndex(where: { $0.id == id }) {
+            let held = threads[index].outbox.map { (text: $0.text, attachments: $0.attachments) }
+            archiveSalvage.archived(
+                id, draft: threads[index].draft, held: held + [(text: "", attachments: threads[index].draftAttachments)])
+            if !held.isEmpty {
+                threads[index].items.append(ChatItem(role: .fault, text: "Not sent: the thread was archived first. The text is kept: Undo brings it back here, otherwise it goes to Main\u{2019}s message box."))
+            }
+            for message in threads[index].outbox {
+                sentLog.accepted(message.requestID)
+                sentAttachments.removeValue(forKey: message.requestID)
+            }
+            threads[index].outbox = []
+            threads[index].draft = ""
+            threads[index].draftAttachments = []
+        }
         submitThreadEdit(.archive(id: id))
-        pushNotice(
-            "Archived \u{201C}\(entry.title)\u{201D}.", actionTitle: "Undo",
-            action: .undoArchive(entry, order: order, draft: draft))
+        pushNotice("Archived \u{201C}\(entry.title)\u{201D}.", actionTitle: "Undo", action: .undoArchive(entry, order: order))
+    }
+
+    /// Undo was not chosen in time: what was being written in the thread
+    /// goes to Main's message box.
+    func archiveUndoLapsed(_ thread: GatewayThread) {
+        guard let item = archiveSalvage.take(thread.id) else { return }
+        let overflow = moveToMainDraft(item.text, attachments: item.attachments)
+        pushNotice("What you were writing in \u{201C}\(thread.title)\u{201D} is now in Main\u{2019}s message box." + Self.overflowWords(overflow))
+    }
+
+    /// The archive was refused: what was being written goes back to it.
+    func returnArchiveSalvage(_ id: String) {
+        guard let item = archiveSalvage.take(id), let index = threads.firstIndex(where: { $0.id == id }) else { return }
+        threads[index].draft = Self.joined(threads[index].draft, item.text)
+        _ = stash(item.attachments, in: index)
     }
 
     /// Undoes an archive: the thread comes back in its place, with what was
     /// being written in it, and is shown.
-    func undoArchive(_ entry: GatewayThread, order: [String], draft: String) {
+    func undoArchive(_ entry: GatewayThread, order: [String]) {
         guard threadMode == .synced else { return }
         guard canAddThread else {
+            archiveUndoLapsed(entry)
             pushNotice("At most \(threadBoard.maxOpen) threads can be open. Archive one first.")
             return
         }
         archivedThreads.remove(entry.id)
         submitThreadEdit(.unarchive(entry))
         if !order.isEmpty { submitThreadEdit(.reorder(order)) }
-        if let index = threads.firstIndex(where: { $0.id == entry.id }) {
-            threads[index].draft = Self.joined(threads[index].draft, draft)
+        if let item = archiveSalvage.take(entry.id), let index = threads.firstIndex(where: { $0.id == entry.id }) {
+            threads[index].draft = Self.joined(threads[index].draft, item.text)
+            let overflow = stash(item.attachments, in: index)
+            if overflow > 0 { pushNotice("\u{201C}\(entry.title)\u{201D}:" + Self.overflowWords(overflow)) }
         }
         selectThread(entry.id)
     }
@@ -112,9 +178,15 @@ extension AppModel {
         renamingThread = nil
         guard canRename(id), let title = Threads.cleanTitle(raw),
               let index = threads.firstIndex(where: { $0.id == id }), threads[index].title != title else { return }
-        if threadMode == .synced, !threads[index].localOnly {
+        switch editTarget(id) {
+        case .gateway:
             submitThreadEdit(.rename(id: id, title: title, auto: false))
             return
+        case .deferred:
+            // Shown at once, and sent to the thread it becomes.
+            deferredEdits.add(.rename(title), to: id)
+        case .local:
+            break
         }
         threads[index].title = title
         threads[index].titleAuto = false
@@ -124,12 +196,18 @@ extension AppModel {
     /// Moves a thread one place left (-1) or right (+1). Main stays first.
     public func moveThread(_ id: String, by offset: Int) {
         guard id != Threads.mainID, let index = threads.firstIndex(where: { $0.id == id }) else { return }
-        if threadMode == .synced, !threads[index].localOnly {
+        switch editTarget(id) {
+        case .deferred:
+            pushNotice("\u{201C}\(threads[index].title)\u{201D} can be moved once it is in the synced list (a moment after connecting).")
+            return
+        case .gateway:
             var order = threads.filter { !$0.localOnly && $0.id != Threads.mainID }.map(\.id)
             guard let at = order.firstIndex(of: id), order.indices.contains(at + offset) else { return }
             order.swapAt(at, at + offset)
             submitThreadEdit(.reorder(order))
             return
+        case .local:
+            break
         }
         let target = index + offset
         guard target >= 1, target < threads.count, threads[target].localOnly == threads[index].localOnly else { return }
@@ -140,7 +218,12 @@ extension AppModel {
     /// Keeps a thread out of archive retention, or lets it expire again.
     public func setKeep(_ id: String, _ on: Bool) {
         guard threadMode == .synced, id != Threads.mainID,
-              let thread = threads.first(where: { $0.id == id }), !thread.localOnly, thread.keep != on else { return }
+              let index = threads.firstIndex(where: { $0.id == id }), !threads[index].localOnly, threads[index].keep != on else { return }
+        if editTarget(id) == .deferred {
+            deferredEdits.add(.keep(on), to: id)
+            threads[index].keep = on
+            return
+        }
         submitThreadEdit(.keep(id: id, on: on))
     }
 
@@ -203,7 +286,10 @@ extension AppModel {
 
     /// Back to the open list, at its end, on every device; its history is
     /// read when it opens.
-    public func unarchiveThread(_ entry: GatewayThread) {
+    public func unarchiveThread(_ entry: GatewayThread) { unarchiveThread(entry, draft: "") }
+
+    /// Unarchives and puts `draft` in its message box.
+    func unarchiveThread(_ entry: GatewayThread, draft: String) {
         guard threadMode == .synced else { return }
         guard canAddThread else {
             pushNotice("At most \(threadBoard.maxOpen) threads can be open. Archive one first.")
@@ -213,6 +299,9 @@ extension AppModel {
         archivedOpen = false
         archivedTranscript = nil
         submitThreadEdit(.unarchive(entry))
+        if !draft.isEmpty, let index = threads.firstIndex(where: { $0.id == entry.id }) {
+            threads[index].draft = Self.joined(threads[index].draft, draft)
+        }
         selectThread(entry.id)
     }
 

@@ -33,6 +33,9 @@ struct ThreadSyncRound {
     var released: Set<String> = []
     /// The user was told where this device's earlier Main went.
     var mainMoveNoticed = false
+    /// Asking again for a list that had no Main, with backoff.
+    var mainMissingAttempt = 0
+    var mainResync: Task<Void, Never>?
 
     /// The demo's archive (the demo has no gateway).
     var demoArchive: [GatewayThread] = []
@@ -79,6 +82,15 @@ extension AppModel {
         threadSettingsNote = nil
         archiveConfirmation = nil
         renamingThread = nil
+        // Nothing of another identity is shown, offered or put back here.
+        notices.removeAll()
+        shownNotice = nil
+        savedViewNoticeTimer?.cancel()
+        savedViewNoticeTimer = nil
+        composerRestore = nil
+        archiveSalvage.removeAll()
+        deferredEdits.removeAll()
+        ownMainMoveAt = nil
         if threadMode == .synced {
             threadBoard.seed(threads.map(threadSummary))
             rebuildThreads()
@@ -127,13 +139,26 @@ extension AppModel {
 
     /// `gateway_info` arrived: whether the gateway said it keeps threads.
     func threadSyncInfo(_ info: GatewayInfo) {
-        guard !demoMode, threadRound.start == nil, connection == .online else { return }
+        guard !demoMode, connection == .online else { return }
+        if threadRound.start != nil {
+            // Sent again on this connection (a member's features changed).
+            switch ThreadSyncGate.recheck(
+                supports: info.supports, mode: threadMode, snapshotThisConnection: threadRound.snapshotThisConnection) {
+            case .nothing: break
+            case .fallBack: fallBackToLocal()
+            case .reconnect: Task { @MainActor [weak self] in self?.connect() }
+            }
+            return
+        }
         let start = ThreadSyncGate.start(supports: info.supports, mode: threadMode)
         threadRound.start = start
         switch start {
-        case .awaitPromised, .awaitThenFallBack:
-            // Promised: the snapshot (or `thread_op unavailable`) will come,
-            // and the wait only lets the threads catch up meanwhile.
+        case .awaitPromised:
+            // The snapshot (or `thread_op unavailable`) will come; the wait
+            // only lets the threads catch up meanwhile, and a watchdog asks
+            // again if neither comes.
+            scheduleThreadSync(after: ThreadSyncGate.watchdogDelay(attempt: 0))
+        case .awaitThenFallBack:
             break
         case .local:
             snapshotWait?.cancel()
@@ -172,9 +197,11 @@ extension AppModel {
         case .awaitPromised:
             // Never a fall back on a timer: the list is still to come. The
             // threads shown catch up meanwhile (no sessions are made).
+            // Only threads that have a session: none is made on the gateway
+            // before its list says which threads it has.
             if !threadRound.localOnlineDone {
                 threadRound.localOnlineDone = true
-                if threadMode == .local { threadsCameOnline() } else { rejoinThreads() }
+                rejoinThreads()
             }
         case .awaitThenFallBack:
             fallBackToLocal()
@@ -305,9 +332,12 @@ extension AppModel {
             if let removed, !removed.sessionKey.isEmpty { threadRound.released.insert(removed.sessionKey) }
             if let put = op.thread, !put.sessionKey.isEmpty { threadRound.released.remove(put.sessionKey) }
             rebuildThreads(removed: removed, reason: op.reason)
-            if let put = op.thread, put.main, let before = mainBefore, before != put.sessionKey,
-               op.by != Self.clientName {
-                pushNotice("Main switched to another conversation" + (op.by.map { " on \($0)" } ?? "") + ".")
+            if let put = op.thread, put.main, let before = mainBefore, before != put.sessionKey {
+                let own = ownMainMoveAt.map { Date().timeIntervalSince($0) < 30 } ?? false
+                if ThreadSyncGate.saysMainMove(by: op.by, ownClient: Self.clientName, ownMoveRecent: own) {
+                    pushNotice("Main switched to another conversation" + (op.by.map { " on \($0)" } ?? "") + ".")
+                }
+                ownMainMoveAt = nil
             }
             scheduleArchivedRefresh()
         }
@@ -328,7 +358,7 @@ extension AppModel {
         // What was asked earlier is sent again only where the snapshot does
         // not show it done.
         if firstOnConnection { threadUpdates.reconcile(with: threadBoard) }
-        if !threadFlags.adopted, !threadRound.adoption.started { startAdoption() }
+        if threadRound.adoption.shouldStart(threadFlags) { startAdoption() }
         rebuildThreads()
         if firstOnConnection {
             // Every thread is reopened on this connection and brought up to
@@ -373,15 +403,26 @@ extension AppModel {
         Task { try? await gateway.send(ThreadSyncOut(rev: rev)) }
     }
 
+    /// The gateway could not send its list (A3, or a bare `unavailable`).
     func scheduleThreadSyncRetry(suggestedMs: Int?) {
-        let delay = ThreadSyncGate.retryDelay(attempt: threadRound.retryAttempt, suggestedMs: suggestedMs)
-        threadRound.retryAttempt += 1
+        scheduleThreadSync(after: ThreadSyncGate.retryDelay(attempt: threadRound.retryAttempt, suggestedMs: suggestedMs))
+    }
+
+    /// Asks for the list again after `delay`, then again with backoff for
+    /// as long as this connection has none. After a few unanswered tries
+    /// the user is told once that messages are waiting.
+    func scheduleThreadSync(after delay: TimeInterval) {
         threadSyncRetry?.cancel()
         threadSyncRetry = Task { [weak self] in
             try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
-            guard !Task.isCancelled, let self, !self.threadRound.snapshotThisConnection else { return }
+            guard !Task.isCancelled, let self, self.connection == .online, !self.threadRound.snapshotThisConnection else { return }
             self.threadRound.lastSyncRequest = .distantPast
             self.requestThreadSync()
+            self.threadRound.retryAttempt += 1
+            if self.threadRound.retryAttempt == ThreadSyncGate.watchdogWarnAfter {
+                self.pushNotice("The gateway has not sent its thread list; messages are waiting.")
+            }
+            self.scheduleThreadSync(after: ThreadSyncGate.watchdogDelay(attempt: self.threadRound.retryAttempt))
         }
     }
 
@@ -435,6 +476,9 @@ extension AppModel {
             // Still archived: what was written in it here is kept (moved to
             // Main's message box when the thread leaves the list).
             if !thread.sessionKey.isEmpty { threadRound.released.insert(thread.sessionKey) }
+        case .archive(let id):
+            // Not archived: what was being written in it goes back to it.
+            returnArchiveSalvage(id)
         default:
             break
         }
@@ -443,111 +487,5 @@ extension AppModel {
         rebuildThreads()
         pushNotice(text)
         sendNextThreadEdit()
-    }
-
-    // MARK: Adoption
-
-    /// Offers the threads this device kept on its own to the gateway, the
-    /// first time the gateway keeps threads for this identity (and again
-    /// after a fall back).
-    private func startAdoption() {
-        threadRound.adoption.begin()
-        let plan = ThreadAdopt.plan(local: threads.map(threadSummary), board: threadBoard.threads)
-        for batch in plan.adopt { offer(batch) }
-        for thread in plan.create { queueCreate(thread.id, title: thread.title) }
-        finishAdoptionIfDone()
-    }
-
-    /// Queues one `adopt` of these entries.
-    func offer(_ entries: [ThreadSpecOut]) {
-        guard !entries.isEmpty else { return }
-        let requestID = newThreadRequestID()
-        threadRound.adoption.offered(requestID: requestID, entries: entries)
-        for entry in entries {
-            threadRound.attempted.insert(entry.id)
-            if threads.first(where: { $0.id == entry.id })?.stopOnDisconnect == true { threadRound.policies.insert(entry.id) }
-        }
-        threadUpdates.enqueue(ThreadEdit(requestID: requestID, kind: .adopt(entries)))
-    }
-
-    func queueCreate(_ id: String, title: String) {
-        threadRound.attempted.insert(id)
-        guard threadBoard.thread(id) == nil, !threadUpdates.creating.contains(id) else { return }
-        threadUpdates.enqueue(ThreadEdit(requestID: newThreadRequestID(), kind: .create(id: id, title: title)))
-    }
-
-    private func adoptAnswered(_ ack: ThreadAckIn) {
-        var retry = false
-        for adopted in ack.adopted {
-            let target = adopted.mappedTo ?? adopted.id
-            let mapped = ack.threads.first(where: { $0.id == target }) ?? threadBoard.thread(target)
-            if let offer = threadRound.adoption.offers[adopted.localID],
-               AdoptionRound.releasesOffer(offeredKey: offer.sessionKey, mapped: mapped) {
-                // Taken into a thread on another session (this device's Main
-                // into the shared Main's home): the gateway holds it.
-                threadRound.released.insert(offer.sessionKey)
-            }
-            if threadRound.policies.contains(adopted.localID), let mapped, !mapped.main, !mapped.stopOnDisconnect {
-                threadUpdates.enqueue(ThreadEdit(
-                    requestID: newThreadRequestID(),
-                    kind: .policy(id: mapped.id, on: true, graceSeconds: Threads.disconnectGraceSeconds)))
-            }
-        }
-        for refused in ack.refused {
-            if let registered = refused.registeredAs, let thread = threadBoard.thread(registered),
-               let offer = threadRound.adoption.offers[refused.localID] {
-                // Already a thread of the list: nothing of it is lost.
-                if AdoptionRound.releasesOffer(offeredKey: offer.sessionKey, mapped: thread) {
-                    threadRound.released.insert(offer.sessionKey)
-                }
-                continue
-            }
-            if adoptRefused(refused) { retry = true }
-        }
-        threadRound.adoption.answered(ack.requestID, retryNeeded: retry)
-        finishAdoptionIfDone()
-    }
-
-    /// Applies a refusal to the conversation that was offered (never to the
-    /// gateway's own Main). Returns whether it is to be offered again.
-    private func adoptRefused(_ refused: ThreadAckIn.Refused) -> Bool {
-        let refs = threads.map(localRef)
-        guard let id = threadRound.adoption.conversation(for: refused.localID, in: refs),
-              let index = threads.firstIndex(where: { $0.id == id }) else { return false }
-        let mainEntry = refused.localID == Threads.mainID || threads[index].origin == Threads.mainID
-        switch ThreadAdopt.refusal(code: refused.code, message: refused.message, mainEntry: mainEntry) {
-        case .archived:
-            // In the archive: the local copy goes when the list is lined up
-            // (what was being written in it moves to Main's message box).
-            let thread = threads[index]
-            if let key = thread.sessionKey, !key.isEmpty { threadRound.released.insert(key) }
-            pushNotice("\u{201C}\(thread.title)\u{201D} is archived on the gateway. Find it under Archived threads.")
-            return false
-        case .keepLocal(let note, let retry):
-            keepLocal(index, note: note, retry: retry)
-            return retry
-        }
-    }
-
-    private func finishAdoptionIfDone() {
-        if threadRound.adoption.complete, !threadFlags.adopted {
-            threadFlags.adopted = true
-            saveThreadFlags()
-        }
-    }
-
-    /// Marks a thread as kept on this device only, saying why once.
-    func keepLocal(_ index: Int, note: String, retry: Bool) {
-        let said = threads[index].note == note
-        threads[index].localOnly = true
-        threads[index].localRetry = retry
-        threads[index].note = note
-        if !said { withThread(threads[index].id) { append(ChatItem(role: .notice, text: note)) } }
-    }
-
-    func localRef(_ thread: Conversation) -> LocalThreadRef {
-        LocalThreadRef(
-            id: thread.id, sessionKey: thread.sessionKey, origin: thread.origin, localOnly: thread.localOnly,
-            retry: thread.localRetry)
     }
 }

@@ -181,6 +181,13 @@ public final class AppModel: ObservableObject {
     @Published var chromeHosts: [ThreadChromeHost: Int] = [:]
     /// Text put back in the message box; the composer takes it.
     @Published public internal(set) var composerRestore: ComposerRestore?
+    /// What was being written in threads archived here, until Undo or the
+    /// offer runs out (AppModel+ThreadRecall).
+    var archiveSalvage = ArchiveSalvage<PendingAttachment>()
+    /// Changes to threads still waiting for the gateway's adopt answer.
+    var deferredEdits = DeferredThreadEdits()
+    /// When this device last asked to move Main (`/topic`, `/home`).
+    var ownMainMoveAt: Date?
     var homeCloseTimers: [String: Task<Void, Never>] = [:]
     public internal(set) var busy: Bool {
         get { threads[scopeIndex].busy }
@@ -711,6 +718,12 @@ public final class AppModel: ObservableObject {
             record(event)
 
         case .commandResponse(let response):
+            // Answered (queued, steered, a command's reply): the gateway
+            // has the message.
+            if let id = response.requestID, !id.isEmpty {
+                sentLog.accepted(id)
+                sentAttachments.removeValue(forKey: id)
+            }
             handle(response)
 
         case .sessionInfo(let info):
@@ -1040,6 +1053,10 @@ public final class AppModel: ObservableObject {
         }
         own(requestID)
         nameThread(after: trimmed)
+        if isCommand, scopeThreadID == Threads.mainID,
+           trimmed.hasPrefix("/topic") || trimmed.hasPrefix("/home") {
+            ownMainMoveAt = Date()
+        }
         let message = Conversation.Outgoing(requestID: requestID, text: trimmed, attachments: attachments)
         rememberSent(message)
         // A thread whose session the gateway has not created yet holds its
@@ -1054,7 +1071,8 @@ public final class AppModel: ObservableObject {
         // whether it is still open (AegisCore `SendHold`).
         if SendHold.decide(
             synced: threadMode == .synced, snapshotThisConnection: threadRound.snapshotThisConnection,
-            localOnly: threads[scopeIndex].localOnly) == .hold {
+            localOnly: threads[scopeIndex].localOnly, isMain: scopeThreadID == Threads.mainID,
+            isCommand: isCommand) == .hold {
             threads[scopeIndex].outbox.append(message)
             if !threadRound.holdNoticed {
                 threadRound.holdNoticed = true

@@ -4,11 +4,12 @@ import SwiftUI
 
 /// Something a notice offers to do.
 public enum NoticeAction: Equatable, Sendable {
-    /// Put an archived thread back in the list.
-    case unarchive(GatewayThread)
+    /// Put an archived thread back in the list; `carry` is text put back in
+    /// the message box on screen that belongs in that thread.
+    case unarchive(GatewayThread, carry: String)
     /// Undo the archive just made: back in the list, in its place, with
-    /// what was being written in it.
-    case undoArchive(GatewayThread, order: [String], draft: String)
+    /// what was being written in it (kept in `archiveSalvage`).
+    case undoArchive(GatewayThread, order: [String])
 }
 
 /// Text put back in the message box (a refused send, a thread that left
@@ -107,8 +108,10 @@ extension AppModel {
                     kept.localOnly = true
                     kept.localRetry = true
                     let note = "Not in the synced list: kept on this device and offered to the gateway again."
-                    if kept.note != note {
-                        kept.note = note
+                    kept.note = note
+                    // Said once, not after every fall back and resync.
+                    if kept.notedLocal != note {
+                        kept.notedLocal = note
                         kept.items.append(ChatItem(role: .notice, text: note))
                     }
                 }
@@ -132,7 +135,11 @@ extension AppModel {
         } else if !next.contains(where: { $0.id == Threads.mainID }) {
             next.insert(Conversation(id: Threads.mainID, title: Threads.mainTitle), at: 0)
         }
-        if plan.mainMissing, connected { requestThreadSync() }
+        if plan.mainMissing, connected {
+            scheduleMainResync()
+        } else if !plan.mainMissing {
+            threadRound.mainMissingAttempt = 0
+        }
         // This device's earlier Main became a thread of its own (the
         // gateway chose another device's Main as the shared one): said once.
         let listed = Set(view.map(\.id))
@@ -141,6 +148,12 @@ extension AppModel {
         })
         for (request, owner) in requestOwners {
             if let moved = renamed[owner] { requestOwners[request] = moved }
+        }
+        // Changes made while a thread waited for its adopt answer go to the
+        // thread it became.
+        var resolved: [ThreadEdit.Kind] = []
+        if !deferredEdits.isEmpty {
+            for (gatewayID, localID) in plan.claims { resolved += deferredEdits.resolve(localID, as: gatewayID) }
         }
         threads = next
         settleActiveThread(was: activeBefore, key: activeKeyBefore, renamed: renamed, quiet: !salvaged.isEmpty)
@@ -155,15 +168,16 @@ extension AppModel {
             for message in waiting { transmit(message, thread: id) }
         }
         for item in salvaged {
-            moveToMainDraft(item.text, attachments: item.attachments)
+            let overflow = moveToMainDraft(item.text, attachments: item.attachments)
             // This device's old Main: its text simply continues in Main.
             guard !item.main else { continue }
             let how = item.removed ? reasonWords(reason) : "is no longer in the list"
             let offerUnarchive = item.removed && reason != "deleted" && reason != "expired"
             pushNotice(
-                "\u{201C}\(item.title)\u{201D} \(how). What you were writing in it is now in Main\u{2019}s message box.",
+                "\u{201C}\(item.title)\u{201D} \(how). What you were writing in it is now in Main\u{2019}s message box."
+                    + Self.overflowWords(overflow),
                 actionTitle: offerUnarchive ? "Unarchive" : nil,
-                action: offerUnarchive ? removed.map { NoticeAction.unarchive($0) } : nil)
+                action: offerUnarchive ? removed.map { NoticeAction.unarchive($0, carry: "") } : nil)
         }
         if let movedMain {
             threadRound.mainMoveNoticed = true
@@ -186,6 +200,22 @@ extension AppModel {
         }
         scenesChanged()
         saveThreads()
+        for kind in resolved { submitThreadEdit(kind) }
+    }
+
+    /// The gateway's list had no Main: asked again with backoff, not on
+    /// every change.
+    private func scheduleMainResync() {
+        guard threadRound.mainResync == nil else { return }
+        let delay = ThreadSyncGate.retryDelay(attempt: threadRound.mainMissingAttempt, suggestedMs: nil)
+        threadRound.mainMissingAttempt += 1
+        threadRound.mainResync = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+            guard !Task.isCancelled, let self else { return }
+            self.threadRound.mainResync = nil
+            self.threadRound.lastSyncRequest = .distantPast
+            self.requestThreadSync()
+        }
     }
 
     private func reasonWords(_ reason: String?) -> String {
@@ -231,6 +261,11 @@ extension AppModel {
             unsentDraft = threads[index].draft
             composerRestore = ComposerRestore(text: unsentDraft)
             canvasPresented = threads[index].canvasOpen && threads[index].surface.canvas != nil
+            if !threads[index].draftAttachments.isEmpty {
+                let waiting = threads[index].draftAttachments
+                threads[index].draftAttachments = []
+                addToTray(waiting, about: threads[index].title)
+            }
         }
         if let key = threads[index].sessionKey, key != previousKey || !sameConversation {
             reopenSession(of: active)
@@ -256,23 +291,52 @@ extension AppModel {
 
     // MARK: What the user wrote
 
-    /// Puts text (and images) where the user writes: Main's message box,
-    /// on screen when Main is.
-    func moveToMainDraft(_ text: String, attachments: [PendingAttachment]) {
-        guard let index = threads.firstIndex(where: { $0.id == Threads.mainID }) else { return }
-        if activeThreadID == Threads.mainID {
-            restoreToComposer(text, attachments: attachments)
-        } else {
-            threads[index].draft = Self.joined(threads[index].draft, text)
-            pendingAttachments += attachments
-        }
+    /// Puts text (and images) in Main's message box: on screen when Main
+    /// is, else kept with Main and shown when it is opened. Returns how
+    /// many images did not fit.
+    @discardableResult
+    func moveToMainDraft(_ text: String, attachments: [PendingAttachment]) -> Int {
+        guard let index = threads.firstIndex(where: { $0.id == Threads.mainID }) else { return attachments.count }
+        if activeThreadID == Threads.mainID { return restoreToComposer(text, attachments: attachments) }
+        threads[index].draft = Self.joined(threads[index].draft, text)
+        return stash(attachments, in: index)
     }
 
-    /// Puts text back in the message box on screen, after what is there.
-    func restoreToComposer(_ text: String, attachments: [PendingAttachment]) {
+    /// Puts text back in the message box on screen, after what is there,
+    /// and images in its tray. Returns how many images did not fit.
+    @discardableResult
+    func restoreToComposer(_ text: String, attachments: [PendingAttachment]) -> Int {
         unsentDraft = Self.joined(unsentDraft, text)
         composerRestore = ComposerRestore(text: unsentDraft)
-        pendingAttachments += attachments
+        return addToTray(attachments, about: nil)
+    }
+
+    /// Adds images to the message box's tray, up to its limit. Returns how
+    /// many did not fit, and says so when `about` names their thread.
+    @discardableResult
+    func addToTray(_ attachments: [PendingAttachment], about title: String?) -> Int {
+        let fit = AttachmentRoom.fit(existing: pendingAttachments.count, adding: attachments.count, max: Self.maxAttachments)
+        pendingAttachments += attachments.prefix(fit.taken)
+        if fit.overflow > 0, let title {
+            pushNotice("\u{201C}\(title)\u{201D} had \(attachments.count) images waiting;" + Self.overflowWords(fit.overflow))
+        }
+        return fit.overflow
+    }
+
+    /// Keeps images with a thread that is not on screen, up to the limit.
+    /// Returns how many did not fit.
+    func stash(_ attachments: [PendingAttachment], in index: Int) -> Int {
+        let fit = AttachmentRoom.fit(
+            existing: threads[index].draftAttachments.count, adding: attachments.count, max: Self.maxAttachments)
+        threads[index].draftAttachments += attachments.prefix(fit.taken)
+        return fit.overflow
+    }
+
+    static func overflowWords(_ overflow: Int) -> String {
+        guard overflow > 0 else { return "" }
+        return overflow == 1
+            ? " One image did not fit in the message box (at most \(maxAttachments)) and was left out."
+            : " \(overflow) images did not fit in the message box (at most \(maxAttachments)) and were left out."
     }
 
     static func joined(_ first: String, _ second: String) -> String {
@@ -290,12 +354,15 @@ extension AppModel {
         guard !waiting.isEmpty else { return }
         threads[index].outbox = []
         let text = waiting.map(\.text).joined(separator: "\n\n")
+        let images = waiting.flatMap(\.attachments)
+        let overflow: Int
         if threads[index].id == activeThreadID {
-            restoreToComposer(text, attachments: waiting.flatMap(\.attachments))
+            overflow = restoreToComposer(text, attachments: images)
         } else {
             threads[index].draft = Self.joined(threads[index].draft, text)
-            pendingAttachments += waiting.flatMap(\.attachments)
+            overflow = stash(images, in: index)
         }
+        if overflow > 0 { pushNotice("\u{201C}\(threads[index].title)\u{201D}:" + Self.overflowWords(overflow)) }
     }
 
     /// The gateway refused a message of this device (its thread is
@@ -303,16 +370,16 @@ extension AppModel {
     /// the message box on screen, and the user is told, with Unarchive.
     func sendRefused(_ sent: SentRecord, error: ErrorResponse) {
         let attachments = sentAttachments.removeValue(forKey: sent.requestID) ?? []
-        restoreToComposer(sent.text, attachments: attachments)
+        let overflow = restoreToComposer(sent.text, attachments: attachments)
         var thread: GatewayThread?
         if SendRefusal.isArchived(error), !sent.sessionKey.isEmpty {
             threadRound.released.insert(sent.sessionKey)
             thread = GatewayThread(id: error.threadID ?? sent.threadID, title: sent.title, sessionKey: sent.sessionKey)
         }
         pushNotice(
-            SendRefusal.notice(error, title: sent.title),
+            SendRefusal.notice(error, title: sent.title) + Self.overflowWords(overflow),
             actionTitle: thread != nil && threadMode == .synced ? "Unarchive" : nil,
-            action: thread.map { NoticeAction.unarchive($0) })
+            action: thread.map { NoticeAction.unarchive($0, carry: sent.text) })
         rebuildThreads()
     }
 
@@ -331,8 +398,15 @@ extension AppModel {
     /// Shows a short notice at the bottom of the window, after any already
     /// waiting.
     func pushNotice(_ text: String, actionTitle: String? = nil, action: NoticeAction? = nil) {
-        notices.push(text, actionTitle: action == nil ? nil : actionTitle, action: actionTitle == nil ? nil : action)
+        let evicted = notices.push(text, actionTitle: action == nil ? nil : actionTitle, action: actionTitle == nil ? nil : action)
+        for notice in evicted { noticeLapsed(notice) }
         showNextNotice()
+    }
+
+    /// A notice went without its action being chosen: an archive's Undo
+    /// that lapses sends what was being written to Main's message box.
+    private func noticeLapsed(_ notice: NoticeQueue<NoticeAction>.Notice) {
+        if case .undoArchive(let thread, _) = notice.action { archiveUndoLapsed(thread) }
     }
 
     /// The notice on screen, if any.
@@ -346,7 +420,9 @@ extension AppModel {
         savedViewNoticeTimer = Task { [weak self] in
             try? await Task.sleep(nanoseconds: UInt64(lifetime * 1_000_000_000))
             guard !Task.isCancelled, let self else { return }
-            withAnimation(.easeInOut(duration: 0.2)) { _ = self.notices.pop(current.id) }
+            var lapsed: NoticeQueue<NoticeAction>.Notice?
+            withAnimation(.easeInOut(duration: 0.2)) { lapsed = self.notices.pop(current.id) }
+            if let lapsed { self.noticeLapsed(lapsed) }
             self.showNextNotice()
         }
     }
@@ -358,10 +434,19 @@ extension AppModel {
         shownNotice = nil
         showNextNotice()
         switch notice.action {
-        case .unarchive(let thread):
-            unarchiveThread(thread)
-        case .undoArchive(let thread, let order, let draft):
-            undoArchive(thread, order: order, draft: draft)
+        case .unarchive(let thread, let carry):
+            // Text put back on screen for this thread goes with it.
+            var moved = ""
+            if !carry.isEmpty, threadMode == .synced, canAddThread,
+               let range = unsentDraft.range(of: carry, options: .backwards) {
+                unsentDraft.removeSubrange(range)
+                unsentDraft = unsentDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+                composerRestore = ComposerRestore(text: unsentDraft)
+                moved = carry
+            }
+            unarchiveThread(thread, draft: moved)
+        case .undoArchive(let thread, let order):
+            undoArchive(thread, order: order)
         case nil:
             break
         }
