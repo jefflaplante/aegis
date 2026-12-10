@@ -177,19 +177,26 @@ Aegis lists the saved canvas views and opens one instantly:
 - **Opening a view** shows it on the canvas of the thread on screen, with
   the data it had when it was last shown. It runs no agent turn and costs no
   tokens; for fresh numbers, ask the agent ("refresh the capacity view").
-  In a new thread, send a message first so the thread has a session.
+  A thread that has no session on the gateway yet (a new thread, or the
+  main thread before its first message) gets one first, as when a message
+  is sent there, and the view opens once it exists. Offline, nothing is
+  sent and a notice says so.
 - **Empty list:** the menu says to ask the assistant to save a canvas as a
-  view.
-- **A view that cannot be opened** (removed or changed on another device
-  meanwhile) leaves the menu, and a short line at the bottom of the window
-  says so for a few seconds; nothing is added to the conversation. The
-  gateway then sends the current list.
+  view; when the saved views are all home tiles or pages, it says that.
+- **A view that cannot be opened:** a short line at the bottom of the
+  window says why for a few seconds; nothing is added to the conversation.
+  Only a view the gateway no longer has (or that is no longer a canvas view)
+  leaves the menu, and the gateway then sends the current list. Each answer
+  is matched to its request by id, so several views can be opened at once.
 - Only canvas views are listed here. Tile and page views are put on the
-  home screen by the agent. Wall displays (kiosk mode) show no Views button.
+  home screen by the agent. Wall displays (kiosk mode) have no Views button,
+  menu entries or view keys.
 
-Views need a Conduit with saved views (`surface.views.v1`, an owner token).
-Against an older gateway nothing changes: no Views button and no menu
-entries.
+Views need a Conduit with saved views (`surface.views.v1`, wire revision 2,
+an owner token). Against an older gateway nothing changes: no Views button
+and no menu entries. After every reconnect the list is confirmed again: if
+the gateway does not send it right after the home screen, the Views button
+and menu entries go away.
 
 Needs a current Conduit `main`, and Aegis 0.2.1 or later. Aegis 0.2.0 does not ask for the
 saved home screen and shows its tiles empty against that gateway.

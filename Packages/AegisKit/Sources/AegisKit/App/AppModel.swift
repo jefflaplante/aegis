@@ -587,11 +587,12 @@ public final class AppModel: ObservableObject {
             noteConnectionState(state)
             if state == .online {
                 refreshVoiceCapabilities(endpoint: endpoint, token: token)
+                savedViewsCameOnline()
                 threadsCameOnline()
             } else {
                 entitiesWentOffline()
                 // A view being opened gets no answer now.
-                savedViews.connectionLost()
+                savedViewsWentOffline()
                 if busy { onTurnError?("The connection to the gateway dropped.") }
                 // Whatever was running in any thread is lost with the
                 // connection.
@@ -719,6 +720,9 @@ public final class AppModel: ObservableObject {
         case .surfaceViews(let list):
             handleSurfaceViews(list)
 
+        case .surfaceViewShown:
+            break // matched by request id before routing (AppModel+SavedViews)
+
         case .healthCheck, .unknown:
             break
         }
@@ -823,9 +827,6 @@ public final class AppModel: ObservableObject {
             applyHome(op)
             return
         }
-        // The answer to a saved view being opened, or the agent drawing:
-        // either way a show in flight for this session is over.
-        if op.op == "canvas.set" { savedViews.canvasSet(sessionKey: op.sessionKey) }
         if let key = op.sessionKey, !key.isEmpty, let current = sessionKey, key != current {
             return // an op for a session this thread does not have
         }

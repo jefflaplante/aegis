@@ -1,13 +1,15 @@
 import Foundation
 
-// Saved views (Conduit's home pages and saved views contract v1, part B, as
-// built). A view is a composition the agent saved by name. The gateway sends
-// this app the list (`surface_views`) after `client_hello` and whenever it
-// changes; this app lists the canvas views and opens one with
-// `surface_view_show`. Opening a view runs no agent turn: the gateway sets
-// the session's canvas from the view's last saved data and the content
-// arrives as an ordinary `canvas.set`. The gateway answers a view it cannot
-// show with an `error_response` and then a fresh list.
+// Saved views (Conduit's home pages and saved views contract v1, part B,
+// wire revision 2). A view is a composition the agent saved by name. The
+// gateway sends this app the list (`surface_views`) right after the home
+// snapshot that answers `client_hello`, and whenever it changes; this app
+// lists the canvas views and opens one with `surface_view_show`, which names
+// the session and carries a request id. Opening a view runs no agent turn:
+// the gateway sets the session's canvas from the view's last saved data
+// (an ordinary `canvas.set`) and then answers `surface_view_shown`, or an
+// `error_response`, with the same request id. The state is in
+// SavedViewList.swift.
 
 extension Capability {
     /// This client lists the saved views and may open a canvas view.
@@ -64,21 +66,52 @@ public struct SurfaceViewsIn: Decodable, Equatable, Sendable {
     }
 }
 
-/// Opens a canvas view on a session's canvas. An empty session key means the
-/// connection's active session.
+/// Opens a canvas view on a session's canvas. The session key is never
+/// empty; the request id comes back on the answer.
 public struct SurfaceViewShowOut: Encodable, Sendable {
     public let type = "surface_view_show"
+    public var requestID: String
     public var name: String
     public var sessionKey: String
 
     enum CodingKeys: String, CodingKey {
         case type, name
+        case requestID = "request_id"
         case sessionKey = "session_key"
     }
 
-    public init(name: String, sessionKey: String) {
+    public init(requestID: String, name: String, sessionKey: String) {
+        self.requestID = requestID
         self.name = name
         self.sessionKey = sessionKey
+    }
+}
+
+/// The gateway's answer to a show that worked. The `canvas.set` for the
+/// session was queued before it.
+public struct SurfaceViewShownIn: Decodable, Equatable, Sendable {
+    public var requestID: String
+    public var name: String
+    public var sessionKey: String
+
+    enum CodingKeys: String, CodingKey {
+        case name
+        case requestID = "request_id"
+        case sessionKey = "session_key"
+    }
+
+    public init(requestID: String, name: String = "", sessionKey: String = "") {
+        self.requestID = requestID
+        self.name = name
+        self.sessionKey = sessionKey
+    }
+
+    // A field left out is empty, never a failed frame.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        requestID = (try? c.decodeIfPresent(String.self, forKey: .requestID)) ?? ""
+        name = (try? c.decodeIfPresent(String.self, forKey: .name)) ?? ""
+        sessionKey = (try? c.decodeIfPresent(String.self, forKey: .sessionKey)) ?? ""
     }
 }
 
@@ -86,14 +119,27 @@ public enum SavedViews {
     public static let canvasKind = "canvas"
     /// Views the keyboard reaches (Control-Command-1 to 9).
     public static let keyed = 9
-    /// How long a show waits for its answer before it is forgotten. Past
-    /// this an error is not taken to be about the view.
-    public static let answerWindow: TimeInterval = 10
+    /// How long an open waits for its answer. Past this its request id is
+    /// forgotten (a gateway from before wire revision 2 sends no answer).
+    public static let answerWindow: TimeInterval = 15
+    /// How long an open waits for its thread's new session.
+    public static let sessionWait: TimeInterval = 15
+    /// After the hello's home snapshot or session info, how long the list
+    /// may take to arrive before the gateway is taken to have no views. The
+    /// gateway queues the list right behind the home snapshot; the grace
+    /// only covers frames handled side by side on the gateway.
+    public static let listGrace: TimeInterval = 3
     static let menuDescriptionLimit = 48
 
     /// The gateway's rule for view names.
     public static func isValidName(_ name: String) -> Bool {
         name.range(of: #"^[a-z0-9][a-z0-9_-]{0,39}$"#, options: .regularExpression) != nil
+    }
+
+    /// A fresh request id for one open: "vs_" and a UUID (39 characters;
+    /// the gateway allows 64).
+    public static func newRequestID() -> String {
+        "vs_\(UUID().uuidString.lowercased())"
     }
 
     /// The views in a frame. Entries without a valid name or a kind are
@@ -119,120 +165,19 @@ public enum SavedViews {
         return out
     }
 
-    /// What to say when a view could not be opened.
-    public static func failureText(_ failure: SavedViewList.Failure) -> String {
-        switch failure {
-        case .notShown(let name):
-            return "\u{201C}\(name)\u{201D} could not be opened. It may have been removed or changed."
-        case .notAllowed:
-            return "This connection cannot open saved views."
-        }
-    }
-}
-
-/// The saved views this app knows, and the one it asked the gateway to open
-/// and has no answer for yet.
-public struct SavedViewList: Equatable, Sendable {
-    /// A show sent and not answered yet.
-    public struct Pending: Equatable, Sendable {
-        public var name: String
-        /// The session the view was sent for; empty for the active one.
-        public var sessionKey: String
-        public var sentAt: Date
+    /// Where an open goes: the session of the thread on screen, which is
+    /// never empty on the wire. A thread with no session gets one first.
+    public enum Target: Equatable, Sendable {
+        case session(String)
+        /// The thread has no session yet: ask for one, then send.
+        case needsSession
+        /// No connection: nothing can be sent.
+        case offline
     }
 
-    /// Why a show failed, as the gateway's `error_response` says.
-    public enum Failure: Equatable, Sendable {
-        /// The view is gone, or is not a canvas view, or is malformed.
-        case notShown(String)
-        /// The connection may not open views (not an owner connection).
-        case notAllowed
-    }
-
-    /// Every view the gateway listed. Nil until a list arrives: a gateway
-    /// without saved views never sends one, and then nothing is shown.
-    public private(set) var all: [SavedView]?
-    public private(set) var pending: Pending?
-
-    public init(all: [SavedView]? = nil) {
-        self.all = all
-    }
-
-    /// Whether the gateway lists views at all (an empty list included).
-    public var supported: Bool { all != nil }
-
-    /// The views that can be opened here, in the gateway's order.
-    public var canvas: [SavedView] { (all ?? []).filter(\.isCanvas) }
-
-    /// The canvas view with this 1-based number, or nil.
-    public func canvas(number: Int) -> SavedView? {
-        let list = canvas
-        guard number >= 1, number <= list.count else { return nil }
-        return list[number - 1]
-    }
-
-    /// A `surface_views` frame: the whole list, replacing what was held.
-    public mutating func replace(with views: [SavedView]) {
-        all = views
-    }
-
-    /// Another gateway or identity: its views are not ours.
-    public mutating func reset() {
-        self = SavedViewList()
-    }
-
-    /// The connection dropped: no answer will come for a show in flight.
-    public mutating func connectionLost() {
-        pending = nil
-    }
-
-    /// The user opened `name`. False, and nothing is pending, when it is not
-    /// a canvas view this list holds.
-    @discardableResult
-    public mutating func begin(_ name: String, sessionKey: String, now: Date) -> Bool {
-        guard canvas.contains(where: { $0.name == name }) else { return false }
-        pending = Pending(name: name, sessionKey: sessionKey, sentAt: now)
-        return true
-    }
-
-    /// A `canvas.set` arrived for `sessionKey`: the show it answers, if any,
-    /// is over.
-    public mutating func canvasSet(sessionKey: String?) {
-        guard let pending else { return }
-        if pending.sessionKey.isEmpty || (sessionKey ?? "") == pending.sessionKey {
-            self.pending = nil
-        }
-    }
-
-    /// An `error_response`. When it answers the show in flight, the show is
-    /// over, the view is taken off the list (the gateway sends a fresh one
-    /// after a view it could not show) and the failure is returned. Any
-    /// other error returns nil and changes nothing.
-    public mutating func failed(_ error: ErrorResponse, now: Date) -> Failure? {
-        guard let pending, now.timeIntervalSince(pending.sentAt) <= SavedViews.answerWindow,
-              error.message.range(of: "view", options: .caseInsensitive) != nil
-        else { return nil }
-        let key = error.sessionKey ?? ""
-        guard key.isEmpty || pending.sessionKey.isEmpty || key == pending.sessionKey else { return nil }
-        switch error.code {
-        case "invalid_request":
-            self.pending = nil
-            all?.removeAll { $0.name == pending.name }
-            return .notShown(pending.name)
-        case "forbidden":
-            // Only a connection that cannot open views is refused this way;
-            // it is sent no list either, so the menu goes.
-            self.pending = nil
-            all = nil
-            return .notAllowed
-        default:
-            return nil
-        }
-    }
-
-    /// No answer within the window: the show is forgotten, so a later error
-    /// is not taken for its answer. Only the show sent at `sentAt` ends.
-    public mutating func expire(sentAt: Date) {
-        if pending?.sentAt == sentAt { pending = nil }
+    public static func target(sessionKey: String?, online: Bool) -> Target {
+        guard online else { return .offline }
+        guard let key = sessionKey, !key.isEmpty else { return .needsSession }
+        return .session(key)
     }
 }

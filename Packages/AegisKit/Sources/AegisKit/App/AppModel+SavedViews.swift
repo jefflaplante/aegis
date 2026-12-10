@@ -13,19 +13,22 @@ public struct SavedViewMenuItem: Identifiable, Equatable, Sendable {
 
 /// Saved views on this device (see `SavedViewList` in AegisCore).
 ///
-/// The gateway sends the whole list after `client_hello` and whenever it
-/// changes; it is kept across reconnects (the gateway sends it again after
-/// the hello) and dropped for another gateway or token. Opening a canvas
-/// view sends `surface_view_show` for the thread on screen; the canvas
-/// arrives as an ordinary `canvas.set`, which opens the canvas window. No
-/// agent turn runs. A gateway that never sends the list (one without saved
-/// views) changes nothing on screen.
+/// The gateway sends the whole list right behind the home snapshot that
+/// answers the hello, and whenever it changes. The list is kept across a
+/// reconnect until the new connection confirms or withdraws it, and dropped
+/// for another gateway or token. Opening a canvas view sends
+/// `surface_view_show` with the session of the thread on screen and a fresh
+/// request id; a thread with no session gets one first. The canvas arrives
+/// as an ordinary `canvas.set`, which opens the canvas window, and the
+/// answer (`surface_view_shown` or `error_response`) is matched by request
+/// id. No agent turn runs. A gateway that never sends the list changes
+/// nothing on screen.
 extension AppModel {
     static let savedViewNoticeLifetime: TimeInterval = 4
 
-    /// Whether the gateway lists saved views at all; the Views menu is
-    /// offered only then (with an explanation when the list is empty).
-    public var savedViewsAvailable: Bool { savedViews.supported }
+    /// Whether the Views menu is offered: the gateway lists saved views,
+    /// and this is not a wall display.
+    public var savedViewsAvailable: Bool { savedViews.supported && !kiosk }
 
     /// The canvas views, in the gateway's order.
     public var savedViewMenu: [SavedViewMenuItem] {
@@ -36,16 +39,16 @@ extension AppModel {
         }
     }
 
-    /// What the Views menu says when there are no canvas views.
+    /// What the Views menu says when there is no canvas view to open.
     public var savedViewsEmptyText: String {
-        "No saved views yet. Ask \(assistantName) to save a canvas as a view."
+        savedViews.emptyText(assistant: assistantName) ?? ""
     }
 
-    /// Whether a view can be opened now: there is one, the gateway is
-    /// reachable (or this is the demo), and neither Config nor a sheet is
-    /// open (like the page keys).
+    /// Whether a view can be opened now: the menu is offered, there is a
+    /// canvas view, the gateway is reachable (or this is the demo), and
+    /// neither Config nor a sheet is open (like the page keys).
     public var savedViewKeysActive: Bool {
-        !savedViews.canvas.isEmpty && !showSettings && statusSheet == nil
+        savedViewsAvailable && !savedViews.canvas.isEmpty && !showSettings && statusSheet == nil
             && (demoMode || (connection == .online && gateway != nil))
     }
 
@@ -55,39 +58,62 @@ extension AppModel {
         openSavedView(view.name)
     }
 
-    /// Opens a canvas view on the thread on screen.
+    /// Opens a canvas view on the canvas of the thread on screen.
     public func openSavedView(_ name: String) {
-        guard savedViewKeysActive, savedViews.canvas.contains(where: { $0.name == name }) else { return }
+        guard savedViewKeysActive, savedViews.canOpen(name) else { return }
         if demoMode {
             openDemoView(name)
             return
         }
-        guard let gateway, let thread = threads.first(where: { $0.id == activeThreadID }) else { return }
-        // An empty key is the connection's active session, which is the
-        // main thread's. Another thread without a session of its own yet
-        // would have the view land in the main thread's canvas.
-        let key = thread.sessionKey ?? ""
-        if key.isEmpty, thread.id != Threads.mainID {
-            showSavedViewNotice("Send a message in this thread first, then open the view.")
-            return
-        }
-        let sentAt = Date()
-        guard savedViews.begin(name, sessionKey: key, now: sentAt) else { return }
-        Task { [weak self] in
-            do {
-                try await gateway.send(SurfaceViewShowOut(name: name, sessionKey: key))
-            } catch {
-                guard let self else { return }
-                self.savedViews.expire(sentAt: sentAt)
-                self.showSavedViewNotice("The view could not be sent to the gateway.")
-                return
+        guard let thread = threads.first(where: { $0.id == activeThreadID }) else { return }
+        switch SavedViews.target(sessionKey: thread.sessionKey, online: connection == .online && gateway != nil) {
+        case .offline:
+            showSavedViewNotice("Not connected to the gateway, so \u{201C}\(name)\u{201D} was not opened.")
+        case .session(let key):
+            sendSavedView(name, sessionKey: key)
+        case .needsSession:
+            // The path a message in a new thread takes: the gateway makes
+            // the thread's session, and the view follows it.
+            let threadID = thread.id
+            savedViews.wait(thread: threadID, for: name)
+            requestSession(for: threadID)
+            Task { [weak self] in
+                try? await Task.sleep(nanoseconds: UInt64(SavedViews.sessionWait * 1_000_000_000))
+                guard let self, self.savedViews.sessionOverdue(thread: threadID, name: name) else { return }
+                self.showSavedViewNotice(
+                    "The gateway did not start a session for this thread in time, so \u{201C}\(name)\u{201D} was not opened.")
             }
-            // No answer in time: forget the show, so a later error is not
-            // taken for its answer.
-            try? await Task.sleep(nanoseconds: UInt64(SavedViews.answerWindow * 1_000_000_000))
-            self?.savedViews.expire(sentAt: sentAt)
         }
     }
+
+    private func sendSavedView(_ name: String, sessionKey: String) {
+        guard let gateway else { return }
+        let requestID = SavedViews.newRequestID()
+        guard savedViews.begin(name, sessionKey: sessionKey, requestID: requestID) else { return }
+        Task { [weak self] in
+            do {
+                try await gateway.send(SurfaceViewShowOut(requestID: requestID, name: name, sessionKey: sessionKey))
+            } catch {
+                guard let self else { return }
+                self.savedViews.expire(requestID: requestID)
+                self.showSavedViewNotice("\u{201C}\(name)\u{201D} could not be sent to the gateway.")
+                return
+            }
+            // A gateway from before wire revision 2 never answers: only
+            // the id is forgotten.
+            try? await Task.sleep(nanoseconds: UInt64(SavedViews.answerWindow * 1_000_000_000))
+            self?.savedViews.expire(requestID: requestID)
+        }
+    }
+
+    /// A thread's session was made (session_switch "created"): a view that
+    /// was waiting for it goes out now.
+    func savedViewSessionCreated(thread threadID: String, sessionKey: String) {
+        guard let name = savedViews.sessionCreated(thread: threadID) else { return }
+        sendSavedView(name, sessionKey: sessionKey)
+    }
+
+    // MARK: Frames
 
     /// A `surface_views` frame: the whole list.
     func handleSurfaceViews(_ frame: SurfaceViewsIn) {
@@ -96,13 +122,55 @@ extension AppModel {
         savedViews.replace(with: frame.views)
     }
 
-    /// Whether `error` is the gateway's answer to the view being opened.
-    /// Then the view leaves the menu (a fresh list follows from the
-    /// gateway), a short notice says so, and the error goes no further.
-    func savedViewFailed(_ error: ErrorResponse) -> Bool {
-        guard let failure = savedViews.failed(error, now: Date()) else { return false }
-        showSavedViewNotice(SavedViews.failureText(failure))
-        return true
+    /// Whether `frame` belongs to saved views and was handled here. An
+    /// answer to one of this app's opens (by request id) never reaches a
+    /// transcript or turn state; anything else is left alone.
+    func savedViewsTake(_ frame: Inbound) -> Bool {
+        switch frame {
+        case .surfaceViews(let list):
+            handleSurfaceViews(list)
+            return true
+        case .surfaceViewShown(let shown):
+            // Ours, or one whose id was already forgotten: either way it
+            // concerns saved views only.
+            _ = savedViews.shown(shown)
+            return true
+        case .error(let error):
+            guard let failure = savedViews.failed(error) else { return false }
+            showSavedViewNotice(failure.notice)
+            return true
+        case .surfaceOp(let op):
+            if op.scope == HomeBoard.slot, op.op == "snapshot" { helloAnswered() }
+            return false
+        case .sessionInfo:
+            helloAnswered()
+            return false
+        default:
+            return false
+        }
+    }
+
+    /// The connection is up: the list must be confirmed again.
+    func savedViewsCameOnline() {
+        guard !demoMode else { return }
+        savedViews.connected()
+    }
+
+    /// The connection dropped.
+    func savedViewsWentOffline() {
+        let lost = savedViews.connectionLost()
+        if let name = lost.first {
+            showSavedViewNotice("The connection dropped, so \u{201C}\(name)\u{201D} was not opened.")
+        }
+    }
+
+    /// The hello's answer arrived: the list must follow within the grace.
+    private func helloAnswered() {
+        guard savedViews.helloAnswered(now: Date()) else { return }
+        Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(SavedViews.listGrace * 1_000_000_000))
+            self?.savedViews.listOverdue()
+        }
     }
 
     func showSavedViewNotice(_ text: String) {
@@ -119,7 +187,7 @@ extension AppModel {
     /// `canvas.set` would set it.
     private func openDemoView(_ name: String) {
         guard let canvas = SavedViewsDemo.canvas(for: name) else {
-            showSavedViewNotice(SavedViews.failureText(.notShown(name)))
+            showSavedViewNotice("\u{201C}\(name)\u{201D} has no canvas in the demo.")
             return
         }
         apply(SurfaceOp(op: "canvas.set", rev: surface.rev &+ 1, canvas: canvas))
