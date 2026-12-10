@@ -90,6 +90,8 @@ extension AppModel {
         archiveSalvage.removeAll()
         fullReads = [:]
         memoList.reset()
+        showingMemos = false
+        requestsLost()
         deferredEdits.removeAll()
         ownMainMoveAt = nil
         if threadMode == .synced {
@@ -193,6 +195,7 @@ extension AppModel {
         }
         fullReads = [:]
         memoList.connectionLost()
+        requestsLost()
     }
 
     /// The wait for a snapshot ended without one.
@@ -245,6 +248,10 @@ extension AppModel {
             threads[index].localOnly = false
             threads[index].localRetry = false
             threads[index].note = nil
+            // Lines written while the device keeps its own transcript have
+            // no stored ids: when sync returns, the newest page replaces
+            // them rather than adding them twice.
+            threads[index].history.reset(clean: true)
         }
         saveThreads()
         let waiting = threadUpdates.queue.count
@@ -277,12 +284,16 @@ extension AppModel {
         case .threadSettings(let settings):
             handleThreadSettings(settings)
         case .threadHistory(let page):
+            requestAnswered(page.requestID)
             handleHistory(page)
         case .threadMessageGet(let answer):
+            requestAnswered(answer.requestID)
             handleMessageGet(answer)
         case .threadMemos(let page):
+            requestAnswered(page.requestID)
             memoList.receive(page)
         case .threadMemoGet(let answer):
+            requestAnswered(answer.requestID)
             memoList.receive(answer)
         case .error(let error):
             return threadSyncError(error)
@@ -299,7 +310,10 @@ extension AppModel {
                 return true
             }
             if archivedThreads.failed(requestID: requestID, message: error.message) { return true }
-            if requestID.hasPrefix(Self.historyPrefix), historyFailed(requestID) { return true }
+            requestAnswered(requestID)
+            if requestID.hasPrefix(Self.historyPrefix), historyFailed(requestID, code: error.code, message: error.message) {
+                return true
+            }
             if fullReadFailed(requestID, message: error.message) { return true }
             if memoList.failed(requestID: requestID, message: error.message) { return true }
             if requestID == threadRound.settingsRequest {
@@ -394,6 +408,11 @@ extension AppModel {
             // with a transcript loaded, and the thread on screen.
             for thread in threads where thread.history.loaded || thread.id == activeThreadID {
                 refreshHistory(thread.id)
+            }
+            // An archived thread left open: read again what failed or
+            // never came.
+            if let open = archivedTranscript, open.failure != nil || (open.items.isEmpty && !open.pager.isLoading(.newest)) {
+                retryArchivedTranscript()
             }
         }
         sendNextThreadEdit()

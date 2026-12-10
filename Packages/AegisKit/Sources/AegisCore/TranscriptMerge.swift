@@ -5,12 +5,15 @@ public struct TranscriptLine: Equatable, Sendable {
     public enum Origin: Equatable, Sendable {
         /// A stored message the gateway named (`messageID`).
         case stored
-        /// Sent or streamed on this device and not yet seen stored: kept
-        /// after the stored lines until history confirms it.
+        /// Sent or streamed on this device after the gateway took it
+        /// (`stream_start`, or a queued/steered answer for its request):
+        /// kept after the stored lines until history confirms it.
         case pending
-        /// Anything else (a notice, a fault, a line from before paged
-        /// history): kept between pages, dropped when a page replaces the
-        /// transcript.
+        /// A line of this device only, with a fixed place: a notice, a
+        /// fault, a message that failed, was refused or was consumed (an
+        /// approval answer), the part of a reply whose turn ended in an
+        /// error or was stopped. It never moves to the end and never
+        /// matches a stored message.
         case other
     }
 
@@ -21,13 +24,30 @@ public struct TranscriptLine: Equatable, Sendable {
     /// "user", "assistant", or anything else for other lines.
     public var role: String
     public var text: String
+    /// Still streaming: not compared with anything until its stream ends.
+    public var streaming: Bool
+    /// Its stream was cut by a dropped connection (the turn goes on at the
+    /// gateway): the stored reply may start with what is shown.
+    public var interrupted: Bool
+    /// Pictures sent with a user line.
+    public var imageCount: Int
+    /// The stored id the gateway named for this line (`user_message_id` on
+    /// `stream_start`, `message_id` on `stream_end`): matched by id only.
+    public var expectedID: String?
 
-    public init(key: String, origin: Origin, messageID: String? = nil, role: String, text: String) {
+    public init(
+        key: String, origin: Origin, messageID: String? = nil, role: String, text: String, streaming: Bool = false,
+        interrupted: Bool = false, imageCount: Int = 0, expectedID: String? = nil
+    ) {
         self.key = key
         self.origin = origin
         self.messageID = messageID
         self.role = role
         self.text = text
+        self.streaming = streaming
+        self.interrupted = interrupted
+        self.imageCount = imageCount
+        self.expectedID = expectedID
     }
 
     /// The line for a stored message.
@@ -38,8 +58,8 @@ public struct TranscriptLine: Equatable, Sendable {
 
 /// How a page of history joins what a thread shows, without a line twice:
 /// a stored message already shown (by id) is not added again, and one this
-/// device sent or streamed itself (by role and text) is confirmed in place
-/// rather than shown a second time.
+/// device sent or streamed itself is confirmed in place rather than shown a
+/// second time (`TranscriptMatch`).
 public enum TranscriptMerge {
     /// The most lines a transcript keeps in memory after a new message
     /// arrives; reading older pages may hold up to `maxScrolledLines`.
@@ -54,49 +74,76 @@ public enum TranscriptMerge {
         public var confirmed: [String: String]
         /// Lines were dropped from the front to stay within `maxLines`.
         public var trimmed: Bool
+        /// Reading back passed `maxScrolledLines`: the newest lines were
+        /// dropped; the newest page must be read again to show them.
+        public var trimmedTail: Bool
+
+        public init(lines: [TranscriptLine], confirmed: [String: String], trimmed: Bool, trimmedTail: Bool = false) {
+            self.lines = lines
+            self.confirmed = confirmed
+            self.trimmed = trimmed
+            self.trimmedTail = trimmedTail
+        }
     }
 
-    /// The newest page (or a reset) replaces what is shown. Lines sent or
-    /// streamed here that the page does not have stay after it.
-    public static func replace(_ local: [TranscriptLine], with page: [HistoryMessage]) -> Result {
-        var lines = page.map(TranscriptLine.stored)
-        var confirmed: [String: String] = [:]
-        var used = Set<Int>()
-        var pending: [TranscriptLine] = []
-        for line in local where line.origin == .pending {
-            if let match = matching(line, in: page, skipping: used) {
-                used.insert(match)
-                confirmed[line.key] = page[match].id
-            } else {
-                pending.append(line)
-            }
+    /// The newest page (or a reset) replaces what is shown. A line pending
+    /// here that the page stores takes the stored line's place; one it does
+    /// not have yet stays after it. A line of this device only keeps its
+    /// place after the line it followed, or goes when that line is not on
+    /// the page. `clean`: lines without a stored id are not kept (after the
+    /// device kept its own transcript for a while); a streaming line stays.
+    public static func replace(_ local: [TranscriptLine], with page: [HistoryMessage], clean: Bool = false) -> Result {
+        let confirmed = TranscriptMatch.match(local, against: page)
+        let byID = Dictionary(confirmed.map { ($0.value, $0.key) }, uniquingKeysWith: { first, _ in first })
+        let localByKey = Dictionary(local.map { ($0.key, $0) }, uniquingKeysWith: { first, _ in first })
+        let shownByID = Dictionary(
+            local.compactMap { line in line.messageID.map { ($0, line) } }, uniquingKeysWith: { first, _ in first })
+        var base: [TranscriptLine] = page.map { message in
+            // A line already shown stays the same line (its row, its place
+            // for what follows it).
+            if let line = shownByID[message.id] { return line }
+            guard let key = byID[message.id], let line = localByKey[key] else { return .stored(message) }
+            return confirm(line, as: message)
         }
-        lines += pending
+        for line in local where line.origin == .pending && confirmed[line.key] == nil && (!clean || line.streaming) {
+            base.append(line)
+        }
+        let lines = clean ? base : placingFixed(local, into: base)
         return bounded(lines, confirmed: confirmed)
     }
 
     /// An older page goes before what is shown; messages already shown are
-    /// not repeated.
+    /// not repeated. Past `maxScrolledLines` the newest lines go (a line
+    /// still streaming stays): what was read back is what the reader wants.
     public static func prepend(_ local: [TranscriptLine], with page: [HistoryMessage]) -> Result {
         let shown = Set(local.compactMap(\.messageID))
-        let older = page.filter { !shown.contains($0.id) }.map(TranscriptLine.stored)
-        return bounded(older + local, confirmed: [:], limit: maxScrolledLines)
+        var lines = page.filter { !shown.contains($0.id) }.map(TranscriptLine.stored) + local
+        var over = lines.count - maxScrolledLines
+        guard over > 0 else { return Result(lines: lines, confirmed: [:], trimmed: false) }
+        var index = lines.count - 1
+        while over > 0, index >= 0 {
+            if !lines[index].streaming {
+                lines.remove(at: index)
+                over -= 1
+            }
+            index -= 1
+        }
+        return Result(lines: lines, confirmed: [:], trimmed: false, trimmedTail: true)
     }
 
     /// What was written since goes after the stored lines: a message shown
-    /// already is skipped, one that is a line sent or streamed here confirms
-    /// it in place, any other goes before the lines still pending.
+    /// already is skipped, one that is a line pending here confirms it in
+    /// place, any other goes before the lines still pending.
     public static func append(_ local: [TranscriptLine], with page: [HistoryMessage]) -> Result {
+        let shown = Set(local.compactMap(\.messageID))
+        var seen = Set<String>()
+        let fresh = page.filter { !shown.contains($0.id) && seen.insert($0.id).inserted }
+        let confirmed = TranscriptMatch.match(local, against: fresh)
+        let byID = Dictionary(confirmed.map { ($0.value, $0.key) }, uniquingKeysWith: { first, _ in first })
         var lines = local
-        var confirmed: [String: String] = [:]
-        var shown = Set(local.compactMap(\.messageID))
-        for message in page where !shown.contains(message.id) {
-            shown.insert(message.id)
-            if let index = lines.firstIndex(where: { $0.origin == .pending && same($0, message) }) {
-                confirmed[lines[index].key] = message.id
-                lines[index].origin = .stored
-                lines[index].messageID = message.id
-                lines[index].text = message.content
+        for message in fresh {
+            if let key = byID[message.id], let index = lines.firstIndex(where: { $0.key == key }) {
+                lines[index] = confirm(lines[index], as: message)
                 continue
             }
             let at = lines.firstIndex(where: { $0.origin == .pending }) ?? lines.endIndex
@@ -105,27 +152,137 @@ public enum TranscriptMerge {
         return bounded(lines, confirmed: confirmed)
     }
 
-    /// Whether a stored message is the line sent or streamed here: the same
-    /// role and text (a user message as typed, an assistant reply whole or
-    /// the start of it while it streamed).
-    static func same(_ line: TranscriptLine, _ message: HistoryMessage) -> Bool {
-        guard line.role == message.role else { return false }
-        let mine = line.text.trimmingCharacters(in: .whitespacesAndNewlines)
-        if message.role == "user" {
-            let typed = CatchUp.displayText(ofStoredUserMessage: message.content)
-            return mine == typed.trimmingCharacters(in: .whitespacesAndNewlines)
-        }
-        let stored = message.content.trimmingCharacters(in: .whitespacesAndNewlines)
-        return !mine.isEmpty && (stored == mine || stored.hasPrefix(mine))
+    /// A pending line, now the stored message: an assistant reply takes the
+    /// stored text (whole unless the page cut it); a user line keeps what
+    /// was typed.
+    private static func confirm(_ line: TranscriptLine, as message: HistoryMessage) -> TranscriptLine {
+        var line = line
+        line.origin = .stored
+        line.messageID = message.id
+        line.streaming = false
+        line.interrupted = false
+        if line.role == "assistant", !message.truncated { line.text = message.content }
+        return line
     }
 
-    private static func matching(_ line: TranscriptLine, in page: [HistoryMessage], skipping used: Set<Int>) -> Int? {
-        page.indices.first { !used.contains($0) && same(line, page[$0]) }
+    /// Puts each line of this device only (`other`) after the line it
+    /// followed, when that line is still there. One that followed nothing
+    /// stays first; one whose line went goes too.
+    private static func placingFixed(_ local: [TranscriptLine], into base: [TranscriptLine]) -> [TranscriptLine] {
+        enum Anchor { case start, after(String), gone }
+        let kept = Set(base.map(\.key))
+        var front: [TranscriptLine] = []
+        var after: [String: [TranscriptLine]] = [:]
+        var anchor = Anchor.start
+        for line in local {
+            if line.origin != .other {
+                anchor = kept.contains(line.key) ? .after(line.key) : .gone
+                continue
+            }
+            switch anchor {
+            case .start: front.append(line)
+            case .after(let key): after[key, default: []].append(line)
+            case .gone: break
+            }
+        }
+        var lines = front
+        for line in base {
+            lines.append(line)
+            lines += after[line.key] ?? []
+        }
+        return lines
     }
 
     /// Lines past the limit are dropped from the front (the oldest).
     private static func bounded(_ lines: [TranscriptLine], confirmed: [String: String], limit: Int = maxLines) -> Result {
         guard lines.count > limit else { return Result(lines: lines, confirmed: confirmed, trimmed: false) }
         return Result(lines: Array(lines.suffix(limit)), confirmed: confirmed, trimmed: true)
+    }
+}
+
+/// Which stored messages are the lines pending here. Until the gateway
+/// names ids on stream frames, by role and text, conservatively:
+/// - only stored messages newer than the newest stored line already shown;
+/// - in order, each stored message taken at most once;
+/// - a line still streaming is never compared; a finished reply must equal
+///   the stored one (after trimming), and only a reply cut by a dropped
+///   connection may be the start of it;
+/// - a message of pictures alone matches only a stored one of pictures
+///   alone, with as many;
+/// - a user line followed by its reply prefers the stored pair (so the same
+///   words sent from another device just before are not taken for it).
+/// A line that knows its stored id matches by id only.
+public enum TranscriptMatch {
+    public static func match(_ local: [TranscriptLine], against page: [HistoryMessage]) -> [String: String] {
+        let shown = Set(local.compactMap(\.messageID))
+        var cursor = (page.lastIndex { shown.contains($0.id) } ?? -1) + 1
+        let pending = local.filter { $0.origin == .pending }
+        var used = Set<Int>()
+        var confirmed: [String: String] = [:]
+        for (n, line) in pending.enumerated() {
+            if let expected = line.expectedID {
+                if let at = page.firstIndex(where: { $0.id == expected }), !used.contains(at) {
+                    used.insert(at)
+                    confirmed[line.key] = expected
+                    cursor = max(cursor, at + 1)
+                }
+                continue
+            }
+            guard !line.streaming, cursor < page.count else { continue }
+            let candidates = (cursor..<page.count).filter { !used.contains($0) && same(line, page[$0]) }
+            guard var at = candidates.first else { continue }
+            if line.role == "user", n + 1 < pending.count, comparable(pending[n + 1]), pending[n + 1].role == "assistant",
+               let paired = candidates.first(where: {
+                   $0 + 1 < page.count && !used.contains($0 + 1) && same(pending[n + 1], page[$0 + 1])
+               }) {
+                at = paired
+            }
+            used.insert(at)
+            confirmed[line.key] = page[at].id
+            cursor = at + 1
+        }
+        return confirmed
+    }
+
+    private static func comparable(_ line: TranscriptLine) -> Bool {
+        line.expectedID == nil && !line.streaming
+    }
+
+    /// Whether a stored message is this finished line.
+    static func same(_ line: TranscriptLine, _ message: HistoryMessage) -> Bool {
+        guard line.role == message.role, !line.streaming else { return false }
+        let mine = normalised(line.text)
+        if message.role == "user" {
+            let typed = normalised(CatchUp.displayText(ofStoredUserMessage: message.content))
+            guard mine == typed else { return false }
+            guard mine.isEmpty else { return true }
+            // Pictures alone: as many, and something to compare.
+            let count = max(message.media.count, CatchUp.attachmentCount(ofStoredUserMessage: message.content))
+            return line.imageCount > 0 && count == line.imageCount
+        }
+        let stored = normalised(message.content)
+        guard !mine.isEmpty, !stored.isEmpty else { return false }
+        if stored == mine { return true }
+        if line.interrupted, stored.hasPrefix(mine) { return true }
+        // The page cut a long reply: the shown one starts with it.
+        return message.truncated && mine.hasPrefix(stored)
+    }
+
+    static func normalised(_ text: String) -> String {
+        text.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+}
+
+/// When a line typed here waits for history to confirm it.
+public enum UserLineState {
+    /// The row id of the line sent with `requestID`.
+    public static func lineID(_ requestID: String) -> String { "u-" + requestID }
+
+    /// A `command_response` for a message's request that means the gateway
+    /// took it and stores it (queued behind the running turn, or folded
+    /// into it). Any other answer stores no user message: a slash command,
+    /// or an approval answered by text.
+    public static func takenBy(command: String) -> Bool {
+        command == "queued" || command == "steered"
     }
 }

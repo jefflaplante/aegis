@@ -101,7 +101,7 @@ extension AppModel {
         if let stopped = info.disconnectStoppedAt, !stopped.isEmpty {
             busy = false
             threads[index].reattached = false
-            finishStreamingItems()
+            finishStreamingItems(.ended)
             activity.removeAll()
             append(ChatItem(
                 role: .notice,

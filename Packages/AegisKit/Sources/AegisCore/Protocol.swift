@@ -231,10 +231,15 @@ public struct GatewayInfo: Decodable, Equatable, Sendable {
 public struct StreamStart: Decodable, Equatable, Sendable {
     public var sessionKey: String
     public var requestID: String
+    /// The stored id of the user message this turn answers, when the
+    /// gateway names it (thread sync Phase 3). Paged history then matches
+    /// the line by id only.
+    public var userMessageID: String?
 
     enum CodingKeys: String, CodingKey {
         case sessionKey = "session_key"
         case requestID = "request_id"
+        case userMessageID = "user_message_id"
     }
 }
 
@@ -269,11 +274,15 @@ public struct StreamEnd: Decodable, Equatable, Sendable {
     /// itself marked it. Nil when the gateway does not say (an older one,
     /// or a turn where the assistant was not asked to mark its replies).
     public var awaitingUser: Bool?
+    /// The stored id of this reply, when the gateway names it (thread sync
+    /// Phase 3).
+    public var messageID: String?
 
     enum CodingKeys: String, CodingKey {
         case sessionKey = "session_key"
         case requestID = "request_id"
         case awaitingUser = "awaiting_user"
+        case messageID = "message_id"
         case content, model
         case promptTokens = "prompt_tokens"
         case completionTokens = "completion_tokens"

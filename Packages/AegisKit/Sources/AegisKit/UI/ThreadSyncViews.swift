@@ -218,7 +218,7 @@ struct ArchivedThreadsSheet: View {
 
     private func color(_ state: ArchivedThreadText.Retention) -> Color {
         switch state {
-        case .kept, .forever, .summarised, .archivedAutomatically: return Theme.ok
+        case .kept, .forever, .summarised, .archivedAutomatically, .deletionOff: return Theme.ok
         case .waitingForSummary, .deleteAfter: return Theme.warn
         case .expires, .unknown: return Theme.dim
         }
@@ -253,8 +253,24 @@ private struct ArchivedTranscriptPanel: View {
                             title: transcript.loading ? "Loading\u{2026}" : "Earlier messages",
                             accessibilityName: "Load earlier messages") { model.loadEarlierArchived() }
                             .frame(maxWidth: .infinity)
+                    } else if transcript.capped {
+                        HUDLabel(
+                            text: "Only the last \(TranscriptMerge.maxScrolledLines) messages can be read here.",
+                            color: Theme.faint, size: 9)
+                            .frame(maxWidth: .infinity)
                     }
-                    if transcript.items.isEmpty {
+                    if let failure = transcript.failure {
+                        HStack(spacing: 8) {
+                            Text(failure)
+                                .font(Theme.body(11))
+                                .foregroundStyle(Theme.warn)
+                                .fixedSize(horizontal: false, vertical: true)
+                            Spacer(minLength: 4)
+                            BarChip(title: "Try again", accessibilityName: "Read the transcript again") {
+                                model.retryArchivedTranscript()
+                            }
+                        }
+                    } else if transcript.items.isEmpty {
                         HUDLabel(
                             text: transcript.loading ? "Fetching the transcript" : "Nothing stored",
                             color: Theme.faint)

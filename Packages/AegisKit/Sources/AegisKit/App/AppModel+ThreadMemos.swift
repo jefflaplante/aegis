@@ -24,27 +24,19 @@ extension AppModel {
     public func searchMemos(_ query: String) {
         guard memosAvailable else { return }
         let request = memoList.start(query: query, requestID: Self.memoPrefix + UUID().uuidString)
-        sendMemoRequest(request)
+        sendTracked(request, requestID: request.requestID)
     }
 
     public func loadMoreMemos() {
         guard let request = memoList.more(requestID: Self.memoPrefix + UUID().uuidString) else { return }
-        sendMemoRequest(request)
+        sendTracked(request, requestID: request.requestID)
     }
 
     /// Reads a memo whole.
     public func openMemo(_ memo: ThreadMemoInfo) {
         let request = memoList.read(memo.id, requestID: Self.memoPrefix + UUID().uuidString)
-        sendMemoRequest(request)
+        sendTracked(request, requestID: request.requestID)
     }
 
     public func closeMemo() { memoList.close() }
-
-    private func sendMemoRequest(_ request: some Encodable & Sendable) {
-        guard connection == .online, let gateway else {
-            memoList.connectionLost()
-            return
-        }
-        Task { try? await gateway.send(request) }
-    }
 }

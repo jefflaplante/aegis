@@ -327,6 +327,7 @@ extension AppModel {
         }
         voice.stopSpeaking()
         openSubAgent = nil
+        cancelFullReads(keeping: id)
         activeThreadID = id
         scopeThreadID = id
         sessionBox.value = threads[next].sessionKey

@@ -353,8 +353,12 @@ final class ThreadSendPolicyTests: XCTestCase {
         thread.retentionState = "scheduled"
         thread.memo = ThreadMemoStatus(memoID: "memo-1", memoState: "ready", memoCoverage: "full")
         XCTAssertEqual(ArchivedThreadText.retentionLine(thread), "Memo ready")
-        thread.memo = ThreadMemoStatus(deleteAfter: "2026-05-01T10:00:00Z", deletion: "off")
+        thread.memo = ThreadMemoStatus(deleteAfter: "2026-05-01T10:00:00Z", deletion: "on")
         XCTAssertTrue(ArchivedThreadText.retentionLine(thread).hasPrefix("May be deleted after "))
+        // Deletion off: one statement, no date that contradicts it.
+        thread.memo = ThreadMemoStatus(deleteAfter: "2026-05-01T10:00:00Z", deletion: "off")
+        XCTAssertEqual(ArchivedThreadText.retentionLine(thread), "Not deleted (deletion is off)")
+        XCTAssertEqual(MemoText.archivedLine(thread.memo), "", "nothing more to say on the memo line")
         thread.retentionState = "archived_automatically"
         XCTAssertEqual(ArchivedThreadText.retentionLine(thread), "Kept (archived automatically)")
         let memoFirst = ThreadSettingsIn(retentionDays: 90, pruning: "memo_first")

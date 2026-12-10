@@ -14,10 +14,15 @@ public struct ChatItem: Identifiable, Equatable, Sendable {
     /// Pictures sent with a user message.
     public var images: [ChatImage]
     /// Paged history (AppModel+ThreadHistory): the stored message this is,
-    /// once known; `local` while it was sent or streamed here and not yet
-    /// seen stored.
+    /// once known; `local` while it was sent or streamed here, the gateway
+    /// took it, and it is not yet seen stored (a line the gateway never
+    /// took is not `local`: it keeps its place and matches nothing).
     public var messageID: String?
     public var local: Bool
+    /// The stored id the gateway named on a stream frame (Phase 3).
+    public var expectedMessageID: String?
+    /// Its stream was cut by a dropped connection; the turn goes on.
+    public var interrupted: Bool
     /// A compaction summary standing for older messages.
     public var summary: Bool
     /// The text was cut by the gateway: the whole message's size in bytes.
@@ -25,7 +30,8 @@ public struct ChatItem: Identifiable, Equatable, Sendable {
 
     public init(
         id: String = UUID().uuidString, role: Role, text: String, streaming: Bool = false, images: [ChatImage] = [],
-        messageID: String? = nil, local: Bool = false, summary: Bool = false, fullLength: Int? = nil
+        messageID: String? = nil, local: Bool = false, summary: Bool = false, fullLength: Int? = nil,
+        expectedMessageID: String? = nil, interrupted: Bool = false
     ) {
         self.id = id
         self.role = role
@@ -36,6 +42,8 @@ public struct ChatItem: Identifiable, Equatable, Sendable {
         self.local = local
         self.summary = summary
         self.fullLength = fullLength
+        self.expectedMessageID = expectedMessageID
+        self.interrupted = interrupted
     }
 }
 
@@ -206,6 +214,10 @@ public final class AppModel: ObservableObject {
     var ownMainMoveAt: Date?
     /// Long messages being read whole (AppModel+ThreadHistory).
     var fullReads: [String: FullRead] = [:]
+    /// History, message and memo requests waiting for an answer, and the
+    /// timer that gives up on them (AppModel+HistoryRequests).
+    var requestClock = RequestClock()
+    var requestClockTask: Task<Void, Never>?
     /// Memos (AppModel+ThreadMemos), behind the archived threads.
     @Published public internal(set) var memoList = MemoList()
     /// The archive view shows memos rather than archived threads.
@@ -668,7 +680,9 @@ public final class AppModel: ObservableObject {
                     withThread(id) {
                         busy = false
                         Trace.settle(&trace, requestID: nil)
-                        finishStreamingItems()
+                        // The turn goes on at the gateway; its reply is
+                        // stored whole and may start with what is shown.
+                        finishStreamingItems(.interrupted)
                     }
                 }
             }
@@ -694,6 +708,7 @@ public final class AppModel: ObservableObject {
         case .streamStart(let start):
             sentLog.accepted(start.requestID)
             sentAttachments.removeValue(forKey: start.requestID)
+            gatewayTook(start.requestID, userMessageID: start.userMessageID)
             adopt(sessionKey: start.sessionKey)
             busy = true
             append(ChatItem(id: start.requestID, role: .assistant, text: "", streaming: true, local: true))
@@ -720,11 +735,13 @@ public final class AppModel: ObservableObject {
                 if !end.content.isEmpty { items[index].text = end.content }
                 finalText = items[index].text
                 items[index].streaming = false
+                items[index].expectedMessageID = end.messageID
                 if items[index].text.isEmpty { items.remove(at: index) }
             } else if !end.content.isEmpty {
-                append(ChatItem(role: .assistant, text: end.content, local: true))
+                append(ChatItem(role: .assistant, text: end.content, local: true, expectedMessageID: end.messageID))
             }
             threads[scopeIndex].lastStreamEnd = Date()
+            ownTurnEnded()
             onReplyProgress?(end.requestID, finalText, true)
             pulse(.done) // also for a background thread: something finished
             var spoken = false
@@ -747,6 +764,10 @@ public final class AppModel: ObservableObject {
             if let id = response.requestID, !id.isEmpty {
                 sentLog.accepted(id)
                 sentAttachments.removeValue(forKey: id)
+                // Queued or folded into the running turn: the gateway
+                // stores it. Any other answer (a command, an approval
+                // reply) stores no user message.
+                if UserLineState.takenBy(command: response.command) { gatewayTook(id, userMessageID: nil) }
             }
             handle(response)
 
@@ -780,7 +801,7 @@ public final class AppModel: ObservableObject {
             // request the app makes; that is not the user's problem.
             if error.message.hasPrefix("Unknown session action") { return }
             busy = false
-            finishStreamingItems()
+            finishStreamingItems(.ended)
             if scopeIsActive { pulse(.fault) }
             append(ChatItem(role: .fault, text: error.message))
             onTurnError?(error.message)
@@ -826,7 +847,7 @@ public final class AppModel: ObservableObject {
             // The gateway sends no stream_end for a cancelled request, so
             // the stop itself is what ends the turn here.
             busy = false
-            finishStreamingItems()
+            finishStreamingItems(.ended)
             activity.removeAll()
             Trace.settle(&trace, requestID: nil)
             if scopeIsActive { voice.stopSpeaking() }
@@ -853,9 +874,22 @@ public final class AppModel: ObservableObject {
         }
     }
 
-    func finishStreamingItems() {
+    /// How a stream that did not reach its `stream_end` stopped.
+    enum StreamStop {
+        /// The connection dropped; the turn goes on at the gateway.
+        case interrupted
+        /// An error or a stop ended the turn: what was streamed is a line
+        /// of this device only, with a fixed place.
+        case ended
+    }
+
+    func finishStreamingItems(_ stop: StreamStop) {
         for index in items.indices where items[index].streaming {
             items[index].streaming = false
+            switch stop {
+            case .interrupted: items[index].interrupted = true
+            case .ended: items[index].local = false
+            }
         }
         items.removeAll { $0.role == .assistant && $0.text.isEmpty }
     }
@@ -1050,12 +1084,13 @@ public final class AppModel: ObservableObject {
             stop()
             return true
         }
+        let requestID = suppliedID ?? "req_\(UUID().uuidString)"
         // What was typed or said goes in the transcript first, so it is on
-        // screen even when it cannot be sent.
+        // screen even when it cannot be sent. It waits for history to
+        // confirm it only once the gateway took it (`gatewayTook`).
         append(ChatItem(
-            role: .user, text: trimmed,
-            images: attachments.map { ChatImage(id: $0.id, name: $0.name, thumbnail: $0.thumbnail) },
-            local: !isCommand))
+            id: UserLineState.lineID(requestID), role: .user, text: trimmed,
+            images: attachments.map { ChatImage(id: $0.id, name: $0.name, thumbnail: $0.thumbnail) }))
         guard connection == .online, gateway != nil else {
             append(ChatItem(role: .fault, text: "Not connected to the gateway, so that was not sent."))
             return false
@@ -1072,7 +1107,6 @@ public final class AppModel: ObservableObject {
             voice.stopSpeaking()
             replyWaiting = nil // the user has answered, or moved on
         }
-        let requestID = suppliedID ?? "req_\(UUID().uuidString)"
         // A slash command is sent like any message (the gateway recognizes
         // it) but starts no turn: no reply to speak, nothing to trace.
         if source.spoken, !isCommand { spokenRequests.insert(requestID) }

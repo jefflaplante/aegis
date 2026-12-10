@@ -273,6 +273,8 @@ public struct ThreadMemoGetOut: Encodable, Equatable, Sendable {
 /// search. Only the answer to the last request is taken.
 public struct MemoList: Equatable, Sendable {
     public static let pageSize = 20
+    /// The most memos listed in memory; past it no more are offered.
+    public static let maxEntries = 500
     public private(set) var entries: [ThreadMemoInfo] = []
     public private(set) var next: String?
     public private(set) var query = ""
@@ -321,7 +323,9 @@ public struct MemoList: Equatable, Sendable {
         } else {
             entries = answer.memos
         }
-        next = query.isEmpty ? answer.next : nil
+        let full = entries.count >= Self.maxEntries
+        if full { entries = Array(entries.prefix(Self.maxEntries)) }
+        next = query.isEmpty && !full ? answer.next : nil
         appending = false
         return true
     }
@@ -373,8 +377,10 @@ public struct MemoList: Equatable, Sendable {
 public enum MemoSupport {
     public static let capability = "threads.memos.v1"
 
+    /// `gateway_info.supports` decides; only a gateway that does not say
+    /// what it supports is judged by its settings.
     public static func available(supports: [String]?, settings: ThreadSettingsIn?) -> Bool {
-        if supports?.contains(capability) == true { return true }
+        if let supports { return supports.contains(capability) }
         return settings?.deletionStatus != nil
     }
 }
@@ -392,10 +398,10 @@ public enum MemoText {
         case "waiting": parts.append("Memo waiting" + reasonWords(status.memoReason).map { ": \($0)" }.orEmpty)
         default: break
         }
-        if let at = ThreadDates.parse(status.deleteAfter) {
-            parts.append((status.deletion == "off" ? "would be deleted after " : "may be deleted after ") + ArchivedThreadText.day(at))
+        // With deletion off the retention label says so; no date here.
+        if status.deletion != "off", let at = ThreadDates.parse(status.deleteAfter) {
+            parts.append("may be deleted after " + ArchivedThreadText.day(at))
         }
-        if status.deletion == "off" { parts.append("deletion is off") }
         if status.deletion == "verbatim" { parts.append("only short threads are deleted") }
         return parts.joined(separator: " \u{00B7} ")
     }
@@ -441,6 +447,7 @@ public enum MemoText {
         case "deletion_off": return "deletion is off"
         case "verbatim_only": return "only short threads are deleted"
         case "enable_grace", "grace": return "waiting out the grace period"
+        case "summary_review": return "the summary is kept for review first"
         case "clock_anomaly": return "the gateway's clock is in doubt"
         default: return reason
         }
@@ -458,11 +465,14 @@ public enum MemoText {
         if let at = ThreadDates.parse(status.deletionEnabledAt) {
             parts.append("Enabled " + ArchivedThreadText.day(at) + "; nothing is deleted in the 14 days after.")
         }
+        if status.deletion == "on", let at = ThreadDates.parse(status.summariesEnabledAt) {
+            parts.append("Summaries enabled " + ArchivedThreadText.day(at) + "; no summarised thread is deleted in the 14 days after.")
+        }
         if let days = status.summaryReviewDays, days > 0, status.deletion == "on" {
             parts.append("A summary is kept \(days) day\(days == 1 ? "" : "s") before its thread may go.")
         }
         if status.clockAnomaly != nil {
-            parts.append("Deletion is suspended: the gateway's clock jumped. The owner can check it and run \u{201C}conduit thread retention accept-clock\u{201D}.")
+            parts.append("Deletion is paused: the gateway\u{2019}s clock changed; run `conduit thread retention accept-clock` on the gateway.")
         }
         parts.append("Set by the owner in the gateway's configuration.")
         return parts.joined(separator: " ")

@@ -10,9 +10,17 @@ public struct ArchivedTranscript: Equatable {
     public var loading: Bool
     /// Its pages (`thread_history` reads archived threads too).
     var pager = HistoryPager()
+    /// Why it could not be read (not "nothing stored").
+    public var failure: String?
+    /// Reading back reached `TranscriptMerge.maxScrolledLines`.
+    public var capped = false
 
     /// Older messages can be read.
-    public var canLoadEarlier: Bool { pager.loaded && pager.hasOlder }
+    public var canLoadEarlier: Bool { pager.loaded && pager.hasOlder && !capped }
+
+    static func failureText(code: String?, message: String?) -> String {
+        ArchivedThreadText.transcriptFailure(code: code, message: message)
+    }
 }
 
 /// What the user does with synced threads: make, rename, reorder, keep and
@@ -333,13 +341,14 @@ extension AppModel {
             archivedTranscript?.loading = false
             return
         }
-        guard connection == .online, let gateway,
+        guard connection == .online, gateway != nil,
               let request = archivedTranscript?.pager.newest(requestID: Self.historyPrefix + UUID().uuidString, threadID: entry.id)
         else {
             archivedTranscript?.loading = false
+            archivedTranscript?.failure = ArchivedTranscript.failureText(code: "offline", message: nil)
             return
         }
-        Task { try? await gateway.send(request) }
+        sendTracked(request, requestID: request.requestID)
     }
 
     public func closeArchivedTranscript() { archivedTranscript = nil }

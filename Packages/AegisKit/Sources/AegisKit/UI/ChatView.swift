@@ -265,6 +265,13 @@ struct ChatView: View {
                     ForEach(model.items) { item in
                         ChatRow(item: item) { model.loadFullMessage($0) }.id(item.id)
                     }
+                    if model.newestMissing {
+                        // Reading back dropped the newest lines.
+                        BarChip(title: "Newest messages", accessibilityName: "Load the newest messages") {
+                            model.loadNewestMessages()
+                        }
+                        .frame(maxWidth: .infinity)
+                    }
                     if voice.isListening {
                         // Words appear in the conversation as they are
                         // recognized, whether the mic button or the wake
@@ -567,7 +574,15 @@ struct ChatRow: View {
                     }
                     // Replies are typeset as Markdown, the same way as on the
                     // canvas; the caret rides on the last block while streaming.
-                    MarkdownView(text: item.text, size: 14, trailing: item.streaming ? " ▍" : "")
+                    if RangedRead.rendersMarkdown(item.text) {
+                        MarkdownView(text: item.text, size: 14, trailing: item.streaming ? " ▍" : "")
+                    } else {
+                        // Megabytes of Markdown would stall the layout.
+                        Text(item.text)
+                            .font(Theme.mono(12))
+                            .foregroundStyle(Theme.text)
+                            .textSelection(.enabled)
+                    }
                     showFull
                 }
             }

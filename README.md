@@ -529,8 +529,13 @@ list exactly as described above.
   commands (such as `/stop`) are never held.
 - **History, paged.** A thread opened on a device that has not shown it
   yet loads its newest messages from the gateway; **Earlier messages** at
-  the top reads the page before. After a reconnect, and when another
-  device writes in a thread you have open, only what is new is read. A
+  the top reads the page before. After a reconnect, after a turn here,
+  and when another device writes in a thread you have open, what was
+  written since is read; after a long time away (more than two pages of
+  it) the newest page replaces the transcript instead. Reading far back
+  drops the newest lines (**Newest messages** at the bottom brings them
+  back). A message you send waits to be confirmed only once the gateway
+  has taken it; one that failed or was refused keeps its place. A
   `/reset` or a compaction (here or elsewhere) replaces the transcript;
   a compaction summary is marked *Earlier messages were summarised*. A
   very long message arrives cut, with **Show full message**. Pictures sent

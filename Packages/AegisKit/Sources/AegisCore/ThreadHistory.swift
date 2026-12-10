@@ -216,11 +216,18 @@ public struct HistoryPager: Equatable, Sendable {
         /// What was written since: after what is shown. `again`: ask for
         /// more (the page was cut, or more was asked meanwhile).
         case append([HistoryMessage], again: Bool)
-        /// An older page of an epoch that has gone: ask for the newest.
+        /// The answer cannot be joined (an older page of an epoch that has
+        /// gone, or more was written while away than `maxNewerPages`): ask
+        /// for the newest page.
         case stale
     }
 
     public static let pageLimit = 50
+    /// The small page asked for after a turn of this device ended.
+    public static let ownTurnLimit = 20
+    /// Catching up after time away reads at most this many pages of what
+    /// was written since; past that the newest page replaces what is shown.
+    public static let maxNewerPages = 2
 
     public private(set) var epoch: Int64?
     /// The `after` cursor of the last answer; nil until a page arrived.
@@ -229,7 +236,17 @@ public struct HistoryPager: Equatable, Sendable {
     public private(set) var oldestID: String?
     public private(set) var hasOlder = false
     public private(set) var pending: [String: Direction] = [:]
+    /// The newest lines were dropped while reading back (TranscriptMerge
+    /// `trimmedTail`): what is new is the newest page again.
+    public private(set) var tailMissing = false
+    /// The next newest page drops the lines without a stored id (after the
+    /// device kept its own transcript while sync was off).
+    public private(set) var cleanReplace = false
     private var newerWanted = false
+    /// The `before` the older request in flight was sent with.
+    private var olderAnchor: String?
+    /// Pages of what was written since read in a row, each with more.
+    private var newerChain = 0
 
     public init() {}
 
@@ -246,6 +263,7 @@ public struct HistoryPager: Equatable, Sendable {
         guard !isLoading(.newest) else { return nil }
         pending = [requestID: .newest]
         newerWanted = false
+        olderAnchor = nil
         return ThreadHistoryOut(requestID: requestID, threadID: threadID, limit: Self.pageLimit)
     }
 
@@ -253,21 +271,23 @@ public struct HistoryPager: Equatable, Sendable {
     public mutating func older(requestID: String, threadID: String) -> ThreadHistoryOut? {
         guard loaded, hasOlder, let anchor = oldestID, !isLoading(.older), !isLoading(.newest) else { return nil }
         pending[requestID] = .older
+        olderAnchor = anchor
         return ThreadHistoryOut(requestID: requestID, threadID: threadID, before: anchor, epoch: epoch, limit: Self.pageLimit)
     }
 
     /// Asks for what was written since the last answer (reconnect, another
-    /// device wrote). Before any page, or for an empty thread, that is the
-    /// newest page. With one in flight it is asked again when it answers.
-    public mutating func newer(requestID: String, threadID: String) -> ThreadHistoryOut? {
-        guard let cursor = afterCursor, !cursor.isEmpty else { return newest(requestID: requestID, threadID: threadID) }
+    /// device wrote, a turn here ended). Before any page, for an empty
+    /// thread, or with the newest lines dropped, that is the newest page.
+    /// With one in flight it is asked again when it answers.
+    public mutating func newer(requestID: String, threadID: String, limit: Int = HistoryPager.pageLimit) -> ThreadHistoryOut? {
+        guard let cursor = afterCursor, !cursor.isEmpty, !tailMissing else { return newest(requestID: requestID, threadID: threadID) }
         guard !isLoading(.newest) else { return nil }
         if isLoading(.newer) {
             newerWanted = true
             return nil
         }
         pending[requestID] = .newer
-        return ThreadHistoryOut(requestID: requestID, threadID: threadID, after: cursor, epoch: epoch)
+        return ThreadHistoryOut(requestID: requestID, threadID: threadID, after: cursor, epoch: epoch, limit: limit)
     }
 
     /// A page arrived. Nil when it was not asked for here, or is outdated.
@@ -276,6 +296,10 @@ public struct HistoryPager: Equatable, Sendable {
         if page.reset || direction == .newest {
             pending = [:]
             newerWanted = false
+            olderAnchor = nil
+            newerChain = 0
+            tailMissing = false
+            cleanReplace = false
             epoch = page.epoch
             afterCursor = page.afterCursor
             hasOlder = page.hasMore
@@ -284,11 +308,27 @@ public struct HistoryPager: Equatable, Sendable {
         }
         switch direction {
         case .older:
+            let anchor = olderAnchor
+            olderAnchor = nil
             guard page.epoch == epoch else { return .stale }
+            // Asked before the transcript moved (trimmed, replaced): the
+            // page would leave a gap; dropped.
+            guard anchor != nil, anchor == oldestID else { return nil }
             hasOlder = page.hasMore
             if let first = page.messages.first?.id { oldestID = first }
             return .prepend(page.messages)
         case .newer:
+            if page.hasMore {
+                newerChain += 1
+                if newerChain >= Self.maxNewerPages {
+                    // Too much to page through: the newest page instead.
+                    newerChain = 0
+                    newerWanted = false
+                    return .stale
+                }
+            } else {
+                newerChain = 0
+            }
             if !page.afterCursor.isEmpty { afterCursor = page.afterCursor }
             epoch = page.epoch
             let again = page.hasMore || newerWanted
@@ -302,12 +342,14 @@ public struct HistoryPager: Equatable, Sendable {
 
     /// The request failed or will never be answered.
     public mutating func failed(_ requestID: String) {
-        pending.removeValue(forKey: requestID)
+        if pending.removeValue(forKey: requestID) == .older { olderAnchor = nil }
     }
 
     public mutating func connectionLost() {
         pending = [:]
         newerWanted = false
+        olderAnchor = nil
+        newerChain = 0
     }
 
     /// The list says the thread's epoch is now `epoch`: true when what is
@@ -318,27 +360,116 @@ public struct HistoryPager: Equatable, Sendable {
     }
 
     /// The transcript was cut at its front to stay bounded: older messages
-    /// exist again, before `oldestID`.
+    /// exist again, before `oldestID`, the oldest stored line kept. An
+    /// older page in flight is dropped (it would leave a gap). With no
+    /// stored line kept there is no anchor: everything starts over with the
+    /// newest page.
     public mutating func trimmed(oldestID id: String?) {
-        guard let id else { return }
+        guard let id else {
+            reset(clean: cleanReplace)
+            return
+        }
         oldestID = id
         hasOlder = true
+        pending = pending.filter { $0.value != .older }
+        olderAnchor = nil
     }
 
-    public mutating func reset() { self = HistoryPager() }
+    /// Reading back dropped the newest lines: what is new is the newest
+    /// page again (a page of what was written since in flight is dropped).
+    public mutating func tailDropped() {
+        tailMissing = true
+        pending = pending.filter { $0.value != .newer }
+        newerWanted = false
+        newerChain = 0
+    }
+
+    /// Starts over. `clean`: the next newest page keeps no line without a
+    /// stored id.
+    public mutating func reset(clean: Bool = false) {
+        self = HistoryPager()
+        cleanReplace = clean
+    }
 }
 
 /// Reading one long message whole, part by part (`thread_message_get`).
 public enum RangedRead {
     /// The most of one message kept in memory.
     public static let maxBytes = 8 << 20
+    /// The size of each part asked for (the gateway's most).
+    public static let partBytes = 1 << 20
+    /// The most parts asked for one message, whatever the gateway sends.
+    public static let maxParts = 40
+    /// How far the gateway may move a part's start forward, to the start of
+    /// a character.
+    public static let boundarySlack = 3
+    /// Longer than this, a message is shown as plain text: laying out
+    /// Markdown of megabytes would stall the view.
+    public static let markdownLimit = 256 << 10
 
-    /// Where the next part starts, or nil when this part was the last (or
-    /// the whole would pass `maxBytes`).
-    public static func nextOffset(after part: HistoryMessage, readSoFar: Int) -> Int? {
-        guard part.truncated else { return nil }
-        let next = (part.offset ?? 0) + part.content.utf8.count
-        guard next > (part.offset ?? 0), readSoFar < maxBytes else { return nil }
-        return next
+    public enum Step: Equatable, Sendable {
+        /// Ask for the part from `offset`.
+        case more(offset: Int)
+        /// That was the last part.
+        case done
+        /// Stop here: the bound on this device (bytes or parts) was reached.
+        case cut
+        /// Not the part asked for (another offset, or empty before the
+        /// end): stop, and show what was there before.
+        case invalid
     }
+
+    /// What follows a part that was asked for at `requested`. `readSoFar`:
+    /// the bytes read with this part; `parts`: the parts asked so far.
+    public static func step(after part: HistoryMessage, requested: Int, readSoFar: Int, parts: Int) -> Step {
+        let offset = part.offset ?? 0
+        guard offset >= requested, offset - requested <= boundarySlack else { return .invalid }
+        guard part.truncated else { return .done }
+        guard !part.content.isEmpty else { return .invalid }
+        guard readSoFar < maxBytes, parts < maxParts else { return .cut }
+        return .more(offset: offset + part.content.utf8.count)
+    }
+
+    /// Whether a message this long is shown as Markdown.
+    public static func rendersMarkdown(_ text: String) -> Bool {
+        text.utf8.count <= markdownLimit
+    }
+}
+
+/// A request that waits for an answer (`thread_history`,
+/// `thread_message_get`, `thread_memos`, `thread_memo_get`): one that gets
+/// none within `timeout` has failed, so what waits on it stops waiting and
+/// the user can ask again.
+public struct RequestClock: Equatable, Sendable {
+    public static let timeout: TimeInterval = 30
+
+    public private(set) var waiting: [String: Date] = [:]
+
+    public init() {}
+
+    public mutating func sent(_ requestID: String, at date: Date) {
+        waiting[requestID] = date
+    }
+
+    /// An answer or an error arrived for it. True when it was waiting.
+    @discardableResult
+    public mutating func answered(_ requestID: String) -> Bool {
+        waiting.removeValue(forKey: requestID) != nil
+    }
+
+    /// The requests past their time at `now`, oldest first; no longer
+    /// waited for.
+    public mutating func expired(at now: Date) -> [String] {
+        let late = waiting.filter { now.timeIntervalSince($0.value) >= Self.timeout }
+            .sorted { ($0.value, $0.key) < ($1.value, $1.key) }.map(\.key)
+        for id in late { waiting.removeValue(forKey: id) }
+        return late
+    }
+
+    /// When the next request runs out of time, if any waits.
+    public var nextDeadline: Date? {
+        waiting.values.min().map { $0.addingTimeInterval(Self.timeout) }
+    }
+
+    public mutating func removeAll() { waiting = [:] }
 }
