@@ -169,7 +169,7 @@ public final class VoiceController: NSObject, ObservableObject {
 
         #if os(iOS)
         let audioSession = AVAudioSession.sharedInstance()
-        try audioSession.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetooth])
+        try audioSession.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .handsFreeBluetooth])
         try audioSession.setActive(true, options: .notifyOthersOnDeactivation)
         #endif
 
@@ -444,3 +444,16 @@ private final class ResumeOnce: @unchecked Sendable {
         }
     }
 }
+
+#if os(iOS)
+extension AVAudioSession.CategoryOptions {
+    /// A Bluetooth headset's microphone (the hands-free profile). Apple
+    /// renamed the option in the iOS 26 SDK and deprecated the old name;
+    /// the older SDK has only the old one. Same option either way.
+    #if compiler(>=6.2)
+    static let handsFreeBluetooth: AVAudioSession.CategoryOptions = .allowBluetoothHFP
+    #else
+    static let handsFreeBluetooth: AVAudioSession.CategoryOptions = .allowBluetooth
+    #endif
+}
+#endif
