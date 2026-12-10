@@ -23,6 +23,9 @@ public struct ChatItem: Identifiable, Equatable, Sendable {
     public var expectedMessageID: String?
     /// Its stream was cut by a dropped connection; the turn goes on.
     public var interrupted: Bool
+    /// What became of a message sent while a turn ran (`SteerNote`), or
+    /// the device a mirrored turn ran on.
+    public var note: String?
     /// A compaction summary standing for older messages.
     public var summary: Bool
     /// The text was cut by the gateway: the whole message's size in bytes.
@@ -44,6 +47,7 @@ public struct ChatItem: Identifiable, Equatable, Sendable {
         self.fullLength = fullLength
         self.expectedMessageID = expectedMessageID
         self.interrupted = interrupted
+        self.note = nil
     }
 }
 
@@ -218,6 +222,11 @@ public final class AppModel: ObservableObject {
     /// timer that gives up on them (AppModel+HistoryRequests).
     var requestClock = RequestClock()
     var requestClockTask: Task<Void, Never>?
+    /// Phase 3 (AppModel+ThreadsLive, AppModel+LiveState): its state,
+    /// approval cards, and a stop of another device's turn being confirmed.
+    var liveState = LiveClient()
+    @Published public internal(set) var approvals = ApprovalCards()
+    @Published public internal(set) var stopConfirmation: StopConfirmation?
     /// Memos (AppModel+ThreadMemos), behind the archived threads.
     @Published public internal(set) var memoList = MemoList()
     /// The archive view shows memos rather than archived threads.
@@ -290,9 +299,11 @@ public final class AppModel: ObservableObject {
 
     /// Observers for a companion surface (the watch relay). `onReplyProgress`
     /// receives the request id, the reply text so far and whether it is
-    /// final; `onTurnError` receives a failure that ends the current turn.
+    /// final; `onTurnError` receives a failure that ends the current turn;
+    /// `onRequestFailed` one request's failure (id, message).
     public var onReplyProgress: ((String, String, Bool) -> Void)?
     public var onTurnError: ((String) -> Void)?
+    public var onRequestFailed: ((String, String) -> Void)?
 
     private let store: SettingsStore
     var gateway: GatewayConnection?
@@ -584,9 +595,12 @@ public final class AppModel: ObservableObject {
                 // types (the gateway would ignore them).
                 let access = MemberAccess(info)
                 declared.value = access.helloSignature
+                // threads.live.v1 only where the gateway offers it.
+                let capabilities = ThreadsLive.capabilities(access.capabilities(), supports: info?.supports)
+                declared.live = capabilities.contains(Capability.threadsLiveV1)
                 return ClientHello(
                     client: clientName, version: clientVersion,
-                    capabilities: access.capabilities(),
+                    capabilities: capabilities,
                     sessionKey: box.value,
                     templates: SceneTemplate.catalog,
                     nodes: access.clientDeclarations ? ClientNode.catalog : nil,
@@ -658,6 +672,10 @@ public final class AppModel: ObservableObject {
     private func handle(_ event: ConnectionEvent, endpoint: Endpoint, token: String) {
         switch event {
         case .state(let state):
+            // A live gateway sends a turn this device started to its next
+            // connection (as a mirror; AppModel+ThreadsLive), so the turn
+            // is not over for the watch when the connection drops.
+            let wasLive = liveNegotiated
             connection = state
             noteConnectionState(state)
             if state == .online {
@@ -673,7 +691,7 @@ public final class AppModel: ObservableObject {
                 savedViewsWentOffline()
                 householdWentOffline()
                 threadSyncWentOffline()
-                if busy { onTurnError?("The connection to the gateway dropped.") }
+                if busy, !wasLive { onTurnError?("The connection to the gateway dropped.") }
                 // Whatever was running in any thread is lost with the
                 // connection.
                 for id in threads.map(\.id) {
@@ -692,6 +710,9 @@ public final class AppModel: ObservableObject {
     }
 
     func handle(_ frame: Inbound) {
+        // Phase 3: each turn frame once and in order; another device's
+        // turn, folded messages and approvals (AppModel+ThreadsLive).
+        if liveTake(frame) { return }
         switch frame {
         case .gatewayInfo(let info):
             // Whether the gateway keeps the thread list (addendum A1).
@@ -716,7 +737,7 @@ public final class AppModel: ObservableObject {
         case .streamDelta(let delta):
             guard let index = items.lastIndex(where: { $0.id == delta.requestID }) else { return }
             items[index].text += delta.delta
-            onReplyProgress?(delta.requestID, items[index].text, false)
+            replyProgress(delta.requestID, items[index].text, final: false)
 
         case .streamEnd(let end):
             busy = false
@@ -736,13 +757,17 @@ public final class AppModel: ObservableObject {
                 finalText = items[index].text
                 items[index].streaming = false
                 items[index].expectedMessageID = end.messageID
-                if items[index].text.isEmpty { items.remove(at: index) }
+                if items[index].text.isEmpty {
+                    items.remove(at: index)
+                } else if let stored = end.messageID, !stored.isEmpty {
+                    confirmLine(end.requestID, as: stored)
+                }
             } else if !end.content.isEmpty {
                 append(ChatItem(role: .assistant, text: end.content, local: true, expectedMessageID: end.messageID))
             }
             threads[scopeIndex].lastStreamEnd = Date()
             ownTurnEnded()
-            onReplyProgress?(end.requestID, finalText, true)
+            replyProgress(end.requestID, finalText, final: true)
             pulse(.done) // also for a background thread: something finished
             var spoken = false
             if scopeIsActive {
@@ -767,7 +792,11 @@ public final class AppModel: ObservableObject {
                 // Queued or folded into the running turn: the gateway
                 // stores it. Any other answer (a command, an approval
                 // reply) stores no user message.
-                if UserLineState.takenBy(command: response.command) { gatewayTook(id, userMessageID: nil) }
+                if UserLineState.takenBy(command: response.command) {
+                    gatewayTook(id, userMessageID: response.live?.messageID)
+                }
+                // Queued, folded or dropped: said on the line itself.
+                if steerAnswered(id, command: response.command) { return }
             }
             handle(response)
 
@@ -831,7 +860,7 @@ public final class AppModel: ObservableObject {
             break // taken before routing (AppModel+Household)
 
         case .threadOp, .threadAck, .threadArchived, .threadSettings, .threadHistory, .threadMessageGet, .threadMemos,
-             .threadMemoGet:
+             .threadMemoGet, .threadMessage, .approvalResolved:
             break // taken before routing (AppModel+ThreadSync)
 
         case .healthCheck, .unknown:
@@ -897,7 +926,9 @@ public final class AppModel: ObservableObject {
     private func record(_ event: ToolEvent) {
         Trace.record(
             &trace, tool: event.toolName, event: event.eventType, requestID: event.requestID ?? "",
-            args: event.args, result: event.result, error: event.error, duration: event.duration)
+            args: MirrorText.cut(event.args, truncated: event.live?.truncated == true),
+            result: MirrorText.cut(event.result, truncated: event.live?.truncated == true),
+            error: event.error, duration: event.duration)
         switch event.eventType {
         case "start":
             if scopeIsActive { pulse(.tool) }
@@ -1066,13 +1097,15 @@ public final class AppModel: ObservableObject {
     /// the speech and the reply cue on this device are left alone.
     @discardableResult
     public func sendInMain(_ text: String, requestID: String) -> Bool {
+        // The watch never approves: an approval answer is refused here.
+        guard ApprovalReply.parse(text) == nil else { return false }
         var sent = false
         withThread(Threads.mainID) { sent = send(text, source: .watch, requestID: requestID) }
         return sent
     }
 
     @discardableResult
-    func send(_ text: String, source: SendSource, requestID suppliedID: String?) -> Bool {
+    func send(_ text: String, source: SendSource, requestID suppliedID: String?, mode: String? = nil) -> Bool {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         let isCommand = SlashCommands.isCommand(trimmed)
         // Pictures go with what is typed, not with a command, something
@@ -1121,13 +1154,16 @@ public final class AppModel: ObservableObject {
            trimmed.hasPrefix("/topic") || trimmed.hasPrefix("/home") {
             ownMainMoveAt = Date()
         }
-        let message = Conversation.Outgoing(requestID: requestID, text: trimmed, attachments: attachments)
+        // A typed approval answer settles its card ("approve CODE").
+        approvals.typed(trimmed, live: liveNegotiated)
+        liveSent(requestID, text: trimmed, source: source, isCommand: isCommand, interrupt: mode != nil)
+        let message = Conversation.Outgoing(requestID: requestID, text: trimmed, attachments: attachments, mode: mode)
         rememberSent(message)
         // A thread whose session the gateway has not created yet holds its
         // messages until it has one; sending now would land in the main
         // thread's session.
         if scopeThreadID != Threads.mainID, sessionKey == nil {
-            threads[scopeIndex].outbox.append(message)
+            threads[scopeIndex].outbox.append(held(message))
             requestSession(for: scopeThreadID)
             return true
         }
@@ -1137,7 +1173,7 @@ public final class AppModel: ObservableObject {
             synced: threadMode == .synced, snapshotThisConnection: threadRound.snapshotThisConnection,
             localOnly: threads[scopeIndex].localOnly, isMain: scopeThreadID == Threads.mainID,
             isCommand: isCommand) == .hold {
-            threads[scopeIndex].outbox.append(message)
+            threads[scopeIndex].outbox.append(held(message))
             if !threadRound.holdNoticed {
                 threadRound.holdNoticed = true
                 pushNotice("Waiting for the gateway\u{2019}s thread list; your message goes as soon as it arrives.")
@@ -1167,7 +1203,10 @@ public final class AppModel: ObservableObject {
     }
 
     /// Stops the running turn, and anything queued behind it.
-    public func stop() { send("/stop") }
+    public func stop() {
+        liveState.stopSentAt[scopeThreadID] = Date()
+        send("/stop")
+    }
 
     /// Switches the conversation to another model by its alias.
     public func switchModel(to alias: String) { send("/model \(alias)") }
@@ -1313,7 +1352,7 @@ public final class AppModel: ObservableObject {
     /// Reads the reply aloud when the settings call for it. True when it
     /// is being spoken.
     @discardableResult
-    private func speakIfWanted(requestID: String, reply: String) -> Bool {
+    func speakIfWanted(requestID: String, reply: String) -> Bool {
         let wasSpoken = spokenRequests.remove(requestID) != nil
         guard !reply.isEmpty, voiceOutput != .off else { return false }
         if settings.voice.speakOnlyVoiceTurns, !wasSpoken { return false }

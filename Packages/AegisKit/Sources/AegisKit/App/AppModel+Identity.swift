@@ -9,9 +9,17 @@ final class HelloBox: @unchecked Sendable {
     private let lock = NSLock()
     private var signature: HelloSignature?
 
+    private var liveDeclared = false
+
     var value: HelloSignature? {
         get { lock.lock(); defer { lock.unlock() }; return signature }
         set { lock.lock(); signature = newValue; lock.unlock() }
+    }
+
+    /// The hello asked for threads.live.v1.
+    var live: Bool {
+        get { lock.lock(); defer { lock.unlock() }; return liveDeclared }
+        set { lock.lock(); liveDeclared = newValue; lock.unlock() }
     }
 }
 

@@ -25,7 +25,9 @@ extension AppModel {
             threads[index].mergeNextHistory = true
             threads[index].adoptBusyFromInfo = true
             threads[index].historyRequested = true
-            requests.append(SessionSwitchOut(action: "watch", sessionKey: key))
+            var watch = SessionSwitchOut(action: "watch", sessionKey: key)
+            if historyOff(index) { watch.history = false }
+            requests.append(watch)
             if threads[index].stopOnDisconnect {
                 requests.append(.policy(sessionKey: key, stopOnDisconnect: true, graceSeconds: Threads.disconnectGraceSeconds))
             }

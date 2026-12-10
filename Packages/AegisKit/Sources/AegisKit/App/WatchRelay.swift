@@ -29,6 +29,12 @@ public final class WatchRelay: NSObject {
         model.onTurnError = { [weak self] message in
             self?.failAll(message)
         }
+        // One question's end: stopped, dropped, or lost with the
+        // connection (AppModel+LiveState).
+        model.onRequestFailed = { [weak self] id, message in
+            guard let self, self.active.contains(id) else { return }
+            self.finish(id, event: .failed(id: id, message: message))
+        }
         guard WCSession.isSupported() else { return }
         let session = WCSession.default
         session.delegate = self

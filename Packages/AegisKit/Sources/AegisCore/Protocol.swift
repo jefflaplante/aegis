@@ -56,18 +56,22 @@ public struct ChatMessageOut: Encodable, Sendable {
     /// Ids of images uploaded to the gateway to go with this message.
     /// Left out of the frame when there are none.
     public var attachments: [String]?
+    /// `interrupt` (threads.live.v1 only, `ChatMode`): stop the running
+    /// turn first. Left out for a normal message.
+    public var mode: String?
 
     enum CodingKeys: String, CodingKey {
-        case type, text, attachments
+        case type, text, attachments, mode
         case sessionKey = "session_key"
         case requestID = "request_id"
     }
 
-    public init(sessionKey: String, requestID: String, text: String, attachments: [String]? = nil) {
+    public init(sessionKey: String, requestID: String, text: String, attachments: [String]? = nil, mode: String? = nil) {
         self.sessionKey = sessionKey
         self.requestID = requestID
         self.text = text
         self.attachments = (attachments ?? []).isEmpty ? nil : attachments
+        self.mode = (mode ?? "").isEmpty ? nil : mode
     }
 }
 
@@ -228,7 +232,10 @@ public struct GatewayInfo: Decodable, Equatable, Sendable {
     }
 }
 
-public struct StreamStart: Decodable, Equatable, Sendable {
+public struct StreamStart: Decodable, Equatable, Sendable, LiveStamped {
+    /// Thread sync Phase 3 fields (ThreadsLiveWire.swift); nil when the
+    /// frame carries none.
+    public var live: LiveFields? = nil
     public var sessionKey: String
     public var requestID: String
     /// The stored id of the user message this turn answers, when the
@@ -243,7 +250,10 @@ public struct StreamStart: Decodable, Equatable, Sendable {
     }
 }
 
-public struct StreamDelta: Decodable, Equatable, Sendable {
+public struct StreamDelta: Decodable, Equatable, Sendable, LiveStamped {
+    /// Thread sync Phase 3 fields (ThreadsLiveWire.swift); nil when the
+    /// frame carries none.
+    public var live: LiveFields? = nil
     public var sessionKey: String
     public var requestID: String
     public var delta: String
@@ -255,7 +265,10 @@ public struct StreamDelta: Decodable, Equatable, Sendable {
     }
 }
 
-public struct StreamEnd: Decodable, Equatable, Sendable {
+public struct StreamEnd: Decodable, Equatable, Sendable, LiveStamped {
+    /// Thread sync Phase 3 fields (ThreadsLiveWire.swift); nil when the
+    /// frame carries none.
+    public var live: LiveFields? = nil
     public var sessionKey: String
     public var requestID: String
     public var content: String
@@ -294,7 +307,10 @@ public struct StreamEnd: Decodable, Equatable, Sendable {
     }
 }
 
-public struct ToolEvent: Decodable, Equatable, Sendable {
+public struct ToolEvent: Decodable, Equatable, Sendable, LiveStamped {
+    /// Thread sync Phase 3 fields (ThreadsLiveWire.swift); nil when the
+    /// frame carries none.
+    public var live: LiveFields? = nil
     public var sessionKey: String
     public var requestID: String?
     public var toolName: String
@@ -316,7 +332,10 @@ public struct ToolEvent: Decodable, Equatable, Sendable {
     }
 }
 
-public struct CommandResponse: Decodable, Equatable, Sendable {
+public struct CommandResponse: Decodable, Equatable, Sendable, LiveStamped {
+    /// Thread sync Phase 3 fields (ThreadsLiveWire.swift); nil when the
+    /// frame carries none.
+    public var live: LiveFields? = nil
     public var sessionKey: String?
     public var requestID: String?
     public var command: String
@@ -331,7 +350,10 @@ public struct CommandResponse: Decodable, Equatable, Sendable {
     }
 }
 
-public struct ErrorResponse: Decodable, Equatable, Sendable {
+public struct ErrorResponse: Decodable, Equatable, Sendable, LiveStamped {
+    /// Thread sync Phase 3 fields (ThreadsLiveWire.swift); nil when the
+    /// frame carries none.
+    public var live: LiveFields? = nil
     public var sessionKey: String?
     public var code: String
     public var message: String
@@ -410,94 +432,12 @@ public enum Inbound: Equatable, Sendable {
     case threadMessageGet(ThreadMessageGetIn)
     case threadMemos(ThreadMemosIn)
     case threadMemoGet(ThreadMemoGetIn)
+    // Thread sync Phase 3 (ThreadsLiveWire.swift).
+    case threadMessage(ThreadLiveMessageIn)
+    case approvalResolved(ApprovalResolvedIn)
     /// Plain notices such as "Gateway is restarting".
     case system(String)
     case healthCheck
     /// A frame type this build does not handle. Ignored, never fatal.
     case unknown(String)
-}
-
-extension Inbound {
-    /// The session the frame is about, when it names one.
-    public var sessionKey: String? {
-        switch self {
-        case .streamStart(let f): return f.sessionKey
-        case .streamDelta(let f): return f.sessionKey
-        case .streamEnd(let f): return f.sessionKey
-        case .toolEvent(let f): return f.sessionKey
-        case .commandResponse(let f): return f.sessionKey
-        case .sessionInfo(let f): return f.sessionKey
-        case .sessionSwitch(let f): return f.sessionKey
-        case .error(let f): return f.sessionKey
-        case .surfaceOp(let f): return f.scope == nil ? f.sessionKey : nil
-        case .gatewayInfo, .clientCall, .entityState, .entityResult, .surfaceViews, .surfaceViewShown, .system,
-             .healthCheck, .unknown, .sharedItems, .sharedItem, .sharedResult, .sharedChanged, .relayNotice, .relayMutes,
-             .threadOp, .threadAck, .threadArchived, .threadSettings, .threadHistory, .threadMessageGet, .threadMemos,
-             .threadMemoGet:
-            return nil
-        }
-    }
-
-    /// The request the frame answers, when it names one.
-    public var requestID: String? {
-        switch self {
-        case .streamStart(let f): return f.requestID
-        case .streamDelta(let f): return f.requestID
-        case .streamEnd(let f): return f.requestID
-        case .toolEvent(let f): return f.requestID
-        case .commandResponse(let f): return f.requestID
-        case .sessionSwitch(let f): return f.requestID
-        default: return nil
-        }
-    }
-}
-
-public enum WireCodec {
-    private struct Envelope: Decodable {
-        let type: String
-        let content: String?
-    }
-
-    public static func decode(_ data: Data) throws -> Inbound {
-        let decoder = JSONDecoder()
-        let envelope = try decoder.decode(Envelope.self, from: data)
-        switch envelope.type {
-        case "gateway_info": return .gatewayInfo(try decoder.decode(GatewayInfo.self, from: data))
-        case "stream_start": return .streamStart(try decoder.decode(StreamStart.self, from: data))
-        case "stream_delta": return .streamDelta(try decoder.decode(StreamDelta.self, from: data))
-        case "stream_end": return .streamEnd(try decoder.decode(StreamEnd.self, from: data))
-        case "tool_event": return .toolEvent(try decoder.decode(ToolEvent.self, from: data))
-        case "command_response": return .commandResponse(try decoder.decode(CommandResponse.self, from: data))
-        case "session_info": return .sessionInfo(try decoder.decode(SessionInfo.self, from: data))
-        case "session_switch": return .sessionSwitch(try decoder.decode(SessionSwitchIn.self, from: data))
-        case "error_response": return .error(try decoder.decode(ErrorResponse.self, from: data))
-        case "surface_op": return .surfaceOp(try decoder.decode(SurfaceOp.self, from: data))
-        case "client_call": return .clientCall(try decoder.decode(ClientCallIn.self, from: data))
-        case "entity_state": return .entityState(try decoder.decode(EntityStateIn.self, from: data))
-        case "entity_result": return .entityResult(try decoder.decode(EntityResultIn.self, from: data))
-        case "surface_views": return .surfaceViews(try decoder.decode(SurfaceViewsIn.self, from: data))
-        case "surface_view_shown": return .surfaceViewShown(try decoder.decode(SurfaceViewShownIn.self, from: data))
-        case "shared_items": return .sharedItems(try decoder.decode(SharedItemsIn.self, from: data))
-        case "shared_item": return .sharedItem(try decoder.decode(SharedItemIn.self, from: data))
-        case "shared_result": return .sharedResult(try decoder.decode(SharedResultIn.self, from: data))
-        case "shared_changed": return .sharedChanged(try decoder.decode(SharedChangedIn.self, from: data))
-        case "relay_notice": return .relayNotice(try decoder.decode(RelayNoticeIn.self, from: data))
-        case "relay_mutes": return .relayMutes(try decoder.decode(RelayMutesIn.self, from: data))
-        case "thread_op": return .threadOp(try decoder.decode(ThreadOpIn.self, from: data))
-        case "thread_ack": return .threadAck(try decoder.decode(ThreadAckIn.self, from: data))
-        case "thread_archived": return .threadArchived(try decoder.decode(ThreadArchivedIn.self, from: data))
-        case "thread_settings": return .threadSettings(try decoder.decode(ThreadSettingsIn.self, from: data))
-        case "thread_history": return .threadHistory(try decoder.decode(ThreadHistoryIn.self, from: data))
-        case "thread_message_get": return .threadMessageGet(try decoder.decode(ThreadMessageGetIn.self, from: data))
-        case "thread_memos": return .threadMemos(try decoder.decode(ThreadMemosIn.self, from: data))
-        case "thread_memo_get": return .threadMemoGet(try decoder.decode(ThreadMemoGetIn.self, from: data))
-        case "system": return .system(envelope.content ?? "")
-        case "health_check": return .healthCheck
-        default: return .unknown(envelope.type)
-        }
-    }
-
-    public static func encode<T: Encodable>(_ message: T) throws -> Data {
-        try JSONEncoder().encode(message)
-    }
 }

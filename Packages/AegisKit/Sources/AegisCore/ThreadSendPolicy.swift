@@ -8,6 +8,8 @@ public enum SendSource: Equatable, Sendable {
     case voice
     /// Asked on the watch and relayed by the iPhone.
     case watch
+    /// Approve or Deny on an approval card: no pictures go with it.
+    case approval
 
     /// Whether the images waiting in the message box go with it. Only
     /// what is typed takes them, and never a slash command.

@@ -164,10 +164,11 @@ struct ChatView: View {
             if voice.isListening { listeningReadout }
             if !readOnly, !model.pendingAttachments.isEmpty { attachmentStrip }
             if !readOnly, let open = menuView { open }
+            if !readOnly { LiveStrip(model: model, draft: draft) { deliver(interrupt: true) } }
             SessionBar(
-                status: model.session, busy: model.busy, readOnly: readOnly,
+                status: model.session, busy: model.canStop, readOnly: readOnly,
                 modelsOpen: menu == .models, commandsOpen: menu == .commands || !typedMatches.isEmpty,
-                onModels: { toggle(.models) }, onCommands: { toggle(.commands) }, onStop: { model.stop() })
+                onModels: { toggle(.models) }, onCommands: { toggle(.commands) }, onStop: { model.stopTapped() })
                 // The bar and the message box keep their height; the
                 // transcript and an open menu share what is left.
                 .layoutPriority(1)
@@ -213,16 +214,18 @@ struct ChatView: View {
             model.pasteImages(unlessText: true)
         })
         #endif
+        .modifier(LiveStopDialog(model: model))
         .animation(.easeOut(duration: 0.15), value: model.pendingAttachments.count)
         .animation(.easeOut(duration: 0.15), value: menu)
         .animation(.easeOut(duration: 0.15), value: typedMatches.count)
         #if os(macOS)
-        // Escape closes a menu, or stops the turn that is running.
+        // Escape closes a menu, or stops this device's own running turn
+        // (never one running on another device).
         .onExitCommand {
             if menu != nil {
                 menu = nil
                 confirming = nil
-            } else if model.busy {
+            } else if model.escapeStops {
                 model.stop()
             }
         }
@@ -502,19 +505,23 @@ struct ChatView: View {
             ) {
                 model.toggleListening()
             }
+            // "Interrupt and send" is in the strip above (LiveViews), away
+            // from Send.
             GlyphButton(
-                glyph: SendGlyph(), label: "Send",
+                glyph: SendGlyph(), label: model.sendLabel,
                 enabled: !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !model.pendingAttachments.isEmpty,
                 action: submit)
         }
     }
 
-    private func submit() {
+    private func submit() { deliver(interrupt: false) }
+
+    private func deliver(interrupt: Bool) {
         let text = draft
         draft = ""
         menu = nil
         confirming = nil
-        model.send(text)
+        if interrupt { model.interruptAndSend(text) } else { model.send(text) }
         #if os(iOS)
         // The iOS keyboard can put text back after the box is emptied: a
         // word it was still correcting, or a suggestion, is committed a
@@ -557,6 +564,7 @@ struct ChatRow: View {
                             .textSelection(.enabled)
                     }
                     showFull
+                    lineNote
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
@@ -584,6 +592,7 @@ struct ChatRow: View {
                             .textSelection(.enabled)
                     }
                     showFull
+                    lineNote
                 }
             }
             .fixedSize(horizontal: false, vertical: true)
@@ -603,6 +612,17 @@ struct ChatRow: View {
 }
 
 extension ChatRow {
+    /// What became of a message sent during a turn; the device a mirrored
+    /// reply ran on.
+    @ViewBuilder
+    fileprivate var lineNote: some View {
+        if let note = item.note {
+            Text(note)
+                .font(Theme.mono(10))
+                .foregroundStyle(Theme.dim)
+        }
+    }
+
     @ViewBuilder
     fileprivate var showFull: some View {
         if let length = item.fullLength, let onShowFull {

@@ -204,9 +204,13 @@ public struct SessionSwitchOut: Encodable, Sendable {
     /// had it open for `graceSeconds`.
     public var stopOnDisconnect: Bool?
     public var graceSeconds: Int?
+    /// `false` on `switch`/`watch`: answer without the session's history
+    /// (paged history reads it). Only to a gateway with threads.live.v1:
+    /// an older one cannot read `false` here and refuses the frame.
+    public var history: Bool?
 
     enum CodingKeys: String, CodingKey {
-        case type, action
+        case type, action, history
         case sessionKey = "session_key"
         case requestID = "request_id"
         case stopOnDisconnect = "stop_on_disconnect"
