@@ -47,9 +47,20 @@ public struct GatewayThread: Decodable, Equatable, Sendable, Identifiable {
     /// Archived search answers only: where the query matched.
     public var snippet: String?
     public var messageID: String?
+    /// Memo before deletion (owner decision 8), archived threads only: the
+    /// memo kept for the thread, its state, why it waits, and when the
+    /// messages go once it exists.
+    public var memoID: String?
+    public var memoState: String?
+    public var memoReason: String?
+    public var deleteAfter: String?
 
     enum CodingKeys: String, CodingKey {
         case id, main, title, position, busy, keep, epoch, snippet
+        case memoID = "memo_id"
+        case memoState = "memo_state"
+        case memoReason = "memo_reason"
+        case deleteAfter = "delete_after"
         case titleAuto = "title_auto"
         case sessionKey = "session_key"
         case stopOnDisconnect = "stop_on_disconnect"
@@ -119,6 +130,10 @@ public struct GatewayThread: Decodable, Equatable, Sendable, Identifiable {
         retentionState = try? c.decodeIfPresent(String.self, forKey: .retentionState)
         snippet = try? c.decodeIfPresent(String.self, forKey: .snippet)
         messageID = try? c.decodeIfPresent(String.self, forKey: .messageID)
+        memoID = try? c.decodeIfPresent(String.self, forKey: .memoID)
+        memoState = try? c.decodeIfPresent(String.self, forKey: .memoState)
+        memoReason = try? c.decodeIfPresent(String.self, forKey: .memoReason)
+        deleteAfter = try? c.decodeIfPresent(String.self, forKey: .deleteAfter)
     }
 }
 
@@ -158,12 +173,21 @@ public struct ThreadOpIn: Decodable, Equatable, Sendable {
     public var busy: Bool?
     public var messageCount: Int?
     public var lastActivityAt: String?
+    /// The `thread_update` that caused the op, and the client name of the
+    /// connection that sent it (addendum A4).
+    public var requestID: String?
+    public var by: String?
+    /// `unavailable`: the snapshot could not be built; ask again after
+    /// this long (addendum A3).
+    public var retryAfterMs: Int?
 
     enum CodingKeys: String, CodingKey {
-        case op, rev, threads, thread, id, reason, order, busy
+        case op, rev, threads, thread, id, reason, order, busy, by
         case maxOpen = "max_open"
         case messageCount = "message_count"
         case lastActivityAt = "last_activity_at"
+        case requestID = "request_id"
+        case retryAfterMs = "retry_after_ms"
     }
 
     public init(
@@ -197,6 +221,9 @@ public struct ThreadOpIn: Decodable, Equatable, Sendable {
         busy = try? c.decodeIfPresent(Bool.self, forKey: .busy)
         messageCount = try? c.decodeIfPresent(Int.self, forKey: .messageCount)
         lastActivityAt = try? c.decodeIfPresent(String.self, forKey: .lastActivityAt)
+        requestID = try? c.decodeIfPresent(String.self, forKey: .requestID)
+        by = try? c.decodeIfPresent(String.self, forKey: .by)
+        retryAfterMs = try? c.decodeIfPresent(Int.self, forKey: .retryAfterMs)
     }
 }
 
@@ -206,15 +233,20 @@ public struct ThreadAckIn: Decodable, Equatable, Sendable {
     public struct Adopted: Decodable, Equatable, Sendable {
         public var localID: String
         public var id: String
+        /// The existing thread the entry was mapped to, when no op was
+        /// sent for it (addendum A5).
+        public var mappedTo: String?
 
         enum CodingKeys: String, CodingKey {
             case id
             case localID = "local_id"
+            case mappedTo = "mapped_to"
         }
 
-        public init(localID: String, id: String) {
+        public init(localID: String, id: String, mappedTo: String? = nil) {
             self.localID = localID
             self.id = id
+            self.mappedTo = mappedTo
         }
     }
 
@@ -223,16 +255,23 @@ public struct ThreadAckIn: Decodable, Equatable, Sendable {
         /// `forbidden`, `archived`, `thread_limit` or `invalid_request`.
         public var code: String
         public var message: String?
+        /// What the gateway knows about the entry (addendum A5), such as
+        /// `is_main_home`, and the thread its session is registered as.
+        public var reason: String?
+        public var registeredAs: String?
 
         enum CodingKeys: String, CodingKey {
-            case code, message
+            case code, message, reason
             case localID = "local_id"
+            case registeredAs = "registered_as"
         }
 
-        public init(localID: String, code: String, message: String? = nil) {
+        public init(localID: String, code: String, message: String? = nil, reason: String? = nil, registeredAs: String? = nil) {
             self.localID = localID
             self.code = code
             self.message = message
+            self.reason = reason
+            self.registeredAs = registeredAs
         }
     }
 
@@ -243,15 +282,17 @@ public struct ThreadAckIn: Decodable, Equatable, Sendable {
     public var id: String?
     public var adopted: [Adopted]
     public var refused: [Refused]
+    /// The resulting threads (addendum A5: adopt and unarchive).
+    public var threads: [GatewayThread]
 
     enum CodingKeys: String, CodingKey {
-        case action, rev, changed, id, adopted, refused
+        case action, rev, changed, id, adopted, refused, threads, thread
         case requestID = "request_id"
     }
 
     public init(
         requestID: String, action: String, rev: Int64 = 0, changed: Bool = false, id: String? = nil,
-        adopted: [Adopted] = [], refused: [Refused] = []
+        adopted: [Adopted] = [], refused: [Refused] = [], threads: [GatewayThread] = []
     ) {
         self.requestID = requestID
         self.action = action
@@ -260,6 +301,7 @@ public struct ThreadAckIn: Decodable, Equatable, Sendable {
         self.id = id
         self.adopted = adopted
         self.refused = refused
+        self.threads = threads
     }
 
     public init(from decoder: Decoder) throws {
@@ -271,6 +313,9 @@ public struct ThreadAckIn: Decodable, Equatable, Sendable {
         id = try? c.decodeIfPresent(String.self, forKey: .id)
         adopted = c.lossyList(Adopted.self, forKey: .adopted) ?? []
         refused = c.lossyList(Refused.self, forKey: .refused) ?? []
+        var resulting = c.lossyList(GatewayThread.self, forKey: .threads) ?? []
+        if let one = try? c.decodeIfPresent(GatewayThread.self, forKey: .thread) { resulting.append(one) }
+        threads = resulting
     }
 }
 

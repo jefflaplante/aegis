@@ -17,6 +17,12 @@ extension AppModel {
     /// True when the gateway keeps this identity's thread list.
     public var threadsSynced: Bool { threadMode == .synced }
 
+    /// A turn runs in the thread on screen, started on another device.
+    public var activeBusyElsewhere: Bool {
+        guard let thread = threads.first(where: { $0.id == activeThreadID }) else { return false }
+        return thread.remoteBusy && !thread.busy
+    }
+
     // MARK: The open list
 
     func newSyncedThread() {
@@ -30,6 +36,11 @@ extension AppModel {
     func archiveThread(_ id: String) {
         guard let thread = threads.first(where: { $0.id == id }) else { return }
         if thread.busy || thread.remoteBusy || thread.subagents.contains(where: \.isRunning) {
+            guard chromeHost != nil || demoMode else {
+                // Nowhere to ask: not archived, and said.
+                pushNotice("\u{201C}\(thread.title)\u{201D} was not archived: work is running in it. Archive it from the Aegis window to confirm.")
+                return
+            }
             archiveConfirmation = id
             return
         }
@@ -51,11 +62,34 @@ extension AppModel {
     }
 
     private func performArchive(_ id: String) {
-        guard threads.contains(where: { $0.id == id }) else { return }
+        guard let entry = threadUpdates.view(of: threadBoard).first(where: { $0.id == id }) else { return }
+        let order = threads.filter { !$0.localOnly && $0.id != Threads.mainID }.map(\.id)
         if activeThreadID == id, let index = threads.firstIndex(where: { $0.id == id }) {
+            // Leaving it saves what was being written in it.
             selectThread(index > 0 ? threads[index - 1].id : Threads.mainID)
         }
+        let draft = threads.first { $0.id == id }?.draft ?? ""
         submitThreadEdit(.archive(id: id))
+        pushNotice(
+            "Archived \u{201C}\(entry.title)\u{201D}.", actionTitle: "Undo",
+            action: .undoArchive(entry, order: order, draft: draft))
+    }
+
+    /// Undoes an archive: the thread comes back in its place, with what was
+    /// being written in it, and is shown.
+    func undoArchive(_ entry: GatewayThread, order: [String], draft: String) {
+        guard threadMode == .synced else { return }
+        guard canAddThread else {
+            pushNotice("At most \(threadBoard.maxOpen) threads can be open. Archive one first.")
+            return
+        }
+        archivedThreads.remove(entry.id)
+        submitThreadEdit(.unarchive(entry))
+        if !order.isEmpty { submitThreadEdit(.reorder(order)) }
+        if let index = threads.firstIndex(where: { $0.id == entry.id }) {
+            threads[index].draft = Self.joined(threads[index].draft, draft)
+        }
+        selectThread(entry.id)
     }
 
     /// Whether a thread can be renamed (Main never).
@@ -172,7 +206,7 @@ extension AppModel {
     public func unarchiveThread(_ entry: GatewayThread) {
         guard threadMode == .synced else { return }
         guard canAddThread else {
-            showSavedViewNotice("At most \(threadBoard.maxOpen) threads can be open. Archive one first.")
+            pushNotice("At most \(threadBoard.maxOpen) threads can be open. Archive one first.")
             return
         }
         archivedThreads.remove(entry.id)
@@ -185,9 +219,11 @@ extension AppModel {
     public func setArchivedKeep(_ entry: GatewayThread, _ on: Bool) {
         guard threadMode == .synced, entry.keep != on else { return }
         archivedThreads.setKeep(entry.id, on)
-        if archivedTranscript?.thread.id == entry.id {
+        if archivedTranscript?.thread.id == entry.id, let updated = archivedThreads.entries.first(where: { $0.id == entry.id }) {
+            archivedTranscript?.thread = updated
+        } else if archivedTranscript?.thread.id == entry.id {
             archivedTranscript?.thread.keep = on
-            if on { archivedTranscript?.thread.retentionState = "kept" }
+            archivedTranscript?.thread.retentionState = on ? "kept" : nil
         }
         submitThreadEdit(.keep(id: entry.id, on: on))
     }
@@ -268,8 +304,8 @@ extension AppModel {
         threadBoard.apply(ThreadOpIn(op: "snapshot", rev: 1, maxOpen: ThreadBoard.defaultMaxOpen, threads: ThreadSyncDemo.open(now: now)))
         threadUpdates = ThreadUpdates()
         threadRound = ThreadSyncRound()
-        threadRound.adoptStarted = true
-        threadRound.adoptDone = true
+        threadRound.adoption.begin()
+        threadRound.snapshotThisConnection = true
         threadRound.demoArchive = ThreadSyncDemo.archived(now: now)
         threadSettings = ThreadSyncDemo.settings
         rebuildThreads()

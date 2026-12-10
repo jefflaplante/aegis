@@ -353,6 +353,10 @@ private struct ThreadChip: View {
         .accessibilityAction(named: "Rename") { if !thread.isMain { actions?.rename(thread.id) } }
         .accessibilityAction(named: "Move left") { if canMoveLeft { actions?.move(thread.id, -1) } }
         .accessibilityAction(named: "Move right") { if canMoveRight { actions?.move(thread.id, 1) } }
+        .accessibilityAction(named: synced ? "Archive" : "Close") { if !thread.isMain { onClose() } }
+        .accessibilityAction(named: thread.keep ? "Let it expire" : "Keep forever") {
+            if synced, !thread.isMain { actions?.keep(thread.id, !thread.keep) }
+        }
     }
 
     @ViewBuilder

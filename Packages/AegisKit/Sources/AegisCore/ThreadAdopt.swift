@@ -162,7 +162,22 @@ public enum ThreadAdopt {
         case keepLocal(note: String, retry: Bool)
     }
 
-    public static func refusal(code: String, message: String?) -> Refusal {
+    /// `mainEntry`: the entry is this device's own Main. Its copy is never
+    /// removed here, whatever the refusal: it is kept on this device.
+    public static func refusal(code: String, message: String?, mainEntry: Bool = false) -> Refusal {
+        if mainEntry {
+            let retry = code == "thread_limit" || code == "unavailable"
+            let why: String
+            switch code {
+            case "archived": why = "its conversation is archived on the gateway (see Archived threads)"
+            case "thread_limit": why = "the gateway already has the most threads open; it is offered again at the next connection"
+            case "unavailable": why = "the gateway could not store it; it is offered again at the next connection"
+            default:
+                let reason = (message ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                why = "the gateway did not take it" + (reason.isEmpty ? "" : " (\(reason))")
+            }
+            return .keepLocal(note: "This device\u{2019}s earlier Main is kept on this device only: \(why).", retry: retry)
+        }
         switch code {
         case "archived":
             return .archived
@@ -180,49 +195,5 @@ public enum ThreadAdopt {
                     + " It is not shown on your other devices.",
                 retry: false)
         }
-    }
-}
-
-/// Which list the device follows: its own (a gateway without `threads.v1`)
-/// or the gateway's.
-public enum ThreadSyncMode: Equatable, Sendable {
-    /// The device keeps its own list, exactly as before thread sync.
-    case local
-    /// The gateway's list is the truth for this identity; the device's copy
-    /// is a cache shown until the snapshot arrives.
-    case synced
-}
-
-/// Deciding, on each connection, whether the gateway keeps the list.
-public enum ThreadSyncGate {
-    /// A gateway with `threads.v1` sends its snapshot right after the
-    /// hello. One that has not within this long does not keep threads.
-    public static let snapshotWait: TimeInterval = 5
-
-    /// The mode at launch: an identity whose gateway kept its threads last
-    /// time shows that list (from the cache) and waits for the snapshot.
-    public static func launchMode(_ flags: ThreadSyncFlags) -> ThreadSyncMode {
-        flags.gatewayThreads ? .synced : .local
-    }
-
-    /// Whether the device's own reconnect work (reopening every thread,
-    /// asking for sessions) runs at once. In synced mode it waits for the
-    /// snapshot, or for `snapshotWait` to pass without one.
-    public static func reconnectsLocally(_ mode: ThreadSyncMode) -> Bool {
-        mode == .local
-    }
-
-    /// A snapshot arrived.
-    public static func snapshotArrived(_ flags: inout ThreadSyncFlags) {
-        flags.gatewayThreads = true
-    }
-
-    /// No snapshot came on a connection the device waited on: the gateway
-    /// no longer keeps threads. The next connection does not wait, and
-    /// whatever the device does with its own list from now on is offered
-    /// to the gateway again if it ever keeps threads.
-    public static func noSnapshot(_ flags: inout ThreadSyncFlags) {
-        flags.gatewayThreads = false
-        flags.adopted = false
     }
 }

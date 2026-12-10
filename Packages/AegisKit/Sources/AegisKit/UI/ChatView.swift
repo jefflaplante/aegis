@@ -96,6 +96,9 @@ struct ChatView: View {
     /// The empty message box: who it goes to and, while wake listening
     /// works, what to say instead of typing.
     private var messageHint: String {
+        // A turn runs in this thread on another device: a message now
+        // waits behind it.
+        if model.activeBusyElsewhere { return "Working on another device. Message \(model.assistantName)" }
         let typed = "Message \(model.assistantName)"
         guard voice.wakeArmed, voice.wakeProblem == nil, let phrase = model.wakePhrase else { return typed }
         return "\(typed) or say \u{201C}\(phrase)\u{201D}"
@@ -235,6 +238,11 @@ struct ChatView: View {
             if arguments.contains("--demo-menu=models") { menu = .models }
         }
         .onChange(of: draft) { model.unsentDraft = draft }
+        // Text put back by the model (a refused send, a thread that left
+        // the list).
+        .onChange(of: model.composerRestore) {
+            if let restored = model.composerRestore { draft = restored.text }
+        }
     }
 
     private var transcript: some View {

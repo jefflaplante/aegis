@@ -513,9 +513,19 @@ list exactly as described above.
   marks it **Keep Forever**. Command-1 to 9 still select threads in list
   order. Up to 24 threads are open at once; past that the gateway says to
   archive one first.
-- **Closing a thread archives it.** It leaves the list on every device and
-  any work running in it stops (Aegis asks first when work is running,
-  maybe on another device). Nothing is deleted.
+- **Closing a thread archives it** (Archive Thread, Shift-Command-W, on the
+  Mac). It leaves the list on every device and any work running in it
+  stops (Aegis asks first when work is running, maybe on another device).
+  The notice that follows has **Undo**, which puts it back in its place
+  with what you were writing. Archiving deletes nothing; what happens
+  later is the retention setting below.
+- **When a thread leaves the list elsewhere** (archived on another device,
+  deleted or expired on the gateway), what you were writing in it here
+  moves to Main's message box, and the notice offers Unarchive. A message
+  sent to a thread that turns out to be archived is not lost either: it
+  comes back to the message box with the same offer. Right after
+  connecting, messages to synced threads wait until the gateway's list
+  has arrived, then go.
 - **Archived threads**: the ARCHIVED button at the end of the thread bar.
   Newest first, with when each was archived, when it was last active, how
   many messages it has and what happens to it: *Expires* (date), *Kept*,
@@ -523,12 +533,16 @@ list exactly as described above.
   time; the gateway deletes nothing until a summary of it can be kept).
   Search finds archived threads by title and by what was said in them.
   Open one to read it (read-only, its last 200 messages), keep it, or
-  **Unarchive** it: it goes back to the end of the list on every device and
-  opens with its history.
+  **Unarchive** it (also on each row): it goes back to the end of the list
+  on every device and opens with its history. Once the gateway summarises
+  threads before deleting them, the list also says *Summarised* or *Will
+  be summarised and deleted after* (date).
 - **Retention**: Configuration > Archived threads sets how long archived
   threads are kept (7, 30, 90, 180 or 365 days, or forever). It is stored
   on the gateway, applies to every device at once and changes on the
   others while they are open. A household may allow its members less.
+  The gateway never deletes a thread's messages before a summary of it is
+  kept; until it can, a thread past its time shows *Waiting for summary*.
 - **When another device works in a thread**, its dot pulses here too, and
   when the turn ends a thread you have open reads what was written. (Live
   streaming of the other device's reply comes later.)
@@ -537,9 +551,14 @@ list exactly as described above.
   already have chosen another device's Main as the shared one; this
   device's earlier Main is then a thread called *Main (aegis-macos)* (or
   *aegis-ios*), and Aegis says so. A thread the gateway does not take is
-  kept on this device, marked LOCAL, with a line saying why; one archived
-  meanwhile on another device is under Archived threads. Until the gateway
-  answers after a launch, the list saved on the device is shown.
+  kept on this device, marked LOCAL, with a line saying why (this
+  device's own Main always is); when the reason may go away (too many
+  open threads, a storage error) it is offered again at the next
+  connection. One archived meanwhile on another device is under Archived
+  threads. Until the gateway answers after a launch, the list saved on
+  the device is shown. If the gateway stops keeping threads (rolled back),
+  Aegis keeps its own list again, says so, and offers anything made
+  meanwhile when the gateway keeps threads again.
 
 ## Commands, model and context
 

@@ -6,20 +6,27 @@ import SwiftUI
 /// field. Applied once, on the main window.
 struct ThreadSyncChrome: ViewModifier {
     @ObservedObject var model: AppModel
+    /// Where this is applied. Questions are shown in one place only: the
+    /// menu-bar conversation while it is open, else the window.
+    let host: ThreadChromeHost
     @State private var renameText = ""
+
+    private var here: Bool { model.chromeHost == host }
 
     func body(content: Content) -> some View {
         content
             .overlay {
-                if model.archivedOpen, !model.showSettings, !model.kiosk {
+                if here, model.archivedOpen, !model.showSettings, !model.kiosk {
                     ArchivedThreadsSheet(model: model)
                 }
             }
+            .onAppear { model.chromeAppeared(host) }
+            .onDisappear { model.chromeDisappeared(host) }
             .animation(.easeInOut(duration: 0.2), value: model.archivedOpen)
             .confirmationDialog(
                 "Archive \u{201C}\(model.archiveConfirmationTitle ?? "this thread")\u{201D}?",
                 isPresented: Binding(
-                    get: { model.archiveConfirmation != nil },
+                    get: { here && model.archiveConfirmation != nil },
                     set: { if !$0 { model.cancelArchive() } }),
                 titleVisibility: .visible
             ) {
@@ -31,7 +38,7 @@ struct ThreadSyncChrome: ViewModifier {
             .alert(
                 "Rename Thread",
                 isPresented: Binding(
-                    get: { model.renamingThread != nil },
+                    get: { here && model.renamingThread != nil },
                     set: { if !$0 { model.renamingThread = nil } })
             ) {
                 TextField("Title", text: $renameText)
@@ -152,6 +159,13 @@ struct ArchivedThreadsSheet: View {
     }
 
     private func row(_ entry: GatewayThread) -> some View {
+        HStack(alignment: .center, spacing: 8) {
+            openButton(entry)
+            BarChip(title: "Unarchive", accessibilityName: "Unarchive \(entry.title)") { model.unarchiveThread(entry) }
+        }
+    }
+
+    private func openButton(_ entry: GatewayThread) -> some View {
         let retention = ArchivedThreadText.retentionLine(entry)
         let state = ArchivedThreadText.retention(entry)
         return Button { model.openArchivedTranscript(entry) } label: {
@@ -190,8 +204,8 @@ struct ArchivedThreadsSheet: View {
 
     private func color(_ state: ArchivedThreadText.Retention) -> Color {
         switch state {
-        case .kept, .forever: return Theme.ok
-        case .waitingForSummary: return Theme.warn
+        case .kept, .forever, .summarised: return Theme.ok
+        case .waitingForSummary, .deleteAfter: return Theme.warn
         case .expires, .unknown: return Theme.dim
         }
     }
@@ -284,5 +298,34 @@ struct ThreadRetentionPanel: View {
                     .font(Theme.body(11)).foregroundStyle(Theme.dim)
             }
         }
+    }
+}
+
+/// The notice at the bottom of the window, with its action when it has one.
+struct NoticeBar: View {
+    let notice: NoticeQueue<NoticeAction>.Notice
+    let onAction: () -> Void
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Text(notice.text)
+                .font(Theme.body(12))
+                .foregroundStyle(Theme.warn)
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+            if let title = notice.actionTitle {
+                BarChip(title: title, accessibilityName: title, action: onAction)
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
+        .background(ChamferedRect(cut: 7).fill(Theme.void.opacity(0.92)))
+        .overlay(ChamferedRect(cut: 7).strokeBorder(Theme.warn.opacity(0.6), lineWidth: 1))
+        .padding(.horizontal, 24)
+        .padding(.bottom, 24)
+        .allowsHitTesting(notice.actionTitle != nil)
+        .transition(.opacity)
+        .id(notice.id)
+        .onAppear { AccessibilityNotification.Announcement(notice.text).post() }
     }
 }

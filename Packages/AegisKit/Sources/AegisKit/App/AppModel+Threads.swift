@@ -62,6 +62,8 @@ struct Conversation: Identifiable {
     var keep = false
     /// Kept on this device only: the gateway did not take it.
     var localOnly = false
+    /// Offered to the gateway again at the next connection.
+    var localRetry = false
     var note: String?
     /// The id the thread had on this device before the gateway's list
     /// gave it another (an adopt answer names threads by their old id).
@@ -172,7 +174,15 @@ extension AppModel {
         guard let target = Threads.route(
             sessionKey: frame.sessionKey, requestID: frame.requestID, threads: summaries,
             requestOwners: requestOwners, active: activeThreadID)
-        else { return } // a session no thread here has
+        else {
+            // A session no thread here has. A refusal of a message this
+            // device sent there (its thread left the list meanwhile) is
+            // still said, and the message is put back.
+            if case .error(let error) = frame, let sent = sentLog.take(refusedBy: error) {
+                sendRefused(sent, error: error)
+            }
+            return
+        }
         withThread(target) { handle(frame) }
     }
 
@@ -462,6 +472,8 @@ extension AppModel {
 
     /// Takes a thread off this device's list.
     func forgetThread(_ id: String) {
+        // Main is always there.
+        guard id != Threads.mainID else { return }
         if activeThreadID == id, let index = threads.firstIndex(where: { $0.id == id }) {
             selectThread(index > 0 ? threads[index - 1].id : Threads.mainID)
         }

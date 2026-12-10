@@ -250,6 +250,56 @@ public struct ThreadUpdates: Equatable, Sendable {
         inFlight = nil
     }
 
+    /// The gateway stopped keeping threads for now (no snapshot came). Edits
+    /// that only mean something to the gateway's list right now are taken
+    /// out and returned: a `create` (the thread gets a session of its own
+    /// on this device and is offered when sync returns), an `adopt` (the
+    /// next adoption offers again) and an `unarchive`. The rest stays
+    /// queued and is sent when sync returns, after the snapshot has shown
+    /// what is still needed (`reconcile`).
+    public mutating func pauseForFallback() -> [ThreadEdit] {
+        var dropped: [ThreadEdit] = []
+        queue = queue.filter { edit in
+            switch edit.kind {
+            case .create, .adopt, .unarchive:
+                dropped.append(edit)
+                return false
+            default:
+                return true
+            }
+        }
+        inFlight = nil
+        return dropped
+    }
+
+    /// Drops the `adopt` requests not answered: a new adoption round offers
+    /// what is still needed.
+    public mutating func removeAdopts() {
+        queue.removeAll { edit in
+            if case .adopt = edit.kind { return edit.requestID != inFlight }
+            return false
+        }
+    }
+
+    /// The ids with an `archive` waiting: gone from the list by the user's
+    /// own hand.
+    public var archiving: Set<String> {
+        var ids = Set<String>()
+        for edit in queue {
+            if case .archive(let id) = edit.kind { ids.insert(id) }
+        }
+        return ids
+    }
+
+    /// The ids with a `create` waiting.
+    public var creating: Set<String> {
+        var ids = Set<String>()
+        for edit in queue {
+            if case .create(let id, _) = edit.kind { ids.insert(id) }
+        }
+        return ids
+    }
+
     /// After a new connection's snapshot: drops edits the snapshot already
     /// shows, so only what still needs doing is sent again (the contract's
     /// "unanswered requests" rule).

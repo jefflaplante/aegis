@@ -117,11 +117,9 @@ final class ThreadAdoptTests: XCTestCase {
     func testModeAndFallback() {
         var flags = ThreadSyncFlags()
         XCTAssertEqual(ThreadSyncGate.launchMode(flags), .local, "a gateway never seen to keep threads: as before")
-        XCTAssertTrue(ThreadSyncGate.reconnectsLocally(.local))
         ThreadSyncGate.snapshotArrived(&flags)
         flags.adopted = true
         XCTAssertEqual(ThreadSyncGate.launchMode(flags), .synced, "the saved list is shown until the snapshot")
-        XCTAssertFalse(ThreadSyncGate.reconnectsLocally(.synced), "waits for the snapshot first")
         // The gateway was rolled back: no snapshot.
         ThreadSyncGate.noSnapshot(&flags)
         XCTAssertEqual(flags, ThreadSyncFlags(), "next time does not wait, and offers its threads again")
@@ -237,7 +235,7 @@ final class ArchivedThreadListTests: XCTestCase {
         XCTAssertEqual(ArchivedThreadText.retention(thread), .expires(expires))
         XCTAssertTrue(ArchivedThreadText.retentionLine(thread).hasPrefix("Expires "))
         thread.retentionState = "waiting_for_summary"
-        XCTAssertEqual(ArchivedThreadText.retention(thread), .waitingForSummary)
+        XCTAssertEqual(ArchivedThreadText.retention(thread), .waitingForSummary(nil))
         XCTAssertEqual(ArchivedThreadText.retentionLine(thread), "Waiting for summary")
         thread.retentionState = "forever"
         XCTAssertEqual(ArchivedThreadText.retention(thread), .forever)

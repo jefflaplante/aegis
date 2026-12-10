@@ -127,9 +127,6 @@ public final class AppModel: ObservableObject {
     /// The gateway's saved views and a show waiting for its answer (see
     /// AppModel+SavedViews). Nil list until the gateway sends one.
     @Published var savedViews = SavedViewList()
-    /// A short line about a view that could not be opened; clears itself.
-    /// The household space and the member home screen use it too.
-    @Published public internal(set) var savedViewNotice: String?
     /// Who this connection acts for and what it may use (Members.swift in
     /// AegisCore). The owner's until `gateway_info` says otherwise.
     @Published public internal(set) var memberAccess = MemberAccess.owner
@@ -172,6 +169,18 @@ public final class AppModel: ObservableObject {
     @Published public internal(set) var archiveConfirmation: String?
     /// The thread whose title is being edited.
     @Published public var renamingThread: String?
+    var threadSyncRetry: Task<Void, Never>?
+    /// Messages sent and not yet taken by the gateway, so a refusal puts
+    /// them back (AppModel+ThreadList); their images by request id.
+    var sentLog = SentLog()
+    var sentAttachments: [String: [PendingAttachment]] = [:]
+    /// Short notices shown one after another (AppModel+ThreadList).
+    @Published var notices = NoticeQueue<NoticeAction>()
+    var shownNotice: Int?
+    /// Windows and the menu-bar conversation showing thread questions.
+    @Published var chromeHosts: [ThreadChromeHost: Int] = [:]
+    /// Text put back in the message box; the composer takes it.
+    @Published public internal(set) var composerRestore: ComposerRestore?
     var homeCloseTimers: [String: Task<Void, Never>] = [:]
     public internal(set) var busy: Bool {
         get { threads[scopeIndex].busy }
@@ -614,7 +623,7 @@ public final class AppModel: ObservableObject {
                 householdCameOnline()
                 // A gateway that keeps the thread list sends it first;
                 // until then (or without one) the device's own list.
-                if threadSyncCameOnline() { threadsCameOnline() }
+                threadSyncCameOnline()
             } else {
                 entitiesWentOffline()
                 // A view being opened gets no answer now.
@@ -640,6 +649,8 @@ public final class AppModel: ObservableObject {
     func handle(_ frame: Inbound) {
         switch frame {
         case .gatewayInfo(let info):
+            // Whether the gateway keeps the thread list (addendum A1).
+            threadSyncInfo(info)
             adoptAccess(info)
             if !info.assistantName.isEmpty, info.assistantName != assistantName {
                 assistantName = info.assistantName
@@ -650,6 +661,8 @@ public final class AppModel: ObservableObject {
             handle(change)
 
         case .streamStart(let start):
+            sentLog.accepted(start.requestID)
+            sentAttachments.removeValue(forKey: start.requestID)
             adopt(sessionKey: start.sessionKey)
             busy = true
             append(ChatItem(id: start.requestID, role: .assistant, text: "", streaming: true))
@@ -968,13 +981,30 @@ public final class AppModel: ObservableObject {
     /// message could not be handed to the gateway.
     @discardableResult
     public func send(_ text: String, spoken: Bool = false, requestID suppliedID: String? = nil) -> Bool {
+        send(text, source: spoken ? .voice : .composer, requestID: suppliedID)
+    }
+
+    /// Sends in Main, whichever thread is on screen: the watch's questions
+    /// go there (owner decision 4), so a reply is found in the same place
+    /// on every device. Text only: the images waiting in the message box,
+    /// the speech and the reply cue on this device are left alone.
+    @discardableResult
+    public func sendInMain(_ text: String, requestID: String) -> Bool {
+        var sent = false
+        withThread(Threads.mainID) { sent = send(text, source: .watch, requestID: requestID) }
+        return sent
+    }
+
+    @discardableResult
+    func send(_ text: String, source: SendSource, requestID suppliedID: String?) -> Bool {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        // Pictures go with what is typed, not with a command or with
-        // something said aloud.
-        let attachments = (spoken || SlashCommands.isCommand(trimmed)) ? [] : pendingAttachments
+        let isCommand = SlashCommands.isCommand(trimmed)
+        // Pictures go with what is typed, not with a command, something
+        // said aloud or a question from the watch.
+        let attachments = source.takesAttachments(isCommand: isCommand) ? pendingAttachments : []
         guard !trimmed.isEmpty || !attachments.isEmpty else { return false }
         // Said aloud while a turn is running, "stop" means stop.
-        if spoken, busy, SlashCommands.isSpokenStop(trimmed) {
+        if source.spoken, busy, SlashCommands.isSpokenStop(trimmed) {
             stop()
             return true
         }
@@ -995,40 +1025,55 @@ public final class AppModel: ObservableObject {
             }
             pendingAttachments.removeAll()
         }
-        voice.stopSpeaking()
-        replyWaiting = nil // the user has answered, or moved on
+        if source.touchesDeviceUI {
+            voice.stopSpeaking()
+            replyWaiting = nil // the user has answered, or moved on
+        }
         let requestID = suppliedID ?? "req_\(UUID().uuidString)"
         // A slash command is sent like any message (the gateway recognizes
         // it) but starts no turn: no reply to speak, nothing to trace.
-        let isCommand = SlashCommands.isCommand(trimmed)
-        if spoken, !isCommand { spokenRequests.insert(requestID) }
+        if source.spoken, !isCommand { spokenRequests.insert(requestID) }
         if !isCommand {
             Trace.append(&trace, TraceEntry(
                 kind: .request, requestID: requestID,
-                title: busy ? "Sent while working" : (spoken ? "Spoken request" : "Request"), detail: trimmed))
+                title: busy ? "Sent while working" : (source.spoken ? "Spoken request" : "Request"), detail: trimmed))
         }
         own(requestID)
         nameThread(after: trimmed)
+        let message = Conversation.Outgoing(requestID: requestID, text: trimmed, attachments: attachments)
+        rememberSent(message)
         // A thread whose session the gateway has not created yet holds its
         // messages until it has one; sending now would land in the main
         // thread's session.
         if scopeThreadID != Threads.mainID, sessionKey == nil {
-            threads[scopeIndex].outbox.append(Conversation.Outgoing(requestID: requestID, text: trimmed, attachments: attachments))
+            threads[scopeIndex].outbox.append(message)
             requestSession(for: scopeThreadID)
             return true
         }
-        transmit(Conversation.Outgoing(requestID: requestID, text: trimmed, attachments: attachments), thread: scopeThreadID)
+        // A synced thread waits for this connection's list, which says
+        // whether it is still open (AegisCore `SendHold`).
+        if SendHold.decide(
+            synced: threadMode == .synced, snapshotThisConnection: threadRound.snapshotThisConnection,
+            localOnly: threads[scopeIndex].localOnly) == .hold {
+            threads[scopeIndex].outbox.append(message)
+            if !threadRound.holdNoticed {
+                threadRound.holdNoticed = true
+                pushNotice("Waiting for the gateway\u{2019}s thread list; your message goes as soon as it arrives.")
+            }
+            return true
+        }
+        transmit(message, thread: scopeThreadID)
         return true
     }
 
-    /// Sends in Main, whichever thread is on screen: the watch's questions
-    /// go there (owner decision 4), so a reply is found in the same place
-    /// on every device.
-    @discardableResult
-    public func sendInMain(_ text: String, requestID: String) -> Bool {
-        var sent = false
-        withThread(Threads.mainID) { sent = send(text, spoken: false, requestID: requestID) }
-        return sent
+    /// Keeps a sent message until the gateway takes it.
+    private func rememberSent(_ message: Conversation.Outgoing) {
+        sentLog.record(SentRecord(
+            requestID: message.requestID, threadID: scopeThreadID, sessionKey: sessionKey ?? "",
+            text: message.text, title: threads[scopeIndex].title))
+        if !message.attachments.isEmpty { sentAttachments[message.requestID] = message.attachments }
+        let kept = Set(sentLog.records.map(\.requestID))
+        sentAttachments = sentAttachments.filter { kept.contains($0.key) }
     }
 
     // MARK: Commands

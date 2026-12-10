@@ -103,6 +103,9 @@ public struct ArchivedThreadList: Equatable, Sendable {
         if on {
             entries[index].retentionState = "kept"
             entries[index].expiresAt = nil
+        } else if entries[index].retentionState == "kept" {
+            // Its expiry is the gateway's to say: unknown until read again.
+            entries[index].retentionState = nil
         }
     }
 }
@@ -145,8 +148,13 @@ public enum ThreadRetention {
         if let bound = settings.maxDays {
             parts.append("Your household allows at most \(label(bound).lowercased()).")
         }
-        if settings.pruning == "waiting_for_summary" {
+        switch settings.pruning {
+        case "waiting_for_summary":
             parts.append("Nothing is deleted yet: a thread past its time waits until a summary of it can be kept.")
+        case "memo_first":
+            parts.append("A thread past its time is summarised first; then its messages are deleted and the summary is kept.")
+        default:
+            break
         }
         parts.append("Kept threads never expire. The setting applies to every device you use.")
         return parts.joined(separator: " ")
@@ -160,22 +168,31 @@ public enum ArchivedThreadText {
         case kept
         /// Retention is set to forever.
         case forever
-        /// Past its time, waiting for a summary before anything is deleted.
-        case waitingForSummary
+        /// Past its time, waiting for a summary before anything is
+        /// deleted; the gateway's reason when it gives one.
+        case waitingForSummary(String?)
+        /// A summary (memo) of it is kept.
+        case summarised
+        /// It will be summarised and its messages deleted after this date.
+        case deleteAfter(Date)
         case expires(Date)
         /// The gateway said nothing this build can read.
         case unknown
     }
 
+    static let summarisedStates: Set<String> = ["done", "summarised", "summarized", "kept", "ready"]
+
     public static func retention(_ thread: GatewayThread) -> Retention {
         if thread.keep || thread.retentionState == "kept" { return .kept }
-        switch thread.retentionState {
-        case "forever": return .forever
-        case "waiting_for_summary": return .waitingForSummary
-        default:
-            if let at = ThreadDates.parse(thread.expiresAt) { return .expires(at) }
-            return .unknown
+        if thread.retentionState == "forever" { return .forever }
+        if thread.retentionState == "waiting_for_summary" {
+            let reason = (thread.memoReason ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            return .waitingForSummary(reason.isEmpty ? nil : reason)
         }
+        if !(thread.memoID ?? "").isEmpty || summarisedStates.contains(thread.memoState ?? "") { return .summarised }
+        if let at = ThreadDates.parse(thread.deleteAfter) { return .deleteAfter(at) }
+        if let at = ThreadDates.parse(thread.expiresAt) { return .expires(at) }
+        return .unknown
     }
 
     /// "Kept", "Expires 1 Apr 2026", ...
@@ -183,7 +200,9 @@ public enum ArchivedThreadText {
         switch retention(thread) {
         case .kept: return "Kept"
         case .forever: return "Kept forever"
-        case .waitingForSummary: return "Waiting for summary"
+        case .waitingForSummary(let reason): return "Waiting for summary" + (reason.map { ": \($0)" } ?? "")
+        case .summarised: return "Summarised"
+        case .deleteAfter(let at): return "Will be summarised and deleted after " + day(at)
         case .expires(let at): return "Expires " + day(at)
         case .unknown: return ""
         }
