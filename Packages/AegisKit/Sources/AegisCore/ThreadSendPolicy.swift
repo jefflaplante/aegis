@@ -101,7 +101,8 @@ public enum SendRefusal {
             return "Not sent: \(name) is archived. Your message is back in the message box."
         }
         let reason = error.message.trimmingCharacters(in: .whitespacesAndNewlines)
-        return "Not sent to \(name)" + (reason.isEmpty ? "." : ": \(reason)") + " Your message is back in the message box."
+        let because = reason.isEmpty ? "." : ": " + reason + (reason.hasSuffix(".") ? "" : ".")
+        return "Not sent to \(name)" + because + " Your message is back in the message box."
     }
 }
 
