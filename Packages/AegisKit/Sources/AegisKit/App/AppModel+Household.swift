@@ -293,6 +293,13 @@ extension AppModel {
     func adoptAccess(_ info: GatewayInfo) {
         guard !demoMode else { return }
         let access = MemberAccess(info)
+        // The owner's threads follow the owner to a new token or address
+        // (AppModel+Identity); that reloads everything and reconnects.
+        if carryOwnerState(isMember: access.isMember) {
+            memberAccess = access
+            saveAccess()
+            return
+        }
         if access != memberAccess {
             let changes = access.changes(from: memberAccess)
             memberAccess = access

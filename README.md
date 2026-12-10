@@ -259,6 +259,18 @@ saved before this version moves to the identity in use at the first
 launch, once. A member's last access is applied at launch, so their cached
 home is drawn with member rules before the gateway answers.
 
+The owner's state follows the owner. A new owner token, or a new address
+for the same gateway (plain to TLS, a host name to a tailnet name), is a
+new identity, but when the gateway says the new identity is the owner (or
+says nothing about members, as an older gateway does) and it has no
+threads of its own yet, the threads, their sessions and the home screen
+and its arrangement of the last identity this device used as the owner
+are copied to it once, and the app reconnects. The earlier copy stays.
+Nothing is ever copied to or from a member's identity, so a member token
+on the owner's device starts empty, and the owner's threads come back
+after it. A session the new gateway does not know is refused and the
+thread starts a new one, as for any session the gateway has dropped.
+
 ### A member's home screen
 
 With `features.home_screen` a member has a home screen of their own: the

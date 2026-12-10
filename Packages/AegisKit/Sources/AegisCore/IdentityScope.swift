@@ -58,3 +58,42 @@ public enum VoicePolicy {
         return device
     }
 }
+
+/// Carrying the owner's state to the owner's new identity. An identity is a
+/// gateway address with a token, so a new owner token or a new address for
+/// the same gateway (plain to TLS, a host name to a tailnet name) is a new
+/// identity, and would start empty. The owner's threads, sessions and home
+/// screen arrangement follow the owner instead: the last identity the
+/// device used as the owner is remembered, and when a new identity turns
+/// out to be the owner's too and has nothing of its own, that state is
+/// copied to it, once. A member's identity never receives anything, and
+/// the owner's state is never copied from or to a member's.
+public enum OwnerCarryOver {
+    /// The last identity this device used as the owner (device-wide, not
+    /// per identity).
+    public static let lastOwnerKey = "aegis.identity.lastOwner.v1"
+
+    /// Whether to copy the last owner identity's state to `identity`.
+    /// - Parameters:
+    ///   - lastOwner: the last identity used as the owner, if any.
+    ///   - identity: the identity now connected.
+    ///   - isMember: what the gateway said this identity is (a gateway
+    ///     without members, or without `principal`, means the owner).
+    ///   - hasOwnState: the identity has a saved thread list of its own,
+    ///     which is never overwritten.
+    public static func shouldAdopt(lastOwner: String?, identity: String, isMember: Bool, hasOwnState: Bool) -> Bool {
+        guard !isMember, !hasOwnState, identity != IdentityScope.none,
+              let lastOwner, lastOwner != identity, lastOwner != IdentityScope.none
+        else { return false }
+        return true
+    }
+
+    /// Copies every `bases` value saved for `from` to `to`. The source is
+    /// left as it is.
+    public static func copy(_ store: KeyValueStore, bases: [String], from: String, to: String) {
+        for base in bases {
+            guard let value = store.object(forKey: IdentityScope.key(base, identity: from)) else { continue }
+            store.set(value, forKey: IdentityScope.key(base, identity: to))
+        }
+    }
+}

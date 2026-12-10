@@ -43,6 +43,40 @@ extension AppModel {
         return digest.prefix(8).map { String(format: "%02x", $0) }.joined()
     }
 
+    /// What follows the owner to a new identity of the owner's (a rotated
+    /// token, a new address for the gateway): threads and their sessions,
+    /// the cached home screen and its arrangement. Not hidden shared tiles
+    /// or the saved access, which are a member's.
+    static var ownerCarriedBases: [String] {
+        [threadsDefaultsKey, sessionDefaultsKey, homeCacheKey, homePagesCacheKey, homeDismissedKey,
+         homeCollapsedKey, homeOrderKey, homePageKey]
+    }
+
+    /// The gateway said who this identity is (`gateway_info`, every time).
+    /// For the owner: if the device's last owner identity was another one
+    /// and this identity has no thread list of its own, the owner's state
+    /// is copied here and loaded, and the app connects again so the hello
+    /// names the restored session. Then this becomes the last owner
+    /// identity. A member's identity changes nothing here. Returns whether
+    /// it reconnects.
+    @discardableResult
+    func carryOwnerState(isMember: Bool) -> Bool {
+        guard !demoMode, !isMember, identity != IdentityScope.none else { return false }
+        let defaults = UserDefaults.standard
+        let last = defaults.string(forKey: OwnerCarryOver.lastOwnerKey)
+        let hasOwn = defaults.object(forKey: scoped(Self.threadsDefaultsKey)) != nil
+        defaults.set(identity, forKey: OwnerCarryOver.lastOwnerKey)
+        guard let last, OwnerCarryOver.shouldAdopt(
+            lastOwner: last, identity: identity, isMember: isMember, hasOwnState: hasOwn) else { return false }
+        OwnerCarryOver.copy(defaults, bases: Self.ownerCarriedBases, from: last, to: identity)
+        loadIdentityState()
+        // Sessions of another gateway install are refused (`forbidden`
+        // with the key) and the thread starts a new one, as for any
+        // session the gateway no longer has.
+        Task { @MainActor [weak self] in self?.connect() }
+        return true
+    }
+
     /// The defaults key for `base` under the loaded identity.
     func scoped(_ base: String) -> String {
         IdentityScope.key(base, identity: identity)

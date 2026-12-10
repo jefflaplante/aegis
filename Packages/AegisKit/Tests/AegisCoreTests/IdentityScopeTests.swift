@@ -112,4 +112,51 @@ final class IdentityScopeTests: XCTestCase {
         // The household appearing for the owner changes nothing declared.
         XCTAssertEqual(MemberAccess.owner.helloSignature, MemberAccess(principal: PrincipalInfo(id: "owner", kind: "owner")).helloSignature)
     }
+
+    // MARK: The owner's state follows the owner
+
+    /// The decision for every case: (last owner identity, new identity,
+    /// new identity is a member, new identity has its own threads).
+    func testOwnerCarryOverTable() {
+        let cases: [(String, String?, String, Bool, Bool, Bool)] = [
+            ("owner to owner, new token", "owner-a", "owner-b", false, false, true),
+            ("owner to owner, new address", "owner-a", "owner-a-tls", false, false, true),
+            ("owner to member", "owner-a", "member-x", true, false, false),
+            ("member to owner: the owner's state comes back", "owner-a", "owner-b", false, false, true),
+            ("member to member (no owner yet)", nil, "member-y", true, false, false),
+            ("member to member (an owner before)", "owner-a", "member-y", true, false, false),
+            ("new identity has its own threads", "owner-a", "owner-b", false, true, false),
+            ("same identity", "owner-a", "owner-a", false, false, false),
+            ("first owner on this device", nil, "owner-a", false, false, false),
+            ("no token", "owner-a", IdentityScope.none, false, false, false),
+        ]
+        for (name, last, identity, isMember, hasOwn, want) in cases {
+            XCTAssertEqual(
+                OwnerCarryOver.shouldAdopt(lastOwner: last, identity: identity, isMember: isMember, hasOwnState: hasOwn),
+                want, name)
+        }
+    }
+
+    func testLegacyGatewayWithoutPrincipalCountsAsOwner() throws {
+        guard case .gatewayInfo(let info) = try WireCodec.decode(Data(#"{"type":"gateway_info","assistant_name":"Rex"}"#.utf8)) else {
+            return XCTFail("not gateway_info")
+        }
+        let isMember = MemberAccess(info).isMember
+        XCTAssertFalse(isMember)
+        XCTAssertTrue(OwnerCarryOver.shouldAdopt(lastOwner: "owner-a", identity: "owner-b", isMember: isMember, hasOwnState: false))
+    }
+
+    func testCarryOverCopiesAndKeepsTheSource() {
+        let store = MemoryStore()
+        store.set("owner threads", forKey: IdentityScope.key("aegis.threads.v1", identity: "owner-a"))
+        store.set("member hides", forKey: IdentityScope.key("aegis.home.sharedHidden.v1", identity: "owner-a"))
+        OwnerCarryOver.copy(store, bases: ["aegis.threads.v1", "aegis.home.cache.v1"], from: "owner-a", to: "owner-b")
+        XCTAssertEqual(store.object(forKey: IdentityScope.key("aegis.threads.v1", identity: "owner-b")) as? String, "owner threads")
+        XCTAssertEqual(store.object(forKey: IdentityScope.key("aegis.threads.v1", identity: "owner-a")) as? String, "owner threads",
+                       "the previous identity keeps its copy")
+        XCTAssertNil(store.object(forKey: IdentityScope.key("aegis.home.cache.v1", identity: "owner-b")), "nothing saved, nothing copied")
+        XCTAssertNil(store.object(forKey: IdentityScope.key("aegis.home.sharedHidden.v1", identity: "owner-b")), "only the bases named")
+        // Once copied the new identity has its own threads: no second copy.
+        XCTAssertFalse(OwnerCarryOver.shouldAdopt(lastOwner: "owner-a", identity: "owner-b", isMember: false, hasOwnState: true))
+    }
 }
