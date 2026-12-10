@@ -134,6 +134,10 @@ struct HUDPanel<Content: View>: View {
     var onToggle: (() -> Void)?
     /// Makes the header something to drag, carrying this text.
     var dragID: String?
+    /// A context menu: on the Mac the whole panel's (right-click); on a
+    /// touch screen the header's only (long press), so that holding a
+    /// slider or a button in the content never opens it.
+    var menu: PanelMenu?
     @ViewBuilder var content: () -> Content
 
     var body: some View {
@@ -155,6 +159,9 @@ struct HUDPanel<Content: View>: View {
                             if let trailing { HUDLabel(text: trailing, color: Theme.faint, size: 9) }
                         }
                     }
+                    #if !os(macOS)
+                    .modifier(PanelMenuModifier(menu: menu))
+                    #endif
                     if let onClose { PanelCloseMark(name: title ?? "tile", action: onClose) }
                 }
             }
@@ -177,6 +184,40 @@ struct HUDPanel<Content: View>: View {
                         startPoint: .topLeading, endPoint: .bottomTrailing),
                     lineWidth: 1)
         )
+        #if os(macOS)
+        .modifier(PanelMenuModifier(menu: menu))
+        #endif
+    }
+}
+
+/// A panel's context menu: one submenu of plain items.
+struct PanelMenu {
+    struct Item: Identifiable {
+        var id: String
+        var label: String
+        var action: () -> Void
+    }
+
+    var title: String
+    var items: [Item]
+}
+
+/// Always applied, so the panel's structure stays the same when the menu
+/// comes and goes (a reconnect, a second page): its content keeps its state.
+/// With no menu the builder is empty and no menu is shown.
+private struct PanelMenuModifier: ViewModifier {
+    let menu: PanelMenu?
+
+    func body(content: Content) -> some View {
+        content.contextMenu {
+            if let menu, !menu.items.isEmpty {
+                Menu(menu.title) {
+                    ForEach(menu.items) { item in
+                        Button(item.label, action: item.action)
+                    }
+                }
+            }
+        }
     }
 }
 

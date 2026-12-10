@@ -70,6 +70,10 @@ public struct RootView: View {
                     .id(RootView.buildIdentity(model))
             }
             textSizeKeys
+            #if !os(macOS)
+            // The Mac has these in the View menu (AegisMacApp).
+            HomePageKeys(model: model)
+            #endif
         }
         #if os(macOS)
         // Tab shows or hides the canvas. Not while Config is open, where
@@ -125,6 +129,11 @@ public struct RootView: View {
                 if let flag = arguments.first(where: { $0.hasPrefix("--demo-text=") }),
                    let scale = Double(flag.dropFirst("--demo-text=".count)) {
                     model.previewTextScale(scale)
+                }
+                // --demo-page=2: the second home page in view.
+                if let flag = arguments.first(where: { $0.hasPrefix("--demo-page=") }),
+                   let number = Int(flag.dropFirst("--demo-page=".count)) {
+                    model.showHomePage(number: number)
                 }
                 if arguments.contains("--demo-wake") { voice.previewWake() }
                 if arguments.contains("--demo-activity") {

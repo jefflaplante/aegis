@@ -4,7 +4,7 @@ import Foundation
 import ImageIO
 
 /// Invented content for `--demo`: a conversation, some tool activity, a
-/// canvas, home tiles (one of home devices, see DemoEntities) and three pinned widgets. Nothing here comes from a real system.
+/// canvas, home tiles on three pages (one of home devices, see DemoEntities) and three pinned widgets. Nothing here comes from a real system.
 enum DemoContent {
     static let conversation: [ChatItem] = [
         ChatItem(role: .user, text: "How is service alpha doing?"),
@@ -43,12 +43,20 @@ enum DemoContent {
             tile.updatedAt = formatter.string(from: now.addingTimeInterval(-(ages[widget.id] ?? 0)))
             return tile
         }
-        return SurfaceOp(scope: HomeBoard.slot, op: "snapshot", rev: 12, widgets: stamped)
+        return SurfaceOp(scope: HomeBoard.slot, op: "snapshot", rev: 12, widgets: stamped, pages: homePages)
     }
+
+    /// Three home pages, so paging can be seen without a gateway. The
+    /// built-in System tile is on none and so on the first page.
+    static let homePages = [
+        HomePage(id: "main", name: "Home"),
+        HomePage(id: "house", name: "House"),
+        HomePage(id: "desk", name: "Desk"),
+    ]
 
     private static let homeJSON = #"""
     [
-        {"id": "weather", "slot": "home", "title": "Weather", "refresh": {"every": "30m"}, "root": {"type": "stack", "axis": "v", "gap": 10, "children": [
+        {"id": "weather", "slot": "home", "page": "main", "title": "Weather", "refresh": {"every": "30m"}, "root": {"type": "stack", "axis": "v", "gap": 10, "children": [
           {"type": "metric", "label": "Springfield", "value": "11", "unit": "°C", "delta": "Feels 8°, gusts 40 km/h", "icon": "rain"},
           {"type": "grid", "columns": 2, "gap": 10, "children": [
             {"type": "metric", "size": "s", "label": "Humidity", "value": "85%", "icon": "humidity"},
@@ -62,7 +70,7 @@ enum DemoContent {
             {"label": "Thu", "icon": "clear-day", "high": "10°", "low": "2°"}
           ]}
         ]}},
-        {"id": "devices", "slot": "home", "title": "Home", "order": 5, "span": 2, "root": {"type": "grid", "columns": 2, "gap": 12, "children": [
+        {"id": "devices", "slot": "home", "page": "house", "title": "Home", "order": 5, "span": 2, "root": {"type": "grid", "columns": 2, "gap": 12, "children": [
           {"type": "entity", "entity": "light.kitchen_ceiling", "label": "Ceiling"},
           {"type": "entity", "entity": "light.hall"},
           {"type": "entity", "entity": "switch.desk_lamp"},
@@ -75,31 +83,31 @@ enum DemoContent {
           {"type": "entity", "entity": "scene.movie_night", "label": "Movies"},
           {"type": "entity", "entity": "script.goodnight"}
         ]}},
-        {"id": "readings", "slot": "home", "title": "Readings", "order": 6, "root": {"type": "stack", "axis": "v", "gap": 10, "children": [
+        {"id": "readings", "slot": "home", "page": "house", "title": "Readings", "order": 6, "root": {"type": "stack", "axis": "v", "gap": 10, "children": [
           {"type": "grid", "columns": 2, "gap": 12, "children": [
             {"type": "metric", "label": "Outdoor", "source": {"entity": "sensor.outdoor_temperature"}},
             {"type": "gauge", "label": "Hallway", "min": 10, "max": 30, "unit": "°C", "style": "ring", "source": {"entity": "climate.hallway", "attribute": "temperature"}}
           ]},
           {"type": "spark", "label": "Desk plug power", "source": {"entity": "sensor.desk_plug_power"}}
         ]}},
-        {"id": "todo", "slot": "home", "title": "To do", "order": 15, "root": {"type": "checklist", "items": [
+        {"id": "todo", "slot": "home", "page": "main", "title": "To do", "order": 15, "root": {"type": "checklist", "items": [
           {"id": "a", "label": "Review the capacity plan", "detail": "before the 11:00 review"},
           {"id": "b", "label": "Renew the staging certificate", "done": true},
           {"id": "c", "label": "Reply to the change board"}
         ]}},
-        {"id": "calendar", "slot": "home", "title": "Calendar", "root": {"type": "timeline", "events": [
+        {"id": "calendar", "slot": "home", "page": "main", "title": "Calendar", "root": {"type": "timeline", "events": [
           {"time": "09:30", "label": "Platform standup, then the quarterly capacity walkthrough"},
           {"time": "11:00", "label": "Capacity review", "detail": "Room 4"},
           {"time": "14:00", "label": "Change board", "tone": "warn", "href": "https://changes.example.com/board"},
           {"time": "16:30", "label": "1:1"}
         ]}},
-        {"id": "markets", "slot": "home", "title": "Markets", "span": 2, "refresh": {"every": "15m"}, "root": {"type": "table", "columns": ["Symbol", "Last", "Day", "State", "Note"], "rows": [
+        {"id": "markets", "slot": "home", "page": "desk", "title": "Markets", "span": 2, "refresh": {"every": "15m"}, "root": {"type": "table", "columns": ["Symbol", "Last", "Day", "State", "Note"], "rows": [
           ["ACME", "$1,182.40", "+1.2%", "pre-market", "Earnings Thursday"],
           ["GLBX", "$64.05", "-0.4%", "closed", ""],
           ["NOVA", "$23.11", "+0.1%", "pre-market", "New high"],
           ["Index A", "5,412.80", "+0.3%", "closed", ""]
         ]}},
-        {"id": "news", "slot": "home", "title": "News", "root": {"type": "stack", "axis": "v", "gap": 8, "children": [
+        {"id": "news", "slot": "home", "page": "desk", "title": "News", "root": {"type": "stack", "axis": "v", "gap": 8, "children": [
           {"type": "link", "label": "Example Cloud reports regional storage latency resolved", "href": "https://news.example.com/cloud-storage-latency", "detail": "Example News, 2 h ago"},
           {"type": "link", "label": "New kernel release lands with scheduler changes", "href": "https://www.example.org/kernel-release"},
           {"type": "link", "label": "Sample Linux distribution ships its spring update", "href": "https://distro.example.net/spring", "detail": "Distro Weekly, yesterday"}

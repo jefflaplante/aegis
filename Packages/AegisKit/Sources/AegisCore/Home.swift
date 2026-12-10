@@ -8,11 +8,17 @@ public struct HomeTile: Identifiable, Equatable, Sendable {
     public var widget: SurfaceWidget?
     /// True for a tile the app ships with.
     public var builtIn: Bool
+    /// The page the gateway put the tile on; nil when it named none (see
+    /// `HomePages.board` for where such a tile goes).
+    public var page: String? = nil
+    /// Columns asked for by a placement-only entry for a built-in tile,
+    /// which has no `widget`.
+    public var placedSpan: Int? = nil
 
     /// Columns of the home grid this tile takes: what the agent asked for,
     /// from 1 to `HomeBoard.maxSpan`. One when it did not say.
     public var span: Int {
-        max(1, min(HomeBoard.maxSpan, widget?.span ?? 1))
+        max(1, min(HomeBoard.maxSpan, widget?.span ?? placedSpan ?? 1))
     }
 }
 
@@ -49,6 +55,25 @@ public enum HomeBoard {
         ("system", "System"),
     ]
 
+    /// Where a tile sorts when the agent gave it no `order`: built-in tiles
+    /// in their shipped order, any other tile after them.
+    public static func defaultOrder(for id: String) -> Int {
+        guard let index = builtIns.firstIndex(where: { $0.id == id }) else { return 1000 }
+        return (index + 1) * 10
+    }
+
+    public static func isBuiltIn(_ id: String) -> Bool {
+        builtIns.contains { $0.id == id }
+    }
+
+    /// Whether the gateway holds content for this tile, so that closing it
+    /// is the gateway's business (`surface_dismiss`). A placement-only entry
+    /// is not: it only says where a built-in tile goes, and closing that
+    /// tile stays on this device, as it did before pages, keeping its page.
+    public static func heldByGateway(_ id: String, widgets: [SurfaceWidget]) -> Bool {
+        widgets.contains { $0.id == id && !$0.isPlacementOnly }
+    }
+
     /// The tile that always stays: it shows this device's own state.
     public static let fixedTile = "system"
 
@@ -83,16 +108,23 @@ public enum HomeBoard {
             let widget = byID.removeValue(forKey: builtIn.id)
             if widget?.hidden == true || widget?.dismissed == true { continue }
             let title = widget?.title.flatMap { $0.isEmpty ? nil : $0 } ?? builtIn.title
+            // A placement-only entry moves the built-in tile and leaves its
+            // content to the app: the tile stays empty.
+            let content = widget?.isPlacementOnly == true ? nil : widget
             entries.append((
-                widget?.order ?? (index + 1) * 10, index,
-                HomeTile(id: builtIn.id, title: title, widget: widget, builtIn: true)))
+                widget?.order ?? defaultOrder(for: builtIn.id), index,
+                HomeTile(
+                    id: builtIn.id, title: title, widget: content, builtIn: true,
+                    page: widget?.page, placedSpan: widget?.span)))
         }
-        let extras = byID.values.sorted { $0.id < $1.id }
+        // Placement-only entries for other ids have nothing to draw (the
+        // gateway does not send them; `place` refuses such an id).
+        let extras = byID.values.filter { !$0.isPlacementOnly }.sorted { $0.id < $1.id }
         for (index, widget) in extras.enumerated() where widget.hidden != true && widget.dismissed != true {
             let title = widget.title.flatMap { $0.isEmpty ? nil : $0 } ?? widget.id
             entries.append((
-                widget.order ?? 1000, builtIns.count + index,
-                HomeTile(id: widget.id, title: title, widget: widget, builtIn: false)))
+                widget.order ?? defaultOrder(for: widget.id), builtIns.count + index,
+                HomeTile(id: widget.id, title: title, widget: widget, builtIn: false, page: widget.page)))
         }
         return entries
             .sorted { ($0.order, $0.rank) < ($1.order, $1.rank) }

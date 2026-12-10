@@ -79,6 +79,21 @@ struct AegisMacApp: App {
                     .disabled(!model.hasCanvas)
                 Button(model.showActivity ? "Hide Activity" : "Show Activity") { model.showActivity.toggle() }
                     .keyboardShortcut("a", modifiers: [.command, .shift])
+                // Home pages. Option is added because plain Command-1 to 9
+                // select threads. Off while Config or a sheet is open, like Tab.
+                Button("Previous Home Page") { model.stepHomePage(by: -1) }
+                    .keyboardShortcut(.leftArrow, modifiers: [.command, .option])
+                    .disabled(!model.homePageKeysActive)
+                Button("Next Home Page") { model.stepHomePage(by: 1) }
+                    .keyboardShortcut(.rightArrow, modifiers: [.command, .option])
+                    .disabled(!model.homePageKeysActive)
+                if model.homePageNames.count > 1 {
+                    ForEach(Array(model.homePageNames.prefix(9).enumerated()), id: \.offset) { index, name in
+                        Button("Page \(index + 1): \(name)") { model.showHomePage(number: index + 1) }
+                            .keyboardShortcut(KeyEquivalent(Character("\(index + 1)")), modifiers: [.command, .option])
+                            .disabled(!model.homePageKeysActive)
+                    }
+                }
                 // A clean redraw of the home screen and the canvas, for a
                 // bad render or something an animation left behind.
                 Button("Refresh Display") { model.refreshDisplay() }

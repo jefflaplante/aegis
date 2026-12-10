@@ -122,6 +122,11 @@ public final class AppModel: ObservableObject {
         Set(UserDefaults.standard.stringArray(forKey: AppModel.homeCollapsedKey) ?? [])
     @Published var homeOrder: [String] =
         UserDefaults.standard.stringArray(forKey: AppModel.homeOrderKey) ?? []
+    /// The home page this device shows, by id (saved; see AppModel+HomePages).
+    @Published var homePageID: String? = UserDefaults.standard.string(forKey: AppModel.homePageKey)
+    /// Tiles moved to another page and not confirmed by the gateway yet.
+    @Published var homeMoves = HomeMoves()
+    var homePageResync = HomePageResync()
     var homeCloseTimers: [String: Task<Void, Never>] = [:]
     public internal(set) var busy: Bool {
         get { threads[scopeIndex].busy }
@@ -250,7 +255,11 @@ public final class AppModel: ObservableObject {
         // the current one; each tile says how old it is.
         if let data = UserDefaults.standard.data(forKey: Self.homeCacheKey),
            let widgets = try? JSONDecoder().decode([SurfaceWidget].self, from: data), !widgets.isEmpty {
-            home.apply(SurfaceOp(scope: HomeBoard.slot, op: "snapshot", rev: 0, widgets: widgets))
+            let pages = UserDefaults.standard.data(forKey: Self.homePagesCacheKey)
+                .flatMap { try? JSONDecoder().decode([HomePage].self, from: $0) }
+            home.apply(SurfaceOp(
+                scope: HomeBoard.slot, op: "snapshot", rev: 0, widgets: widgets,
+                pages: (pages ?? []).isEmpty ? nil : pages))
         }
         self.kiosk = settings.kiosk || ProcessInfo.processInfo.arguments.contains("--kiosk")
         voice.onWakeCommand = { [weak self] text in self?.heardWakeRequest(text) }
@@ -362,7 +371,10 @@ public final class AppModel: ObservableObject {
         if token != nil || next.endpoint.normalizedBase != settings.endpoint.normalizedBase {
             // A different gateway or identity: its home screen is not ours.
             home.reset()
+            homeMoves = HomeMoves()
+            homePageResync = HomePageResync()
             UserDefaults.standard.removeObject(forKey: Self.homeCacheKey)
+            UserDefaults.standard.removeObject(forKey: Self.homePagesCacheKey)
             // Nor are its devices.
             resetEntityStore()
         }
@@ -769,6 +781,12 @@ public final class AppModel: ObservableObject {
         home.apply(SurfaceOp(scope: HomeBoard.slot, op: "widget.remove", rev: home.rev &+ 1, widgetID: id))
     }
 
+    /// Demo mode has no gateway to move a tile to another page: store the
+    /// entry the gateway would (`HomePages.placement`) here.
+    func putHomeTileLocally(_ widget: SurfaceWidget) {
+        home.apply(SurfaceOp(scope: HomeBoard.slot, op: "widget.put", rev: home.rev &+ 1, widget: widget))
+    }
+
     private func applyHome(_ op: SurfaceOp) {
         var next = home
         if next.apply(op) == .needsSync {
@@ -779,9 +797,11 @@ public final class AppModel: ObservableObject {
         }
         withAnimation(.easeInOut(duration: 0.25)) { home = next }
         homeTilesChanged(by: op)
+        homePagesChanged(by: op)
         if let data = try? JSONEncoder().encode(next.widgets) {
             UserDefaults.standard.set(data, forKey: Self.homeCacheKey)
         }
+        cacheHomePages(next.pages)
     }
 
     private func apply(_ op: SurfaceOp) {

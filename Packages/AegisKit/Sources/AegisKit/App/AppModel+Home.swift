@@ -105,7 +105,7 @@ extension AppModel {
             homeDismissedBuiltIns.insert(id)
             UserDefaults.standard.set(Array(homeDismissedBuiltIns).sorted(), forKey: Self.homeDismissedKey)
         }
-        let heldByGateway = home.widgets.contains { $0.id == id }
+        let heldByGateway = HomeBoard.heldByGateway(id, widgets: home.widgets)
         guard heldByGateway else {
             // An empty built-in tile: closing it is this device's business.
             homeClosing.remove(id)
