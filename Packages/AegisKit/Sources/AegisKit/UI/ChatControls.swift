@@ -301,8 +301,23 @@ private struct ThreadChip: View {
     private var synced: Bool { actions?.synced == true && !thread.localOnly }
 
     var body: some View {
+        // In steps: one long chain is too much for the type checker.
+        let closeName = synced ? "Archive" : "Close"
+        let keepName = thread.keep ? "Let it expire" : "Keep forever"
+        return chip
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel(label)
+            .accessibilityAddTraits(active ? [.isButton, .isSelected] : .isButton)
+            .accessibilityAction(named: Text("Rename")) { if !thread.isMain { actions?.rename(thread.id) } }
+            .accessibilityAction(named: Text("Move left")) { if canMoveLeft { actions?.move(thread.id, -1) } }
+            .accessibilityAction(named: Text("Move right")) { if canMoveRight { actions?.move(thread.id, 1) } }
+            .accessibilityAction(named: Text(closeName)) { if !thread.isMain { onClose() } }
+            .accessibilityAction(named: Text(keepName)) { if synced, !thread.isMain { actions?.keep(thread.id, !thread.keep) } }
+    }
+
+    private var chip: some View {
         let tint = active ? Theme.accent : Theme.dim
-        HStack(spacing: 6) {
+        return HStack(spacing: 6) {
             if let marker {
                 TimelineView(.animation(minimumInterval: 1.0 / 20, paused: !thread.busy)) { timeline in
                     let phase = thread.busy ? (sin(timeline.date.timeIntervalSinceReferenceDate * 4) + 1) / 2 : 1
@@ -347,16 +362,6 @@ private struct ThreadChip: View {
         .onHover { hovering = $0 }
         .onTapGesture(perform: onSelect)
         .contextMenu { menu }
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel(label)
-        .accessibilityAddTraits(active ? [.isButton, .isSelected] : .isButton)
-        .accessibilityAction(named: "Rename") { if !thread.isMain { actions?.rename(thread.id) } }
-        .accessibilityAction(named: "Move left") { if canMoveLeft { actions?.move(thread.id, -1) } }
-        .accessibilityAction(named: "Move right") { if canMoveRight { actions?.move(thread.id, 1) } }
-        .accessibilityAction(named: synced ? "Archive" : "Close") { if !thread.isMain { onClose() } }
-        .accessibilityAction(named: thread.keep ? "Let it expire" : "Keep forever") {
-            if synced, !thread.isMain { actions?.keep(thread.id, !thread.keep) }
-        }
     }
 
     @ViewBuilder
