@@ -148,16 +148,21 @@ project: ## Generate Aegis.xcodeproj from project.yml
 # and opens Xcode; the Mac app's identifier is left alone.
 #   make ios-project IOS_BUNDLE_PREFIX=com.yourname.aegis [TEAM=ABCDE12345]
 IOS_BUNDLE_PREFIX ?=
-# Your team id, in order: TEAM=... on the command line, the one written to
-# project.local.yml the last time it was given that way, else what
-# scripts/signing.sh finds in the keychain (the Developer ID certificate's
-# team, else an Apple Development certificate's).
-TEAM ?= $(shell sed -n 's/^ *AEGIS_PINNED_TEAM: *//p' project.local.yml 2>/dev/null | head -n 1)
-ifeq ($(strip $(TEAM)),)
-TEAM := $(shell ./scripts/signing.sh team 2>/dev/null)
+# Your team id, in order: TEAM=... on the command line (kept from then on
+# in project.local.yml), a TEAM environment variable (not kept), the one
+# kept in project.local.yml, else what scripts/signing.sh finds in the
+# keychain (the Developer ID certificate's team, else an Apple Development
+# certificate's).
+ifeq ($(origin TEAM),command line)
+PINNED_TEAM := $(TEAM)
+else ifeq ($(origin TEAM),environment)
 PINNED_TEAM :=
 else
-PINNED_TEAM := $(TEAM)
+PINNED_TEAM := $(shell sed -n 's/^ *AEGIS_PINNED_TEAM: *//p' project.local.yml 2>/dev/null | head -n 1)
+TEAM := $(PINNED_TEAM)
+ifeq ($(strip $(TEAM)),)
+TEAM := $(shell ./scripts/signing.sh team 2>/dev/null)
+endif
 endif
 ios-project: ios-spec ## Set up and open the project for your iPhone (IOS_BUNDLE_PREFIX=com.you.aegis)
 	@echo "Opening Xcode: scheme AegisIOS, destination your phone, then Run."
@@ -258,11 +263,13 @@ sign:
 dist: build ## Build, sign with Developer ID and notarize: dist/Aegis-<version>-macos.zip
 	@case "$(SIGN_IDENTITY)" in \
 		"Developer ID Application: "*) ;; \
-		*) echo "error: make dist needs a Developer ID Application certificate."; \
+		"") false ;; \
+		*[!0-9A-Fa-f]*) false ;; \
+		*) ;; \
+	esac || { echo "error: make dist needs a Developer ID Application certificate."; \
 		   echo "       This Mac would sign as: $(if $(strip $(SIGN_IDENTITY)),$(SIGN_IDENTITY),nothing (run locally))"; \
 		   echo "       Create one in Xcode > Settings > Accounts > Manage Certificates > +,"; \
-		   echo "       then check with 'make signing-status'."; exit 1 ;; \
-	esac
+		   echo "       then check with 'make signing-status'."; exit 1; }
 	./scripts/sign-mac-app.sh "$(APP)" "$(SIGN_IDENTITY)" --timestamp
 	NOTARY_PROFILE="$(NOTARY_PROFILE)" ./scripts/notarize-mac-app.sh "$(APP)" "$(VERSION)" "$(DIST)"
 

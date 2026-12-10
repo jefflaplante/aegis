@@ -59,21 +59,29 @@ result="$work/result.json"
 ditto -c -k --sequesterRsrc --keepParent "$app" "$upload"
 
 echo "Sending to Apple's notary service (usually a few minutes)..."
-if ! xcrun notarytool submit "$upload" "${auth[@]}" --wait --output-format json > "$result"; then
-  cat "$result" 2>/dev/null || true
-  echo >&2
-  echo "error: the upload did not go through. For a saved profile, 'make notary-login' sets it up." >&2
-  exit 1
-fi
+# The answer is read from the JSON, whatever the exit status: a rejected
+# app is the case where Apple's log matters most.
+xcrun notarytool submit "$upload" "${auth[@]}" --wait --output-format json > "$result" || true
 
 id="$(plutil -extract id raw -o - "$result" 2>/dev/null || true)"
 state="$(plutil -extract status raw -o - "$result" 2>/dev/null || true)"
+if [ -z "$id" ]; then
+  cat "$result" 2>/dev/null || true
+  echo >&2
+  echo "error: the upload did not go through (see above)." >&2
+  echo "       For a saved profile, 'make notary-login' sets up the credentials." >&2
+  exit 1
+fi
 if [ "$state" != "Accepted" ]; then
-  echo "error: Apple did not accept the app (status: ${state:-unknown})." >&2
-  if [ -n "$id" ]; then
-    echo "Apple's log:" >&2
-    xcrun notarytool log "$id" "${auth[@]}" >&2 || true
-  fi
+  # Ask again: the first answer may have been cut short.
+  xcrun notarytool info "$id" "${auth[@]}" --output-format json > "$result" 2>/dev/null || true
+  again="$(plutil -extract status raw -o - "$result" 2>/dev/null || true)"
+  if [ -n "$again" ]; then state="$again"; fi
+fi
+if [ "$state" != "Accepted" ]; then
+  echo "error: Apple did not accept the app (status: ${state:-unknown}, submission $id)." >&2
+  echo "Apple's log:" >&2
+  xcrun notarytool log "$id" "${auth[@]}" >&2 || true
   exit 1
 fi
 echo "Accepted (submission $id)"

@@ -23,14 +23,22 @@ set -euo pipefail
 
 OPENSSL="${OPENSSL:-/usr/bin/openssl}"
 
-# Valid signing identities, one quoted name per line.
+# Signing identities as "HASH NAME" lines. The hash (the certificate's
+# SHA-1) is what tells two certificates with the same name apart.
+rows() { # extra flags for find-identity
+  # shellcheck disable=SC2086
+  security find-identity $1 -p codesigning 2>/dev/null \
+    | sed -n 's/^ *[0-9]*) \([0-9A-F]\{40\}\) "\(.*\)".*$/\1 \2/p'
+}
+
+# Valid signing identities, one name per line.
 valid_identities() {
-  security find-identity -v -p codesigning 2>/dev/null | sed -n 's/^.*"\(.*\)".*$/\1/p'
+  rows -v | cut -d' ' -f2-
 }
 
 # Every signing identity, trusted or not (the local certificate is not).
 all_identities() {
-  security find-identity -p codesigning 2>/dev/null | sed -n 's/^.*"\(.*\)".*$/\1/p'
+  rows "" | cut -d' ' -f2-
 }
 
 first_matching() { # prefix
@@ -43,11 +51,26 @@ team_of_developer_id() { # identity name
 }
 
 # An Apple Development certificate's brackets hold a personal id, not the
-# team. The team is the certificate's organizational unit.
+# team. The team is the certificate's organizational unit. Two certificates
+# can share a name (one per team), so the one with this identity's hash is
+# read when it can be found, else the first with the name.
 team_of_certificate() { # identity name
-  security find-certificate -c "$1" -p 2>/dev/null \
-    | "$OPENSSL" x509 -noout -subject 2>/dev/null \
-    | sed -n 's/.*OU *= *\([A-Z0-9]\{10\}\).*/\1/p' | head -n 1
+  local hash pem
+  hash="$(rows -v | grep -m 1 -F " $1" | cut -d' ' -f1 || true)"
+  pem=""
+  if [ -n "$hash" ]; then
+    pem="$(security find-certificate -a -c "$1" -Z -p 2>/dev/null \
+      | awk -v want="$hash" '
+          /^SHA-1 hash: / { keep = ($3 == want) }
+          keep && /-----BEGIN CERTIFICATE-----/ { on = 1 }
+          on { print }
+          on && /-----END CERTIFICATE-----/ { exit }' || true)"
+  fi
+  if [ -z "$pem" ]; then
+    pem="$(security find-certificate -c "$1" -p 2>/dev/null || true)"
+  fi
+  printf '%s\n' "$pem" | "$OPENSSL" x509 -noout -subject 2>/dev/null \
+    | sed -n 's/.*OU *= *\([A-Z0-9]\{10\}\).*/\1/p' | head -n 1 || true
 }
 
 identity() { # local name
@@ -73,7 +96,7 @@ team() {
 
 status() { # local name, notary profile
   local local_name="${1:-Aegis Local Signing}" profile="${2:-aegis-notary}"
-  local names name teams="" t mac ios_team count
+  local names name teams="" t mac ios_team count twice
   names="$(valid_identities)"
   echo "Signing certificates in your keychain:"
   if [ -z "$names" ]; then
@@ -121,6 +144,13 @@ LIST
   else
     echo "iPhone and watch apps: no team found. Add your Apple ID in Xcode >"
     echo "  Settings > Accounts, or pass TEAM=<your team id>."
+  fi
+  twice="$(printf '%s\n' "$names" | sort | uniq -d | head -n 1)"
+  if [ -n "$twice" ]; then
+    echo
+    echo "Note: two certificates are named \"$twice\"."
+    echo "  That is normal after renewing one. The first listed is used; remove"
+    echo "  the older one in Keychain Access (My Certificates) to tidy up."
   fi
   count=0
   for t in $teams; do count=$((count + 1)); done

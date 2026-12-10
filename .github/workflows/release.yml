@@ -85,6 +85,19 @@ jobs:
             MARKETING_VERSION="$VERSION" CURRENT_PROJECT_VERSION="${GITHUB_RUN_NUMBER}" \
             -quiet 2>&1 | tail -n 80
 
+      - name: Signing secrets
+        env:
+          HAS_CERT: ${{ secrets.MACOS_CERTIFICATE_P12 != '' }}
+          HAS_NOTARY: ${{ secrets.NOTARY_KEY_P8 != '' && secrets.NOTARY_KEY_ID != '' && secrets.NOTARY_ISSUER_ID != '' }}
+        run: |
+          if [ "$DEVELOPER_ID" = "true" ]; then
+            echo "Signing with a Developer ID and notarizing."
+          elif [ "$HAS_CERT" = "true" ] || [ "$HAS_NOTARY" = "true" ]; then
+            echo "::warning::Only some of the signing secrets are set (certificate: $HAS_CERT, notary key: $HAS_NOTARY). This release is signed ad hoc and not notarized."
+          else
+            echo "No signing secrets: signed ad hoc, not notarized."
+          fi
+
       # A keychain of its own, removed at the end: the certificate never
       # touches the runner's login keychain.
       - name: Sign with Developer ID
@@ -103,12 +116,24 @@ jobs:
           security import "$RUNNER_TEMP/certificate.p12" -k "$KEYCHAIN" -P "$MACOS_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
           rm -f "$RUNNER_TEMP/certificate.p12"
           security set-key-partition-list -S apple-tool:,apple: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN" >/dev/null
+          # A .p12 exported from Keychain Access usually holds only your own
+          # certificate. Apple's intermediate goes beside it, so the chain
+          # to Apple's root (already trusted by macOS) can be built. It is
+          # not trusted for anything by being here: a wrong file would
+          # simply not complete the chain.
+          if curl -fsSL --max-time 30 -o "$RUNNER_TEMP/DeveloperIDG2CA.cer" https://www.apple.com/certificateauthority/DeveloperIDG2CA.cer; then
+            security import "$RUNNER_TEMP/DeveloperIDG2CA.cer" -k "$KEYCHAIN" >/dev/null 2>&1 || true
+          fi
           # Searched first, with the keychains that were already there.
           security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
           IDENTITY="$(./scripts/signing.sh identity)"
           case "$IDENTITY" in
             "Developer ID Application: "*) ;;
-            *) echo "error: the certificate in MACOS_CERTIFICATE_P12 is not a Developer ID Application certificate (found: ${IDENTITY:-none})"; exit 1 ;;
+            *) echo "error: no valid Developer ID Application certificate after importing MACOS_CERTIFICATE_P12 (found: ${IDENTITY:-none})."
+               echo "Everything in the keychain, trusted or not:"
+               security find-identity -p codesigning "$KEYCHAIN" || true
+               echo "If the certificate is listed above but not valid, its chain to Apple's root could not be built (the Developer ID G2 intermediate is missing); if it is not listed, the .p12 does not hold a Developer ID Application certificate with its key."
+               exit 1 ;;
           esac
           ./scripts/sign-mac-app.sh build/Build/Products/Release/Aegis.app "$IDENTITY" --timestamp
 
@@ -175,7 +200,7 @@ jobs:
         if: always() && env.DEVELOPER_ID == 'true'
         run: |
           security delete-keychain "$RUNNER_TEMP/signing.keychain-db" || true
-          rm -f "$RUNNER_TEMP/notary.p8" "$RUNNER_TEMP/certificate.p12"
+          rm -f "$RUNNER_TEMP/notary.p8" "$RUNNER_TEMP/certificate.p12" "$RUNNER_TEMP/DeveloperIDG2CA.cer"
 
       - name: Publish
         env:

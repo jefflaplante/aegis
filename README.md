@@ -1011,7 +1011,7 @@ from your certificates on every build (`make signing-status` shows which).
 | `INSTALL_DIR=/path` | `/Applications`, else `~/Applications` | Where `make install` copies the Mac app. |
 | `DEVICE="Phone name"` | first connected iPhone | Which phone `make ios-install` uses. |
 | `IOS_BUNDLE_PREFIX=com.you.aegis` | kept from last time | The iPhone and watch bundle identifier prefix. The Mac app's is not touched. |
-| `TEAM=ABCDE12345` | the Developer ID certificate's team, else an Apple Development certificate's | The signing team for the iPhone and watch apps. Given once to `make ios-project`, it is kept in `project.local.yml` (`AEGIS_PINNED_TEAM`; delete that line to go back to finding it). |
+| `TEAM=ABCDE12345` | the Developer ID certificate's team, else an Apple Development certificate's | The signing team for the iPhone and watch apps. Given after the command once (`make ios-project TEAM=...`), it is kept in `project.local.yml` (`AEGIS_PINNED_TEAM`; delete that line to go back to finding it). As an environment variable it applies to that run only. |
 | `SIGN_IDENTITY="Name"` | Developer ID Application, else Apple Development, else Aegis Local Signing, else none | Who signs the Mac app. `SIGN_IDENTITY=-` signs ad hoc. |
 | `NOTARY_PROFILE=name` | `aegis-notary` | The keychain name `make notary-login` saves the notary credentials under and `make dist` reads. |
 | `KEEP_LIBRARY_VALIDATION_OFF=1` | off | Keeps the library-validation exception when signing with a team certificate (see below). |
@@ -1097,6 +1097,14 @@ make dist           # Mac: notarized zip in dist/, for other Macs
 make ios-install    # iPhone: signed for the paid team, lasts a year
 ```
 
+The first phone install under the paid team goes through Xcode once more,
+like the very first one did: `make ios-project`, pick the paid team for
+**AegisIOS** and **AegisWatch**, and Run on the phone. That is what
+registers the phone (and a paired watch) with the new team; a build from
+the command line does not. Delete the old Aegis from the phone first: iOS
+will not install an app from another team over it. After that,
+`make ios-install` works as before.
+
 | What | Free Apple ID | Paid membership |
 |---|---|---|
 | Mac app on this Mac | Apple Development or local certificate | Developer ID Application |
@@ -1108,12 +1116,15 @@ make ios-install    # iPhone: signed for the paid team, lasts a year
 
 - **The Mac app asks for its permissions once more**, because a different
   certificate makes it a different app to macOS (see above).
+- **The phone app starts empty.** A new team is a new app to iOS even under
+  the same identifier, so the gateway address and token have to be entered
+  again.
 - **The phone's bundle identifier may be refused for the paid team** if the
   free team registered it first ("cannot be registered to your development
   team"). Use another prefix, `make ios-project
-  IOS_BUNDLE_PREFIX=com.yourname.aegis2`, and remove the old app from the
-  phone: under a new identifier it is a new app, so the gateway address and
-  token have to be entered again.
+  IOS_BUNDLE_PREFIX=com.yourname.aegis2`.
+- **Two certificates with one name** (after renewing one) are fine: the
+  first one listed by `make signing-status` is used.
 - **Library validation.** Xcode builds the Mac app with no team, so the app
   and the embedded tailnet framework share none, and the project switches
   library validation off to let the framework load. When the Makefile signs
@@ -1132,14 +1143,17 @@ ad hoc signature when they do not:
 |---|---|
 | `MACOS_CERTIFICATE_P12` | The Developer ID Application certificate with its key: in Keychain Access, My Certificates, right-click it > Export as `.p12` with a password, then `base64 -i certificate.p12 \| pbcopy`. |
 | `MACOS_CERTIFICATE_PASSWORD` | The password you chose for that export. |
-| `NOTARY_KEY_P8` | An App Store Connect API key (App Store Connect > Users and Access > Integrations > Team Keys, role Developer), downloaded once as `.p8`: `base64 -i AuthKey_XXXX.p8 \| pbcopy`. |
+| `NOTARY_KEY_P8` | An App Store Connect API key (App Store Connect > Users and Access > Integrations > Team Keys, role Developer), downloaded once as `.p8`: `base64 -i AuthKey_XXXX.p8 \| pbcopy`. The first time, the account holder has to press Request Access on that page before keys can be made. |
 | `NOTARY_KEY_ID` | That key's id. |
 | `NOTARY_ISSUER_ID` | The issuer id shown above the list of keys. |
 
 The exported `.p12` holds your signing key. Delete the file after pasting
-it into the secret. Anyone who can run workflows on the repository's
-default branch can sign with it; pull requests from forks cannot read
-secrets.
+it into the secret. Anyone with write access to the repository can read
+these secrets, because a manually started workflow runs the workflow file
+from whichever branch is chosen; pull requests from forks cannot. To
+narrow that, put the secrets in a GitHub Environment restricted to `main`
+with yourself as required reviewer, and add `environment: <name>` to the
+release job.
 
 Not set up here: TestFlight and the App Store. Both need an app record in
 App Store Connect and an Apple Distribution certificate.

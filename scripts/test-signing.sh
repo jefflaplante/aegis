@@ -52,16 +52,43 @@ ${FAKE_UNTRUSTED:-}
 LIST
     fi
     echo "     $n identities found" ;;
-  find-certificate) echo "$3" ;;
+  find-certificate)
+    # -c NAME -p prints the first certificate with the name; -a ... -Z
+    # prints every one, each after its "SHA-1 hash:" line.
+    all=0; name=""; prev=""
+    for a in "$@"; do
+      [ "$a" = "-a" ] && all=1
+      [ "$prev" = "-c" ] && name="$a"
+      prev="$a"
+    done
+    n=0
+    while IFS= read -r candidate; do
+      [ -n "$candidate" ] || continue
+      n=$((n + 1))
+      [ "$candidate" = "$name" ] || continue
+      hash="$(printf '%040d' "$n")"
+      if [ "$all" = 1 ]; then echo "SHA-1 hash: $hash"; fi
+      echo "-----BEGIN CERTIFICATE-----"
+      echo "$candidate@$hash"
+      echo "-----END CERTIFICATE-----"
+      [ "$all" = 1 ] || break
+    done <<LIST
+${FAKE_VALID:-}
+LIST
+    ;;
 esac
 STUB
 
-# Turns the name from the stand-in above into a subject line. The team for
-# each name comes from $FAKE_TEAMS: lines of "name=TEAMID".
+# Turns the certificate from the stand-in above into a subject line. The
+# team comes from $FAKE_TEAMS: lines of "name@hash=TEAMID" or "name=TEAMID".
 cat > "$bin/openssl" <<'STUB'
 #!/usr/bin/env bash
-name="$(cat)"
-team="$(printf '%s\n' "${FAKE_TEAMS:-}" | sed -n "s/^$name=//p" | head -n 1)"
+entry="$(grep -v '^-----' | head -n 1)"
+name="${entry%@*}"
+team="$(printf '%s\n' "${FAKE_TEAMS:-}" | grep -F -m 1 "$entry=" | sed 's/^.*=//')"
+if [ -z "$team" ]; then
+  team="$(printf '%s\n' "${FAKE_TEAMS:-}" | grep -m 1 "^$name=" | sed 's/^.*=//')"
+fi
 echo "subject= /UID=ABCDEFGHIJ/CN=$name/OU=$team/O=Example Person/C=US"
 STUB
 
@@ -127,6 +154,18 @@ check "without a Developer ID, the Apple Development certificate's unit" "FREETE
 check "no team without a certificate" "" \
   "$(FAKE_VALID="" "$here/signing.sh" team)"
 
+ONE="$(printf '%040d' 1)"
+TWO="$(printf '%040d' 2)"
+check "two certificates with one name: the first one's own team" "PAIDTEAM01" \
+  "$(FAKE_VALID="$APPLE_DEV
+$APPLE_DEV" FAKE_TEAMS="$APPLE_DEV@$ONE=PAIDTEAM01
+$APPLE_DEV@$TWO=FREETEAM77" "$here/signing.sh" team)"
+
+twice="$(FAKE_VALID="$DEV_ID
+$DEV_ID" "$here/signing.sh" status "$LOCAL" none 2>&1 || true)"
+check "status says when two certificates share a name" "yes" \
+  "$(printf '%s\n' "$twice" | grep -q 'two certificates are named' && echo yes || echo no)"
+
 status="$(FAKE_VALID="$APPLE_DEV
 $DEV_ID" FAKE_TEAMS="$APPLE_DEV=FREETEAM77" "$here/signing.sh" status "$LOCAL" none 2>&1 || true)"
 check "status warns about two teams" "yes" \
@@ -166,6 +205,7 @@ if [ "$1" = "-d" ]; then
   exit 0
 fi
 printf '%s\n' "$*" >> "$FAKE_LOG"
+if [ "$1" = "--verify" ] && [ "${FAKE_VERIFY_FAILS:-0}" = 1 ]; then exit 1; fi
 prev=""
 for a in "$@"; do
   [ "$prev" = "--entitlements" ] && cp "$a" "$FAKE_LOG.entitlements"
@@ -215,6 +255,29 @@ make_app
 KEEP_LIBRARY_VALIDATION_OFF=1 "$here/sign-mac-app.sh" "$app" "$DEV_ID" > /dev/null
 check "KEEP_LIBRARY_VALIDATION_OFF=1 keeps it off with a team certificate" "1" \
   "$(grep -c 'disable-library-validation' "$FAKE_LOG.entitlements" || true)"
+
+make_app
+FAKE_VALID="$DEV_ID
+$DEV_ID" "$here/sign-mac-app.sh" "$app" "$DEV_ID" > /dev/null
+check "two certificates with one name: codesign gets the first one's hash" "$(grep -c -- '--sign' "$FAKE_LOG")" \
+  "$(grep -c -- "--sign $ONE " "$FAKE_LOG")"
+check "and the name still marks it a team certificate" "0" \
+  "$(grep -c 'disable-library-validation' "$FAKE_LOG.entitlements" || true)"
+
+make_app
+FAKE_VALID="$APPLE_DEV
+$DEV_ID" "$here/sign-mac-app.sh" "$app" "$TWO" > /dev/null
+check "a hash given directly is used as it is" "$(grep -c -- '--sign' "$FAKE_LOG")" \
+  "$(grep -c -- "--sign $TWO " "$FAKE_LOG")"
+check "and is known to be a team certificate" "0" \
+  "$(grep -c 'disable-library-validation' "$FAKE_LOG.entitlements" || true)"
+
+make_app
+check "a team-signed app that does not verify is an error" "1" \
+  "$(FAKE_VERIFY_FAILS=1 "$here/sign-mac-app.sh" "$app" "$DEV_ID" > /dev/null 2>&1; echo $?)"
+make_app
+check "a locally signed app that does not verify is only a warning" "0" \
+  "$(FAKE_VERIFY_FAILS=1 "$here/sign-mac-app.sh" "$app" "$LOCAL" > /dev/null 2>&1; echo $?)"
 
 echo
 if [ "$fails" -gt 0 ]; then
