@@ -292,10 +292,21 @@ public struct ErrorResponse: Decodable, Equatable, Sendable {
     public var sessionKey: String?
     public var code: String
     public var message: String
+    /// The request the error answers, when the gateway echoes one (saved
+    /// views do; see SavedViews.swift).
+    public var requestID: String?
 
     enum CodingKeys: String, CodingKey {
         case sessionKey = "session_key"
+        case requestID = "request_id"
         case code, message
+    }
+
+    public init(sessionKey: String? = nil, code: String, message: String, requestID: String? = nil) {
+        self.sessionKey = sessionKey
+        self.code = code
+        self.message = message
+        self.requestID = requestID
     }
 }
 
@@ -317,6 +328,10 @@ public enum Inbound: Equatable, Sendable {
     case entityState(EntityStateIn)
     /// The answer to an `entity_command`. Belongs to no session.
     case entityResult(EntityResultIn)
+    /// The saved views (SavedViews.swift). Belongs to no session.
+    case surfaceViews(SurfaceViewsIn)
+    /// A saved view this app asked for is on the session's canvas.
+    case surfaceViewShown(SurfaceViewShownIn)
     /// Plain notices such as "Gateway is restarting".
     case system(String)
     case healthCheck
@@ -337,7 +352,9 @@ extension Inbound {
         case .sessionSwitch(let f): return f.sessionKey
         case .error(let f): return f.sessionKey
         case .surfaceOp(let f): return f.scope == nil ? f.sessionKey : nil
-        case .gatewayInfo, .clientCall, .entityState, .entityResult, .system, .healthCheck, .unknown: return nil
+        case .gatewayInfo, .clientCall, .entityState, .entityResult, .surfaceViews, .surfaceViewShown, .system,
+             .healthCheck, .unknown:
+            return nil
         }
     }
 
@@ -378,6 +395,8 @@ public enum WireCodec {
         case "client_call": return .clientCall(try decoder.decode(ClientCallIn.self, from: data))
         case "entity_state": return .entityState(try decoder.decode(EntityStateIn.self, from: data))
         case "entity_result": return .entityResult(try decoder.decode(EntityResultIn.self, from: data))
+        case "surface_views": return .surfaceViews(try decoder.decode(SurfaceViewsIn.self, from: data))
+        case "surface_view_shown": return .surfaceViewShown(try decoder.decode(SurfaceViewShownIn.self, from: data))
         case "system": return .system(envelope.content ?? "")
         case "health_check": return .healthCheck
         default: return .unknown(envelope.type)

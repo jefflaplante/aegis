@@ -133,6 +133,9 @@ extension AppModel {
             handleEntityResult(result)
             return
         }
+        // Saved views are gateway-wide, and the answer to an open (by
+        // request id) is a short notice, never a line in a transcript.
+        if savedViewsTake(frame) { return }
         let summaries = threads.map { ThreadSummary(id: $0.id, title: $0.title, sessionKey: $0.sessionKey) }
         guard let target = Threads.route(
             sessionKey: frame.sessionKey, requestID: frame.requestID, threads: summaries,
@@ -227,6 +230,7 @@ extension AppModel {
             let waiting = threads[index].outbox
             threads[index].outbox = []
             for message in waiting { transmit(message, thread: threadID) }
+            savedViewSessionCreated(thread: threadID, sessionKey: key)
         case "watched":
             // A thread reopened after a reconnect (AppModel+Reconnect).
             guard let key = change.sessionKey,

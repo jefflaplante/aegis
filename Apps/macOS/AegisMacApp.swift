@@ -94,6 +94,32 @@ struct AegisMacApp: App {
                             .disabled(!model.homePageKeysActive)
                     }
                 }
+                // Saved canvas views, when the gateway lists them. Control
+                // is added because Command-digit selects threads and
+                // Option-Command-digit home pages. A view opens on the
+                // canvas of the thread on screen.
+                if model.savedViewsAvailable {
+                    Divider()
+                    let views = model.savedViewMenu
+                    if views.isEmpty {
+                        Button(model.savedViewsEmptyText) {}
+                            .disabled(true)
+                    }
+                    ForEach(views.filter { $0.number != nil }) { view in
+                        Button("View: \(view.title)") { model.openSavedView(view.id) }
+                            .keyboardShortcut(KeyEquivalent(Character("\(view.number ?? 0)")), modifiers: [.command, .control])
+                            .disabled(!model.savedViewKeysActive)
+                    }
+                    if views.count > 9 {
+                        Menu("More Views") {
+                            ForEach(views.filter { $0.number == nil }) { view in
+                                Button(view.title) { model.openSavedView(view.id) }
+                                    .disabled(!model.savedViewKeysActive)
+                            }
+                        }
+                    }
+                    Divider()
+                }
                 // A clean redraw of the home screen and the canvas, for a
                 // bad render or something an animation left behind.
                 Button("Refresh Display") { model.refreshDisplay() }

@@ -205,11 +205,21 @@ struct HomeView: View {
         }
     }
 
+    /// Open canvas (when the agent drew one and it is closed) and the saved
+    /// views (when the gateway lists them). Neither on a wall display.
     @ViewBuilder
     private var canvasButton: some View {
-        if model.surface.canvas != nil, !model.canvasPresented, !model.kiosk {
-            HUDButton(title: "Open canvas") { model.canvasPresented = true }
-                .fixedSize()
+        let views = model.savedViewsAvailable && !model.kiosk
+        let canvas = model.surface.canvas != nil && !model.canvasPresented && !model.kiosk
+        if views || canvas {
+            HStack(spacing: 8) {
+                if views { SavedViewsMenu(model: model) }
+                if canvas {
+                    HUDButton(title: "Open canvas") { model.canvasPresented = true }
+                        .fixedSize()
+                }
+            }
+            .fixedSize()
         }
     }
 

@@ -16,7 +16,9 @@ extension Capability {
     /// may send `entity_command`.
     public static let entities = "entities"
     /// Everything this build declares in `client_hello`.
-    public static let declared: [String] = [surfaceV1, surfaceHomeV1, surfaceHomePagesV1, sessionInfoV1, entities]
+    public static let declared: [String] = [
+        surfaceV1, surfaceHomeV1, surfaceHomePagesV1, surfaceViewsV1, sessionInfoV1, entities,
+    ]
 }
 
 /// Entity ids as the contract allows them: `domain.object`, lowercase.

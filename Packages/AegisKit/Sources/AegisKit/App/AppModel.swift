@@ -127,6 +127,12 @@ public final class AppModel: ObservableObject {
     /// Tiles moved to another page and not confirmed by the gateway yet.
     @Published var homeMoves = HomeMoves()
     var homePageResync = HomePageResync()
+    /// The gateway's saved views and a show waiting for its answer (see
+    /// AppModel+SavedViews). Nil list until the gateway sends one.
+    @Published var savedViews = SavedViewList()
+    /// A short line about a view that could not be opened; clears itself.
+    @Published public internal(set) var savedViewNotice: String?
+    var savedViewNoticeTimer: Task<Void, Never>?
     var homeCloseTimers: [String: Task<Void, Never>] = [:]
     public internal(set) var busy: Bool {
         get { threads[scopeIndex].busy }
@@ -375,6 +381,8 @@ public final class AppModel: ObservableObject {
             homePageResync = HomePageResync()
             UserDefaults.standard.removeObject(forKey: Self.homeCacheKey)
             UserDefaults.standard.removeObject(forKey: Self.homePagesCacheKey)
+            // Nor are its saved views.
+            savedViews.reset()
             // Nor are its devices.
             resetEntityStore()
         }
@@ -415,6 +423,7 @@ public final class AppModel: ObservableObject {
         var demoHome = SurfaceState()
         demoHome.apply(DemoContent.home(now: Date()))
         home = demoHome
+        savedViews = SavedViewList(all: SavedViewsDemo.views)
         startDemoEntities()
     }
 
@@ -578,9 +587,12 @@ public final class AppModel: ObservableObject {
             noteConnectionState(state)
             if state == .online {
                 refreshVoiceCapabilities(endpoint: endpoint, token: token)
+                savedViewsCameOnline()
                 threadsCameOnline()
             } else {
                 entitiesWentOffline()
+                // A view being opened gets no answer now.
+                savedViewsWentOffline()
                 if busy { onTurnError?("The connection to the gateway dropped.") }
                 // Whatever was running in any thread is lost with the
                 // connection.
@@ -705,6 +717,12 @@ public final class AppModel: ObservableObject {
         case .entityResult(let result):
             handleEntityResult(result)
 
+        case .surfaceViews(let list):
+            handleSurfaceViews(list)
+
+        case .surfaceViewShown:
+            break // matched by request id before routing (AppModel+SavedViews)
+
         case .healthCheck, .unknown:
             break
         }
@@ -804,7 +822,7 @@ public final class AppModel: ObservableObject {
         cacheHomePages(next.pages)
     }
 
-    private func apply(_ op: SurfaceOp) {
+    func apply(_ op: SurfaceOp) {
         if op.scope == HomeBoard.slot {
             applyHome(op)
             return
