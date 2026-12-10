@@ -596,7 +596,7 @@ public final class AppModel: ObservableObject {
                 let access = MemberAccess(info)
                 declared.value = access.helloSignature
                 // threads.live.v1 only where the gateway offers it.
-                let capabilities = ThreadsLive.capabilities(access.capabilities(), supports: info.supports)
+                let capabilities = ThreadsLive.capabilities(access.capabilities(), supports: info?.supports)
                 declared.live = capabilities.contains(Capability.threadsLiveV1)
                 return ClientHello(
                     client: clientName, version: clientVersion,

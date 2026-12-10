@@ -58,7 +58,7 @@ extension AppModel {
               let thread = threads.first(where: { $0.sessionKey == card.sessionKey }),
               let reply = approvals.answer(code, approve: approve) else { return }
         var sent = false
-        withThread(thread.id) { sent = send(reply, source: .composer, requestID: nil) }
+        withThread(thread.id) { sent = send(reply, source: .approval, requestID: nil) }
         if !sent { approvals.answerFailed(code) }
     }
 
