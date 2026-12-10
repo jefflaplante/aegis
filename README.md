@@ -1125,6 +1125,23 @@ will not install an app from another team over it. After that,
   IOS_BUNDLE_PREFIX=com.yourname.aegis2`.
 - **Two certificates with one name** (after renewing one) are fine: the
   first one listed by `make signing-status` is used.
+- **"This operation can only be performed by the Account Holder"** when
+  adding a Developer ID certificate in Xcode, on an individual membership
+  where you are the holder: Xcode is using an old sign-in. Remove the
+  Apple ID under Settings > Accounts and add it again (the paid team's role
+  then reads Agent), or create the certificate on developer.apple.com
+  (Certificates > +) from a request made in Keychain Access.
+- **"Revoke certificate: your account already has an Apple Development
+  signing certificate for this machine, but its private key is not
+  installed"** from `make ios-install`: the account still lists a
+  certificate this Mac has lost the key for, and the command line cannot
+  revoke it. `make ios-project`, select the target the error names
+  (AegisWatch or AegisIOS) > Signing & Capabilities, and press Revoke
+  Certificate. Only development builds use that certificate; the Developer
+  ID one is not affected.
+- **"Build input file cannot be found: ….mobileprovision"** right after
+  that: the build still remembers the old profile. `rm -rf build-ios`
+  (from Xcode: Product > Clean Build Folder), then build again.
 - **Library validation.** Xcode builds the Mac app with no team, so the app
   and the embedded tailnet framework share none, and the project switches
   library validation off to let the framework load. When the Makefile signs
@@ -1497,7 +1514,7 @@ address works through the system's tailnet, on any Mac Aegis supports.
 | Networking, voice, UI | Compile in CI; UI seen in demo mode only (Mac app, iPhone simulator). Networking has run only in the one iPhone session noted under the tailnet; voice never run. SwiftUI views are not covered by tests |
 | Watch module and iPhone relay | Compile for watchOS and iOS in CI; never run on a watch |
 | App targets (`project.yml`) | The Mac app is built with the tailnet and launched in demo mode by CI on every pull request. The iPhone and watch apps are built (unsigned) only by the manual app targets job, not on pull requests. Signing and install on a real iPhone or watch untested |
-| Signing (`scripts/signing.sh`, `sign-mac-app.sh`, `notarize-mac-app.sh`) | The certificate and team choice and the signing order are tested against stand-ins (`scripts/test-signing.sh`, run by CI), and CI signs the built Mac app again ad hoc and launches it. Signing with a real Developer ID certificate, notarization, `make dist`, the release workflow's signing steps and the switch from a free team to a paid one have not been run |
+| Signing (`scripts/signing.sh`, `sign-mac-app.sh`, `notarize-mac-app.sh`) | Run on one Mac with a paid individual membership: `make install` signed with a Developer ID (the app launches and connects with library validation back on), `make notary-login`, `make dist` (accepted by Apple, stapled, Gatekeeper reports "Notarized Developer ID", and the unzipped copy runs), and `make ios-install` on one iPhone under the paid team. The certificate and team choice and the signing order are also tested against stand-ins (`scripts/test-signing.sh`, run by CI), and CI signs the built Mac app again ad hoc and launches it. Not run: the release workflow's signing steps (no secrets are set), a renewed certificate with a duplicate name, the watch |
 | TailscaleKit integration | Written against libtailscale `da5e102`; compiled, linked and launched on the Mac in CI; seen working on one iPhone against a live gateway |
 | WebSocket through the tailnet SOCKS proxy | Seen working only in that iPhone session; relies on `URLSessionConfiguration.proxyConfigurations` applying to WebSocket tasks |
 

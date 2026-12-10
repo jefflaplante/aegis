@@ -25,27 +25,24 @@ extension AppModel {
         #if os(macOS)
         // Reading it in the menu bar conversation counts as seeing it.
         if MenuBarController.shared.conversationOpen { return }
-        let inView = MenuBarController.shared.mainWindowInView
-        #else
-        let inView = true
-        #endif
-        if inView {
-            if cues.flash { showFlash(kind) }
+        if !MenuBarController.shared.mainWindowInView {
+            replyWaiting = kind
+            if cues.openMenuBar, !kiosk {
+                // After this frame is dealt with, not in the middle of it.
+                Task { @MainActor [weak self] in
+                    guard let self, self.replyWaiting != nil else { return }
+                    // The popover shows the thread on screen: make that the
+                    // one that was answered. Nothing is in view to disturb.
+                    if threadID != self.activeThreadID { self.selectThread(threadID) }
+                    MenuBarController.shared.showReply()
+                }
+            }
             return
         }
-        replyWaiting = kind
-        #if os(macOS)
-        if cues.openMenuBar, !kiosk {
-            // After this frame is dealt with, not in the middle of it.
-            Task { @MainActor [weak self] in
-                guard let self, self.replyWaiting != nil else { return }
-                // The popover shows the thread on screen: make that the
-                // one that was answered. Nothing is in view to disturb.
-                if threadID != self.activeThreadID { self.selectThread(threadID) }
-                MenuBarController.shared.showReply()
-            }
-        }
         #endif
+        // In view. On a phone or tablet the app is always the one in front
+        // when a reply is handled here.
+        if cues.flash { showFlash(kind) }
     }
 
     /// Lights the edge, then lets go of it, so a window opened later does

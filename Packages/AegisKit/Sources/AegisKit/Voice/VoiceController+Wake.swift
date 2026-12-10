@@ -116,7 +116,7 @@ extension VoiceController {
 
         #if os(iOS)
         let audioSession = AVAudioSession.sharedInstance()
-        try audioSession.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetooth])
+        try audioSession.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .handsFreeBluetooth])
         try audioSession.setActive(true, options: .notifyOthersOnDeactivation)
         #endif
 
