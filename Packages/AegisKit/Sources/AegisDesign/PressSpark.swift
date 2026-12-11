@@ -243,8 +243,18 @@ public struct PressSparkView: View {
         if let released { presence *= max(0, 1 - (age - released) / 0.9) }
 
         halo(&context, age: age, presence: presence, fired: fired)
-        waves(&context, age: age, released: released, fired: fired)
-        if spark.charges { dose(&context, age: age, presence: presence, fired: fired) }
+        // The rings are light in a haze, not drawn lines: blurred until
+        // they have no edge.
+        context.drawLayer { layer in
+            layer.addFilter(.blur(radius: 7))
+            waves(&layer, age: age, released: released, fired: fired)
+        }
+        if spark.charges {
+            context.drawLayer { layer in
+                layer.addFilter(.blur(radius: 3.5))
+                dose(&layer, age: age, presence: presence, fired: fired)
+            }
+        }
         for ember in Ember.alive(seed: spark.seed, age: age, released: released, fired: fired) {
             draw(&context, ember: ember, age: age - ember.born)
         }
@@ -294,9 +304,8 @@ public struct PressSparkView: View {
         let radius = 20 + (to - 20) * (1 - pow(1 - p, 2.2))
         let ring = Path(ellipseIn: CGRect(x: -radius, y: -radius, width: radius * 2, height: radius * 2))
         let fade = pow(1 - p, 1.6) * strength
-        // A wide soft band under a thin bright line.
-        context.stroke(ring, with: .color(Self.amber.opacity(0.16 * fade)), lineWidth: 9)
-        context.stroke(ring, with: .color(Self.amber.opacity(0.55 * fade)), lineWidth: 1)
+        // A wide band that widens as it goes; the blur takes its edges.
+        context.stroke(ring, with: .color(Self.amber.opacity(0.26 * fade)), lineWidth: 10 + 10 * p)
     }
 
     /// The ring that fills while a hold charges.
@@ -311,9 +320,9 @@ public struct PressSparkView: View {
             center: .zero, radius: radius, startAngle: .degrees(-90), endAngle: .degrees(-90 + 360 * charge),
             clockwise: false)
         context.stroke(
-            arc, with: .color(Self.amber.opacity(0.22 * presence)), style: StrokeStyle(lineWidth: 7, lineCap: .round))
+            arc, with: .color(Self.amber.opacity(0.4 * presence)), style: StrokeStyle(lineWidth: 9, lineCap: .round))
         context.stroke(
-            arc, with: .color(Self.hot.opacity(0.85 * presence)), style: StrokeStyle(lineWidth: 1.4, lineCap: .round))
+            arc, with: .color(Self.hot.opacity(0.5 * presence)), style: StrokeStyle(lineWidth: 3, lineCap: .round))
     }
 
     /// An ember: a hot point in a wide soft halo, cooling as it dies.
