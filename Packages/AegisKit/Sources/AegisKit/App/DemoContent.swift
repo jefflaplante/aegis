@@ -75,8 +75,8 @@ enum DemoContent {
           "actions": [
             {"id": "archive", "label": "Archive", "icon": "archive", "tone": "accent", "effect": "remove"},
             {"id": "trash", "label": "Trash", "icon": "trash", "tone": "crit", "effect": "remove"},
-            {"id": "read", "label": "Read", "icon": "envelope-open", "tone": "info", "effect": "set", "set": {"unread": false}},
-            {"id": "flag", "label": "Flag", "icon": "flag", "tone": "warn", "effect": "set", "set": {"flagged": true}},
+            {"id": "read", "label": "Read", "icon": "envelope-open", "tone": "info", "effect": "set", "set": {"unread": false}, "alt_label": "Unread", "alt_icon": "envelope"},
+            {"id": "flag", "label": "Flag", "icon": "flag", "tone": "warn", "effect": "set", "set": {"flagged": true}, "alt_label": "Unflag"},
             {"id": "snooze", "label": "Snooze", "icon": "clock", "tone": "muted", "effect": "keep"},
             {"id": "reply", "label": "Reply", "icon": "reply", "tone": "ok", "effect": "keep"},
             {"id": "mute", "label": "Mute", "icon": "mute", "tone": "muted", "effect": "remove"}
@@ -91,7 +91,9 @@ enum DemoContent {
             {"id": "m5", "title": "Distro Weekly", "subtitle": "Issue 214: the spring update", "preview": "What is new in the spring release, a look at the scheduler changes, and three tools worth a try.", "meta": "07:30", "unread": true, "badge": "News", "trailing": ["trash", "mute"], "leading": ["read"]},
             {"id": "m6", "title": "Jo Lindqvist", "subtitle": "Lunch Thursday?", "preview": "The noodle place by the station reopened. Thursday at 12:30 if you are free.", "meta": "Yesterday"},
             {"id": "m7", "title": "Acme Travel", "subtitle": "Itinerary: Springfield, 14 to 16 May", "preview": "Your booking is confirmed. Train out at 07:12 from platform 4, hotel check-in from 15:00.", "meta": "Yesterday", "badge": "Trip", "detail": "**Outbound** 14 May, 07:12, platform 4\n\n**Return** 16 May, 18:40\n\n- Hotel check-in from 15:00\n- Booking reference `EX-48213`"},
-            {"id": "m8", "title": "Build bot", "subtitle": "nightly #1182 passed", "preview": "All 2,318 tests passed in 14 m 02 s. Two tests were slower than last week.", "meta": "Mon", "trailing": [], "leading": ["archive"]}
+            {"id": "m8", "title": "Build bot", "subtitle": "nightly #1182 passed", "preview": "All 2,318 tests passed in 14 m 02 s. Two tests were slower than last week.", "meta": "Mon", "trailing": [], "leading": ["archive"]},
+            {"id": "m9", "title": "Priya Raman", "subtitle": "Notes from the vendor call", "preview": "They can hold the current price through June if we sign by the 20th. Two open questions on support hours are in the doc.", "meta": "Mon", "unread": true},
+            {"id": "m10", "title": "Example Library", "subtitle": "Two items are due on Friday", "preview": "Renew online or return them to any branch. Holds on one of the titles mean it cannot be renewed.", "meta": "Sun", "badge": "Due"}
           ]}},
         {"id": "devices", "slot": "home", "page": "house", "title": "Home", "order": 5, "span": 2, "root": {"type": "grid", "columns": 2, "gap": 12, "children": [
           {"type": "entity", "entity": "light.kitchen_ceiling", "label": "Ceiling"},

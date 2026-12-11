@@ -16,12 +16,15 @@ import AppKit
 //         towards a side that has actions), and every scroll view's own pan
 //         waits for it to decline. A declined drag scrolls as if the row
 //         were not there.
-//   drag  SwiftUI's DragGesture and onLongPressGesture. Used on iOS 17, on
-//         the Mac (where a pointer drag has nothing to compete with), and
+//   drag  SwiftUI's DragGesture and onLongPressGesture. Used on iOS 17 and
 //         with `--list-gesture=drag`. On a touch screen a drag that starts
 //         on a row then never scrolls the page.
 //   both  (`--list-gesture=both`) the same DragGesture, recognized along
 //         with the scroll views' own instead of before them.
+//
+// On the Mac a row takes a click only. Its swipe is two fingers on a
+// trackpad (ListTrackpad, below); a pointer has the buttons under it and
+// the right-click menu instead of a press-and-drag.
 
 enum ListGestureMode: String {
     case pan, drag, both
@@ -46,8 +49,10 @@ struct ListRowGestures: ViewModifier {
     let onTap: () -> Void
     let onHold: () -> Void
 
+    #if os(iOS)
     /// Whether the SwiftUI drag under way is the row's (nil: not decided).
     @State private var mine: Bool?
+    #endif
 
     func body(content: Content) -> some View {
         #if os(iOS)
@@ -61,10 +66,11 @@ struct ListRowGestures: ViewModifier {
                 .onLongPressGesture(minimumDuration: ListGestureMode.holdSeconds, perform: onHold)
         }
         #else
-        swiftUIDrag(content)
+        content.onTapGesture(perform: onTap)
         #endif
     }
 
+    #if os(iOS)
     private func swiftUIDrag(_ content: Content) -> some View {
         let drag = DragGesture(minimumDistance: 12)
             .onChanged { value in
@@ -80,6 +86,7 @@ struct ListRowGestures: ViewModifier {
             .gesture(drag, including: ListGestureMode.current == .both ? .subviews : .all)
             .simultaneousGesture(drag, including: ListGestureMode.current == .both ? .all : .subviews)
     }
+    #endif
 }
 
 #if os(iOS)

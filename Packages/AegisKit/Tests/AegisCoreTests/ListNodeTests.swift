@@ -243,4 +243,64 @@ final class ListNodeTests: XCTestCase {
         XCTAssertFalse(none.claims(dx: 10, dy: 0, start: 0))
         XCTAssertFalse(none.claims(dx: -10, dy: 0, start: 0))
     }
+
+    // MARK: Actions that set a state
+
+    func testASetActionIsOfferedAsWhatItWillDo() throws {
+        let spec = try spec()
+        let read = ListAction(
+            id: "read", label: "Read", icon: "envelope-open", effect: .set, set: ["unread": false],
+            altLabel: "Unread", altIcon: "envelope")
+        // An unread row: the action as written.
+        let unread = ListItem(id: "x", title: "X", unread: true)
+        XCTAssertEqual(read.resolved(for: unread), read)
+        // A read row: its opposite, by name, icon and what it writes.
+        let opposite = read.resolved(for: ListItem(id: "y", title: "Y"))
+        XCTAssertEqual(opposite.id, "read")
+        XCTAssertEqual(opposite.label, "Unread")
+        XCTAssertEqual(opposite.icon, "envelope")
+        XCTAssertEqual(opposite.set, ["unread": true])
+        // And back again from there.
+        XCTAssertEqual(opposite.resolved(for: unread).label, "Read")
+
+        // No other name given: "Undo" and its own.
+        let flag = ListAction(id: "flag", label: "Flag", effect: .set, set: ["flagged": true])
+        XCTAssertEqual(flag.resolved(for: ListItem(id: "z", title: "Z", flagged: true)).label, "Undo flag")
+        // Other effects are never turned round.
+        let archive = ListAction(id: "archive", label: "Archive", effect: .remove)
+        XCTAssertEqual(archive.resolved(for: unread), archive)
+
+        // A row's actions come resolved, and running one does what it says.
+        var state = ListLocalState()
+        let row = try XCTUnwrap(state.visible(spec.items).first { $0.id == "c" })
+        let offered = try XCTUnwrap(spec.actions(for: row, edge: .leading).first)
+        XCTAssertEqual(offered.label, "Undo read")
+        state.apply(offered, to: row)
+        XCTAssertEqual(state.visible(spec.items).first { $0.id == "c" }?.unread, true)
+        let after = try XCTUnwrap(state.visible(spec.items).first { $0.id == "c" })
+        XCTAssertEqual(spec.actions(for: after, edge: .leading).first?.label, "Read")
+    }
+
+    // MARK: The box
+
+    func testMaxRowsIsReadAndKeptInRange() throws {
+        XCTAssertEqual(try spec().maxRows, 6)
+        XCTAssertEqual(ListSpec(try node(#"{"type": "list", "max_rows": 3}"#)).maxRows, 3)
+        XCTAssertEqual(ListSpec(try node(#"{"type": "list", "max_rows": 0}"#)).maxRows, 1)
+        XCTAssertEqual(ListSpec(try node(#"{"type": "list", "max_rows": 400}"#)).maxRows, 50)
+        XCTAssertEqual(ListSpec(try node(#"{"type": "list", "max_rows": "many"}"#)).maxRows, 6)
+        XCTAssertEqual(ListSpec(maxRows: 99).maxRows, 50)
+    }
+
+    func testALongListIsAsTallAsItsFirstRows() {
+        // Every row fits: no box.
+        XCTAssertNil(ListSpec.boxHeight(rowHeights: [60, 70], maxRows: 2))
+        XCTAssertNil(ListSpec.boxHeight(rowHeights: [], maxRows: 6))
+        // One more than fits: the height of the first two.
+        XCTAssertEqual(ListSpec.boxHeight(rowHeights: [60, 70, 80], maxRows: 2), 130)
+        // A row on show not measured yet: wait for it.
+        XCTAssertNil(ListSpec.boxHeight(rowHeights: [60, 0, 80], maxRows: 2))
+        // A row beyond the box need not be.
+        XCTAssertEqual(ListSpec.boxHeight(rowHeights: [60, 70, 0], maxRows: 2), 130)
+    }
 }

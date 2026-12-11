@@ -4,8 +4,13 @@ import SwiftUI
 // A `list` node: rows like a mail list. Swipe a row sideways for its
 // actions (a short swipe shows the buttons, a long one runs the first);
 // hold a row for everything about it. On the Mac the same actions are in
-// the row's right-click menu and appear as buttons under the pointer, and
-// a click opens the details.
+// the row's right-click menu and appear as buttons under the pointer, a
+// click opens the details, and two fingers on a trackpad swipe the row.
+//
+// A list longer than `max_rows` (6 unless the node says) keeps the height
+// of that many rows and scrolls the rest in its own box, faded at an edge
+// that has more beyond it. A node with a `height` is sized and scrolled by
+// the layout instead, like any other.
 //
 // Prototype: actions change the list on this device only (ListLocalState),
 // and each can be undone for a few seconds. Nothing is sent to the gateway.
@@ -29,6 +34,8 @@ struct ListNodeView: View {
     /// The row whose details are up.
     @State private var detail: String?
     @State private var width: CGFloat = 0
+    /// How tall each row is drawn, for the height of a box of `max_rows`.
+    @State private var heights: [String: CGFloat] = [:]
     @State private var undoTimer: Task<Void, Never>?
     #if os(macOS)
     @State private var trackpad = ListTrackpad()
@@ -60,10 +67,26 @@ struct ListNodeView: View {
                     .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
                     .transition(.opacity)
             }
-            ForEach(Array(rows.enumerated()), id: \.element.id) { index, item in
-                row(item, spec: spec, last: index == rows.count - 1)
-                    .transition(.opacity)
+            // A node with its own `height` is boxed and scrolled by the
+            // layout; a second box inside that one would be one too many.
+            let box = node.number("height") == nil
+                ? ListSpec.boxHeight(rowHeights: rows.map { Double(heights[$0.id] ?? 0) }, maxRows: spec.maxRows)
+                : nil
+            ScrollView(.vertical, showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(Array(rows.enumerated()), id: \.element.id) { index, item in
+                        row(item, spec: spec, last: index == rows.count - 1)
+                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { heights[item.id] = $0 }
+                            .transition(.opacity)
+                    }
+                }
             }
+            // With every row on show there is nothing to scroll, and a drag
+            // goes straight to the page.
+            .scrollDisabled(box == nil)
+            .frame(height: box.map { CGFloat($0) })
+            .fixedSize(horizontal: false, vertical: box == nil)
+            .modifier(ListEdgeFade(active: box != nil))
             if let undo = local.undo { undoBar(undo) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -293,9 +316,34 @@ private struct ListRowView: View {
     let showDetail: () -> Void
 
     @State private var hovering = false
+    /// The width the buttons under the pointer take.
+    @State private var hoverWidth: CGFloat = 0
+
+    /// Whether the buttons under the pointer are showing.
+    private var showsHoverButtons: Bool {
+        #if os(macOS)
+        hovering && offset == 0 && !all.isEmpty
+        #else
+        false
+        #endif
+    }
 
     var body: some View {
         content
+            #if os(macOS)
+            // The row fades out before the buttons under the pointer, so
+            // they sit on clear ground and never on top of text.
+            .mask {
+                HStack(spacing: 0) {
+                    Color.black
+                    if showsHoverButtons, hoverWidth > 0 {
+                        LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing)
+                            .frame(width: 28)
+                        Color.clear.frame(width: max(0, hoverWidth - 8))
+                    }
+                }
+            }
+            #endif
             .offset(x: offset)
             .background(alignment: .leading) {
                 if offset > 0 { buttons(leading, edge: .leading).frame(width: offset) }
@@ -311,7 +359,7 @@ private struct ListRowView: View {
             }
             #if os(macOS)
             .overlay(alignment: .trailing) {
-                if hovering, offset == 0, !all.isEmpty { hoverButtons }
+                if showsHoverButtons { hoverButtons }
             }
             .contextMenu {
                 ForEach(all) { action in
@@ -476,12 +524,9 @@ private struct ListRowView: View {
                 ) { run(action) }
             }
         }
-        .padding(.leading, 14)
+        .padding(.leading, 8)
         .padding(.vertical, 4)
-        .background(
-            LinearGradient(
-                stops: [.init(color: Theme.deep.opacity(0), location: 0), .init(color: Theme.deep, location: 0.12)],
-                startPoint: .leading, endPoint: .trailing))
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { hoverWidth = $0 }
     }
     #endif
 }
@@ -535,9 +580,14 @@ private struct ListDetailSheet: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 if !actions.isEmpty {
-                    FillRowsLayout(minCell: Theme.scaled(110), spacing: 8) {
+                    // Columns of one width, so a short last row lines up
+                    // under the first.
+                    LazyVGrid(
+                        columns: [GridItem(.adaptive(minimum: Theme.scaled(124)), spacing: 8)], alignment: .leading,
+                        spacing: 8
+                    ) {
                         ForEach(actions) { action in
-                            HUDButton(title: action.label, tint: Theme.mark(action.tone)) { run(action) }
+                            ListSheetButton(action: action) { run(action) }
                         }
                     }
                     .padding(.top, 4)
@@ -556,5 +606,83 @@ private struct ListDetailSheet: View {
         #endif
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Details: \(item.title)")
+    }
+}
+
+/// An action in the detail sheet: icon and name, as wide as its column.
+private struct ListSheetButton: View {
+    let action: ListAction
+    let run: () -> Void
+
+    @State private var hovering = false
+
+    var body: some View {
+        let tint = Theme.mark(action.tone)
+        Button(action: run) {
+            HStack(spacing: 7) {
+                if let symbol = ListIcon.symbol(action.icon) {
+                    Image(systemName: symbol)
+                        .font(.system(size: Theme.scaled(12), weight: .semibold))
+                        .accessibilityHidden(true)
+                }
+                Text(action.label.uppercased())
+                    .font(Theme.label(11))
+                    .tracking(1.4)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+            }
+            .foregroundStyle(tint)
+            .padding(.horizontal, 10)
+            .frame(maxWidth: .infinity, minHeight: max(Theme.minTarget, Theme.scaled(34)))
+            .background(ChamferedRect(cut: 7).fill(tint.opacity(hovering ? 0.18 : 0.06)))
+            .overlay(ChamferedRect(cut: 7).strokeBorder(tint.opacity(hovering ? 1 : 0.5), lineWidth: 1))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .accessibilityLabel(action.label)
+    }
+}
+
+// MARK: The box
+
+/// Fades the top or bottom of a scrolling list where rows lie beyond it.
+private struct ListEdgeFade: ViewModifier {
+    /// Whether the list scrolls at all.
+    let active: Bool
+
+    @State private var above = false
+    @State private var below = true
+
+    private static let depth: CGFloat = 26
+
+    func body(content: Content) -> some View {
+        if #available(iOS 18.0, macOS 15.0, *) {
+            content
+                .onScrollGeometryChange(for: [Bool].self) { geometry in
+                    let top = geometry.contentOffset.y + geometry.contentInsets.top
+                    let bottom = geometry.contentSize.height - geometry.containerSize.height
+                    return [top > 1, top < bottom - 1]
+                } action: { _, edges in
+                    above = edges[0]
+                    below = edges[1]
+                }
+                .mask { fade }
+        } else {
+            // Without the scroll position: the far edge only.
+            content.mask { fade }
+        }
+    }
+
+    private var fade: some View {
+        VStack(spacing: 0) {
+            LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom)
+                .frame(height: active && above ? Self.depth : 0)
+            Color.black
+            LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom)
+                .frame(height: active && below ? Self.depth : 0)
+        }
+        .animation(.easeOut(duration: 0.15), value: above)
+        .animation(.easeOut(duration: 0.15), value: below)
     }
 }

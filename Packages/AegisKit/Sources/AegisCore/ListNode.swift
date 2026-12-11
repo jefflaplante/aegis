@@ -28,10 +28,14 @@ public struct ListAction: Identifiable, Equatable, Sendable {
     public var effect: ListEffect
     /// For `set`: the row state to write (`unread`, `flagged`).
     public var set: [String: Bool]
+    /// For `set`: what the action is called, and its icon, on a row that
+    /// is already in that state, where running it takes the state back.
+    public var altLabel: String?
+    public var altIcon: String?
 
     public init(
         id: String, label: String, icon: String? = nil, tone: Tone? = nil, effect: ListEffect = .keep,
-        set: [String: Bool] = [:]
+        set: [String: Bool] = [:], altLabel: String? = nil, altIcon: String? = nil
     ) {
         self.id = id
         self.label = label
@@ -39,6 +43,26 @@ public struct ListAction: Identifiable, Equatable, Sendable {
         self.tone = tone
         self.effect = effect
         self.set = set
+        self.altLabel = altLabel
+        self.altIcon = altIcon
+    }
+
+    /// The action as `item` offers it. A `set` action on a row already in
+    /// that state is offered as its opposite: it writes the other values
+    /// and carries the other name ("Read" on a read row is "Unread"), so
+    /// the name always says what running it will do. Without an `alt_label`
+    /// the name is "Undo" and the action's own.
+    public func resolved(for item: ListItem) -> ListAction {
+        guard effect == .set, !set.isEmpty else { return self }
+        let current = ["unread": item.unread, "flagged": item.flagged]
+        guard set.allSatisfy({ current[$0.key] == $0.value }) else { return self }
+        var opposite = self
+        opposite.label = altLabel ?? "Undo \(label.lowercased())"
+        opposite.icon = altIcon ?? icon
+        opposite.set = set.mapValues { !$0 }
+        opposite.altLabel = label
+        opposite.altIcon = icon
+        return opposite
     }
 }
 
@@ -89,6 +113,10 @@ public struct ListSpec: Equatable, Sendable {
     public static let nodeType = "list"
     /// The most actions one side of a row shows.
     public static let maxPerEdge = 3
+    /// The rows a list shows before it scrolls in its own box, when the
+    /// node does not say.
+    public static let defaultMaxRows = 6
+    public static let maxRowsRange = 1...50
 
     public var actions: [ListAction]
     public var leading: [String]
@@ -96,11 +124,14 @@ public struct ListSpec: Equatable, Sendable {
     public var items: [ListItem]
     /// Shown when there are no rows.
     public var empty: String?
+    /// The rows shown at once; a longer list scrolls in its own box.
+    public var maxRows: Int
 
     public init(
         actions: [ListAction] = [], leading: [String] = [], trailing: [String] = [], items: [ListItem] = [],
-        empty: String? = nil
+        empty: String? = nil, maxRows: Int = ListSpec.defaultMaxRows
     ) {
+        self.maxRows = min(max(maxRows, Self.maxRowsRange.lowerBound), Self.maxRowsRange.upperBound)
         self.actions = actions
         self.leading = leading
         self.trailing = trailing
@@ -122,7 +153,8 @@ public struct ListSpec: Equatable, Sendable {
             return ListAction(
                 id: id, label: raw["label"]?.stringValue ?? id, icon: raw["icon"]?.stringValue,
                 tone: raw["tone"]?.stringValue.flatMap(Tone.init(rawValue:)),
-                effect: raw["effect"]?.stringValue.flatMap(ListEffect.init(rawValue:)) ?? .keep, set: set)
+                effect: raw["effect"]?.stringValue.flatMap(ListEffect.init(rawValue:)) ?? .keep, set: set,
+                altLabel: raw["alt_label"]?.stringValue, altIcon: raw["alt_icon"]?.stringValue)
         }
         leading = node.strings("leading")
         trailing = node.strings("trailing")
@@ -141,12 +173,25 @@ public struct ListSpec: Equatable, Sendable {
                 detail: text("detail"), leading: ids("leading"), trailing: ids("trailing"))
         }
         empty = node.string("empty")
+        let wanted = node.number("max_rows").map { Int($0.rounded()) } ?? Self.defaultMaxRows
+        maxRows = min(max(wanted, Self.maxRowsRange.lowerBound), Self.maxRowsRange.upperBound)
+    }
+
+    /// The height of the list's box when it has more rows than `maxRows`:
+    /// that of its first `maxRows` rows, the rest being scrolled to. Nil
+    /// when every row fits, or before the rows on show have been measured.
+    public static func boxHeight(rowHeights: [Double], maxRows: Int) -> Double? {
+        guard rowHeights.count > maxRows else { return nil }
+        let shown = rowHeights.prefix(maxRows)
+        guard shown.allSatisfy({ $0 > 0 }) else { return nil }
+        return shown.reduce(0, +)
     }
 
     /// The actions a row shows on one side, outermost first: the first is
     /// the one a full swipe runs. The row's own list replaces the node's
     /// (an empty one means none). Ids that name no action are skipped, an
-    /// id is used once, and at most `maxPerEdge` are kept.
+    /// id is used once, and at most `maxPerEdge` are kept. Each is as the
+    /// row offers it (see `ListAction.resolved`).
     public func actions(for item: ListItem, edge: ListEdge) -> [ListAction] {
         let ids: [String]
         switch edge {
@@ -156,7 +201,7 @@ public struct ListSpec: Equatable, Sendable {
         var seen = Set<String>()
         var found: [ListAction] = []
         for id in ids where seen.insert(id).inserted {
-            if let action = actions.first(where: { $0.id == id }) { found.append(action) }
+            if let action = actions.first(where: { $0.id == id }) { found.append(action.resolved(for: item)) }
             if found.count == Self.maxPerEdge { break }
         }
         return found
