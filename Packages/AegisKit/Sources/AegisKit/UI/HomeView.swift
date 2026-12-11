@@ -8,6 +8,9 @@ import SwiftUI
 struct HomeView: View {
     @ObservedObject var model: AppModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// Compact on a phone (and a narrow iPad split): the header is drawn
+    /// small there, to leave the height to the tiles.
+    @Environment(\.horizontalSizeClass) private var widthClass
 
     /// The tile a dragged one is over.
     @State private var dropTarget: String?
@@ -26,7 +29,7 @@ struct HomeView: View {
             let board = model.homeBoard
             // The time and date stay put; only the tiles scroll under them,
             // and with pages, only the tiles move sideways.
-            VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: widthClass == .compact ? 10 : 16) {
                 header(now: context.date)
                 homeUndoBar
                 if !model.memberAccess.homeScreen {
@@ -184,7 +187,48 @@ struct HomeView: View {
 
     // MARK: Header
 
+    @ViewBuilder
     private func header(now: Date) -> some View {
+        if widthClass == .compact { compactHeader(now: now) } else { wideHeader(now: now) }
+    }
+
+    /// The header on a phone: the status bar already shows the time, so
+    /// the clock is small, with a short date under it and the buttons
+    /// beside it, all in one row as tall as a button.
+    private func compactHeader(now: Date) -> some View {
+        let time = Text(now, format: .dateTime.hour().minute())
+            .font(Theme.display(24))
+            .foregroundStyle(Theme.text)
+            .monospacedDigit()
+            .lineLimit(1)
+            .fixedSize()
+        let date = HUDLabel(
+            text: now.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()),
+            color: Theme.dim, size: 10)
+            .fixedSize()
+        return ViewThatFits(in: .horizontal) {
+            HStack(alignment: .center, spacing: 12) {
+                VStack(alignment: .leading, spacing: 1) {
+                    time
+                    date
+                }
+                Spacer(minLength: 8)
+                canvasButton
+            }
+            // A small phone or a large text size: the buttons get their
+            // own line.
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(alignment: .lastTextBaseline, spacing: 10) {
+                    time
+                    date
+                }
+                canvasButton
+            }
+        }
+        .accessibilityElement(children: .contain)
+    }
+
+    private func wideHeader(now: Date) -> some View {
         let time = Text(now, format: .dateTime.hour().minute())
             .font(Theme.display(46))
             .foregroundStyle(Theme.text)
