@@ -190,21 +190,35 @@ private struct MenuRowView: View {
 
     @State private var hovering = false
 
+    /// Notes longer than this many characters get their own line.
+    private static let longNote = 16
+
     var body: some View {
         let tint = row.destructive ? Theme.warn : Theme.accent
-        HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Text(row.title)
-                .font(Theme.mono(12))
-                .foregroundStyle(row.enabled ? (row.selected ? Theme.ok : tint) : Theme.faint)
-                .lineLimit(1)
-                .fixedSize()
-            Text(confirming ? "Tap again to confirm" : row.detail)
-                .font(Theme.body(12))
-                .foregroundStyle(confirming ? Theme.warn : Theme.dim)
-                .lineLimit(1)
-            Spacer(minLength: 6)
-            if let note = row.note {
-                HUDLabel(text: note, color: row.selected ? Theme.ok : Theme.faint, size: 8).fixedSize()
+        // A long note (a command's arguments spelled out) would push the
+        // row wider than the conversation: it goes on a line of its own,
+        // cut short if it has to be.
+        let longNote = (row.note?.count ?? 0) > Self.longNote
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                Text(row.title)
+                    .font(Theme.mono(12))
+                    .foregroundStyle(row.enabled ? (row.selected ? Theme.ok : tint) : Theme.faint)
+                    .lineLimit(1)
+                    .fixedSize()
+                Text(confirming ? "Tap again to confirm" : row.detail)
+                    .font(Theme.body(12))
+                    .foregroundStyle(confirming ? Theme.warn : Theme.dim)
+                    .lineLimit(1)
+                Spacer(minLength: 6)
+                if let note = row.note, !longNote {
+                    HUDLabel(text: note, color: row.selected ? Theme.ok : Theme.faint, size: 8).fixedSize()
+                }
+            }
+            if let note = row.note, longNote {
+                HUDLabel(text: note, color: row.selected ? Theme.ok : Theme.faint, size: 8)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
             }
         }
         .padding(.horizontal, 10)
