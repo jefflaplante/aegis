@@ -69,6 +69,10 @@ public struct RootView: View {
                 HouseholdSheetView(model: model)
                     .id(RootView.buildIdentity(model))
             }
+            if model.savedViewPickerOpen, model.savedViewsAvailable, model.statusSheet == nil, !model.showSettings {
+                SavedViewPicker(model: model)
+                    .id(RootView.buildIdentity(model))
+            }
             if model.showSettings {
                 SettingsView(model: model)
                     .id(RootView.buildIdentity(model))
@@ -99,6 +103,7 @@ public struct RootView: View {
         .animation(.easeInOut(duration: 0.2), value: model.showSettings)
         .animation(.easeInOut(duration: 0.2), value: model.statusSheet)
         .animation(.easeInOut(duration: 0.2), value: model.householdOpen)
+        .animation(.easeInOut(duration: 0.2), value: model.savedViewPickerOpen)
         // Archived threads, "archive anyway?" and rename (thread sync).
         .modifier(ThreadSyncChrome(model: model, host: .window))
         // What the assistant asked the user to look at, floating in the

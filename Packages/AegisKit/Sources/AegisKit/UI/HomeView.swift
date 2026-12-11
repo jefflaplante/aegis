@@ -222,22 +222,17 @@ struct HomeView: View {
         }
     }
 
-    /// Open canvas (when the agent drew one and it is closed), the saved
-    /// views (when the gateway lists them) and the household space (when
-    /// the gateway offers it). None on a wall display.
+    /// The Canvas button (when the agent drew a canvas and it is closed,
+    /// or the gateway lists saved views) and the household space (when the
+    /// gateway offers it). No canvas button on a wall display.
     @ViewBuilder
     private var canvasButton: some View {
-        let views = model.savedViewsAvailable && !model.kiosk
-        let canvas = model.surface.canvas != nil && !model.canvasPresented && !model.kiosk
+        let canvas = CanvasButton.shown(model)
         let household = model.householdAvailable
-        if views || canvas || household {
+        if canvas || household {
             HStack(spacing: 8) {
                 if household { HouseholdButton(model: model) }
-                if views { SavedViewsMenu(model: model) }
-                if canvas {
-                    HUDButton(title: "Open canvas") { model.canvasPresented = true }
-                        .fixedSize()
-                }
+                if canvas { CanvasButton(model: model) }
             }
             .fixedSize()
         }

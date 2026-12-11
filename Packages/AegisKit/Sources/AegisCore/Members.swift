@@ -112,7 +112,7 @@ public struct MemberAccess: Codable, Equatable, Sendable {
     public var homeScreen: Bool { flag(\.homeScreen) }
     /// Home pages: the strip, the page keys and "Move to page".
     public var homePages: Bool { !isMember }
-    /// Saved views: the Views menu and its keys.
+    /// Saved views: the Canvas button's list and its keys.
     public var savedViews: Bool { !isMember }
     /// Home devices (`entities`).
     public var entities: Bool { flag(\.entities) }

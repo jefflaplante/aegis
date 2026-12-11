@@ -36,6 +36,7 @@ if hasTailscale {
         : .target(name: "TailscaleKit", condition: .when(platforms: [.macOS])))
 }
 targets.append(.target(name: "AegisKit", dependencies: kitDependencies))
+targets.append(.testTarget(name: "AegisKitTests", dependencies: ["AegisKit"]))
 
 // TailscaleKit itself needs macOS 15.6 (its Mac target's own deployment
 // target; linking it from an app that claims less is a linker warning and a

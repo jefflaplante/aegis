@@ -1,3 +1,4 @@
+import AegisDesign
 import SwiftUI
 
 // Custom controls. None of these is a stock button, toggle or picker: each
@@ -5,25 +6,104 @@ import SwiftUI
 // back by hand so VoiceOver and keyboard users are not left out.
 
 /// Press tracking shared by the controls: reports pressed state and fires
-/// on release inside the view.
+/// on release inside the view. With a long-press action, holding still for
+/// `PressSpark.holdDuration` fires that instead, and the release that
+/// follows does nothing. Every press draws its particles (PressSpark).
 struct PressAction: ViewModifier {
     @Binding var pressed: Bool
     let enabled: Bool
+    let onLongPress: (() -> Void)?
     let action: () -> Void
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var spark = PressSpark()
+    @State private var hold: Task<Void, Never>?
+    /// The long press fired during this press.
+    @State private var held = false
+
+    init(pressed: Binding<Bool>, enabled: Bool, onLongPress: (() -> Void)? = nil, action: @escaping () -> Void) {
+        self._pressed = pressed
+        self.enabled = enabled
+        self.onLongPress = onLongPress
+        self.action = action
+    }
 
     func body(content: Content) -> some View {
         content
             .contentShape(Rectangle())
             .gesture(
                 DragGesture(minimumDistance: 0)
-                    .onChanged { _ in if enabled { pressed = true } }
+                    .onChanged { value in
+                        guard enabled else { return }
+                        if !pressed {
+                            pressed = true
+                            begin(at: value.startLocation)
+                        }
+                        // A finger that wanders off is not holding.
+                        if Self.moved(value) >= Self.slop { hold?.cancel() }
+                    }
                     .onEnded { value in
                         let wasPressed = pressed
+                        let wasHeld = held
                         pressed = false
-                        let moved = abs(value.translation.width) + abs(value.translation.height)
-                        if enabled, wasPressed, moved < 24 { action() }
+                        held = false
+                        hold?.cancel()
+                        hold = nil
+                        end()
+                        if enabled, wasPressed, !wasHeld, Self.moved(value) < Self.slop { action() }
                     }
             )
+            .overlay { if !reduceMotion { PressSparkView(spark: spark) } }
+    }
+
+    private static let slop: CGFloat = 24
+
+    private static func moved(_ value: DragGesture.Value) -> CGFloat {
+        abs(value.translation.width) + abs(value.translation.height)
+    }
+
+    private func begin(at point: CGPoint) {
+        held = false
+        spark = PressSpark(
+            origin: point, seed: UInt64.random(in: 0...UInt64.max), began: Date(), charges: onLongPress != nil)
+        guard let onLongPress else { return }
+        hold?.cancel()
+        hold = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: UInt64(PressSpark.holdDuration * 1_000_000_000))
+            guard !Task.isCancelled, pressed else { return }
+            held = true
+            spark.fired = Date()
+            Haptics.thump()
+            onLongPress()
+        }
+    }
+
+    /// The press is over: the particles finish, then the drawing stops.
+    private func end() {
+        let ended = Date()
+        spark.ended = ended
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: UInt64(PressSpark.afterglow * 1_000_000_000))
+            if spark.ended == ended { spark = PressSpark() }
+        }
+    }
+}
+
+/// How a control lights up under a finger: on at once, off slowly, so the
+/// glow outlasts a quick tap.
+extension Animation {
+    static func pressGlow(_ pressed: Bool) -> Animation {
+        pressed ? .easeOut(duration: 0.07) : .easeOut(duration: 0.55)
+    }
+}
+
+/// The tap a long press gives when it fires. Nothing on the Mac.
+enum Haptics {
+    @MainActor
+    static func thump() {
+        #if os(iOS)
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        #endif
     }
 }
 
@@ -47,11 +127,12 @@ struct HUDIconButton: View {
             .frame(
                 width: max(Theme.minTarget, Theme.scaled(30)),
                 height: max(Theme.minTarget, Theme.scaled(24)))
-            .background(ChamferedRect(cut: 6).fill(tint.opacity(on ? 0.18 : 0.06)))
-            .overlay(ChamferedRect(cut: 6).strokeBorder(tint.opacity(on ? 0.9 : 0.45), lineWidth: 1))
-            .shadow(color: tint.opacity(on ? 0.4 : 0), radius: 6)
+            .brightness(pressed ? 0.25 : 0)
+            .background(ChamferedRect(cut: 6).fill(tint.opacity(pressed ? 0.5 : (on ? 0.18 : 0.06))))
+            .overlay(ChamferedRect(cut: 6).strokeBorder(tint.opacity(on ? 0.9 : 0.45), lineWidth: pressed ? 1.5 : 1))
+            .shadow(color: tint.opacity(pressed ? 0.85 : (on ? 0.4 : 0)), radius: pressed ? 14 : 6)
             .scaleEffect(pressed ? 0.95 : 1)
-            .animation(.easeOut(duration: 0.12), value: pressed)
+            .animation(.pressGlow(pressed), value: pressed)
             .animation(.easeOut(duration: 0.15), value: hovering)
             .onHover { hovering = $0 }
             .modifier(PressAction(pressed: $pressed, enabled: true, action: action))
@@ -67,16 +148,22 @@ struct HUDButton: View {
     var tint: Color = Theme.accent
     var prominent = false
     var enabled = true
+    /// Fires when the button is held instead of tapped.
+    var onLongPress: (() -> Void)?
     let action: () -> Void
 
     @State private var pressed = false
     @State private var hovering = false
 
-    init(title: String, tint: Color = Theme.accent, prominent: Bool = false, enabled: Bool = true, action: @escaping () -> Void) {
+    init(
+        title: String, tint: Color = Theme.accent, prominent: Bool = false, enabled: Bool = true,
+        onLongPress: (() -> Void)? = nil, action: @escaping () -> Void
+    ) {
         self.title = title
         self.tint = tint
         self.prominent = prominent
         self.enabled = enabled
+        self.onLongPress = onLongPress
         self.action = action
     }
 
@@ -86,20 +173,26 @@ struct HUDButton: View {
             .font(Theme.label(11))
             .tracking(1.8)
             .foregroundStyle(prominent ? Theme.void : tint.opacity(enabled ? 1 : 0.35))
+            // Under a finger the label brightens with the frame.
+            .brightness(pressed && !prominent ? 0.25 : 0)
             .padding(.horizontal, 16)
             .padding(.vertical, 9)
             .frame(minHeight: Theme.minTarget)
             .background(
+                // Touched, the button fills with its own colour and glows.
                 ChamferedRect(cut: 7)
-                    .fill(prominent ? tint.opacity(pressed ? 0.75 : 1) : tint.opacity(lit ? 0.18 : 0.06))
+                    .fill(prominent ? tint : tint.opacity(pressed ? 0.5 : (lit ? 0.18 : 0.06)))
+                    .brightness(pressed && prominent ? 0.18 : 0)
             )
-            .overlay(ChamferedRect(cut: 7).strokeBorder(tint.opacity(enabled ? (lit ? 0.9 : 0.5) : 0.2), lineWidth: 1))
-            .shadow(color: tint.opacity(lit && enabled ? 0.45 : 0), radius: 8)
+            .overlay(
+                ChamferedRect(cut: 7)
+                    .strokeBorder(tint.opacity(enabled ? (lit ? 1 : 0.5) : 0.2), lineWidth: pressed ? 1.5 : 1))
+            .shadow(color: tint.opacity(enabled ? (pressed ? 0.9 : (lit ? 0.45 : 0)) : 0), radius: pressed ? 18 : 8)
             .scaleEffect(pressed ? 0.97 : 1)
-            .animation(.easeOut(duration: 0.12), value: pressed)
+            .animation(.pressGlow(pressed), value: pressed)
             .animation(.easeOut(duration: 0.15), value: hovering)
             .onHover { hovering = $0 }
-            .modifier(PressAction(pressed: $pressed, enabled: enabled, action: action))
+            .modifier(PressAction(pressed: $pressed, enabled: enabled, onLongPress: onLongPress, action: action))
             .accessibilityElement()
             .accessibilityLabel(title)
             .accessibilityAddTraits(.isButton)
@@ -180,8 +273,10 @@ struct HUDSegments<Value: Hashable>: View {
                 .padding(.horizontal, 10)
                 .padding(.vertical, 7)
                 .frame(maxWidth: .infinity, minHeight: Theme.minTarget)
-                .background(ChamferedRect(cut: 5).fill(selected ? Theme.accent : Theme.accent.opacity(pressed ? 0.15 : 0.04)))
-                .overlay(ChamferedRect(cut: 5).strokeBorder(selected ? Theme.accent : Theme.line, lineWidth: 1))
+                .background(ChamferedRect(cut: 5).fill(selected ? Theme.accent : Theme.accent.opacity(pressed ? 0.45 : 0.04)))
+                .overlay(ChamferedRect(cut: 5).strokeBorder(selected || pressed ? Theme.accent : Theme.line, lineWidth: 1))
+                .shadow(color: Theme.accent.opacity(pressed ? 0.8 : 0), radius: 12)
+                .animation(.pressGlow(pressed), value: pressed)
                 .modifier(PressAction(pressed: $pressed, enabled: true, action: action))
                 .accessibilityElement()
                 .accessibilityLabel(label)
