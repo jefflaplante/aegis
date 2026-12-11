@@ -597,9 +597,9 @@ list exactly as described above.
   approval answer, which always go as themselves). Stop stops a turn
   whichever device started it. The **Stop** button and **Interrupt and
   send** ask first when the turn runs on another device, since its
-  unfinished reply and pending approvals are dropped; Command-period
-  (View > Stop), the menu bar's Stop item and a typed `/stop` do not ask.
-  Escape on the Mac stops only this device's own turn. The other devices say which app stopped a turn (*Stopped on
+  unfinished reply and pending approvals are dropped. A typed `/stop` does
+  not ask. Escape, Command-period (View > Stop) and the menu bar's Stop
+  item act only on a turn this device started. The other devices say which app stopped a turn (*Stopped on
   aegis-macos* or *aegis-ios*: the name is the app's, so two Macs read the
   same). A turn this device started that is still running after a
   reconnect streams here again and is spoken and relayed to the watch as
@@ -646,7 +646,7 @@ at 90%). From there:
 | See the commands | Click `/`, or type `/` and keep typing to narrow the list |
 | Clear the conversation | `/reset` (asks for a second tap from the menu) |
 | Free context | `/compact`, or View > Compact Context on the Mac |
-| Stop a running turn | The **Stop** button, Escape, Command-period, `/stop`, or say "stop". Escape and "stop" said aloud act only on a turn this device started; the Stop button asks first for one running on another device |
+| Stop a running turn | The **Stop** button, Escape, Command-period, `/stop`, or say "stop". Escape, Command-period and "stop" said aloud act only on a turn this device started; the Stop button asks first for one running on another device, `/stop` does not |
 | Steer a running turn | Just send another message while it works |
 
 These are Conduit's own slash commands, the same ones Telegram and the TUI
@@ -1646,8 +1646,7 @@ is saved on the device.
 | Command-comma | Config (the gear in the upper right corner) |
 | Shift-Command-A | Show or hide the Activity pane (the bolt in the upper right corner) |
 | Shift-Command-H | Open or close Household (when the gateway offers the household space; not while Config or a sheet is open) |
-| Command-period | Stop the running turn, whichever device started it, without asking |
-| Escape | Stop the running turn when this device started it (never one running on another device) |
+| Command-period, Escape | Stop the running turn when this device started it (never one running on another device: use the Stop button) |
 | Escape | With Config, Household or the Gateway or Tailnet sheet open: close it (Config closes without saving; in Household an open item goes back to the list first). With a device confirmation card open: cancel it |
 | Option-Command-Q | Quit and stop the work in every thread (plain Command-Q leaves it running on the gateway) |
 | Command-V, Shift-Command-V | Paste an image into the message |
