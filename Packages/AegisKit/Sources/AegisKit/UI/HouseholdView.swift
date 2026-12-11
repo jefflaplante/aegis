@@ -382,6 +382,9 @@ struct RelayBanner: View {
     var body: some View {
         if model.relayAvailable, !model.householdOpen, !model.showSettings, let notice = model.relayInbox.banner {
             RelayNoticeCard(model: model, notice: notice, onClose: { model.dismissRelayBanner(notice.id) }, showsOpen: true)
+                // As tall as its text: laid over the window, the card's bar
+                // would otherwise stretch it to the window's height.
+                .fixedSize(horizontal: false, vertical: true)
                 .shadow(color: Theme.ok.opacity(0.35), radius: 18)
                 .shadow(color: .black.opacity(0.6), radius: 24, y: 8)
                 .padding(.horizontal, 24)
