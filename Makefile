@@ -350,7 +350,25 @@ run: build ## Build, then open the app
 install: build ## Build, then copy the Mac app to Applications (INSTALL_DIR=...)
 	@if pgrep -x Aegis >/dev/null; then echo "error: quit Aegis first"; exit 1; fi
 	@mkdir -p "$(INSTALL_DIR)"
-	ditto "$(APP)" "$(INSTALL_DIR)/Aegis.app"
+	@# Never copy over an installed app: macOS (App Management, since 13)
+	@# refuses writes inside a signed app bundle from a terminal that lacks
+	@# that permission, and ditto then fails on every file with "Operation
+	@# not permitted". Move the old bundle aside under a name that is not an
+	@# app, install a fresh copy, then delete the old one.
+	@old="$(INSTALL_DIR)/.Aegis-old-$$$$"; \
+	if [ -e "$(INSTALL_DIR)/Aegis.app" ]; then \
+		mv "$(INSTALL_DIR)/Aegis.app" "$$old" 2>/dev/null \
+			|| rm -rf "$(INSTALL_DIR)/Aegis.app" 2>/dev/null \
+			|| { echo "error: cannot replace $(INSTALL_DIR)/Aegis.app. Move it to the Trash in Finder, or allow your terminal under System Settings > Privacy & Security > App Management, then run make install again."; exit 1; }; \
+	fi; \
+	ditto "$(APP)" "$(INSTALL_DIR)/Aegis.app" || { \
+		rm -rf "$(INSTALL_DIR)/Aegis.app" 2>/dev/null; \
+		[ -e "$$old" ] && mv "$$old" "$(INSTALL_DIR)/Aegis.app" 2>/dev/null; \
+		echo "error: copy failed; the previous app was put back"; exit 1; }; \
+	if [ -e "$$old" ]; then \
+		rm -rf "$$old" 2>/dev/null || mv "$$old" "$(HOME)/.Trash/Aegis-old-$$$$.app" 2>/dev/null \
+			|| echo "warning: could not delete the previous app at $$old"; \
+	fi
 	@xattr -dr com.apple.quarantine "$(INSTALL_DIR)/Aegis.app" 2>/dev/null || true
 	@echo "Installed $(INSTALL_DIR)/Aegis.app"
 
