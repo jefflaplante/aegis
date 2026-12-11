@@ -90,6 +90,11 @@ struct ListNodeView: View {
     /// How tall each row is drawn, for the height of a box of `max_rows`.
     @State private var heights: [String: CGFloat] = [:]
     @State private var undoTimer: Task<Void, Never>?
+    /// The action waiting for a yes, and the row it is for.
+    @State private var asking: ListConfirmation?
+    /// An action picked in the details sheet that needs a yes: it is asked
+    /// once the sheet is gone, since two sheets cannot be up at once.
+    @State private var askAfterDetail: ListConfirmation?
     #if os(macOS)
     @State private var trackpad = ListTrackpad()
     #endif
@@ -140,6 +145,12 @@ struct ListNodeView: View {
             .frame(height: box.map { CGFloat($0) })
             .fixedSize(horizontal: false, vertical: box == nil)
             .modifier(ListEdgeFade(active: box != nil))
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        // The Undo strip lies over the bottom of the list's own box: the
+        // list is as tall with it as without, so nothing below moves when
+        // it comes or goes and a tap aimed there never lands elsewhere.
+        .overlay(alignment: .bottom) {
             if let live, let nodeID {
                 if let sent = live.undoable(nodeID) {
                     bar(action: sent.action, text: "\(sent.action.label): \(sent.itemTitle)", button: "Undo") {
@@ -155,7 +166,6 @@ struct ListNodeView: View {
                 }
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         // What the gateway sends is the truth: drop what was done here.
         .onChange(of: node.raw["items"]) { _, _ in
@@ -166,7 +176,11 @@ struct ListNodeView: View {
         }
         .sheet(item: Binding(
             get: { rows.first { $0.id == detail } },
-            set: { if $0 == nil { detail = nil } })
+            set: { if $0 == nil { detail = nil } }),
+            onDismiss: {
+                asking = askAfterDetail
+                askAfterDetail = nil
+            }
         ) { item in
             ListDetailSheet(
                 item: item, pending: pending(item, spec: spec),
@@ -174,10 +188,30 @@ struct ListNodeView: View {
                 actions: enabled ? spec.allActions(for: item) : []
             ) { action in
                 detail = nil
-                run(action, on: item)
+                if let question = action.confirmation(for: item), enabled {
+                    askAfterDetail = question
+                } else {
+                    run(action, on: item)
+                }
             } close: {
                 detail = nil
             }
+        }
+        .confirmationDialog(
+            asking?.title ?? "",
+            isPresented: Binding(get: { asking != nil }, set: { if !$0 { asking = nil } }),
+            titleVisibility: .visible,
+            presenting: asking
+        ) { question in
+            Button(question.button, role: question.destructive ? .destructive : nil) {
+                asking = nil
+                if let item = rows.first(where: { $0.id == question.itemID }) {
+                    send(question.action, on: item)
+                }
+            }
+            Button("Cancel", role: .cancel) { asking = nil }
+        } message: { question in
+            Text(verbatim: question.subject)
         }
         #if os(macOS)
         .onAppear { bindTrackpad() }
@@ -324,7 +358,22 @@ struct ListNodeView: View {
 
     // MARK: Actions
 
+    /// Every way of running an action comes through here: a swipe, a full
+    /// swipe, a button under the pointer, the row's menu, the details
+    /// sheet, Retry. An action with a `confirm` text asks first; the row
+    /// closes and nothing is sent until the answer is yes.
     private func run(_ action: ListAction, on item: ListItem) {
+        guard enabled else { return }
+        if let question = action.confirmation(for: item) {
+            withAnimation(settleAnimation) { if open?.id == item.id { open = nil } }
+            asking = question
+            return
+        }
+        send(action, on: item)
+    }
+
+    /// Runs an action, asked about or not.
+    private func send(_ action: ListAction, on item: ListItem) {
         guard enabled else { return }
         if let live, let nodeID {
             // The gateway's: the row closes, and what it shows next is the
@@ -367,8 +416,11 @@ struct ListNodeView: View {
         }
         .padding(.leading, 10)
         .padding(.vertical, button == nil ? 8 : 4)
-        .background(ChamferedRect(cut: 7).fill(Theme.line.opacity(0.35)))
-        .padding(.top, 8)
+        // It lies over rows, so it is solid: nothing shows through.
+        .background {
+            ChamferedRect(cut: 7).fill(Theme.deep)
+            ChamferedRect(cut: 7).fill(Theme.line.opacity(0.35))
+        }
         .transition(.opacity)
         .accessibilityElement(children: .contain)
     }

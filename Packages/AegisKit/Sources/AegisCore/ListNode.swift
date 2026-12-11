@@ -36,10 +36,13 @@ public struct ListAction: Identifiable, Equatable, Sendable {
     /// is already in that state, where running it takes the state back.
     public var altLabel: String?
     public var altIcon: String?
+    /// What to ask before the action runs ("Delete this message?"). An
+    /// action that has one is never run by a gesture alone.
+    public var confirm: String?
 
     public init(
         id: String, label: String, icon: String? = nil, tone: Tone? = nil, effect: ListEffect = .keep,
-        set: [String: Bool] = [:], altLabel: String? = nil, altIcon: String? = nil
+        set: [String: Bool] = [:], altLabel: String? = nil, altIcon: String? = nil, confirm: String? = nil
     ) {
         self.id = id
         self.label = label
@@ -49,6 +52,14 @@ public struct ListAction: Identifiable, Equatable, Sendable {
         self.set = set
         self.altLabel = altLabel
         self.altIcon = altIcon
+        self.confirm = confirm
+    }
+
+    /// The question to put before running this action on `item`, or nil
+    /// when it runs at once.
+    public func confirmation(for item: ListItem) -> ListConfirmation? {
+        guard let question = confirm?.trimmingCharacters(in: .whitespacesAndNewlines), !question.isEmpty else { return nil }
+        return ListConfirmation(itemID: item.id, action: self, title: question, subject: item.title, destructive: tone == .crit || effect == .remove)
     }
 
     /// The action as `item` offers it. A `set` action on a row already in
@@ -66,8 +77,28 @@ public struct ListAction: Identifiable, Equatable, Sendable {
         opposite.set = set.mapValues { !$0 }
         opposite.altLabel = label
         opposite.altIcon = icon
+        // The question was written for the action as declared, not for
+        // taking it back.
+        opposite.confirm = nil
         return opposite
     }
+}
+
+/// A question to answer before an action is sent: the action's `confirm`
+/// text, the row it is about, and the button that goes ahead.
+public struct ListConfirmation: Identifiable, Equatable, Sendable {
+    public var itemID: String
+    public var action: ListAction
+    /// The action's `confirm` text.
+    public var title: String
+    /// The row's title, shown under the question.
+    public var subject: String
+    /// Whether going ahead is drawn as destructive.
+    public var destructive: Bool
+
+    public var id: String { "\(itemID)/\(action.id)" }
+    /// The label of the button that goes ahead.
+    public var button: String { action.label }
 }
 
 /// One row.
@@ -175,7 +206,8 @@ public struct ListSpec: Equatable, Sendable {
                 id: id, label: raw["label"]?.stringValue ?? id, icon: raw["icon"]?.stringValue,
                 tone: raw["tone"]?.stringValue.flatMap(Tone.init(rawValue:)),
                 effect: raw["effect"]?.stringValue.flatMap(ListEffect.init(rawValue:)) ?? .keep, set: set,
-                altLabel: raw["alt_label"]?.stringValue, altIcon: raw["alt_icon"]?.stringValue)
+                altLabel: raw["alt_label"]?.stringValue, altIcon: raw["alt_icon"]?.stringValue,
+                confirm: raw["confirm"]?.stringValue)
         }
         leading = node.strings("leading")
         trailing = node.strings("trailing")

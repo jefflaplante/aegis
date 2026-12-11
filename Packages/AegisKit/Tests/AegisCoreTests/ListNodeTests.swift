@@ -93,6 +93,47 @@ final class ListNodeTests: XCTestCase {
 
     // MARK: Reading
 
+    /// An action with a `confirm` text asks before it runs, whatever
+    /// started it; one without runs at once, and so does taking a `set`
+    /// action back.
+    func testAnActionWithConfirmAsksFirst() throws {
+        let spec = ListSpec(try node("""
+        {"type":"list","id":"rows","actions":[
+          {"id":"trash","label":"Trash","tone":"crit","effect":"remove","confirm":"Delete this message?"},
+          {"id":"file","label":"File","effect":"remove","confirm":"  File it away?  "},
+          {"id":"remind","label":"Remind","confirm":"Remind tomorrow?"},
+          {"id":"read","label":"Read","effect":"set","set":{"unread":false},"alt_label":"Unread","confirm":"Mark as read?"},
+          {"id":"archive","label":"Archive","effect":"remove"},
+          {"id":"blank","label":"Blank","confirm":"   "}],
+         "items":[{"id":"m1","title":"Acme Billing","unread":true},{"id":"m2","title":"Rex"}]}
+        """))
+        let unread = spec.items[0], read = spec.items[1]
+        func action(_ id: String) throws -> ListAction { try XCTUnwrap(spec.actions.first { $0.id == id }) }
+
+        let trash = try XCTUnwrap(try action("trash").confirmation(for: unread))
+        XCTAssertEqual(trash.title, "Delete this message?")
+        XCTAssertEqual(trash.subject, "Acme Billing")
+        XCTAssertEqual(trash.button, "Trash")
+        XCTAssertEqual(trash.itemID, "m1")
+        XCTAssertEqual(trash.action.id, "trash")
+        XCTAssertTrue(trash.destructive)
+        XCTAssertNotEqual(trash.id, try action("trash").confirmation(for: read)?.id)
+
+        XCTAssertEqual(try action("file").confirmation(for: unread)?.title, "File it away?")
+        XCTAssertEqual(try action("file").confirmation(for: unread)?.destructive, true)
+        XCTAssertEqual(try action("remind").confirmation(for: unread)?.destructive, false)
+
+        XCTAssertNil(try action("archive").confirmation(for: unread))
+        XCTAssertNil(try action("blank").confirmation(for: unread))
+
+        // As a row offers it: asked on the unread row, not when it would
+        // only take the state back.
+        XCTAssertEqual(try action("read").resolved(for: unread).confirmation(for: unread)?.title, "Mark as read?")
+        let back = try action("read").resolved(for: read)
+        XCTAssertEqual(back.label, "Unread")
+        XCTAssertNil(back.confirmation(for: read))
+    }
+
     func testReadsActionsAndRows() throws {
         let spec = try spec()
         XCTAssertEqual(spec.actions.map(\.id), ["archive", "read", "flag", "snooze", "reply"])
