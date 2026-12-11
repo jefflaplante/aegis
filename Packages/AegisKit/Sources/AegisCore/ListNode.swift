@@ -5,8 +5,11 @@ import Foundation
 // which actions a row offers, where a swipe is), so it is tested without a
 // screen. The view is ListNodeView in AegisKit.
 //
-// Prototype: the node is not declared to the gateway yet, and actions are
-// applied on this device only.
+// The gateway's built-in `list` node (conduit surface/list_node.go). It is
+// read-only there for now: no frame carries an action to the gateway, so a
+// list from a gateway is rows and their details, and actions run only on
+// the demo's lists, on this device. Properties this build does not know
+// are ignored.
 
 /// What happens to the row when an action runs.
 public enum ListEffect: String, Sendable {
@@ -77,15 +80,25 @@ public struct ListItem: Identifiable, Equatable, Sendable {
     public var unread: Bool
     public var flagged: Bool
     public var badge: String?
+    /// A name from `ListIcon.symbols`, drawn before the title.
+    public var icon: String?
+    /// Colours the icon and the badge.
+    public var tone: Tone?
+    /// A web page about the row, opened from the detail sheet.
+    public var href: String?
     /// Markdown for the detail sheet.
     public var detail: String?
+    /// The agent's handle for what the row stands for (a message id).
+    /// Never shown.
+    public var ref: String?
     /// Action ids for this row only; nil means the list's own.
     public var leading: [String]?
     public var trailing: [String]?
 
     public init(
         id: String, title: String, subtitle: String? = nil, preview: String? = nil, meta: String? = nil,
-        unread: Bool = false, flagged: Bool = false, badge: String? = nil, detail: String? = nil,
+        unread: Bool = false, flagged: Bool = false, badge: String? = nil, icon: String? = nil,
+        tone: Tone? = nil, href: String? = nil, detail: String? = nil, ref: String? = nil,
         leading: [String]? = nil, trailing: [String]? = nil
     ) {
         self.id = id
@@ -96,7 +109,11 @@ public struct ListItem: Identifiable, Equatable, Sendable {
         self.unread = unread
         self.flagged = flagged
         self.badge = badge
+        self.icon = icon
+        self.tone = tone
+        self.href = href
         self.detail = detail
+        self.ref = ref
         self.leading = leading
         self.trailing = trailing
     }
@@ -173,7 +190,8 @@ public struct ListSpec: Equatable, Sendable {
             return ListItem(
                 id: id, title: raw["title"]?.stringValue ?? "", subtitle: text("subtitle"), preview: text("preview"),
                 meta: text("meta"), unread: flag("unread"), flagged: flag("flagged"), badge: text("badge"),
-                detail: text("detail"), leading: ids("leading"), trailing: ids("trailing"))
+                icon: text("icon"), tone: text("tone").flatMap(Tone.init(rawValue:)), href: text("href"),
+                detail: text("detail"), ref: text("ref"), leading: ids("leading"), trailing: ids("trailing"))
         }
         empty = node.string("empty")
         maxRows = node.number("max_rows").map {

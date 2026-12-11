@@ -35,6 +35,21 @@ extension EnvironmentValues {
     }
 }
 
+private struct SceneListActionsKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    /// Whether a `list` node's actions can be run here. The gateway takes
+    /// no list action yet, so this is true only on the demo's home tiles,
+    /// where an action changes the list on this device. Everywhere else a
+    /// list is rows and their details.
+    var sceneListActions: Bool {
+        get { self[SceneListActionsKey.self] }
+        set { self[SceneListActionsKey.self] = newValue }
+    }
+}
+
 private struct SceneMaxColumnsKey: EnvironmentKey {
     static let defaultValue = 6
 }

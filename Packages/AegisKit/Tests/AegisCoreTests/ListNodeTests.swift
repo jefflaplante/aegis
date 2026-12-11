@@ -9,6 +9,64 @@ final class ListNodeTests: XCTestCase {
         return try XCTUnwrap(SceneNode(value))
     }
 
+    /// The fixture the gateway's validator accepts (conduit
+    /// internal/surface/testdata/list_mail.json, the same file): what the
+    /// gateway lets through, this build reads in full.
+    func testTheGatewayFixtureIsReadInFull() throws {
+        let url = try XCTUnwrap(Bundle.module.url(forResource: "list_mail", withExtension: "json", subdirectory: "Fixtures"))
+        let value = try JSONDecoder().decode(JSONValue.self, from: Data(contentsOf: url))
+        let node = try XCTUnwrap(SceneNode(value))
+        XCTAssertEqual(node.type, ListSpec.nodeType)
+        let spec = ListSpec(node)
+
+        XCTAssertEqual(spec.empty, "Inbox zero")
+        XCTAssertEqual(spec.maxRows, 5)
+        XCTAssertEqual(spec.rowLimit(narrow: true), 5)
+        XCTAssertEqual(spec.actions.map(\.id), ["read", "flag", "remind", "archive", "trash"])
+        XCTAssertEqual(spec.actions.map(\.effect), [.set, .set, .keep, .remove, .remove])
+        XCTAssertEqual(spec.actions[0].set, ["unread": false])
+        XCTAssertEqual(spec.actions[0].altLabel, "Unread")
+        XCTAssertEqual(spec.actions[0].altIcon, "envelope")
+        XCTAssertEqual(spec.actions[1].tone, .warn)
+        XCTAssertEqual(spec.leading, ["read", "remind"])
+        XCTAssertEqual(spec.trailing, ["archive", "trash", "flag"])
+        // Every icon the fixture names has a symbol here.
+        for name in spec.actions.compactMap(\.icon) + spec.actions.compactMap(\.altIcon) + spec.items.compactMap(\.icon) {
+            XCTAssertNotNil(ListIcon.symbol(name), name)
+        }
+
+        XCTAssertEqual(spec.items.map(\.id), ["m1", "m2", "m3", "m4"])
+        let first = spec.items[0]
+        XCTAssertEqual(first.title, "Acme Billing")
+        XCTAssertEqual(first.subtitle, "Invoice for January")
+        XCTAssertEqual(first.meta, "9:41")
+        XCTAssertEqual(first.badge, "2")
+        XCTAssertEqual(first.ref, "msg-0001")
+        XCTAssertTrue(first.unread)
+        XCTAssertFalse(first.flagged)
+        XCTAssertEqual(first.detail?.hasPrefix("## Invoice for January"), true)
+        XCTAssertEqual(spec.actions(for: first, edge: .leading).map(\.label), ["Read", "Remind me"])
+        XCTAssertEqual(spec.actions(for: first, edge: .trailing).map(\.id), ["archive", "trash", "flag"])
+
+        // A row's own sides replace the list's; a flagged row offers Unflag.
+        let second = spec.items[1]
+        XCTAssertTrue(second.flagged)
+        XCTAssertEqual(spec.actions(for: second, edge: .trailing).map(\.id), ["trash"])
+        XCTAssertEqual(spec.actions(for: second, edge: .leading).map(\.label), ["Unread", "Remind me"])
+
+        let third = spec.items[2]
+        XCTAssertEqual(third.icon, "check")
+        XCTAssertEqual(third.tone, .ok)
+        XCTAssertEqual(third.href, "https://example.com/builds/42")
+        XCTAssertEqual(third.ref, "list:alpha@example.com=42")
+        XCTAssertTrue(spec.allActions(for: third).isEmpty)
+
+        let last = spec.items[3]
+        XCTAssertNil(last.ref)
+        XCTAssertNil(last.detail)
+        XCTAssertNil(last.leading)
+    }
+
     private func spec() throws -> ListSpec {
         ListSpec(try node(#"""
         {"type": "list", "empty": "All clear.",

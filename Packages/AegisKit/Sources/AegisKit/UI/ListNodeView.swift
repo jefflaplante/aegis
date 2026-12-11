@@ -13,8 +13,10 @@ import SwiftUI
 // that has more beyond it. A node with a `height` is sized and scrolled by
 // the layout instead, like any other.
 //
-// Prototype: actions change the list on this device only (ListLocalState),
-// and each can be undone for a few seconds. Nothing is sent to the gateway.
+// A list from a gateway is read-only for now: the gateway takes no list
+// action yet, so its rows offer no swipe, buttons or menu, and a hold or a
+// click still opens the details. In the demo the actions run, on this
+// device only (ListLocalState), and each can be undone for a few seconds.
 
 struct ListNodeView: View {
     let node: SceneNode
@@ -24,11 +26,15 @@ struct ListNodeView: View {
     /// How long the last action can be taken back.
     static let undoSeconds: Double = 5
 
-    @Environment(\.sceneActionsEnabled) private var enabled
+    @Environment(\.sceneActionsEnabled) private var sceneEnabled
+    @Environment(\.sceneListActions) private var listActions
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var sizeClass
     #endif
+
+    /// Whether the rows' actions are offered at all.
+    private var enabled: Bool { sceneEnabled && listActions }
 
     /// A screen as narrow as a phone's.
     private var narrow: Bool {
@@ -432,6 +438,12 @@ private struct ListRowView: View {
                 .padding(.top, Theme.scaled(5))
             VStack(alignment: .leading, spacing: 3) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    if let symbol = ListIcon.symbol(item.icon) {
+                        Image(systemName: symbol)
+                            .font(.system(size: Theme.scaled(11)))
+                            .foregroundStyle(Theme.mark(item.tone))
+                            .accessibilityHidden(true)
+                    }
                     Text(verbatim: item.title)
                         .font(.system(size: Theme.scaled(14), weight: item.unread ? .bold : .semibold))
                         .foregroundStyle(Theme.text.opacity(item.unread ? 1 : 0.82))
@@ -452,7 +464,7 @@ private struct ListRowView: View {
                             Text(verbatim: subtitle).font(Theme.body(12)).foregroundStyle(Theme.text.opacity(0.9)).lineLimit(1)
                         }
                         Spacer(minLength: 6)
-                        if let badge = item.badge { chip(badge, tint: Theme.accent) }
+                        if let badge = item.badge { chip(badge, tint: Theme.mark(item.tone)) }
                         if let pending { chip("\(pending)\u{2026}", tint: Theme.info) }
                     }
                 }
@@ -554,6 +566,8 @@ private struct ListDetailSheet: View {
     let run: (ListAction) -> Void
     let close: () -> Void
 
+    @Environment(\.openURL) private var openURL
+
     var body: some View {
         ScrollView(.vertical, showsIndicators: false) {
             VStack(alignment: .leading, spacing: 14) {
@@ -573,7 +587,7 @@ private struct ListDetailSheet: View {
                             if let meta = item.meta { Text(verbatim: meta).font(Theme.mono(11)).foregroundStyle(Theme.dim) }
                             if item.unread { HUDLabel(text: "Unread", color: Theme.accent, size: 9) }
                             if item.flagged { HUDLabel(text: "Flagged", color: Theme.warn, size: 9) }
-                            if let badge = item.badge { HUDLabel(text: badge, color: Theme.accent, size: 9) }
+                            if let badge = item.badge { HUDLabel(text: badge, color: Theme.mark(item.tone), size: 9) }
                             if let pending { HUDLabel(text: "\(pending)\u{2026}", color: Theme.info, size: 9) }
                         }
                     }
@@ -591,6 +605,11 @@ private struct ListDetailSheet: View {
                         .font(Theme.body(13))
                         .foregroundStyle(Theme.text)
                         .fixedSize(horizontal: false, vertical: true)
+                }
+                if let url = WebLink.url(item.href) {
+                    HUDButton(title: "Open in browser", tint: Theme.info) { openURL(url) }
+                        .fixedSize()
+                        .help(url.absoluteString)
                 }
                 if !actions.isEmpty {
                     // Columns of one width, so a short last row lines up
