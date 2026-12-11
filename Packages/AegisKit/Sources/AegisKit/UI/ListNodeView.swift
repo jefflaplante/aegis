@@ -7,7 +7,8 @@ import SwiftUI
 // the row's right-click menu and appear as buttons under the pointer, a
 // click opens the details, and two fingers on a trackpad swipe the row.
 //
-// A list longer than `max_rows` (6 unless the node says) keeps the height
+// A list longer than `max_rows` (unless the node says: 6, or 4 on a screen
+// as narrow as a phone's) keeps the height
 // of that many rows and scrolls the rest in its own box, faded at an edge
 // that has more beyond it. A node with a `height` is sized and scrolled by
 // the layout instead, like any other.
@@ -25,6 +26,18 @@ struct ListNodeView: View {
 
     @Environment(\.sceneActionsEnabled) private var enabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    #if os(iOS)
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    #endif
+
+    /// A screen as narrow as a phone's.
+    private var narrow: Bool {
+        #if os(iOS)
+        sizeClass == .compact
+        #else
+        false
+        #endif
+    }
 
     @State private var local = ListLocalState()
     /// The row whose buttons are showing. One at a time.
@@ -70,7 +83,7 @@ struct ListNodeView: View {
             // A node with its own `height` is boxed and scrolled by the
             // layout; a second box inside that one would be one too many.
             let box = node.number("height") == nil
-                ? ListSpec.boxHeight(rowHeights: rows.map { Double(heights[$0.id] ?? 0) }, maxRows: spec.maxRows)
+                ? ListSpec.boxHeight(rowHeights: rows.map { Double(heights[$0.id] ?? 0) }, maxRows: spec.rowLimit(narrow: narrow))
                 : nil
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 0) {

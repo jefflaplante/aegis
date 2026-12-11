@@ -284,12 +284,25 @@ final class ListNodeTests: XCTestCase {
     // MARK: The box
 
     func testMaxRowsIsReadAndKeptInRange() throws {
-        XCTAssertEqual(try spec().maxRows, 6)
+        XCTAssertNil(try spec().maxRows)
         XCTAssertEqual(ListSpec(try node(#"{"type": "list", "max_rows": 3}"#)).maxRows, 3)
         XCTAssertEqual(ListSpec(try node(#"{"type": "list", "max_rows": 0}"#)).maxRows, 1)
         XCTAssertEqual(ListSpec(try node(#"{"type": "list", "max_rows": 400}"#)).maxRows, 50)
-        XCTAssertEqual(ListSpec(try node(#"{"type": "list", "max_rows": "many"}"#)).maxRows, 6)
+        XCTAssertNil(ListSpec(try node(#"{"type": "list", "max_rows": "many"}"#)).maxRows)
         XCTAssertEqual(ListSpec(maxRows: 99).maxRows, 50)
+    }
+
+    func testTheDefaultRowLimitIsLowerOnANarrowScreen() throws {
+        // The node does not say: four on a phone, six elsewhere.
+        XCTAssertEqual(try spec().rowLimit(narrow: true), 4)
+        XCTAssertEqual(try spec().rowLimit(narrow: false), 6)
+        // It does: that number on every width, above or below the default.
+        let eight = ListSpec(try node(#"{"type": "list", "max_rows": 8}"#))
+        XCTAssertEqual(eight.rowLimit(narrow: true), 8)
+        XCTAssertEqual(eight.rowLimit(narrow: false), 8)
+        let two = ListSpec(maxRows: 2)
+        XCTAssertEqual(two.rowLimit(narrow: true), 2)
+        XCTAssertEqual(two.rowLimit(narrow: false), 2)
     }
 
     func testALongListIsAsTallAsItsFirstRows() {

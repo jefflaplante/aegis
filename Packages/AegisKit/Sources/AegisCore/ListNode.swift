@@ -114,8 +114,10 @@ public struct ListSpec: Equatable, Sendable {
     /// The most actions one side of a row shows.
     public static let maxPerEdge = 3
     /// The rows a list shows before it scrolls in its own box, when the
-    /// node does not say.
+    /// node does not say: fewer on a screen as narrow as a phone's, where
+    /// six rows are taller than the page.
     public static let defaultMaxRows = 6
+    public static let narrowDefaultMaxRows = 4
     public static let maxRowsRange = 1...50
 
     public var actions: [ListAction]
@@ -124,14 +126,15 @@ public struct ListSpec: Equatable, Sendable {
     public var items: [ListItem]
     /// Shown when there are no rows.
     public var empty: String?
-    /// The rows shown at once; a longer list scrolls in its own box.
-    public var maxRows: Int
+    /// The rows shown at once, as the node gives them (`max_rows`, kept
+    /// within `maxRowsRange`); nil when it does not say. See `rowLimit`.
+    public var maxRows: Int?
 
     public init(
         actions: [ListAction] = [], leading: [String] = [], trailing: [String] = [], items: [ListItem] = [],
-        empty: String? = nil, maxRows: Int = ListSpec.defaultMaxRows
+        empty: String? = nil, maxRows: Int? = nil
     ) {
-        self.maxRows = min(max(maxRows, Self.maxRowsRange.lowerBound), Self.maxRowsRange.upperBound)
+        self.maxRows = maxRows.map { min(max($0, Self.maxRowsRange.lowerBound), Self.maxRowsRange.upperBound) }
         self.actions = actions
         self.leading = leading
         self.trailing = trailing
@@ -173,8 +176,15 @@ public struct ListSpec: Equatable, Sendable {
                 detail: text("detail"), leading: ids("leading"), trailing: ids("trailing"))
         }
         empty = node.string("empty")
-        let wanted = node.number("max_rows").map { Int($0.rounded()) } ?? Self.defaultMaxRows
-        maxRows = min(max(wanted, Self.maxRowsRange.lowerBound), Self.maxRowsRange.upperBound)
+        maxRows = node.number("max_rows").map {
+            min(max(Int($0.rounded()), Self.maxRowsRange.lowerBound), Self.maxRowsRange.upperBound)
+        }
+    }
+
+    /// The rows shown at once; a longer list scrolls in its own box. The
+    /// node's own number on every screen, else the default for the width.
+    public func rowLimit(narrow: Bool) -> Int {
+        maxRows ?? (narrow ? Self.narrowDefaultMaxRows : Self.defaultMaxRows)
     }
 
     /// The height of the list's box when it has more rows than `maxRows`:
