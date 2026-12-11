@@ -32,13 +32,21 @@ open it again and press the button to come back.
 
 Things to try:
 
-  - The home screen: tiles for weather, a calendar, markets, news and a
-    to-do list, under a clock that does run from your Mac. Click a tile's
-    title to fold it; drag a tile to move it.
-  - Home devices: a tile of pretend lights, a switch, a thermostat, a lock,
-    an alarm panel and some sensors. Tap them. Some ask you to confirm
-    first, and the alarm asks for a code (any code works here). A scene and
-    a script each have one button.
+  - The home screen: three pages of tiles (Home, House and Desk) under a
+    clock that does run from your Mac. Swipe sideways with two fingers, or
+    click a page's name in the strip above the tiles. Home has weather, a
+    calendar and a to-do list; Desk has markets and news. Click a tile's
+    title to fold it; drag a tile onto another to move it; right-click a
+    tile to move it to another page.
+  - Home devices, on the House page: a tile of pretend lights, a switch, a
+    thermostat, a lock, an alarm panel and some sensors. Tap them. Some ask
+    you to confirm first, and the alarm asks for a code (any code works
+    here). A scene and a script each have one button.
+  - Views, beside Open canvas: three saved canvases that open at once.
+  - Household, beside Views: shared notes and lists, and a message passed
+    on by someone in the household.
+  - The threads above the conversation: right-click one to rename, move,
+    keep or archive it; ARCHIVED at the end lists threads put away.
   - Press Tab to open and close the canvas, the larger area the assistant
     draws on.
   - Command-plus and Command-minus change the text size. Command-0 puts it
