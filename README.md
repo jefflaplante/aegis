@@ -8,20 +8,27 @@ home device controls, reached privately over an embedded tailnet.
 > the core unit tests. The Mac app and the iPhone app (simulator) have been
 > launched in demo mode only. The embedded tailnet has been seen working
 > on one iPhone against a live gateway; CI compiles, links and launch-tests
-> it on the Mac. See [Verification](#verification).
+> it on the Mac. Home pages, saved views, household members and synced
+> threads (list, paged history, memos, live mirror, approvals) are
+> unit-tested and compiled in CI but have not been run against a gateway or
+> seen on a device. See [Verification](#verification) and
+> [Not yet verified on a device](#not-yet-verified-on-a-device).
 
 - [Home screen](#home-screen) and [Canvas layout](#canvas-layout): what the agent controls
 - [Home devices](#home-devices): lights, locks, the alarm, thermostats, sensors, scenes and scripts
 - [Household](#household): members, shared notes and lists, relayed messages
+- [Threads](#threads): several conversations, the same on every device, with history, memos, live turns and approvals
 - [Install](#install): get it running on a Mac or an iPhone
 - [Build](#build): from source, tests, CI and releases
 - [Replies, notifications and the menu bar](#replies-notifications-and-the-menu-bar): reply cues, the assistant's notifications, the Mac menu bar
 - [Gateway setup](#gateway-setup), including [the tailnet on both ends](#over-the-tailnet)
+  and [what each feature needs from the gateway](#what-each-feature-needs-from-the-gateway)
 
 ## What it is
 
-- **One codebase, two apps.** Everything lives in the `AegisKit` Swift package;
-  the macOS and iOS targets are a dozen lines each.
+- **One codebase, three apps.** Everything lives in the `AegisKit` Swift
+  package; the iOS and watchOS targets are a dozen lines each, and the macOS
+  target adds only its menu commands.
 - **A drawn interface.** No stock buttons, toggles, pickers, lists, sheets or
   navigation chrome. Controls are drawn and gesture-driven
   (`UI/Controls.swift`), with accessibility traits added back by hand. Two
@@ -576,8 +583,9 @@ list exactly as described above.
   counts as a reply to this device; a thread not on screen gets its
   unread dot when it ends. Opening a thread while a turn runs there shows
   it from its start (or says the start is missing, until it ends).
-- **Adding, interrupting, stopping.** A message sent while a turn runs,
-  here or on another device, is added to that turn (or waits behind it);
+- **Adding, interrupting, stopping** (with `threads.live.v1`). A message
+  sent while a turn runs, here or on another device, is added to that turn
+  (or waits behind it);
   the line says *Added to the running turn*, *Waiting for the running
   turn* or *Dropped* if a stop removed it. A message another device added
   appears in place. A question from the watch or said aloud that is added
@@ -587,17 +595,18 @@ list exactly as described above.
   the running turn and sends the message as the next one (offered only
   for a message: not with an empty message box, a slash command or an
   approval answer, which always go as themselves). Stop stops a turn
-  whichever device started it; stopping (or interrupting) a turn running
-  on another device asks first, since its unfinished reply and pending
-  approvals are dropped. Escape on the Mac stops only this device's own
-  turn. The other devices say which app stopped a turn (*Stopped on
+  whichever device started it. The **Stop** button and **Interrupt and
+  send** ask first when the turn runs on another device, since its
+  unfinished reply and pending approvals are dropped. A typed `/stop` does
+  not ask. Escape, Command-period (View > Stop) and the menu bar's Stop
+  item act only on a turn this device started. The other devices say which app stopped a turn (*Stopped on
   aegis-macos* or *aegis-ios*: the name is the app's, so two Macs read the
   same). A turn this device started that is still running after a
   reconnect streams here again and is spoken and relayed to the watch as
   before; if it does not come back, the answer is read from history, and
   the watch is told within about a minute if there is none.
-- **Approvals** asked for by a turn show as a card on every device with
-  the thread open: **Approve** or **Deny** (buttons you can reach with
+- **Approvals** (with `threads.live.v1`) asked for by a turn show as a
+  card on every device with the thread open: **Approve** or **Deny** (buttons you can reach with
   Tab, never Return in the message box), then *Approved on …, running…*
   while the action runs, and how it ended (approved, denied, expired, or
   *Cancelled: the turn was stopped*) with the gateway's result on the
@@ -607,8 +616,10 @@ list exactly as described above.
   Close); one waiting for an answer never does, and past three a thread
   shows *+k more*. After a reconnect the cards stay answerable (the
   gateway takes an answer from any live connection of the sign-in).
-  Typing `yes CODE` or `no CODE` works as before. The watch never
-  approves. Cards belong to the sign-in that saw them.
+  Typing `yes CODE` or `no CODE` works as before, and is the only way
+  without `threads.live.v1`. The watch never approves: a question from the
+  watch that reads as an approval answer (`yes CODE`) is not sent. Cards belong to
+  the sign-in that saw them.
 - **Upgrading.** The first time a gateway keeps threads for this device's
   sign-in, Aegis hands it the threads it kept on its own. The gateway may
   already have chosen another device's Main as the shared one; this
@@ -635,7 +646,7 @@ at 90%). From there:
 | See the commands | Click `/`, or type `/` and keep typing to narrow the list |
 | Clear the conversation | `/reset` (asks for a second tap from the menu) |
 | Free context | `/compact`, or View > Compact Context on the Mac |
-| Stop a running turn | The **Stop** button, Escape, Command-period, `/stop`, or say "stop" |
+| Stop a running turn | The **Stop** button, Escape, Command-period, `/stop`, or say "stop". Escape, Command-period and "stop" said aloud act only on a turn this device started; the Stop button asks first for one running on another device, `/stop` does not |
 | Steer a running turn | Just send another message while it works |
 
 These are Conduit's own slash commands, the same ones Telegram and the TUI
@@ -1196,19 +1207,37 @@ What that means in use:
 - Questions from the watch always go to the Main thread, whichever thread
   is on the iPhone's screen, so the answer is in the same place on every
   device.
+- The watch never answers an approval. A question that reads as one
+  (`yes CODE`, `no CODE`) is refused on the iPhone and not sent.
+- With a gateway that streams turns to every device (`threads.live.v1`), a
+  question asked while a turn already runs in Main, on any device, is added
+  to that turn (or waits behind it), and the watch gets the reply that
+  answers it. If a stop drops the
+  question, the watch is told at once; if that turn is stopped, the watch
+  is told it stopped.
+- When the iPhone's connection drops while the watch waits, the question
+  is not failed at once: after the reconnect the iPhone waits 8 seconds
+  for the turn to come back, then reads Main's history for the answer for
+  10 more seconds. With no answer by then, or with the connection still
+  down after 45 seconds, the watch is told the question failed. Against an
+  older gateway a dropped connection fails the question as before.
 
 ## Layout
 
 ```
 Packages/AegisKit/
-  Sources/AegisCore/     Foundation only: wire protocol, scene model, layout arithmetic, templates, home board, surface reducer, path parser, watch link
+  Sources/AegisCore/     Foundation only: wire protocol, scene model, layout arithmetic, templates, home board and pages,
+                         surface reducer, saved views, home devices, members and identity scope, household and relay,
+                         thread list, history, memos and live turns (ThreadBoard, ThreadHistory, ThreadMemos, ThreadsLive*),
+                         path parser, watch link, and every demo's data
   Sources/AegisDesign/   palette and the avatar, shared by every app
-  Sources/AegisWatchKit/ the watch app's model and view
+  Sources/AegisWatchKit/ the watch app's model and view (AegisCore and AegisDesign only)
   Sources/AegisKit/
-    App/                 AppModel (single source of truth), settings, Keychain, watch relay
-    Net/                 WebSocket connection, tailnet node, voice endpoints
-    Voice/               microphone, recognition, speech output
-    UI/                  theme, controls, home screen, canvas window, scene renderer and layouts, chat
+    App/                 AppModel (single source of truth) and its AppModel+<area> extensions, settings, Keychain, watch relay
+    Net/                 WebSocket connection, certificate trust, tailnet node, media, status and voice endpoints
+    Voice/               microphone, recognition, speech output, wake word
+    UI/                  theme, controls, home screen and pages, canvas window, scene renderer and layouts, chat,
+                         thread bar and archive, memos, live cards, household, status sheets, menu bar
   Tests/AegisCoreTests/  unit tests of the core logic
   Tests/AegisDesignTests/ avatar renders
 Apps/macOS, Apps/iOS, Apps/watchOS   app entry points
@@ -1220,9 +1249,13 @@ scripts/build-tailscalekit.sh
 
 ### Mac: download a release
 
-1. Download `Aegis-<version>-macos.zip` from
-   [Releases](https://github.com/jefflaplante/aegis/releases) and unzip it.
-   It is a universal build (Apple silicon and Intel), macOS 14 or later.
+1. Download `Aegis-<version>-macos.dmg` (or the same app as
+   `Aegis-<version>-macos.zip`) from
+   [Releases](https://github.com/jefflaplante/aegis/releases). Open the disk
+   image and drag Aegis to Applications, or unzip the zip. A release built
+   without the embedded tailnet is universal (Apple silicon and Intel) and
+   runs on macOS 14 or later; see below for one built with it. An ad hoc
+   release has no disk image.
 2. A release that says "notarized" in its notes opens like any other app.
    One that says "signed ad hoc" is blocked on first launch and the warning
    offers no Open button. For those, clear the quarantine flag:
@@ -1608,12 +1641,12 @@ is saved on the device.
 | Option-Command-1 to Option-Command-9 | Go to a home page by number (with more than one page; not while Config or a sheet is open) |
 | Option-Command-Left and Option-Command-Right | Previous and next home page |
 | Control-Command-1 to Control-Command-9 | Open a saved canvas view by its place in the Views list (when the gateway lists views; not while Config or a sheet is open) |
-| Shift-Command-W | Close the thread |
+| Shift-Command-W | Close the thread (Archive Thread when the gateway keeps the thread list) |
 | Command-R | Refresh Display: rebuild the home screen and canvas, fetch images again and ask the gateway for fresh copies. For a bad render or something an animation left behind |
 | Command-comma | Config (the gear in the upper right corner) |
 | Shift-Command-A | Show or hide the Activity pane (the bolt in the upper right corner) |
 | Shift-Command-H | Open or close Household (when the gateway offers the household space; not while Config or a sheet is open) |
-| Command-period, Escape | Stop the running turn |
+| Command-period, Escape | Stop the running turn when this device started it (never one running on another device: use the Stop button) |
 | Escape | With Config, Household or the Gateway or Tailnet sheet open: close it (Config closes without saving; in Household an open item goes back to the list first). With a device confirmation card open: cancel it |
 | Option-Command-Q | Quit and stop the work in every thread (plain Command-Q leaves it running on the gateway) |
 | Command-V, Shift-Command-V | Paste an image into the message |
@@ -1643,6 +1676,11 @@ conversation on a narrow layout. The demo home screen has three pages
 another page works in the demo without a gateway. The demo also lists
 three saved canvas views (capacity, on-call, service-alpha) under Views and
 Control-Command-1 to 3; opening one replaces the demo canvas.
+The thread bar is the synced kind: Main and two threads, three archived
+threads under ARCHIVED (one kept, one expiring, one waiting for a
+summary) and a retention setting in Configuration, with renames, moves,
+archives and unarchives answered locally as a gateway would. Memos, another
+device's live turn and approval cards are not in the demo.
 
 The macOS app is sandboxed with network client, network server (the tailnet
 node's loopback listener) and microphone entitlements.
@@ -1669,7 +1707,7 @@ GitHub Actions, all on a macOS runner:
 | CI, app targets job | manual | Generates the project and builds the Mac, iPhone and watch apps, unsigned |
 | Screenshots | manual | Launches the Mac and iPhone (simulator) apps in demo mode; captures go to the `ci-screenshots` branch |
 | Generate project | manual | Publishes a generated `Aegis.xcodeproj` to the `ci-project` branch |
-| Release | manual, input `version` | Mac build, signed with a Developer ID and notarized when the [signing secrets](#signing-with-an-apple-developer-membership) are set (ad hoc otherwise), launch check, zip, pre-release `v<version>` |
+| Release | manual, input `version` | Mac build, signed with a Developer ID and notarized when the [signing secrets](#signing-with-an-apple-developer-membership) are set (ad hoc otherwise), launch check, zip (and a notarized disk image when signed), pre-release `v<version>` |
 
 To cut a Mac release: Actions > Release > Run workflow, and enter the
 version (for example `0.2.0`). With the signing secrets set it publishes a
@@ -1730,6 +1768,41 @@ there.
 
 Ports: 18789 is Conduit's plain listener, which TLS confines to the gateway
 machine itself; 18790 is the TLS listener. Both are configurable in Conduit.
+
+### What each feature needs from the gateway
+
+Aegis asks for features by name in `client_hello` and uses only what the
+gateway takes up, so one build works against an older Conduit with less.
+The current Conduit `main` has all of these. This build declares
+`surface.v1`, `surface.home.v1`, `surface.home.pages.v1`,
+`surface.views.v1`, `session.info.v1`, `entities`, `shared.v1` and
+`threads.v1` (`Capability.declared`, `AegisCore/Entities.swift`); a household
+member's connection declares fewer (see [Household](#household)).
+`threads.live.v1` is asked for only when the gateway lists it in
+`gateway_info.supports`, and `threads.memos.v1` is never declared: Aegis
+reads it from `supports`.
+
+| Needs | For | Against a gateway without it |
+|---|---|---|
+| `surface.v1` and the `Canvas`/`Widget` tools | The canvas and pinned widgets | No canvas or widgets arrive (not tested; the conversation does not depend on them) |
+| `surface.home.v1` | The saved [home screen](#home-screen) | Not tested. Every Conduit with a home screen has it; Aegis 0.2.0, which did not ask for it, showed its tiles empty |
+| `surface.home.pages.v1` | [Pages](#home-screen) | One page, no strip, no Move to page |
+| `surface.views.v1` (wire revision 2, owner token) | [Saved views](#home-screen) | No Views button, menu entries or keys |
+| `session.info.v1` | [Model list, command list, context meter](#commands-model-and-context) | Typed commands work, the menu has a built-in list, the meter appears after the first reply |
+| `entities` and Conduit's `home` section | [Home devices](#home-devices), live values | Device rows show as unavailable; a bound node shows its own value, dimmed |
+| `gateway_info.principal` and `features` | [Member mode](#signed-in-as-a-member) | The connection is the owner's, as before members |
+| `shared.v1` | [Household notes and lists](#household-notes-and-lists), [relayed messages](#relayed-messages) | No Household entry, no relay notices |
+| `threads.v1` | [The same threads on every device](#the-same-threads-on-every-device): synced list, archive, retention, paged history, busy dots for other devices | Each device keeps its own list (up to 12 threads) and reads recent messages on reopening |
+| `threads.memos.v1` in `supports` | The Memos tab, each archived thread's memo state, the deletion mode in Configuration | None of these (a gateway that sends no `supports` at all, but a deletion mode in its thread settings, is taken to have memos) |
+| `threads.live.v1` in `supports`, with `threads.v1` | Another device's turn streaming here, *Added to the running turn* notes, **Interrupt and send**, approval cards on every device, watch answers from a turn on another device | A turn elsewhere shows as a busy dot and its reply appears when it ends; approvals are answered by typing `yes CODE` / `no CODE`; no Interrupt |
+| `media: true` in `/api/voice/capabilities`, owner token | [Sending pictures](#images) | A message with pictures is not sent, and Aegis says why |
+| The `Device` tool in `enabled_tools` | [Notifications from the assistant](#notifications-from-the-assistant) | The assistant cannot call `notify` |
+| `GET /api/status` | Health and host readings in the gateway details | The details show the connection only |
+
+What this build does when the gateway takes a feature away is under each
+feature: a gateway rolled back from thread lists, for example, makes Aegis
+keep its own list again (see *Upgrading* under
+[The same threads on every device](#the-same-threads-on-every-device)).
 
 ### Home devices on the gateway
 
@@ -1918,6 +1991,11 @@ address works through the system's tailnet, on any Mac Aegis supports.
 | Reply cues, notifications, client tools | Reply kinds, the generated tones, notification lifetimes and de-duplication of repeated calls are unit-tested. The sound, the flash and the menu bar opening are not covered by tests |
 | Wake word | Phrase matching is unit-tested. Microphone, recognition and end-of-request timing have never been run (CI has no microphone) |
 | Home pages | Decoding (pages, a tile's page, the `home.pages` op, placement-only tiles, lenient and older frames), which page each tile is on and in what order, the page in view and its fallback, page numbers and stepping, the `surface_place` frame, the shown-at-once move and its rollback, and the single resync for an unknown page are unit-tested in `AegisCore`. The pager, the strip, the keys, the menu items and the tile menu compile in CI; they have not been seen on screen, swiping has not been tried on a trackpad or a touch screen, and how it shares gestures with sliders, steppers and tables wide enough to scroll sideways inside a tile has not been checked on a device. Nothing has been run against a gateway with pages |
+| Saved views | Decoding, list replacement, numbering, request ids, which errors remove an entry or hide the feature, the confirmation after a reconnect and the demo views are unit-tested in `AegisCore` (`SavedViewsTests`). The Views button, the menu, the View menu entries and the Control-Command keys compile in CI and have not been seen on screen. Not run against a gateway |
+| Household members, household space, relay | What a member may use (`MemberAccess`), what the hello declares, identity scope and the owner's carry-over, the member home and shared tiles, the household list state and relay inbox are unit-tested (`MembersTests`, `IdentityScopeTests`, `HouseholdTests`). The badge, Household, the relay banner, mute and the system notification compile in CI and have not been seen. Not run against a gateway with members |
+| Synced threads (`threads.v1`) | The list reducer, the queue of edits, adoption, the sync/local decision, archive state and retention are unit-tested (`ThreadSyncTests`, `ThreadAdoptTests`, `ThreadSyncPolicyTests`). The thread bar menu, archive sheet and retention setting compile in CI. Not run against a gateway; never tried with two devices |
+| Paged history, archived transcripts, memos | Paging, catch-up, the transcript merge and its bounds, ranged reads and memo text are unit-tested (`ThreadHistoryTests`, `TranscriptMergeTests`). The views compile in CI. Not run against a gateway |
+| Live mirror, steering, interrupt, approvals (`threads.live.v1`) | Ordering by `seq`, gaps, steering notes, interrupt choice, stop confirmation, answer routing for the watch and voice, and approval card states are unit-tested (`ThreadsLiveTests`, `ThreadsLiveAnswerTests`, `ThreadsLiveApprovalTests`). The app glue (`AppModel+ThreadsLive.swift`, `AppModel+LiveState.swift`) and the card strip (`LiveViews.swift`) only compile. Not run against a gateway; never tried with two devices or the watch |
 | Kiosk mode, iPad | Seen in captures: Mac full screen, iPad simulator. Display-sleep prevention and the long-press exit not exercised |
 | Networking, voice, UI | Compile in CI; UI seen in demo mode only (Mac app, iPhone simulator). Networking has run only in the one iPhone session noted under the tailnet; voice never run. SwiftUI views are not covered by tests |
 | Watch module and iPhone relay | Compile for watchOS and iOS in CI; never run on a watch |
@@ -1946,3 +2024,36 @@ Known gaps: no voice interruption while the assistant speaks, Markdown images ar
 loaded, the scene `graph` uses a fixed ring layout, vertical `grow` is ignored (the canvas scrolls, so there is no spare height
 to share), and charts have a height ceiling a larger `height` will not
 exceed.
+
+### Not yet verified on a device
+
+Everything from home pages onward (pull requests #31 to #36) was written
+without a Swift toolchain. CI compiled it for macOS, iOS and the watch
+module and ran the `AegisCore` tests; nothing more. In particular:
+
+- **Never seen on screen:** the page strip and pager, swiping between pages
+  next to sliders and steppers, Move to page, the Views button and menu,
+  the member badge and member home, Household and the relay banner, the
+  thread bar's context menu, Rename, the archive and Memos views, the
+  Retention setting, **Earlier messages** and **Show full message**, the
+  live mirror's device line, the stop confirmation, **Interrupt and send**
+  and the approval card strip. The manual Screenshots workflow has page-2
+  captures that have not been looked at.
+- **Never run against a gateway:** home pages, saved views, members and
+  the household space, relay, thread sync, paged history, memos and the
+  live features. The wire follows Conduit's `docs/rich-client.md` and was
+  checked frame by frame against Conduit's code, not against a running
+  gateway.
+- **Never tried with two devices:** anything that depends on another
+  device: Main moving after `/topic` on another device, archive and undo
+  across devices, adoption when another device already chose Main,
+  another device's turn streaming here, stopping it, and answering an
+  approval on one device after another answered it.
+- **Never run on a watch:** watch questions going to Main, a watch
+  question added to a turn on another device, the waits after a dropped
+  connection, and the refusal of an approval answer from the watch.
+- **Keys:** Option-Command and Control-Command digits on the Mac and with a
+  hardware keyboard on iPad have not been pressed; whether a system
+  shortcut takes any of them is not known beyond the Zoom note above.
+- **VoiceOver:** the labels, actions and announcements added for pages,
+  threads, Household and cards have not been heard.
