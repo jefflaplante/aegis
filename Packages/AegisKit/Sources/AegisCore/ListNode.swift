@@ -1,0 +1,405 @@
+import Foundation
+
+// The `list` scene node: rows that are swiped for actions, like a mail
+// list. Everything here is plain data and arithmetic (reading the node,
+// which actions a row offers, where a swipe is), so it is tested without a
+// screen. The view is ListNodeView in AegisKit.
+//
+// Prototype: the node is not declared to the gateway yet, and actions are
+// applied on this device only.
+
+/// What happens to the row when an action runs.
+public enum ListEffect: String, Sendable {
+    /// The row leaves the list.
+    case remove
+    /// The row stays; it is marked as waiting on the action.
+    case keep
+    /// The row stays and its `unread` or `flagged` state changes.
+    case set
+}
+
+/// Something that can be done to a row.
+public struct ListAction: Identifiable, Equatable, Sendable {
+    public var id: String
+    public var label: String
+    /// A name from `ListIcon.symbols`.
+    public var icon: String?
+    public var tone: Tone?
+    public var effect: ListEffect
+    /// For `set`: the row state to write (`unread`, `flagged`).
+    public var set: [String: Bool]
+
+    public init(
+        id: String, label: String, icon: String? = nil, tone: Tone? = nil, effect: ListEffect = .keep,
+        set: [String: Bool] = [:]
+    ) {
+        self.id = id
+        self.label = label
+        self.icon = icon
+        self.tone = tone
+        self.effect = effect
+        self.set = set
+    }
+}
+
+/// One row.
+public struct ListItem: Identifiable, Equatable, Sendable {
+    public var id: String
+    public var title: String
+    public var subtitle: String?
+    public var preview: String?
+    /// Short and right-aligned: a time, a count.
+    public var meta: String?
+    public var unread: Bool
+    public var flagged: Bool
+    public var badge: String?
+    /// Markdown for the detail sheet.
+    public var detail: String?
+    /// Action ids for this row only; nil means the list's own.
+    public var leading: [String]?
+    public var trailing: [String]?
+
+    public init(
+        id: String, title: String, subtitle: String? = nil, preview: String? = nil, meta: String? = nil,
+        unread: Bool = false, flagged: Bool = false, badge: String? = nil, detail: String? = nil,
+        leading: [String]? = nil, trailing: [String]? = nil
+    ) {
+        self.id = id
+        self.title = title
+        self.subtitle = subtitle
+        self.preview = preview
+        self.meta = meta
+        self.unread = unread
+        self.flagged = flagged
+        self.badge = badge
+        self.detail = detail
+        self.leading = leading
+        self.trailing = trailing
+    }
+}
+
+/// The side of a row that actions sit on. A swipe to the right uncovers
+/// the leading side.
+public enum ListEdge: String, Sendable, CaseIterable {
+    case leading, trailing
+}
+
+/// A `list` node, read.
+public struct ListSpec: Equatable, Sendable {
+    public static let nodeType = "list"
+    /// The most actions one side of a row shows.
+    public static let maxPerEdge = 3
+
+    public var actions: [ListAction]
+    public var leading: [String]
+    public var trailing: [String]
+    public var items: [ListItem]
+    /// Shown when there are no rows.
+    public var empty: String?
+
+    public init(
+        actions: [ListAction] = [], leading: [String] = [], trailing: [String] = [], items: [ListItem] = [],
+        empty: String? = nil
+    ) {
+        self.actions = actions
+        self.leading = leading
+        self.trailing = trailing
+        self.items = items
+        self.empty = empty
+    }
+
+    /// Reads a node. Entries without an id are dropped (an action or a row
+    /// that cannot be named cannot be acted on), and so is a second entry
+    /// with an id already seen.
+    public init(_ node: SceneNode) {
+        var seenActions = Set<String>()
+        actions = node.objects("actions").compactMap { raw in
+            guard let id = raw["id"]?.stringValue, !id.isEmpty, seenActions.insert(id).inserted else { return nil }
+            var set: [String: Bool] = [:]
+            for (key, value) in raw["set"]?.objectValue ?? [:] where ListLocalState.fields.contains(key) {
+                if case .bool(let flag) = value { set[key] = flag }
+            }
+            return ListAction(
+                id: id, label: raw["label"]?.stringValue ?? id, icon: raw["icon"]?.stringValue,
+                tone: raw["tone"]?.stringValue.flatMap(Tone.init(rawValue:)),
+                effect: raw["effect"]?.stringValue.flatMap(ListEffect.init(rawValue:)) ?? .keep, set: set)
+        }
+        leading = node.strings("leading")
+        trailing = node.strings("trailing")
+        var seenItems = Set<String>()
+        items = node.objects("items").compactMap { raw in
+            guard let id = raw["id"]?.stringValue, !id.isEmpty, seenItems.insert(id).inserted else { return nil }
+            func flag(_ key: String) -> Bool { if case .bool(let on)? = raw[key] { return on } else { return false } }
+            func text(_ key: String) -> String? {
+                guard let value = raw[key]?.stringValue, !value.isEmpty else { return nil }
+                return value
+            }
+            func ids(_ key: String) -> [String]? { raw[key]?.arrayValue?.compactMap(\.stringValue) }
+            return ListItem(
+                id: id, title: raw["title"]?.stringValue ?? "", subtitle: text("subtitle"), preview: text("preview"),
+                meta: text("meta"), unread: flag("unread"), flagged: flag("flagged"), badge: text("badge"),
+                detail: text("detail"), leading: ids("leading"), trailing: ids("trailing"))
+        }
+        empty = node.string("empty")
+    }
+
+    /// The actions a row shows on one side, outermost first: the first is
+    /// the one a full swipe runs. The row's own list replaces the node's
+    /// (an empty one means none). Ids that name no action are skipped, an
+    /// id is used once, and at most `maxPerEdge` are kept.
+    public func actions(for item: ListItem, edge: ListEdge) -> [ListAction] {
+        let ids: [String]
+        switch edge {
+        case .leading: ids = item.leading ?? leading
+        case .trailing: ids = item.trailing ?? trailing
+        }
+        var seen = Set<String>()
+        var found: [ListAction] = []
+        for id in ids where seen.insert(id).inserted {
+            if let action = actions.first(where: { $0.id == id }) { found.append(action) }
+            if found.count == Self.maxPerEdge { break }
+        }
+        return found
+    }
+
+    /// Every action a row offers, for the detail sheet and the menus:
+    /// trailing first (the side a mail list swipes to), then leading, each
+    /// once.
+    public func allActions(for item: ListItem) -> [ListAction] {
+        var seen = Set<String>()
+        return (actions(for: item, edge: .trailing) + actions(for: item, edge: .leading))
+            .filter { seen.insert($0.id).inserted }
+    }
+}
+
+/// The system symbol for each icon name an action can carry. A closed set:
+/// the agent picks a name, never a symbol.
+public enum ListIcon {
+    public static let symbols: [String: String] = [
+        "archive": "archivebox.fill",
+        "trash": "trash.fill",
+        "clock": "clock.fill",
+        "bell": "bell.fill",
+        "flag": "flag.fill",
+        "envelope": "envelope.fill",
+        "envelope-open": "envelope.open.fill",
+        "reply": "arrowshape.turn.up.left.fill",
+        "pin": "pin.fill",
+        "check": "checkmark",
+        "star": "star.fill",
+        "folder": "folder.fill",
+        "mute": "bell.slash.fill",
+        "eye": "eye.fill",
+        "more": "ellipsis",
+        "undo": "arrow.uturn.backward",
+    ]
+
+    /// Nil for a name this build does not know: the button then shows its
+    /// label alone.
+    public static func symbol(_ name: String?) -> String? {
+        guard let name else { return nil }
+        return symbols[name]
+    }
+}
+
+// MARK: Local effects
+
+/// What the actions run on this device have done to a list, until the
+/// gateway's next version of it replaces them: rows taken out, rows whose
+/// state changed, rows waiting on an action. The last action can be undone.
+public struct ListLocalState: Equatable, Sendable {
+    /// The row state a `set` action may write.
+    public static let fields: Set<String> = ["unread", "flagged"]
+
+    /// What ran last, kept so it can be taken back.
+    public struct Undo: Equatable, Sendable {
+        public var itemID: String
+        public var itemTitle: String
+        public var action: ListAction
+        fileprivate var before: ListLocalState.Snapshot
+    }
+
+    fileprivate struct Snapshot: Equatable, Sendable {
+        var removed: Bool
+        var unread: Bool?
+        var flagged: Bool?
+        var pending: String?
+    }
+
+    public private(set) var removed: Set<String> = []
+    public private(set) var unread: [String: Bool] = [:]
+    public private(set) var flagged: [String: Bool] = [:]
+    /// Row id -> the label of the action it waits on.
+    public private(set) var pending: [String: String] = [:]
+    public private(set) var undo: Undo?
+
+    public init() {}
+
+    /// The rows to show: the ones not taken out, with their state as the
+    /// actions left it.
+    public func visible(_ items: [ListItem]) -> [ListItem] {
+        items.filter { !removed.contains($0.id) }.map { item in
+            var shown = item
+            shown.unread = unread[item.id] ?? item.unread
+            shown.flagged = flagged[item.id] ?? item.flagged
+            return shown
+        }
+    }
+
+    /// Runs `action` on `item` (as shown, so with earlier changes applied).
+    /// A `set` that would change nothing flips the state instead, so one
+    /// "Read" action reads as a toggle while the list is only local.
+    public mutating func apply(_ action: ListAction, to item: ListItem) {
+        let before = Snapshot(
+            removed: removed.contains(item.id), unread: unread[item.id], flagged: flagged[item.id],
+            pending: pending[item.id])
+        switch action.effect {
+        case .remove:
+            removed.insert(item.id)
+        case .keep:
+            pending[item.id] = action.label
+        case .set:
+            let current = ["unread": item.unread, "flagged": item.flagged]
+            let alreadySo = action.set.allSatisfy { current[$0.key] == $0.value }
+            for (key, value) in action.set {
+                let next = alreadySo ? !value : value
+                if key == "unread" { unread[item.id] = next } else if key == "flagged" { flagged[item.id] = next }
+            }
+        }
+        undo = Undo(itemID: item.id, itemTitle: item.title, action: action, before: before)
+    }
+
+    /// Takes back the last action. Does nothing when there is none.
+    public mutating func undoLast() {
+        guard let undo else { return }
+        let id = undo.itemID
+        if undo.before.removed { removed.insert(id) } else { removed.remove(id) }
+        unread[id] = undo.before.unread
+        flagged[id] = undo.before.flagged
+        pending[id] = undo.before.pending
+        self.undo = nil
+    }
+
+    /// The time to undo ran out: the action stands.
+    public mutating func forgetUndo() { undo = nil }
+}
+
+// MARK: Swipe
+
+/// Where a row is in a swipe, from how far it has been dragged. Plain
+/// arithmetic, shared by touch, the pointer and the trackpad.
+public struct ListSwipe: Equatable, Sendable {
+    public enum Phase: Equatable, Sendable {
+        case rest
+        /// Part-way: the buttons of one side are showing.
+        case reveal(ListEdge)
+        /// Far enough that letting go runs the first action.
+        case full(ListEdge)
+    }
+
+    /// How a row comes to rest when the drag ends.
+    public enum Settle: Equatable, Sendable {
+        case close
+        /// The buttons of one side stay showing.
+        case open(ListEdge)
+        /// Run the first action of that side.
+        case run(ListEdge)
+    }
+
+    /// The width of the row.
+    public var width: Double
+    /// The width of one action button.
+    public var button: Double
+    public var leadingCount: Int
+    public var trailingCount: Int
+
+    public init(width: Double, button: Double, leadingCount: Int, trailingCount: Int) {
+        self.width = width
+        self.button = button
+        self.leadingCount = leadingCount
+        self.trailingCount = trailingCount
+    }
+
+    /// The width a button gets in a row `rowWidth` wide whose fuller side
+    /// has `count` of them: the preferred width, less in a narrow row, so
+    /// the open buttons leave some of the row showing and a full swipe
+    /// still has somewhere to go.
+    public static func buttonWidth(preferred: Double, rowWidth: Double, count: Int) -> Double {
+        guard count > 0, rowWidth > 0 else { return preferred }
+        return min(preferred, rowWidth * 0.62 / Double(count))
+    }
+
+    public func count(_ edge: ListEdge) -> Int { edge == .leading ? leadingCount : trailingCount }
+
+    /// How far the row sits from rest when a side's buttons are open.
+    public func openWidth(_ edge: ListEdge) -> Double { Double(count(edge)) * button }
+
+    /// Past this, letting go runs the first action: well beyond the open
+    /// buttons and at least half the row, but never more than the row can
+    /// travel.
+    public func fullThreshold(_ edge: ListEdge) -> Double {
+        let wanted = max(openWidth(edge) + button * 0.9, width * 0.55)
+        return min(wanted, max(openWidth(edge) + 24, width - 24))
+    }
+
+    /// The side a row dragged to `offset` shows. Positive is to the right.
+    public static func edge(for offset: Double) -> ListEdge? {
+        offset > 0 ? .leading : (offset < 0 ? .trailing : nil)
+    }
+
+    /// Where the row is drawn for a drag of `translation` that began with
+    /// the row at `start` (0, or an open side). A side with no actions
+    /// gives a little and resists; no side moves past the row's width.
+    public func offset(start: Double, translation: Double) -> Double {
+        let raw = start + translation
+        guard let edge = Self.edge(for: raw) else { return 0 }
+        let sign: Double = raw > 0 ? 1 : -1
+        let distance = abs(raw)
+        if count(edge) == 0 {
+            // Nothing on this side: a short, damped pull.
+            return sign * min(18, distance * 0.18)
+        }
+        return sign * min(distance, width)
+    }
+
+    public func phase(offset: Double) -> Phase {
+        guard let edge = Self.edge(for: offset), count(edge) > 0 else { return .rest }
+        return abs(offset) >= fullThreshold(edge) ? .full(edge) : .reveal(edge)
+    }
+
+    /// Where the row goes when the drag ends at `offset`. `velocity` is in
+    /// points a second along the drag; a flick opens or closes a row that
+    /// was let go before half-way, but only distance runs an action.
+    public func settle(offset: Double, velocity: Double = 0) -> Settle {
+        switch phase(offset: offset) {
+        case .rest:
+            return .close
+        case .full(let edge):
+            return .run(edge)
+        case .reveal(let edge):
+            let outward = edge == .leading ? velocity : -velocity
+            if outward > 300 { return .open(edge) }
+            if outward < -300 { return .close }
+            return abs(offset) >= openWidth(edge) / 2 ? .open(edge) : .close
+        }
+    }
+
+    /// The offset a settled row rests at.
+    public func restOffset(_ settle: Settle) -> Double {
+        switch settle {
+        case .close, .run: return 0
+        case .open(.leading): return openWidth(.leading)
+        case .open(.trailing): return -openWidth(.trailing)
+        }
+    }
+
+    /// Whether a drag that starts moving by (`dx`, `dy`) is this row's:
+    /// it must be clearly sideways, and towards a side that has actions or
+    /// back from an open one. Anything else is left to the scroll views
+    /// around the list (the page up and down, the pager sideways).
+    public func claims(dx: Double, dy: Double, start: Double) -> Bool {
+        guard abs(dx) > abs(dy) * 1.25, dx != 0 else { return false }
+        if start != 0 { return true }
+        return count(dx > 0 ? .leading : .trailing) > 0
+    }
+}

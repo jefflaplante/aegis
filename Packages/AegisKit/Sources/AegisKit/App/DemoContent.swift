@@ -4,7 +4,7 @@ import Foundation
 import ImageIO
 
 /// Invented content for `--demo`: a conversation, some tool activity, a
-/// canvas, home tiles on three pages (one of home devices, see DemoEntities) and three pinned widgets. Nothing here comes from a real system.
+/// canvas, home tiles on three pages (one of home devices, see DemoEntities; a mail-like list on the first) and three pinned widgets. Nothing here comes from a real system.
 enum DemoContent {
     static let conversation: [ChatItem] = [
         ChatItem(role: .user, text: "How is service alpha doing?"),
@@ -36,7 +36,7 @@ enum DemoContent {
     /// tiles show plausible ages.
     static func home(now: Date) -> SurfaceOp {
         let widgets = (try? JSONDecoder().decode([SurfaceWidget].self, from: Data(homeJSON.utf8))) ?? []
-        let ages: [String: TimeInterval] = ["weather": 12 * 60, "calendar": 40, "markets": 4 * 60, "news": 3 * 3600]
+        let ages: [String: TimeInterval] = ["weather": 12 * 60, "inbox": 90, "calendar": 40, "markets": 4 * 60, "news": 3 * 3600]
         let formatter = ISO8601DateFormatter()
         let stamped = widgets.map { widget -> SurfaceWidget in
             var tile = widget
@@ -70,6 +70,29 @@ enum DemoContent {
             {"label": "Thu", "icon": "clear-day", "high": "10°", "low": "2°"}
           ]}
         ]}},
+        {"id": "inbox", "slot": "home", "page": "main", "title": "Inbox", "order": 2, "refresh": {"every": "5m"}, "root": {"type": "list",
+          "empty": "Inbox zero. Nothing needs you.",
+          "actions": [
+            {"id": "archive", "label": "Archive", "icon": "archive", "tone": "accent", "effect": "remove"},
+            {"id": "trash", "label": "Trash", "icon": "trash", "tone": "crit", "effect": "remove"},
+            {"id": "read", "label": "Read", "icon": "envelope-open", "tone": "info", "effect": "set", "set": {"unread": false}},
+            {"id": "flag", "label": "Flag", "icon": "flag", "tone": "warn", "effect": "set", "set": {"flagged": true}},
+            {"id": "snooze", "label": "Snooze", "icon": "clock", "tone": "muted", "effect": "keep"},
+            {"id": "reply", "label": "Reply", "icon": "reply", "tone": "ok", "effect": "keep"},
+            {"id": "mute", "label": "Mute", "icon": "mute", "tone": "muted", "effect": "remove"}
+          ],
+          "leading": ["read", "reply"],
+          "trailing": ["archive", "flag", "snooze"],
+          "items": [
+            {"id": "m1", "title": "Rex Okafor", "subtitle": "Capacity plan, second draft", "preview": "I moved the storage numbers to the appendix and added the two growth cases we talked about. Can you look before the 11:00 review?", "meta": "09:42", "unread": true, "detail": "## Capacity plan, second draft\n\nI moved the storage numbers to the appendix and added the two growth cases we talked about.\n\n1. **Steady**: 8% a quarter, no new region\n2. **Launch**: 20% in Q2, one new region\n\n> Can you look before the 11:00 review?\n\n| Case | Nodes | Cost |\n|---|---|---|\n| Steady | 42 | Flat |\n| Launch | 58 | +31% |\n\nThe draft is in the [planning folder](https://docs.example.com/capacity)."},
+            {"id": "m2", "title": "Acme Billing", "subtitle": "Your March invoice is ready", "preview": "Invoice 2041 for the Acme Cloud team plan is available. The total is $412.00 and it is due on the 28th.", "meta": "09:15", "unread": true, "badge": "Invoice"},
+            {"id": "m3", "title": "Mina Castellanos", "subtitle": "Re: change board agenda", "preview": "Works for me. I will bring the rollback notes for the worker deploy and we can decide on the limit then.", "meta": "08:51", "flagged": true},
+            {"id": "m4", "title": "Example Status", "subtitle": "Resolved: regional storage latency", "preview": "The incident affecting object storage in the west region has been resolved. A review will follow within five days.", "meta": "08:20", "trailing": ["archive", "mute"], "leading": []},
+            {"id": "m5", "title": "Distro Weekly", "subtitle": "Issue 214: the spring update", "preview": "What is new in the spring release, a look at the scheduler changes, and three tools worth a try.", "meta": "07:30", "unread": true, "badge": "News", "trailing": ["trash", "mute"], "leading": ["read"]},
+            {"id": "m6", "title": "Jo Lindqvist", "subtitle": "Lunch Thursday?", "preview": "The noodle place by the station reopened. Thursday at 12:30 if you are free.", "meta": "Yesterday"},
+            {"id": "m7", "title": "Acme Travel", "subtitle": "Itinerary: Springfield, 14 to 16 May", "preview": "Your booking is confirmed. Train out at 07:12 from platform 4, hotel check-in from 15:00.", "meta": "Yesterday", "badge": "Trip", "detail": "**Outbound** 14 May, 07:12, platform 4\n\n**Return** 16 May, 18:40\n\n- Hotel check-in from 15:00\n- Booking reference `EX-48213`"},
+            {"id": "m8", "title": "Build bot", "subtitle": "nightly #1182 passed", "preview": "All 2,318 tests passed in 14 m 02 s. Two tests were slower than last week.", "meta": "Mon", "trailing": [], "leading": ["archive"]}
+          ]}},
         {"id": "devices", "slot": "home", "page": "house", "title": "Home", "order": 5, "span": 2, "root": {"type": "grid", "columns": 2, "gap": 12, "children": [
           {"type": "entity", "entity": "light.kitchen_ceiling", "label": "Ceiling"},
           {"type": "entity", "entity": "light.hall"},

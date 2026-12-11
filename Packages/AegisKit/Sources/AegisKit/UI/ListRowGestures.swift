@@ -1,0 +1,244 @@
+import SwiftUI
+#if os(iOS)
+import UIKit
+#elseif os(macOS)
+import AppKit
+#endif
+
+// How a list row takes a sideways drag, a hold and a tap without taking
+// anything from the scroll views around it: the home page scrolls up and
+// down, and the pager turns pages sideways.
+//
+// Two ways are built, so they can be compared on a device:
+//
+//   pan   (the default on iOS 18 and later) UIKit recognizers on the row.
+//         The pan begins only for a drag the row claims (clearly sideways,
+//         towards a side that has actions), and every scroll view's own pan
+//         waits for it to decline. A declined drag scrolls as if the row
+//         were not there.
+//   drag  SwiftUI's DragGesture and onLongPressGesture. Used on iOS 17, on
+//         the Mac (where a pointer drag has nothing to compete with), and
+//         with `--list-gesture=drag`. On a touch screen a drag that starts
+//         on a row then never scrolls the page.
+//   both  (`--list-gesture=both`) the same DragGesture, recognized along
+//         with the scroll views' own instead of before them.
+
+enum ListGestureMode: String {
+    case pan, drag, both
+
+    /// `--list-gesture=drag` picks the SwiftUI gestures, to compare.
+    static let current: ListGestureMode = {
+        let flag = ProcessInfo.processInfo.arguments.first { $0.hasPrefix("--list-gesture=") }
+        return flag.flatMap { ListGestureMode(rawValue: String($0.dropFirst("--list-gesture=".count))) } ?? .pan
+    }()
+
+    /// How long a row is held before its details open.
+    static let holdSeconds: Double = 0.45
+}
+
+struct ListRowGestures: ViewModifier {
+    /// Whether a drag starting out by (dx, dy) is the row's.
+    let claims: (CGFloat, CGFloat) -> Bool
+    /// The drag's sideways travel so far.
+    let onDrag: (CGFloat) -> Void
+    /// The drag ended: its travel and its speed, points a second.
+    let onDrop: (CGFloat, CGFloat) -> Void
+    let onTap: () -> Void
+    let onHold: () -> Void
+
+    /// Whether the SwiftUI drag under way is the row's (nil: not decided).
+    @State private var mine: Bool?
+
+    func body(content: Content) -> some View {
+        #if os(iOS)
+        if #available(iOS 18.0, *), ListGestureMode.current == .pan {
+            content
+                .onTapGesture(perform: onTap)
+                .gesture(RowPanGesture(claims: claims, onDrag: onDrag, onDrop: onDrop))
+                .gesture(RowHoldGesture(onHold: onHold))
+        } else {
+            swiftUIDrag(content)
+                .onLongPressGesture(minimumDuration: ListGestureMode.holdSeconds, perform: onHold)
+        }
+        #else
+        swiftUIDrag(content)
+        #endif
+    }
+
+    private func swiftUIDrag(_ content: Content) -> some View {
+        let drag = DragGesture(minimumDistance: 12)
+            .onChanged { value in
+                if mine == nil { mine = claims(value.translation.width, value.translation.height) }
+                if mine == true { onDrag(value.translation.width) }
+            }
+            .onEnded { value in
+                if mine == true { onDrop(value.translation.width, value.velocity.width) }
+                mine = nil
+            }
+        return content
+            .onTapGesture(perform: onTap)
+            .gesture(drag, including: ListGestureMode.current == .both ? .subviews : .all)
+            .simultaneousGesture(drag, including: ListGestureMode.current == .both ? .all : .subviews)
+    }
+}
+
+#if os(iOS)
+/// A pan that belongs to the row: it begins only when the row claims the
+/// drag, and scroll views wait for its answer.
+@available(iOS 18.0, *)
+private struct RowPanGesture: UIGestureRecognizerRepresentable {
+    let claims: (CGFloat, CGFloat) -> Bool
+    let onDrag: (CGFloat) -> Void
+    let onDrop: (CGFloat, CGFloat) -> Void
+
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator(claims: claims) }
+
+    func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
+        let pan = UIPanGestureRecognizer()
+        pan.maximumNumberOfTouches = 1
+        pan.delegate = context.coordinator
+        return pan
+    }
+
+    func updateUIGestureRecognizer(_ recognizer: UIPanGestureRecognizer, context: Context) {
+        context.coordinator.claims = claims
+    }
+
+    func handleUIGestureRecognizerAction(_ recognizer: UIPanGestureRecognizer, context: Context) {
+        let travel = recognizer.translation(in: recognizer.view).x
+        switch recognizer.state {
+        case .began, .changed:
+            onDrag(travel)
+        case .ended:
+            onDrop(travel, recognizer.velocity(in: recognizer.view).x)
+        case .cancelled, .failed:
+            // Taken away (a sheet came up, the app left): settle where it is.
+            onDrop(travel, 0)
+        default:
+            break
+        }
+    }
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        var claims: (CGFloat, CGFloat) -> Bool
+
+        init(claims: @escaping (CGFloat, CGFloat) -> Bool) { self.claims = claims }
+
+        func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
+            guard let pan = recognizer as? UIPanGestureRecognizer else { return false }
+            // The travel so far is a few points; the velocity says the
+            // same thing with less noise.
+            let speed = pan.velocity(in: pan.view)
+            return claims(speed.x, speed.y)
+        }
+
+        /// Every scroll view's pan waits until this one has begun or
+        /// declined, so a drag is the row's or the scroll view's, never
+        /// both, and which one does not depend on who noticed first.
+        func gestureRecognizer(
+            _ recognizer: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer
+        ) -> Bool {
+            other is UIPanGestureRecognizer && other.view is UIScrollView
+        }
+    }
+}
+
+/// Holding a row still. UIKit's own recognizer: it leaves scrolling alone.
+@available(iOS 18.0, *)
+private struct RowHoldGesture: UIGestureRecognizerRepresentable {
+    let onHold: () -> Void
+
+    func makeUIGestureRecognizer(context: Context) -> UILongPressGestureRecognizer {
+        let hold = UILongPressGestureRecognizer()
+        hold.minimumPressDuration = ListGestureMode.holdSeconds
+        return hold
+    }
+
+    func handleUIGestureRecognizerAction(_ recognizer: UILongPressGestureRecognizer, context: Context) {
+        if recognizer.state == .began { onHold() }
+    }
+}
+#endif
+
+#if os(macOS)
+/// Two fingers sideways on a trackpad, over a row: the row's swipe. One
+/// per list, watching scroll events while the list is on screen. A scroll
+/// the row under the pointer does not claim is passed on untouched, so the
+/// page still scrolls and the pager still turns.
+@MainActor
+final class ListTrackpad {
+    /// The row under the pointer.
+    var hovered: String?
+    var claims: (String, CGFloat, CGFloat) -> Bool = { _, _, _ in false }
+    var onChanged: (String, CGFloat) -> Void = { _, _ in }
+    var onEnded: (String, CGFloat) -> Void = { _, _ in }
+
+    private var monitor: Any?
+    /// The row the gesture under way belongs to.
+    private var active: String?
+    private var decided = false
+    private var total: CGFloat = 0
+    /// The glide after a swipe that was the row's is dropped too.
+    private var swallowGlide = false
+
+    func install() {
+        guard monitor == nil else { return }
+        monitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
+            // Sign: follow the fingers, whichever way the user has
+            // scrolling set.
+            let sign: CGFloat = event.isDirectionInvertedFromDevice ? 1 : -1
+            let scroll = Scroll(
+                phase: event.phase, glide: event.momentumPhase,
+                dx: event.scrollingDeltaX * sign, dy: event.scrollingDeltaY * sign)
+            let taken = MainActor.assumeIsolated { self?.take(scroll) ?? false }
+            return taken ? nil : event
+        }
+    }
+
+    /// What is read from one scroll event.
+    private struct Scroll: Sendable {
+        var phase: NSEvent.Phase
+        var glide: NSEvent.Phase
+        var dx: CGFloat
+        var dy: CGFloat
+    }
+
+    func remove() {
+        if let monitor { NSEvent.removeMonitor(monitor) }
+        monitor = nil
+        active = nil
+    }
+
+    /// Whether the event was the row's, and so goes no further.
+    private func take(_ event: Scroll) -> Bool {
+        // The glide after the fingers lift.
+        if !event.glide.isEmpty {
+            let swallow = swallowGlide
+            if event.glide.contains(.ended) || event.glide.contains(.cancelled) { swallowGlide = false }
+            return swallow
+        }
+        // A wheel that clicks has no phases: never a swipe.
+        guard !event.phase.isEmpty else { return false }
+        if event.phase.contains(.began) || event.phase.contains(.mayBegin) {
+            active = nil
+            decided = false
+            total = 0
+            swallowGlide = false
+        }
+        if !decided, event.dx != 0 || event.dy != 0 {
+            decided = true
+            if let hovered, claims(hovered, event.dx, event.dy) { active = hovered }
+        }
+        guard let active else { return false }
+        total += event.dx
+        if event.phase.contains(.ended) || event.phase.contains(.cancelled) {
+            onEnded(active, total)
+            self.active = nil
+            swallowGlide = true
+        } else {
+            onChanged(active, total)
+        }
+        return true
+    }
+}
+#endif

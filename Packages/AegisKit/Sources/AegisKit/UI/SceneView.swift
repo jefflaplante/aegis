@@ -109,6 +109,8 @@ struct SceneNodeView: View {
         case "markdown":
             MarkdownView(text: node.string("value") ?? "", color: Theme.color(node.tone))
         case "checklist": ChecklistView(node: node)
+        // Rows that are swiped for actions (ListNodeView.swift).
+        case ListSpec.nodeType: ListNodeView(node: node)
         case "forecast": ForecastView(node: node)
         case "html": HTMLNodeView(node: node)
         case "icon": IconNodeView(node: node)
