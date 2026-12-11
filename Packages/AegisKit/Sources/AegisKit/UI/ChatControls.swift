@@ -33,7 +33,7 @@ struct BarChip: View {
         .fixedSize()
         .padding(.horizontal, 9)
         .padding(.vertical, 5)
-        .frame(minHeight: max(Theme.scaled(24), Theme.minTarget))
+        .frame(minHeight: max(Theme.scaled(24), Theme.pillTarget))
         .background(ChamferedRect(cut: 5).fill(active ? tint : tint.opacity(lit ? 0.2 : 0.07)))
         .overlay(ChamferedRect(cut: 5).strokeBorder(tint.opacity(lit ? 0.8 : 0.4), lineWidth: 1))
         .contentShape(Rectangle())
@@ -236,6 +236,115 @@ private struct MenuRowView: View {
     }
 }
 
+/// Follows a touch on a chip: resting, held, dragged while held, let go.
+/// A scroll of the row that starts on the chip is never a hold.
+private struct ChipHoldGesture: ViewModifier {
+    /// The bar's coordinate space.
+    let space: String
+    let changed: (_ before: ChipPress, _ now: ChipPress) -> Void
+
+    #if os(macOS)
+    /// Back to idle by itself when the press ends.
+    @GestureState private var press = ChipPress.idle
+
+    // The pointer does not scroll the row by dragging, so a long press
+    // followed by a drag takes nothing from it.
+    func body(content: Content) -> some View {
+        content
+            .gesture(
+                LongPressGesture(minimumDuration: PressSpark.holdDuration)
+                    .sequenced(before: DragGesture(minimumDistance: 0, coordinateSpace: .named(space)))
+                    .updating($press) { value, state, _ in
+                        switch value {
+                        case .first(true): state = .pressing
+                        case .second(true, let drag): state = .held(drag?.translation.width ?? 0)
+                        default: break
+                        }
+                    })
+            .onChange(of: press) { before, now in changed(before, now) }
+    }
+    #else
+    @State private var press = ChipPress.idle
+
+    private func set(_ now: ChipPress) {
+        let before = press
+        guard before != now else { return }
+        press = now
+        changed(before, now)
+    }
+
+    func body(content: Content) -> some View {
+        if #available(iOS 18.0, *) {
+            content
+                // Only to know a finger is down before the hold takes: it
+                // never fires (the recognizer below is sooner).
+                .onLongPressGesture(minimumDuration: PressSpark.holdDuration + 1) {
+                } onPressingChanged: { pressing in
+                    if pressing {
+                        if press == .idle { set(.pressing) }
+                    } else if press == .pressing {
+                        set(.idle)
+                    }
+                }
+                // UIKit's long press: a drag in SwiftUI, even after a
+                // long press, takes the touches that scroll the row.
+                .gesture(HoldDragRecognizer { set($0) })
+        } else {
+            // Before iOS 18 a hold opens the menu and there is no drag.
+            content
+                .onLongPressGesture(minimumDuration: PressSpark.holdDuration) {
+                    set(.held(0))
+                    set(.idle)
+                } onPressingChanged: { pressing in
+                    if pressing {
+                        if press == .idle { set(.pressing) }
+                    } else if press == .pressing {
+                        set(.idle)
+                    }
+                }
+        }
+    }
+    #endif
+}
+
+#if os(iOS)
+/// A long press that then follows the finger sideways. Once it has begun
+/// the row's own scrolling cannot start; a scroll that starts first makes
+/// it fail.
+@available(iOS 18.0, *)
+private struct HoldDragRecognizer: UIGestureRecognizerRepresentable {
+    let changed: (ChipPress) -> Void
+
+    final class Coordinator {
+        var start: CGFloat = 0
+    }
+
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
+
+    func makeUIGestureRecognizer(context: Context) -> UILongPressGestureRecognizer {
+        let recognizer = UILongPressGestureRecognizer()
+        recognizer.minimumPressDuration = PressSpark.holdDuration
+        return recognizer
+    }
+
+    func handleUIGestureRecognizerAction(_ recognizer: UILongPressGestureRecognizer, context: Context) {
+        // In the window: the chip itself moves as it is dragged.
+        let x = recognizer.location(in: nil).x
+        switch recognizer.state {
+        case .began:
+            context.coordinator.start = x
+            changed(.held(0))
+        case .changed:
+            changed(.held(x - context.coordinator.start))
+        case .ended, .cancelled, .failed:
+            changed(.idle)
+        default:
+            break
+        }
+    }
+}
+#endif
+
 /// The open threads, above the conversation: one chip each, the one on
 /// screen lit. A pulsing dot means the thread is working, a solid one that
 /// it has an answer you have not seen.
@@ -259,8 +368,22 @@ private enum ChipHold {
     case began(CGPoint, since: Date)
     /// The chip was tapped.
     case tapped(CGPoint)
+    /// The hold took: the chip is picked up.
     case fired
+    /// The held chip was dragged this far along the row.
+    case dragged(CGFloat)
+    /// The held chip was let go.
+    case released
+    /// The touch ended before it became a hold.
     case ended
+}
+
+/// What a touch on a chip has come to.
+private enum ChipPress: Equatable {
+    case idle
+    case pressing
+    /// Held, and dragged this far along the row since.
+    case held(CGFloat)
 }
 
 struct ThreadBar: View {
@@ -276,26 +399,53 @@ struct ThreadBar: View {
     /// The embers of a held chip. Drawn over the whole bar: inside the
     /// scrolling row they would be cut off at its edge.
     @State private var spark = PressSpark()
+    /// The chip being dragged to a new place, the row's order while it is
+    /// (the list's own order changes when it is let go), and how much of
+    /// the drag the places it has already moved account for.
+    @State private var draggedID: String?
+    @State private var dragOrder: [String]?
+    @State private var dragConsumed: CGFloat = 0
+    @State private var dragOffset: CGFloat = 0
+    /// Each chip's width, to know when a dragged one has passed it.
+    @State private var widths: [String: CGFloat] = [:]
 
     private static let space = "thread-bar"
+    private static let spacing: CGFloat = 6
+
+    /// The threads in the order shown: the drag's while there is one.
+    private var shown: [ThreadInfo] {
+        guard let dragOrder else { return threads }
+        let byID = Dictionary(threads.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let ordered = dragOrder.compactMap { byID[$0] }
+        return ordered.count == threads.count ? ordered : threads
+    }
 
     var body: some View {
         HStack(spacing: 6) {
             ScrollViewReader { proxy in
                 ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 6) {
-                        ForEach(Array(threads.enumerated()), id: \.element.id) { index, thread in
-                            let items = ThreadMenu.items(for: thread, in: threads, synced: actions?.synced, at: index)
+                    HStack(spacing: Self.spacing) {
+                        ForEach(Array(shown.enumerated()), id: \.element.id) { index, thread in
+                            let items = ThreadMenu.items(for: thread, in: shown, synced: actions?.synced, at: index)
+                            let lifted = thread.id == draggedID && dragOrder != nil
                             ThreadChip(
                                 thread: thread, active: thread.id == active,
                                 items: items, space: Self.space, actions: actions,
                                 onSelect: { onSelect(thread.id) }, onClose: { onClose(thread.id) },
                                 onHold: { hold($0, thread: thread.id) })
+                                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { widths[thread.id] = $0 }
+                                // The dragged chip follows the finger; the
+                                // others slide out of its way.
+                                .offset(x: lifted ? dragOffset : 0)
+                                .zIndex(lifted ? 1 : 0)
+                                .animation(lifted || reduceMotion ? nil : .easeInOut(duration: 0.18), value: dragOrder)
                                 .id(thread.id)
                         }
                     }
                     .padding(.vertical, 1)
                 }
+                // A picked-up chip moves along the row; the row stays put.
+                .scrollDisabled(draggedID != nil)
                 // The chip of the thread on screen is always whole: the
                 // row scrolls just far enough to bring it out from under
                 // the edge beside the + button, and stays put otherwise.
@@ -343,10 +493,76 @@ struct ThreadBar: View {
         case .fired:
             spark.fired = Date()
             Haptics.thump()
-            actions?.openMenu(thread)
+            draggedID = thread
+        case .dragged(let distance):
+            drag(thread, by: distance)
+        case .released:
+            endSpark()
+            // Dragged, the chip stays where it was put; let go where it
+            // was held, its menu opens.
+            if !drop(thread) { actions?.openMenu(thread) }
         case .ended:
             endSpark()
         }
+    }
+
+    /// How far a held chip is dragged before it leaves its place.
+    private static let slop: CGFloat = 8
+
+    /// The held chip was dragged `distance` along the row: it follows, and
+    /// takes the place of each chip whose middle it passes. Only as far as
+    /// the menu's Move Left and Move Right would take it.
+    private func drag(_ id: String, by distance: CGFloat) {
+        if dragOrder == nil {
+            guard abs(distance) > Self.slop, let index = threads.firstIndex(where: { $0.id == id }),
+                  ThreadMenu.canMove(threads, index, by: -1) || ThreadMenu.canMove(threads, index, by: 1)
+            else { return }
+            dragOrder = threads.map(\.id)
+            dragConsumed = 0
+        }
+        guard var order = dragOrder else { return }
+        // A place is given up at half the neighbor's width plus half the
+        // gap, the same going back, so one position never satisfies both.
+        // No more steps than there are chips, whatever the widths.
+        for _ in order {
+            guard let at = order.firstIndex(of: id) else { break }
+            let rest = distance - dragConsumed
+            let list = shownOrder(order)
+            if rest > 0, ThreadMenu.canMove(list, at, by: 1), let width = widths[order[at + 1]], rest > (width + Self.spacing) / 2 {
+                order.swapAt(at, at + 1)
+                dragConsumed += width + Self.spacing
+            } else if rest < 0, ThreadMenu.canMove(list, at, by: -1), let width = widths[order[at - 1]], -rest > (width + Self.spacing) / 2 {
+                order.swapAt(at, at - 1)
+                dragConsumed -= width + Self.spacing
+            } else {
+                break
+            }
+        }
+        if order != dragOrder {
+            dragOrder = order
+            Haptics.tick()
+        }
+        dragOffset = distance - dragConsumed
+    }
+
+    private func shownOrder(_ order: [String]) -> [ThreadInfo] {
+        let byID = Dictionary(threads.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        return order.compactMap { byID[$0] }
+    }
+
+    /// The held chip was let go. False when it had not been dragged.
+    private func drop(_ id: String) -> Bool {
+        defer {
+            draggedID = nil
+            dragOrder = nil
+            dragOffset = 0
+            dragConsumed = 0
+        }
+        guard let order = dragOrder else { return false }
+        if let from = threads.firstIndex(where: { $0.id == id }), let to = order.firstIndex(of: id), from != to {
+            actions?.move(id, to - from)
+        }
+        return true
     }
 
     /// The press is over: the embers finish, then the drawing stops.
@@ -454,7 +670,7 @@ private struct ThreadChip: View {
         }
         .padding(.horizontal, 9)
         .padding(.vertical, 5)
-        .frame(minHeight: max(Theme.scaled(24), Theme.minTarget))
+        .frame(minHeight: max(Theme.scaled(24), Theme.pillTarget))
         // Held, the chip lights up as a touched button does.
         .background(ChamferedRect(cut: 5).fill(tint.opacity(holding ? 0.4 : (active ? 0.16 : (hovering ? 0.1 : 0.04)))))
         .overlay(ChamferedRect(cut: 5).strokeBorder(tint.opacity(holding || active ? 0.8 : 0.3), lineWidth: 1))
@@ -470,32 +686,9 @@ private struct ThreadChip: View {
             onHold(.tapped(middle))
             onSelect()
         }
-        // Holding opens the menu. A long-press gesture and not the press
-        // tracking the buttons use: that one would take the drag that
-        // scrolls the row.
-        .onLongPressGesture(minimumDuration: PressSpark.holdDuration) {
-            guard !items.isEmpty else { return }
-            holding = false
-            onHold(.fired)
-        } onPressingChanged: { pressing in
-            settling?.cancel()
-            settling = nil
-            guard pressing else {
-                holding = false
-                onHold(.ended)
-                return
-            }
-            guard !items.isEmpty else { return }
-            // Nothing shows until the finger has stayed put: a scroll
-            // that starts on a chip lights nothing up.
-            let touched = Date()
-            settling = Task { @MainActor in
-                try? await Task.sleep(nanoseconds: UInt64(Self.settle * 1_000_000_000))
-                guard !Task.isCancelled else { return }
-                holding = true
-                onHold(.began(middle, since: touched))
-            }
-        }
+        // Holding picks the chip up: let go, its menu opens; dragged, it
+        // moves along the row.
+        .modifier(ChipHoldGesture(space: space) { before, now in pressChanged(from: before, to: now) })
         #if os(macOS)
         // A right click on the Mac gets the system's menu, as elsewhere.
         .contextMenu {
@@ -505,6 +698,37 @@ private struct ThreadChip: View {
             }
         }
         #endif
+    }
+
+    private func pressChanged(from before: ChipPress, to now: ChipPress) {
+        guard !items.isEmpty else { return }
+        switch now {
+        case .pressing:
+            // Nothing shows until the finger has stayed put: a scroll
+            // that starts on a chip lights nothing up.
+            let touched = Date()
+            settling?.cancel()
+            settling = Task { @MainActor in
+                try? await Task.sleep(nanoseconds: UInt64(Self.settle * 1_000_000_000))
+                guard !Task.isCancelled else { return }
+                holding = true
+                onHold(.began(middle, since: touched))
+            }
+        case .held(let distance):
+            if case .held = before {
+                onHold(.dragged(distance))
+            } else {
+                settling?.cancel()
+                settling = nil
+                holding = true
+                onHold(.fired)
+            }
+        case .idle:
+            settling?.cancel()
+            settling = nil
+            holding = false
+            if case .held = before { onHold(.released) } else { onHold(.ended) }
+        }
     }
 
     private var label: String {
@@ -529,7 +753,7 @@ private struct ThreadArchiveChip: View {
             .foregroundStyle(Theme.dim)
             .padding(.horizontal, 8)
             .padding(.vertical, 4)
-            .frame(minHeight: max(Theme.scaled(24), Theme.minTarget))
+            .frame(minHeight: max(Theme.scaled(24), Theme.pillTarget))
             .background(ChamferedRect(cut: 5).fill(Theme.dim.opacity(hovering ? 0.14 : 0.04)))
             .overlay(ChamferedRect(cut: 5).strokeBorder(Theme.dim.opacity(0.35), lineWidth: 1))
             .contentShape(Rectangle())
@@ -551,7 +775,7 @@ private struct ThreadAddChip: View {
             .foregroundStyle(Theme.accent)
             .padding(.horizontal, 10)
             .padding(.vertical, 4)
-            .frame(minHeight: max(Theme.scaled(24), Theme.minTarget))
+            .frame(minHeight: max(Theme.scaled(24), Theme.pillTarget))
             .background(ChamferedRect(cut: 5).fill(Theme.accent.opacity(hovering ? 0.18 : 0.06)))
             .overlay(ChamferedRect(cut: 5).strokeBorder(Theme.accent.opacity(0.4), lineWidth: 1))
             .contentShape(Rectangle())

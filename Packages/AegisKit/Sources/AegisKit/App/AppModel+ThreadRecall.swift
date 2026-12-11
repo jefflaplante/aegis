@@ -207,7 +207,8 @@ extension AppModel {
         saveThreads()
     }
 
-    /// Moves a thread one place left (-1) or right (+1). Main stays first.
+    /// Moves a thread left (negative) or right by that many places. Main
+    /// stays first.
     public func moveThread(_ id: String, by offset: Int) {
         guard id != Threads.mainID, let index = threads.firstIndex(where: { $0.id == id }) else { return }
         switch editTarget(id) {
@@ -217,7 +218,7 @@ extension AppModel {
         case .gateway:
             var order = threads.filter { !$0.localOnly && $0.id != Threads.mainID }.map(\.id)
             guard let at = order.firstIndex(of: id), order.indices.contains(at + offset) else { return }
-            order.swapAt(at, at + offset)
+            order.insert(order.remove(at: at), at: at + offset)
             submitThreadEdit(.reorder(order))
             return
         case .local:
@@ -225,7 +226,7 @@ extension AppModel {
         }
         let target = index + offset
         guard target >= 1, target < threads.count, threads[target].localOnly == threads[index].localOnly else { return }
-        threads.swapAt(index, target)
+        threads.insert(threads.remove(at: index), at: target)
         saveThreads()
     }
 

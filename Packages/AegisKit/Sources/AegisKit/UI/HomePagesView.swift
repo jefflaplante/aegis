@@ -53,7 +53,7 @@ struct HomePageStrip: View {
                 }
             }
             .padding(.horizontal, 8)
-            .frame(minHeight: Theme.minTarget)
+            .frame(minHeight: Theme.pillTarget)
             .background(ChamferedRect(cut: 6).fill(Theme.accent.opacity(selected ? 0.12 : 0.03)))
             .overlay(ChamferedRect(cut: 6).strokeBorder(selected ? Theme.accent.opacity(0.8) : Theme.line, lineWidth: 1))
             .contentShape(Rectangle())

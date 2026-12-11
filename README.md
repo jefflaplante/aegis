@@ -550,6 +550,9 @@ list exactly as described above.
   with a message are fetched from the gateway. Transcripts are kept in
   memory only (at most a few hundred lines per thread) and belong to the
   sign-in they were read with.
+- **Reordering threads**: press and hold a thread's chip, then drag it
+  along the bar (iOS 18 and later, and the Mac). Held and let go without
+  moving, the chip opens its menu, which also has Move Left and Move Right.
 - **Archived threads**: the ARCHIVED button at the end of the thread bar.
   Newest first, with when each was archived, when it was last active, how
   many messages it has and what happens to it: *Expires* (date), *Kept*,

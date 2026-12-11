@@ -28,6 +28,16 @@ public enum Theme {
     public static let minTarget: CGFloat = 0
     #endif
 
+    /// The height of the small pills in a row (thread chips, home pages):
+    /// about that of the status badges. Shorter than `minTarget` so a row
+    /// of them leaves the height to the content; they are wide enough to
+    /// hit.
+    #if os(iOS)
+    public static let pillTarget: CGFloat = 28
+    #else
+    public static let pillTarget: CGFloat = 0
+    #endif
+
     public static func color(_ tone: Tone?) -> Color {
         switch tone {
         case .accent: return accent

@@ -110,6 +110,14 @@ enum Haptics {
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
         #endif
     }
+
+    /// A light tick: something dragged took a new place.
+    @MainActor
+    static func tick() {
+        #if os(iOS)
+        UISelectionFeedbackGenerator().selectionChanged()
+        #endif
+    }
 }
 
 /// A small square button that shows only a symbol: the corner controls.
