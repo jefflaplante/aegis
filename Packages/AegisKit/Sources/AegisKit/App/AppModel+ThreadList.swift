@@ -469,6 +469,7 @@ extension AppModel {
             pushNotice("\u{201C}\(title)\u{201D} was not archived: the question was closed before it was answered.")
         }
         renamingThread = nil
+        threadMenu = nil
         if archivedOpen { closeArchivedThreads() }
     }
 

@@ -60,6 +60,18 @@ final class ControlSnapshotTests: XCTestCase {
         .frame(width: 393, height: 520)
         .background(Backdrop())
         try write(picker, to: out.appendingPathComponent("saved-view-picker.png"))
+
+        let thread = ThreadInfo(
+            id: "t1", title: "Porch lights schedule", busy: false, unread: false, isMain: false, runningSubAgents: 0)
+        let menu = ZStack {
+            Theme.void.opacity(0.82)
+            ThreadMenuPanel(
+                thread: thread, synced: true, items: ThreadMenu.Item.allCases, pick: { _ in }, close: {})
+                .padding(20)
+        }
+        .frame(width: 393, height: 600)
+        .background(Backdrop())
+        try write(menu, to: out.appendingPathComponent("thread-menu.png"))
     }
 
     @MainActor

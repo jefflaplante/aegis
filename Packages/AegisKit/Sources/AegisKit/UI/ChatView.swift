@@ -137,7 +137,8 @@ struct ChatView: View {
                         rename: { model.beginRename($0) },
                         keep: { model.setKeep($0, $1) },
                         move: { model.moveThread($0, by: $1) },
-                        openArchived: { model.openArchivedThreads() }))
+                        openArchived: { model.openArchivedThreads() },
+                        openMenu: { model.threadMenu = $0 }))
                     .layoutPriority(1)
             }
             if !model.subagents.isEmpty {
