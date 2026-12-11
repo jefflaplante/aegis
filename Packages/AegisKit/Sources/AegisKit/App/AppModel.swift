@@ -237,6 +237,9 @@ public final class AppModel: ObservableObject {
     @Published public var showingMemos = false
     /// `gateway_info.supports` on this connection (nil: not said).
     @Published var gatewaySupports: [String]?
+    /// Row actions this device sent and has not seen settled (AppModel+ListActions).
+    @Published var listOutbox = ListOutbox()
+    var listExpiry: Task<Void, Never>?
     var homeCloseTimers: [String: Task<Void, Never>] = [:]
     public internal(set) var busy: Bool {
         get { threads[scopeIndex].busy }
@@ -854,6 +857,9 @@ public final class AppModel: ObservableObject {
         case .entityResult(let result):
             handleEntityResult(result)
 
+        case .surfaceItemResult(let result):
+            handleSurfaceItemResult(result)
+
         case .surfaceViews(let list):
             handleSurfaceViews(list)
 
@@ -979,6 +985,7 @@ public final class AppModel: ObservableObject {
         withAnimation(.easeInOut(duration: 0.25)) { home = next }
         homeTilesChanged(by: op)
         homePagesChanged(by: op)
+        listStatesChanged(by: op)
         sharedTilesChanged()
         if let data = try? JSONEncoder().encode(next.widgets) {
             UserDefaults.standard.set(data, forKey: scoped(Self.homeCacheKey))

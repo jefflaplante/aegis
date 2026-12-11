@@ -112,20 +112,33 @@ public struct SurfaceOp: Codable, Equatable, Sendable {
     /// order. Nil when the gateway sent none (one without pages) or none
     /// that could be read (see `HomePages.lenient`).
     public var pages: [HomePage]?
+    /// Home scope, `item.state`: the row of the list `nodeID` on the tile
+    /// `widgetID`, and how it is to be shown now (nil: as the tile has it).
+    public var itemID: String?
+    public var state: ListItemState?
+    /// Home scope, `snapshot` (every tile) and `widget.put` (that tile):
+    /// the rows that are not simply as their tile has them (ListLive.swift).
+    public var itemStates: [ListItemState]?
 
     enum CodingKeys: String, CodingKey {
         case sessionKey = "session_key"
         case scope, op, rev, canvas, widget, widgets
         case widgetID = "widget_id"
         case nodeID = "node_id"
-        case node, pages
+        case node, pages, state
+        case itemID = "item_id"
+        case itemStates = "item_states"
     }
 
     public init(
         sessionKey: String? = nil, scope: String? = nil, op: String, rev: UInt64, canvas: SurfaceCanvas? = nil,
         widget: SurfaceWidget? = nil, widgets: [SurfaceWidget]? = nil,
-        widgetID: String? = nil, nodeID: String? = nil, node: JSONValue? = nil, pages: [HomePage]? = nil
+        widgetID: String? = nil, nodeID: String? = nil, node: JSONValue? = nil, pages: [HomePage]? = nil,
+        itemID: String? = nil, state: ListItemState? = nil, itemStates: [ListItemState]? = nil
     ) {
+        self.itemID = itemID
+        self.state = state
+        self.itemStates = itemStates
         self.pages = pages
         self.sessionKey = sessionKey
         self.scope = scope
@@ -154,6 +167,9 @@ public struct SurfaceOp: Codable, Equatable, Sendable {
         nodeID = try c.decodeIfPresent(String.self, forKey: .nodeID)
         node = try c.decodeIfPresent(JSONValue.self, forKey: .node)
         pages = HomePages.lenient(try? c.decodeIfPresent(JSONValue.self, forKey: .pages))
+        itemID = try? c.decodeIfPresent(String.self, forKey: .itemID)
+        state = try? c.decodeIfPresent(ListItemState.self, forKey: .state)
+        itemStates = try? c.decodeIfPresent([ListItemState].self, forKey: .itemStates)
         // Only home tiles may come without a scene (placement-only). A
         // session's widget without one fails the frame as it always did, and
         // the revision gap that leaves asks for a snapshot.
@@ -180,6 +196,9 @@ public struct SurfaceState: Equatable, Sendable {
     /// Home scope: the pages the gateway sent, in order. Nil for a gateway
     /// without pages (and for a session's surface): one page.
     public private(set) var pages: [HomePage]?
+    /// Home scope: the rows of lists that are not simply as their tile has
+    /// them, as the gateway says (`surface.list.v1`).
+    public private(set) var itemStates: [ListRowKey: ListItemState] = [:]
 
     public init() {}
 
@@ -201,6 +220,7 @@ public struct SurfaceState: Equatable, Sendable {
             canvas = op.canvas?.root == nil ? nil : op.canvas
             widgets = (op.widgets ?? []).sorted { $0.id < $1.id }
             pages = op.pages
+            itemStates = ListItemState.table(op.itemStates)
             return .applied
         }
         // Ops must arrive in order. Anything else means a frame was lost.
@@ -235,6 +255,10 @@ public struct SurfaceState: Equatable, Sendable {
             widgets.removeAll { $0.id == widget.id }
             widgets.append(widget)
             widgets.sort { $0.id < $1.id }
+            // A put says how every row of that tile stands: what is not in
+            // its list is as the tile has it.
+            itemStates = itemStates.filter { $0.key.widgetID != widget.id }
+            itemStates.merge(ListItemState.table(op.itemStates)) { _, new in new }
         case "widget.patch":
             guard let widgetID = op.widgetID, let nodeID = op.nodeID, let node = op.node,
                   let index = widgets.firstIndex(where: { $0.id == widgetID }),
@@ -243,8 +267,21 @@ public struct SurfaceState: Equatable, Sendable {
             widgets[index].root = updated
         case "widget.remove":
             widgets.removeAll { $0.id == op.widgetID }
+            itemStates = itemStates.filter { $0.key.widgetID != op.widgetID }
         case "widget.clear":
             widgets = []
+            itemStates = [:]
+        case "item.state":
+            guard let widgetID = op.widgetID, let nodeID = op.nodeID, let itemID = op.itemID else { return .needsSync }
+            var state = op.state ?? ListItemState()
+            if state.commit, let index = widgets.firstIndex(where: { $0.id == widgetID }) {
+                // The gateway wrote this into its tile; so does this copy.
+                widgets[index].root = ListTree.committing(state, nodeID: nodeID, itemID: itemID, in: widgets[index].root)
+            }
+            state.commit = false
+            (state.widgetID, state.nodeID, state.itemID) = (widgetID, nodeID, itemID)
+            let key = ListRowKey(widgetID: widgetID, nodeID: nodeID, itemID: itemID)
+            itemStates[key] = state.isEmpty ? nil : state
         case HomePages.op:
             // A list that could not be read is not a list of one page: ask
             // for the snapshot instead of dropping the user's pages.

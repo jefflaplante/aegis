@@ -387,7 +387,8 @@ struct HomeView: View {
 
     /// A tile's scene. On a shared tile (`shared`) checklists cannot be
     /// ticked and actions are disabled: the gateway refuses both. A list's
-    /// actions run only in the demo: the gateway takes none yet.
+    /// actions run on the owner's tiles when the gateway takes them
+    /// (`sceneListLive`), and on this device only in the demo.
     @ViewBuilder
     private func scene(_ widget: SurfaceWidget, shared: Bool = false) -> some View {
         if let root = SceneNode(widget.root) {
@@ -401,6 +402,8 @@ struct HomeView: View {
                 : nil)
             .environment(\.sceneActionsEnabled, !shared)
             .environment(\.sceneListActions, model.demoActive && !shared)
+            .environment(\.sceneListLive, !shared && model.listActionsOffered
+                && model.home.widgets.contains { $0.id == widget.id } ? model.listLive(widgetID: widget.id) : nil)
         }
     }
 }

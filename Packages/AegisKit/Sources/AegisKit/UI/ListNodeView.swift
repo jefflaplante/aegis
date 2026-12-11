@@ -13,10 +13,14 @@ import SwiftUI
 // that has more beyond it. A node with a `height` is sized and scrolled by
 // the layout instead, like any other.
 //
-// A list from a gateway is read-only for now: the gateway takes no list
-// action yet, so its rows offer no swipe, buttons or menu, and a hold or a
-// click still opens the details. In the demo the actions run, on this
-// device only (ListLocalState), and each can be undone for a few seconds.
+// On the owner's home tiles, against a gateway that takes row actions, an
+// action is sent to the gateway (`sceneListLive`): the row changes at once,
+// the gateway's answer is what is shown from then on, the last action can
+// be undone while the gateway still holds it, and a row whose action failed
+// says so and offers it again. Offline a swipe springs back and nothing is
+// sent. In the demo the actions run on this device only (ListLocalState).
+// Anywhere else a list is read-only: no swipe, buttons or menu, and a hold
+// or a click still opens the details.
 
 struct ListNodeView: View {
     let node: SceneNode
@@ -28,13 +32,43 @@ struct ListNodeView: View {
 
     @Environment(\.sceneActionsEnabled) private var sceneEnabled
     @Environment(\.sceneListActions) private var listActions
+    @Environment(\.sceneListLive) private var liveContext
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var sizeClass
     #endif
 
+    /// The gateway's side of this list, when its actions go there: the
+    /// node needs an id for a row to be named by.
+    private var live: SceneListLive? { nodeID == nil ? nil : liveContext }
+    private var nodeID: String? { node.raw["id"]?.stringValue }
+
     /// Whether the rows' actions are offered at all.
-    private var enabled: Bool { sceneEnabled && listActions }
+    private var enabled: Bool { sceneEnabled && (listActions || live != nil) }
+
+    /// How the gateway says each row stands, with what this device has
+    /// sent since on top. Empty without a gateway.
+    private var states: [String: ListItemState] {
+        guard let live, let nodeID else { return [:] }
+        return live.states(nodeID)
+    }
+
+    private func visible(_ spec: ListSpec) -> [ListItem] {
+        live == nil ? local.visible(spec.items) : ListItemState.visible(spec.items, states: states)
+    }
+
+    /// The label of the action a row waits on.
+    private func pending(_ item: ListItem, spec: ListSpec) -> String? {
+        guard live != nil else { return local.pending[item.id] }
+        guard let id = states[item.id]?.pending else { return nil }
+        return spec.actions.first { $0.id == id }?.label ?? id
+    }
+
+    /// The action that failed on a row, as the row offers it now.
+    private func failed(_ item: ListItem, spec: ListSpec) -> ListAction? {
+        guard live != nil, let id = states[item.id]?.failed else { return nil }
+        return spec.actions.first { $0.id == id }?.resolved(for: item)
+    }
 
     /// A screen as narrow as a phone's.
     private var narrow: Bool {
@@ -76,7 +110,7 @@ struct ListNodeView: View {
 
     var body: some View {
         let spec = ListSpec(node)
-        let rows = local.visible(spec.items)
+        let rows = visible(spec)
         VStack(alignment: .leading, spacing: 0) {
             if rows.isEmpty {
                 Text(spec.empty ?? "Nothing here.")
@@ -106,7 +140,20 @@ struct ListNodeView: View {
             .frame(height: box.map { CGFloat($0) })
             .fixedSize(horizontal: false, vertical: box == nil)
             .modifier(ListEdgeFade(active: box != nil))
-            if let undo = local.undo { undoBar(undo) }
+            if let live, let nodeID {
+                if let sent = live.undoable(nodeID) {
+                    bar(action: sent.action, text: "\(sent.action.label): \(sent.itemTitle)", button: "Undo") {
+                        live.undo(sent.opID)
+                    }
+                } else if let notice = live.notice(nodeID) {
+                    bar(action: nil, text: notice, button: nil) {}
+                }
+            } else if let undo = local.undo {
+                bar(action: undo.action, text: "\(undo.action.label): \(undo.itemTitle)", button: "Undo") {
+                    undoTimer?.cancel()
+                    withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.25)) { local.undoLast() }
+                }
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
@@ -122,7 +169,8 @@ struct ListNodeView: View {
             set: { if $0 == nil { detail = nil } })
         ) { item in
             ListDetailSheet(
-                item: item, pending: local.pending[item.id],
+                item: item, pending: pending(item, spec: spec),
+                failed: failed(item, spec: spec).map { ($0, states[item.id]?.reason) },
                 actions: enabled ? spec.allActions(for: item) : []
             ) { action in
                 detail = nil
@@ -157,16 +205,18 @@ struct ListNodeView: View {
     private func row(_ item: ListItem, spec: ListSpec, last: Bool) -> some View {
         let dragging = drag?.id == item.id ? drag : nil
         let all = enabled ? spec.allActions(for: item) : []
-        return ListRowView(
+        let failed = failed(item, spec: spec)
+        return VStack(alignment: .leading, spacing: 0) {
+          ListRowView(
             item: item,
             leading: enabled ? spec.actions(for: item, edge: .leading) : [],
             trailing: enabled ? spec.actions(for: item, edge: .trailing) : [],
             all: all,
-            pending: local.pending[item.id],
+            pending: pending(item, spec: spec),
             offset: CGFloat(dragging?.offset ?? rest(item, spec: spec)),
             full: dragging?.full ?? false,
             buttonWidth: CGFloat(metrics(item, spec: spec).button),
-            showsDivider: !last,
+            showsDivider: !last && failed == nil,
             claims: { dx, dy in
                 detail == nil && metrics(item, spec: spec).claims(dx: Double(dx), dy: Double(dy), start: rest(item, spec: spec))
             },
@@ -193,6 +243,36 @@ struct ListNodeView: View {
             },
             run: { run($0, on: item) },
             showDetail: { detail = item.id })
+          if let failed {
+              failedBar(failed, reason: states[item.id]?.reason, on: item, divider: !last)
+          }
+        }
+    }
+
+    /// Under a row whose action did not go through: what failed, why, and
+    /// the same action again.
+    private func failedBar(_ action: ListAction, reason: String?, on item: ListItem, divider: Bool) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .font(.system(size: Theme.scaled(10), weight: .semibold))
+                .foregroundStyle(Theme.crit)
+                .accessibilityHidden(true)
+            Text(verbatim: "\(action.label): \(reason ?? "It did not go through")")
+                .font(Theme.body(11))
+                .foregroundStyle(Theme.crit)
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 6)
+            HUDButton(title: "Retry", tint: Theme.crit) { run(action, on: item) }
+                .fixedSize()
+        }
+        .padding(.leading, 16)
+        .padding(.bottom, 6)
+        .overlay(alignment: .bottom) {
+            if divider { Rectangle().fill(Theme.line.opacity(0.7)).frame(height: 1).padding(.leading, 16) }
+        }
+        .transition(.opacity)
+        .accessibilityElement(children: .contain)
     }
 
     private var settleAnimation: Animation? {
@@ -246,6 +326,13 @@ struct ListNodeView: View {
 
     private func run(_ action: ListAction, on item: ListItem) {
         guard enabled else { return }
+        if let live, let nodeID {
+            // The gateway's: the row closes, and what it shows next is the
+            // model's to say (at once when sent, unchanged when offline).
+            withAnimation(settleAnimation) { if open?.id == item.id { open = nil } }
+            live.run(nodeID, item, action)
+            return
+        }
         withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.25)) {
             local.apply(action, to: item)
             if open?.id == item.id { open = nil }
@@ -259,27 +346,27 @@ struct ListNodeView: View {
         }
     }
 
-    private func undoBar(_ undo: ListLocalState.Undo) -> some View {
+    /// The strip under the list: the last action with its Undo, or a word
+    /// about one that was not taken.
+    private func bar(action: ListAction?, text: String, button: String?, perform: @escaping () -> Void) -> some View {
         HStack(spacing: 10) {
-            if let symbol = ListIcon.symbol(undo.action.icon) {
+            if let action, let symbol = ListIcon.symbol(action.icon) {
                 Image(systemName: symbol)
                     .font(.system(size: Theme.scaled(11), weight: .semibold))
-                    .foregroundStyle(Theme.mark(undo.action.tone))
+                    .foregroundStyle(Theme.mark(action.tone))
                     .accessibilityHidden(true)
             }
-            Text(verbatim: "\(undo.action.label): \(undo.itemTitle)")
+            Text(verbatim: text)
                 .font(Theme.body(12))
                 .foregroundStyle(Theme.dim)
-                .lineLimit(1)
+                .lineLimit(button == nil ? 2 : 1)
             Spacer(minLength: 6)
-            HUDButton(title: "Undo") {
-                undoTimer?.cancel()
-                withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.25)) { local.undoLast() }
+            if let button {
+                HUDButton(title: button, action: perform).fixedSize()
             }
-            .fixedSize()
         }
         .padding(.leading, 10)
-        .padding(.vertical, 4)
+        .padding(.vertical, button == nil ? 8 : 4)
         .background(ChamferedRect(cut: 7).fill(Theme.line.opacity(0.35)))
         .padding(.top, 8)
         .transition(.opacity)
@@ -294,7 +381,7 @@ struct ListNodeView: View {
     /// it changes.
     private func bindTrackpad() {
         let spec = ListSpec(node)
-        func item(_ id: String) -> ListItem? { local.visible(spec.items).first { $0.id == id } }
+        func item(_ id: String) -> ListItem? { visible(spec).first { $0.id == id } }
         trackpad.claims = { id, dx, dy in
             guard let item = item(id), detail == nil else { return false }
             return metrics(item, spec: spec).claims(dx: Double(dx), dy: Double(dy), start: rest(item, spec: spec))
@@ -562,6 +649,8 @@ private struct ListRowView: View {
 private struct ListDetailSheet: View {
     let item: ListItem
     let pending: String?
+    /// The action that did not go through, and why.
+    var failed: (ListAction, String?)?
     let actions: [ListAction]
     let run: (ListAction) -> Void
     let close: () -> Void
@@ -596,6 +685,16 @@ private struct ListDetailSheet: View {
                         .fixedSize()
                         // Escape closes it.
                         .background(Button("Close", action: close).keyboardShortcut(.cancelAction).opacity(0))
+                }
+                if let failed {
+                    HStack(spacing: 8) {
+                        Text(verbatim: "\(failed.0.label): \(failed.1 ?? "It did not go through")")
+                            .font(Theme.body(12))
+                            .foregroundStyle(Theme.crit)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 6)
+                        HUDButton(title: "Retry", tint: Theme.crit) { run(failed.0) }.fixedSize()
+                    }
                 }
                 Rectangle().fill(Theme.line).frame(height: 1)
                 if let detail = item.detail {

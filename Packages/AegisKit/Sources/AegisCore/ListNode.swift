@@ -5,11 +5,12 @@ import Foundation
 // which actions a row offers, where a swipe is), so it is tested without a
 // screen. The view is ListNodeView in AegisKit.
 //
-// The gateway's built-in `list` node (conduit surface/list_node.go). It is
-// read-only there for now: no frame carries an action to the gateway, so a
-// list from a gateway is rows and their details, and actions run only on
-// the demo's lists, on this device. Properties this build does not know
-// are ignored.
+// The gateway's built-in `list` node (conduit surface/list_node.go). On the
+// owner's home tiles, against a gateway that takes row actions
+// (`surface.list.v1`), an action is sent to the gateway and the gateway
+// says how the row stands (ListLive.swift). In the demo an action changes
+// the list on this device only (ListLocalState). Anywhere else a list is
+// rows and their details. Properties this build does not know are ignored.
 
 /// What happens to the row when an action runs.
 public enum ListEffect: String, Sendable {
