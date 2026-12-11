@@ -2,7 +2,7 @@
 #
 #   make            build the Mac app, with the embedded tailnet
 #   make help       show the targets
-#   make ios-install  build the iPhone app, with the embedded tailnet, and install it
+#   make ios-install  build the iPhone app, with the embedded tailnet, and install it on every connected iPhone and iPad
 #   make run        build, then open the app
 #   make update     pull main, then build and open
 #
@@ -203,9 +203,15 @@ ios-spec:
 # where your Apple ID, the team and the phone's Developer Mode get set up.
 IOS_DERIVED := build-ios
 IOS_APP := $(IOS_DERIVED)/Build/Products/Release-iphoneos/Aegis.app
-# The phone to install on: its name or identifier as `xcrun devicectl list
-# devices` shows it. Left empty, the first connected iPhone or iPad.
+# Which devices to install on. Left empty: every iPhone and iPad this Mac
+# can reach right now, cabled ones first. Otherwise identifiers or names as
+# `xcrun devicectl list devices` shows them, separated by commas; a name is
+# matched loosely (case, straight or curly apostrophes and a trailing
+# "(1234)" do not matter, and part of a name is enough when only one device
+# has it). Exported, so the recipe reads it from the environment and no
+# quote in a name reaches the shell as syntax.
 DEVICE ?=
+export DEVICE
 
 ios-build: $(IOS_BUILD_DEPS) ios-spec ## Build the iPhone app with the tailnet (signed for your team)
 	@if ! grep -q DEVELOPMENT_TEAM project.local.yml; then \
@@ -217,20 +223,27 @@ ios-build: $(IOS_BUILD_DEPS) ios-spec ## Build the iPhone app with the tailnet (
 		-quiet
 	@echo "Built $(IOS_APP) ($(VERSION), build $(BUILD_NUMBER))"
 
-ios-install: ios-build ## Build, then install on the connected iPhone (DEVICE="name")
-	@device="$(DEVICE)"; \
-	if [ -z "$$device" ]; then \
-		list="$$(mktemp)"; trap 'rm -f "$$list"' EXIT; \
-		xcrun devicectl list devices --json-output "$$list" >/dev/null 2>&1 || true; \
-		device="$$(/usr/bin/python3 scripts/pick-ios-device.py "$$list" 2>/dev/null)"; \
-	fi; \
-	if [ -z "$$device" ]; then \
-		echo "error: no connected iPhone found. Connect and unlock it, or name it:"; \
-		echo "       make ios-install DEVICE=\"Your iPhone's name\""; \
+ios-install: ios-build ## Build, then install on every connected iPhone and iPad (DEVICE="name or id[,...]")
+	@list="$$(mktemp)"; targets="$$(mktemp)"; trap 'rm -f "$$list" "$$targets"' EXIT; \
+	xcrun devicectl list devices --json-output "$$list" >/dev/null 2>&1 || true; \
+	if ! /usr/bin/python3 scripts/pick-ios-device.py "$$list" "$$DEVICE" > "$$targets"; then \
+		echo "       make ios-install DEVICE=\"a name or identifier from the list\""; exit 1; fi; \
+	if [ ! -s "$$targets" ]; then \
+		echo "error: no iPhone or iPad to install on. Connect and unlock one; this Mac sees:"; \
 		xcrun devicectl list devices || true; exit 1; fi; \
-	echo "Installing on $$device"; \
-	xcrun devicectl device install app --device "$$device" "$(IOS_APP)"
-	@echo "Installed. Open Aegis on the phone."
+	failed=""; count=0; \
+	while IFS="$$(printf '\t')" read -r id name; do \
+		count=$$((count + 1)); \
+		echo "Installing on $$name ($$id)"; \
+		if ! xcrun devicectl device install app --device "$$id" "$(IOS_APP)" </dev/null; then \
+			failed="$$failed\n  $$name ($$id)"; fi; \
+	done < "$$targets"; \
+	if [ -n "$$failed" ]; then \
+		printf 'error: the install failed on:%b\n' "$$failed"; \
+		echo "       A device that has never run a build from this Mac needs one Run from Xcode first"; \
+		echo "       (make ios-project, pick the device, Run): that registers it for signing."; \
+		exit 1; fi; \
+	echo "Installed on $$count device(s). Open Aegis there."
 
 tailnet-ios: ## Build the tailnet framework for Mac and iPhone (the phone app then needs iOS 18.1)
 	PLATFORMS="macos ios ios-sim" ./scripts/build-tailscalekit.sh

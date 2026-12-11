@@ -1311,12 +1311,19 @@ and [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`).
 After that first install, Xcode's window is not needed:
 
 ```bash
-make ios-install        # build, sign and install on the connected phone
+make ios-install        # build, sign and install on every connected iPhone and iPad
 make install            # the same for the Mac app, into Applications
 ```
 
-`make ios-install` picks the first connected iPhone; name one with
-`DEVICE="Your iPhone's name"`.
+`make ios-install` installs on every iPhone and iPad this Mac can reach,
+cabled ones first, and says which ones failed. To pick, pass
+`DEVICE="name or identifier"` (several separated by commas) as
+`xcrun devicectl list devices` shows them. A name is matched loosely: letter
+case, straight or curly apostrophes and a trailing "(1234)" do not matter,
+and part of a name is enough when only one device has it. With no match it
+lists the devices to choose from. A device that has never run a build from
+this Mac needs one Run from Xcode first (`make ios-project`, pick the
+device, Run): that registers it for signing.
 
 `make build` and `make run` keep those settings. A plain
 `xcodegen generate` drops them; run `make ios-project` again.
@@ -1387,7 +1394,7 @@ from your certificates on every build (`make signing-status` shows which).
 | `make install` | `build`, then copies the app to `/Applications`, or `~/Applications` when this account may not write there. Refuses while Aegis is running. |
 | `make update` | `git pull`, then `run`. |
 | `make ios-build` | Builds the iPhone app (with the watch app inside and the embedded tailnet), signed for your team, into `build-ios/`. |
-| `make ios-install` | `ios-build`, then installs on the first connected iPhone, a cabled one first. |
+| `make ios-install` | `ios-build`, then installs on every connected iPhone and iPad, cabled ones first. |
 | `make ios-project` | Regenerates the project with your phone settings and opens Xcode. Needed for the first install, and for anything Xcode's window is for (the watch, the debugger). |
 | `make project` | Regenerates `Aegis.xcodeproj` without opening it. Keeps your phone settings when `project.local.yml` exists. |
 | `make tailnet` / `make tailnet-ios` | Builds the tailnet framework: Mac only, or Mac and iPhone. The builds above run these when needed, and again when the build script changes; once the iPhone slices exist a rebuild keeps them. |
@@ -1410,7 +1417,7 @@ from your certificates on every build (`make signing-status` shows which).
 | `TAILNET=0` | `1` | Mac build without the embedded tailnet: universal, macOS 14. Needs `make clean-all` first if the framework is present. For the phone it only skips building the iPhone slices. |
 | `VERSION=1.2.3` | newest `v*` tag | The version shown in About Aegis. |
 | `INSTALL_DIR=/path` | `/Applications`, else `~/Applications` | Where `make install` copies the Mac app. |
-| `DEVICE="Phone name"` | first connected iPhone | Which phone `make ios-install` uses. |
+| `DEVICE="name or id[,...]"` | every connected iPhone and iPad | Which devices `make ios-install` installs on. |
 | `IOS_BUNDLE_PREFIX=com.you.aegis` | kept from last time | The iPhone and watch bundle identifier prefix. The Mac app's is not touched. |
 | `TEAM=ABCDE12345` | the Developer ID certificate's team, else an Apple Development certificate's | The signing team for the iPhone and watch apps. Given after the command once (`make ios-project TEAM=...`), it is kept in `project.local.yml` (`AEGIS_PINNED_TEAM`; delete that line to go back to finding it). As an environment variable it applies to that run only. |
 | `SIGN_IDENTITY="Name"` | Developer ID Application, else Apple Development, else Aegis Local Signing, else none | Who signs the Mac app. `SIGN_IDENTITY=-` signs ad hoc. |

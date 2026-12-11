@@ -115,6 +115,7 @@ jobs:
       - name: Sign it again, as make does
         run: |
           ./scripts/test-signing.sh
+          ./scripts/test-pick-ios-device.sh
           ./scripts/sign-mac-app.sh build/Build/Products/Release/Aegis.app -
           codesign -d --verbose=2 build/Build/Products/Release/Aegis.app 2>&1 | grep -E 'Identifier|Signature|flags|Runtime' || true
 
