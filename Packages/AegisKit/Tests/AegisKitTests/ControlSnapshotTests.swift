@@ -73,6 +73,35 @@ final class ControlSnapshotTests: XCTestCase {
         .background(Backdrop())
         try write(menu, to: out.appendingPathComponent("thread-menu.png"))
 
+        // Notifications: one panel sized to its rows in a wide window,
+        // on a phone, and with more than fit (which scroll).
+        let notes = [
+            AttentionItem(id: "a", title: "Water under the kitchen sink", body: "The leak sensor tripped two minutes ago. The main valve is still open.", level: .critical),
+            AttentionItem(id: "b", title: "Garage door has been open for 40 minutes", body: "Nobody is home.", level: .important),
+            AttentionItem(id: "c", title: "Laundry is done", body: "", level: .info),
+        ]
+        func notifications(_ items: [AttentionItem], width: CGFloat, height: CGFloat) -> some View {
+            ZStack {
+                Backdrop()
+                AttentionPanel(items: items, assistantName: "Aegis", dismiss: { _ in }, dismissAll: {})
+                    .padding(20)
+            }
+            .frame(width: width, height: height)
+        }
+        try write(notifications(notes, width: 1720, height: 900), to: out.appendingPathComponent("notifications-wide.png"))
+        try write(notifications(Array(notes.prefix(1)), width: 1100, height: 700), to: out.appendingPathComponent("notifications-one.png"))
+        try write(notifications(notes, width: 393, height: 760), to: out.appendingPathComponent("notifications-phone.png"))
+        let many = (0..<12).map { index in
+            AttentionItem(
+                id: "m\(index)", title: "Notification \(index + 1)", body: "Something the assistant wants looked at.",
+                level: index == 3 ? .critical : (index % 2 == 0 ? .important : .info))
+        }
+        // ImageRenderer leaves a scroll view empty, so this one is drawn
+        // from a window that is never shown.
+        try writeHosted(
+            notifications(many, width: 1720, height: 900), size: CGSize(width: 1720, height: 900),
+            to: out.appendingPathComponent("notifications-many.png"))
+
         // As wide as a phone's conversation: no row may push it wider.
         let commands = ChatMenu(
             heading: "Commands",
@@ -90,6 +119,20 @@ final class ControlSnapshotTests: XCTestCase {
             .frame(width: 393)
             .background(Backdrop())
         try write(commands, to: out.appendingPathComponent("command-menu.png"))
+    }
+
+    @MainActor
+    private func writeHosted<Content: View>(_ view: Content, size: CGSize, to url: URL) throws {
+        let host = NSHostingView(rootView: view.environment(\.colorScheme, .dark))
+        host.frame = CGRect(origin: .zero, size: size)
+        let window = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.contentView = host
+        host.layoutSubtreeIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+        let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+        host.cacheDisplay(in: host.bounds, to: bitmap)
+        let data = try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
+        try data.write(to: url)
     }
 
     @MainActor
