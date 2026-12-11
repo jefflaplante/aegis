@@ -1120,13 +1120,17 @@ adds a short remark, which an odd phrasing can fool.
 
 The assistant can get your attention. When it calls the `notify` tool this
 app offers, every connected device shows a system notification (the first
-one asks your permission) and a card in the middle of the Aegis window,
-the newest three at a time; the rest of the window stays usable around
-them. `info` cards clear themselves after a minute; `important` and
-`critical` ones stay until you dismiss them, and on the Mac also bounce the
-Dock icon (`critical` until you come back). The assistant is told, per
-device, whether it was shown, so it can use another channel when it was
-not.
+one asks your permission) and a row in one panel in the middle of the
+Aegis window, the newest first; the rest of the window stays usable around
+it. The panel is as tall as its rows, never wider than 520 points or
+taller than 560 however large the window, and scrolls past that. Each row
+has its level's color and the panel's edge takes the most serious one.
+`info` rows clear themselves after a minute; `important` and `critical`
+ones stay until you dismiss them, and on the Mac also bounce the Dock icon
+(`critical` until you come back). The assistant is told, per device,
+whether it was shown, so it can use another channel when it was not.
+
+**Demo:** `--demo --demo-notify` shows one notification of each level.
 
 **A device that is not connected gets its notifications when it next
 connects.** The Mac app keeps running in the menu bar with its window closed,

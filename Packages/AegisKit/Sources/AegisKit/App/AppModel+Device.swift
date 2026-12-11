@@ -97,4 +97,16 @@ extension AppModel {
     public func dismissAllAttention() {
         attention.removeAll()
     }
+
+    /// Demo only (`--demo-notify`): one notification of each level, as the
+    /// assistant would send them. Invented.
+    func loadDemoNotifications() {
+        attention = [
+            AttentionItem(
+                title: "Water under the kitchen sink",
+                body: "The leak sensor tripped two minutes ago. The main valve is still open.", level: .critical),
+            AttentionItem(title: "Garage door has been open for 40 minutes", body: "Nobody is home.", level: .important),
+            AttentionItem(title: "Laundry is done", body: "", level: .info),
+        ]
+    }
 }

@@ -168,6 +168,7 @@ public struct RootView: View {
                 if arguments.contains("--demo-wake") { voice.previewWake() }
                 // --demo-member: as a household member sees it.
                 if arguments.contains("--demo-member") { model.loadDemoMember() }
+                if arguments.contains("--demo-notify") { model.loadDemoNotifications() }
                 // --demo-household: the household space open.
                 if arguments.contains("--demo-household") { model.toggleHousehold() }
                 if arguments.contains("--demo-activity") {
