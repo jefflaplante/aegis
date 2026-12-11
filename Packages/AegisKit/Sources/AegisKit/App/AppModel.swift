@@ -155,6 +155,8 @@ public final class AppModel: ObservableObject {
     /// The gateway's saved views and a show waiting for its answer (see
     /// AppModel+SavedViews). Nil list until the gateway sends one.
     @Published var savedViews = SavedViewList()
+    /// Whether the saved-view picker is open (held Canvas button).
+    @Published public internal(set) var savedViewPickerOpen = false
     /// Who this connection acts for and what it may use (Members.swift in
     /// AegisCore). The owner's until `gateway_info` says otherwise.
     @Published public internal(set) var memberAccess = MemberAccess.owner

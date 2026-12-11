@@ -1,7 +1,7 @@
 import Foundation
 
-/// Invented saved views for the demo (`--demo`, "Try the demo"), so the Views
-/// menu can be seen and used without a gateway. Kept in AegisCore, beside
+/// Invented saved views for the demo (`--demo`, "Try the demo"), so the saved-view
+/// list can be seen and used without a gateway. Kept in AegisCore, beside
 /// the list they feed, so the tests can check that every demo view opens.
 /// Nothing here comes from a real system.
 public enum SavedViewsDemo {

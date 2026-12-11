@@ -27,10 +27,22 @@ public struct SavedViewMenuItem: Identifiable, Equatable, Sendable {
 extension AppModel {
     static let savedViewNoticeLifetime: TimeInterval = 4
 
-    /// Whether the Views menu is offered: the gateway lists saved views,
+    /// Whether saved views are offered (the Canvas button's picker): the gateway lists saved views,
     /// this is not a wall display, and the connection is not a household
     /// member's (saved views are the owner's).
     public var savedViewsAvailable: Bool { savedViews.supported && !kiosk && memberAccess.savedViews }
+
+    /// Opens the picker of saved canvas views over the window. Not over
+    /// Config or a status sheet.
+    public func openSavedViewPicker() {
+        guard savedViewsAvailable, !showSettings, statusSheet == nil else { return }
+        savedViewPickerOpen = true
+    }
+
+    public func closeSavedViewPicker() {
+        guard savedViewPickerOpen else { return }
+        savedViewPickerOpen = false
+    }
 
     /// The canvas views, in the gateway's order.
     public var savedViewMenu: [SavedViewMenuItem] {
@@ -41,7 +53,7 @@ extension AppModel {
         }
     }
 
-    /// What the Views menu says when there is no canvas view to open.
+    /// What the saved-view list says when there is no canvas view to open.
     public var savedViewsEmptyText: String {
         savedViews.emptyText(assistant: assistantName) ?? ""
     }

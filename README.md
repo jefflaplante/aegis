@@ -175,9 +175,10 @@ older gateway the home screen is one page with no strip, as before.
 called capacity") and show it again later without laying it out again.
 Aegis lists the saved canvas views and opens one instantly:
 
-- **Where:** the **Views** button in the home screen's header, beside
-  Open canvas (Mac, iPhone and iPad). Each entry is the view's name and its
-  description. On the Mac the views are also in the View menu, and
+- **Where:** hold the **Canvas** button in the home screen's header (Mac,
+  iPhone and iPad). A tap on it opens the canvas the agent drew; holding it
+  opens the saved views, and with no canvas to open a tap does too. Each
+  entry is the view's name, its key and its description. On the Mac the views are also in the View menu, and
   Control-Command-1 to 9 open the first nine (plain Command-1 to 9 select
   threads, Option-Command-1 to 9 home pages); with more than nine the rest
   are under **More Views**. The same keys work with a hardware keyboard on
@@ -191,21 +192,21 @@ Aegis lists the saved canvas views and opens one instantly:
   learns its key from the first reply in Main. Until then (first launch,
   or after a token change) a notice asks for a message in Main first and
   nothing is sent. Offline, nothing is sent and a notice says so.
-- **Empty list:** the menu says to ask the assistant to save a canvas as a
+- **Empty list:** the list says to ask the assistant to save a canvas as a
   view; when the saved views are all home tiles or pages, it says that.
 - **A view that cannot be opened:** a short line at the bottom of the
   window says why for a few seconds; nothing is added to the conversation.
   Only a view the gateway no longer has (or that is no longer a canvas view)
-  leaves the menu, and the gateway then sends the current list. Each answer
+  leaves the list, and the gateway then sends the current list. Each answer
   is matched to its request by id, so several views can be opened at once.
 - Only canvas views are listed here. Tile and page views are put on the
-  home screen by the agent. Wall displays (kiosk mode) have no Views button,
+  home screen by the agent. Wall displays (kiosk mode) have no Canvas button,
   menu entries or view keys.
 
 Views need a Conduit with saved views (`surface.views.v1`, wire revision 2,
-an owner token). Against an older gateway nothing changes: no Views button
-and no menu entries. After every reconnect the list is confirmed again: if
-the gateway does not send it right after the home screen, the Views button
+an owner token). Against an older gateway nothing changes: the Canvas button only
+opens the canvas, and there are no menu entries. After every reconnect the list is confirmed again: if
+the gateway does not send it right after the home screen, the saved views
 and menu entries go away.
 
 Needs a current Conduit `main`, and Aegis 0.2.1 or later. Aegis 0.2.0 does not ask for the
@@ -1794,7 +1795,7 @@ reads it from `supports`.
 | `surface.v1` and the `Canvas`/`Widget` tools | The canvas and pinned widgets | No canvas or widgets arrive (not tested; the conversation does not depend on them) |
 | `surface.home.v1` | The saved [home screen](#home-screen) | Not tested. Every Conduit with a home screen has it; Aegis 0.2.0, which did not ask for it, showed its tiles empty |
 | `surface.home.pages.v1` | [Pages](#home-screen) | One page, no strip, no Move to page |
-| `surface.views.v1` (wire revision 2, owner token) | [Saved views](#home-screen) | No Views button, menu entries or keys |
+| `surface.views.v1` (wire revision 2, owner token) | [Saved views](#home-screen) | No saved views on the Canvas button, menu entries or keys |
 | `session.info.v1` | [Model list, command list, context meter](#commands-model-and-context) | Typed commands work, the menu has a built-in list, the meter appears after the first reply |
 | `entities` and Conduit's `home` section | [Home devices](#home-devices), live values | Device rows show as unavailable; a bound node shows its own value, dimmed |
 | `gateway_info.principal` and `features` | [Member mode](#signed-in-as-a-member) | The connection is the owner's, as before members |
@@ -2039,7 +2040,8 @@ without a Swift toolchain. CI compiled it for macOS, iOS and the watch
 module and ran the `AegisCore` tests; nothing more. In particular:
 
 - **Never seen on screen:** the page strip and pager, swiping between pages
-  next to sliders and steppers, Move to page, the Views button and menu,
+  next to sliders and steppers, Move to page, the Canvas button's hold and the saved-view list, the
+  press particles in motion,
   the member badge and member home, Household and the relay banner, the
   thread bar's context menu, Rename, the archive and Memos views, the
   Retention setting, **Earlier messages** and **Show full message**, the
