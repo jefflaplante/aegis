@@ -41,6 +41,9 @@ struct PressAction: ViewModifier {
                         }
                         // A finger that wanders off is not holding.
                         if Self.moved(value) >= Self.slop { hold?.cancel() }
+                        // One that slides is scrolling the list the
+                        // control is in, not pressing it: no embers.
+                        if Self.moved(value) >= Self.scrollSlop, spark.isActive, spark.fired == nil { spark = PressSpark() }
                     }
                     .onEnded { value in
                         let wasPressed = pressed
@@ -57,6 +60,8 @@ struct PressAction: ViewModifier {
     }
 
     private static let slop: CGFloat = 24
+    /// About where a scroll view takes a drag for its own.
+    private static let scrollSlop: CGFloat = 10
 
     private static func moved(_ value: DragGesture.Value) -> CGFloat {
         abs(value.translation.width) + abs(value.translation.height)

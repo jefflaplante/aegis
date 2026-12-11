@@ -240,8 +240,11 @@ struct ThreadChipActions {
 
 /// A hold on a thread chip, as the bar hears of it.
 private enum ChipHold {
-    /// A finger came down on the chip, whose middle is here in the bar.
-    case began(CGPoint)
+    /// A finger has settled on the chip, whose middle is here in the bar,
+    /// since the given moment.
+    case began(CGPoint, since: Date)
+    /// The chip was tapped.
+    case tapped(CGPoint)
     case fired
     case ended
 }
@@ -317,20 +320,29 @@ struct ThreadBar: View {
 
     private func hold(_ phase: ChipHold, thread: String) {
         switch phase {
-        case .began(let point):
-            spark = PressSpark(origin: point, seed: UInt64.random(in: 0...UInt64.max), began: Date(), charges: true)
+        case .began(let point, let since):
+            spark = PressSpark(origin: point, seed: UInt64.random(in: 0...UInt64.max), began: since, charges: true)
+        case .tapped(let point):
+            // A tap is over when it is known: one puff, already fading.
+            spark = PressSpark(origin: point, seed: UInt64.random(in: 0...UInt64.max), began: Date(), charges: false)
+            endSpark()
         case .fired:
             spark.fired = Date()
             Haptics.thump()
             actions?.openMenu(thread)
         case .ended:
-            guard spark.isActive, spark.ended == nil else { return }
-            let ended = Date()
-            spark.ended = ended
-            Task { @MainActor in
-                try? await Task.sleep(nanoseconds: UInt64(PressSpark.afterglow * 1_000_000_000))
-                if spark.ended == ended { spark = PressSpark() }
-            }
+            endSpark()
+        }
+    }
+
+    /// The press is over: the embers finish, then the drawing stops.
+    private func endSpark() {
+        guard spark.isActive, spark.ended == nil else { return }
+        let ended = Date()
+        spark.ended = ended
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: UInt64(PressSpark.afterglow * 1_000_000_000))
+            if spark.ended == ended { spark = PressSpark() }
         }
     }
 }
@@ -349,6 +361,13 @@ private struct ThreadChip: View {
 
     @State private var hovering = false
     @State private var holding = false
+    /// Waits out the start of a touch before the chip reacts to it.
+    @State private var settling: Task<Void, Never>?
+
+    /// How long a finger rests on a chip before it counts as a hold. A
+    /// drag that scrolls the row starts as a touch too, and is under way
+    /// well inside this.
+    private static let settle: TimeInterval = 0.18
     @State private var middle = CGPoint.zero
 
     private var marker: Color? {
@@ -433,7 +452,10 @@ private struct ThreadChip: View {
             let frame = geometry.frame(in: .named(space))
             return CGPoint(x: frame.midX, y: frame.midY)
         } action: { middle = $0 }
-        .onTapGesture(perform: onSelect)
+        .onTapGesture {
+            onHold(.tapped(middle))
+            onSelect()
+        }
         // Holding opens the menu. A long-press gesture and not the press
         // tracking the buttons use: that one would take the drag that
         // scrolls the row.
@@ -442,9 +464,23 @@ private struct ThreadChip: View {
             holding = false
             onHold(.fired)
         } onPressingChanged: { pressing in
+            settling?.cancel()
+            settling = nil
+            guard pressing else {
+                holding = false
+                onHold(.ended)
+                return
+            }
             guard !items.isEmpty else { return }
-            holding = pressing
-            onHold(pressing ? .began(middle) : .ended)
+            // Nothing shows until the finger has stayed put: a scroll
+            // that starts on a chip lights nothing up.
+            let touched = Date()
+            settling = Task { @MainActor in
+                try? await Task.sleep(nanoseconds: UInt64(Self.settle * 1_000_000_000))
+                guard !Task.isCancelled else { return }
+                holding = true
+                onHold(.began(middle, since: touched))
+            }
         }
         #if os(macOS)
         // A right click on the Mac gets the system's menu, as elsewhere.
