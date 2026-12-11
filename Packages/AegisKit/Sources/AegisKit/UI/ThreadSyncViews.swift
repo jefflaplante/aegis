@@ -20,6 +20,14 @@ struct ThreadSyncChrome: ViewModifier {
                     ArchivedThreadsSheet(model: model)
                 }
             }
+            .overlay {
+                // A held chip's menu. Gone with its thread.
+                if here, !model.showSettings, !model.kiosk, let id = model.threadMenu,
+                   let index = model.threadList.firstIndex(where: { $0.id == id }) {
+                    ThreadMenuPicker(model: model, thread: model.threadList[index], index: index)
+                }
+            }
+            .animation(.easeInOut(duration: 0.2), value: model.threadMenu)
             .onAppear { model.chromeAppeared(host) }
             .onDisappear { model.chromeDisappeared(host) }
             .animation(.easeInOut(duration: 0.2), value: model.archivedOpen)

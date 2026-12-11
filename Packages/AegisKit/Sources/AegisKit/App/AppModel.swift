@@ -199,6 +199,8 @@ public final class AppModel: ObservableObject {
     @Published public internal(set) var archiveConfirmation: String?
     /// The thread whose title is being edited.
     @Published public var renamingThread: String?
+    /// The thread whose menu is open (its chip was held).
+    @Published public var threadMenu: String?
     var threadSyncRetry: Task<Void, Never>?
     /// Messages sent and not yet taken by the gateway, so a refusal puts
     /// them back (AppModel+ThreadList); their images by request id.

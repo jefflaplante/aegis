@@ -1,4 +1,5 @@
 import AegisCore
+import AegisDesign
 import SwiftUI
 
 /// A small text control in the session bar: a label that lights up under
@@ -189,21 +190,35 @@ private struct MenuRowView: View {
 
     @State private var hovering = false
 
+    /// Notes longer than this many characters get their own line.
+    private static let longNote = 16
+
     var body: some View {
         let tint = row.destructive ? Theme.warn : Theme.accent
-        HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Text(row.title)
-                .font(Theme.mono(12))
-                .foregroundStyle(row.enabled ? (row.selected ? Theme.ok : tint) : Theme.faint)
-                .lineLimit(1)
-                .fixedSize()
-            Text(confirming ? "Tap again to confirm" : row.detail)
-                .font(Theme.body(12))
-                .foregroundStyle(confirming ? Theme.warn : Theme.dim)
-                .lineLimit(1)
-            Spacer(minLength: 6)
-            if let note = row.note {
-                HUDLabel(text: note, color: row.selected ? Theme.ok : Theme.faint, size: 8).fixedSize()
+        // A long note (a command's arguments spelled out) would push the
+        // row wider than the conversation: it goes on a line of its own,
+        // cut short if it has to be.
+        let longNote = (row.note?.count ?? 0) > Self.longNote
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                Text(row.title)
+                    .font(Theme.mono(12))
+                    .foregroundStyle(row.enabled ? (row.selected ? Theme.ok : tint) : Theme.faint)
+                    .lineLimit(1)
+                    .fixedSize()
+                Text(confirming ? "Tap again to confirm" : row.detail)
+                    .font(Theme.body(12))
+                    .foregroundStyle(confirming ? Theme.warn : Theme.dim)
+                    .lineLimit(1)
+                Spacer(minLength: 6)
+                if let note = row.note, !longNote {
+                    HUDLabel(text: note, color: row.selected ? Theme.ok : Theme.faint, size: 8).fixedSize()
+                }
+            }
+            if let note = row.note, longNote {
+                HUDLabel(text: note, color: row.selected ? Theme.ok : Theme.faint, size: 8)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
             }
         }
         .padding(.horizontal, 10)
@@ -233,6 +248,19 @@ struct ThreadChipActions {
     let keep: (String, Bool) -> Void
     let move: (String, Int) -> Void
     let openArchived: () -> Void
+    /// Opens the thread's menu over the window (its chip was held).
+    var openMenu: (String) -> Void = { _ in }
+}
+
+/// A hold on a thread chip, as the bar hears of it.
+private enum ChipHold {
+    /// A finger has settled on the chip, whose middle is here in the bar,
+    /// since the given moment.
+    case began(CGPoint, since: Date)
+    /// The chip was tapped.
+    case tapped(CGPoint)
+    case fired
+    case ended
 }
 
 struct ThreadBar: View {
@@ -244,23 +272,42 @@ struct ThreadBar: View {
     let onAdd: () -> Void
     var actions: ThreadChipActions?
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// The embers of a held chip. Drawn over the whole bar: inside the
+    /// scrolling row they would be cut off at its edge.
+    @State private var spark = PressSpark()
+
+    private static let space = "thread-bar"
+
     var body: some View {
         HStack(spacing: 6) {
             ScrollViewReader { proxy in
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
                         ForEach(Array(threads.enumerated()), id: \.element.id) { index, thread in
+                            let items = ThreadMenu.items(for: thread, in: threads, synced: actions?.synced, at: index)
                             ThreadChip(
                                 thread: thread, active: thread.id == active,
-                                canMoveLeft: canMove(index, by: -1), canMoveRight: canMove(index, by: 1),
-                                actions: actions,
-                                onSelect: { onSelect(thread.id) }, onClose: { onClose(thread.id) })
+                                items: items, space: Self.space, actions: actions,
+                                onSelect: { onSelect(thread.id) }, onClose: { onClose(thread.id) },
+                                onHold: { hold($0, thread: thread.id) })
                                 .id(thread.id)
                         }
                     }
                     .padding(.vertical, 1)
                 }
-                .onChange(of: active) { withAnimation(.easeOut(duration: 0.15)) { proxy.scrollTo(active, anchor: .center) } }
+                // The chip of the thread on screen is always whole: the
+                // row scrolls just far enough to bring it out from under
+                // the edge beside the + button, and stays put otherwise.
+                .onAppear {
+                    reveal(proxy, animated: false)
+                    // Once more when the row has been laid out.
+                    DispatchQueue.main.async { reveal(proxy, animated: false) }
+                }
+                .onChange(of: active) { reveal(proxy, animated: true) }
+                // A new thread's chip can arrive after it became active,
+                // and a title that grows can push the chip out again.
+                .onChange(of: threads.map { "\($0.id)\u{0}\($0.title)" }) { reveal(proxy, animated: true) }
             }
             // Outside the scrolling row, so it is always within reach.
             if canAdd {
@@ -270,27 +317,72 @@ struct ThreadBar: View {
                 ThreadArchiveChip(action: actions.openArchived)
             }
         }
+        .coordinateSpace(.named(Self.space))
+        .overlay { if !reduceMotion { PressSparkView(spark: spark) } }
     }
 
-    /// Main stays first, and threads kept on this device only stay after
-    /// the synced ones.
-    private func canMove(_ index: Int, by offset: Int) -> Bool {
-        let target = index + offset
-        guard index > 0, target > 0, target < threads.count else { return false }
-        return threads[target].localOnly == threads[index].localOnly
+    /// Scrolls the active chip fully into view if any of it is hidden.
+    private func reveal(_ proxy: ScrollViewProxy, animated: Bool) {
+        guard threads.contains(where: { $0.id == active }) else { return }
+        // No anchor: the least movement that shows the whole chip.
+        if animated, !reduceMotion {
+            withAnimation(.easeInOut(duration: 0.3)) { proxy.scrollTo(active) }
+        } else {
+            proxy.scrollTo(active)
+        }
+    }
+
+    private func hold(_ phase: ChipHold, thread: String) {
+        switch phase {
+        case .began(let point, let since):
+            spark = PressSpark(origin: point, seed: UInt64.random(in: 0...UInt64.max), began: since, charges: true)
+        case .tapped(let point):
+            // A tap is over when it is known: one puff, already fading.
+            spark = PressSpark(origin: point, seed: UInt64.random(in: 0...UInt64.max), began: Date(), charges: false)
+            endSpark()
+        case .fired:
+            spark.fired = Date()
+            Haptics.thump()
+            actions?.openMenu(thread)
+        case .ended:
+            endSpark()
+        }
+    }
+
+    /// The press is over: the embers finish, then the drawing stops.
+    private func endSpark() {
+        guard spark.isActive, spark.ended == nil else { return }
+        let ended = Date()
+        spark.ended = ended
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: UInt64(PressSpark.afterglow * 1_000_000_000))
+            if spark.ended == ended { spark = PressSpark() }
+        }
     }
 }
 
 private struct ThreadChip: View {
     let thread: ThreadInfo
     let active: Bool
-    let canMoveLeft: Bool
-    let canMoveRight: Bool
+    /// What the chip's menu offers; empty, there is no menu to hold for.
+    let items: [ThreadMenu.Item]
+    /// The bar's coordinate space, where the embers are drawn.
+    let space: String
     let actions: ThreadChipActions?
     let onSelect: () -> Void
     let onClose: () -> Void
+    let onHold: (ChipHold) -> Void
 
     @State private var hovering = false
+    @State private var holding = false
+    /// Waits out the start of a touch before the chip reacts to it.
+    @State private var settling: Task<Void, Never>?
+
+    /// How long a finger rests on a chip before it counts as a hold. A
+    /// drag that scrolls the row starts as a touch too, and is under way
+    /// well inside this.
+    private static let settle: TimeInterval = 0.18
+    @State private var middle = CGPoint.zero
 
     private var marker: Color? {
         if thread.busy || thread.runningSubAgents > 0 { return Theme.info }
@@ -300,6 +392,13 @@ private struct ThreadChip: View {
 
     private var synced: Bool { actions?.synced == true && !thread.localOnly }
 
+    private func has(_ item: ThreadMenu.Item) -> Bool { items.contains(item) }
+
+    private func perform(_ item: ThreadMenu.Item) {
+        guard let actions else { return }
+        ThreadMenu.perform(item, on: thread, actions: actions, close: onClose)
+    }
+
     var body: some View {
         // In steps: one long chain is too much for the type checker.
         let closeName = synced ? "Archive" : "Close"
@@ -308,11 +407,11 @@ private struct ThreadChip: View {
             .accessibilityElement(children: .contain)
             .accessibilityLabel(label)
             .accessibilityAddTraits(active ? [.isButton, .isSelected] : .isButton)
-            .accessibilityAction(named: Text("Rename")) { if !thread.isMain { actions?.rename(thread.id) } }
-            .accessibilityAction(named: Text("Move left")) { if canMoveLeft { actions?.move(thread.id, -1) } }
-            .accessibilityAction(named: Text("Move right")) { if canMoveRight { actions?.move(thread.id, 1) } }
+            .accessibilityAction(named: Text("Rename")) { if has(.rename) { perform(.rename) } }
+            .accessibilityAction(named: Text("Move left")) { if has(.moveLeft) { perform(.moveLeft) } }
+            .accessibilityAction(named: Text("Move right")) { if has(.moveRight) { perform(.moveRight) } }
             .accessibilityAction(named: Text(closeName)) { if !thread.isMain { onClose() } }
-            .accessibilityAction(named: Text(keepName)) { if synced, !thread.isMain { actions?.keep(thread.id, !thread.keep) } }
+            .accessibilityAction(named: Text(keepName)) { if has(.keep) { perform(.keep) } }
     }
 
     private var chip: some View {
@@ -356,29 +455,56 @@ private struct ThreadChip: View {
         .padding(.horizontal, 9)
         .padding(.vertical, 5)
         .frame(minHeight: max(Theme.scaled(24), Theme.minTarget))
-        .background(ChamferedRect(cut: 5).fill(tint.opacity(active ? 0.16 : (hovering ? 0.1 : 0.04))))
-        .overlay(ChamferedRect(cut: 5).strokeBorder(tint.opacity(active ? 0.8 : 0.3), lineWidth: 1))
+        // Held, the chip lights up as a touched button does.
+        .background(ChamferedRect(cut: 5).fill(tint.opacity(holding ? 0.4 : (active ? 0.16 : (hovering ? 0.1 : 0.04)))))
+        .overlay(ChamferedRect(cut: 5).strokeBorder(tint.opacity(holding || active ? 0.8 : 0.3), lineWidth: 1))
+        .shadow(color: Theme.accent.opacity(holding ? 0.6 : 0), radius: 10)
+        .animation(.pressGlow(holding), value: holding)
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
-        .onTapGesture(perform: onSelect)
-        .contextMenu { menu }
-    }
-
-    @ViewBuilder
-    private var menu: some View {
-        if let actions, !thread.isMain {
-            Button("Rename\u{2026}") { actions.rename(thread.id) }
-            if synced {
-                Button(thread.keep ? "Let It Expire When Archived" : "Keep Forever") { actions.keep(thread.id, !thread.keep) }
+        .onGeometryChange(for: CGPoint.self) { geometry in
+            let frame = geometry.frame(in: .named(space))
+            return CGPoint(x: frame.midX, y: frame.midY)
+        } action: { middle = $0 }
+        .onTapGesture {
+            onHold(.tapped(middle))
+            onSelect()
+        }
+        // Holding opens the menu. A long-press gesture and not the press
+        // tracking the buttons use: that one would take the drag that
+        // scrolls the row.
+        .onLongPressGesture(minimumDuration: PressSpark.holdDuration) {
+            guard !items.isEmpty else { return }
+            holding = false
+            onHold(.fired)
+        } onPressingChanged: { pressing in
+            settling?.cancel()
+            settling = nil
+            guard pressing else {
+                holding = false
+                onHold(.ended)
+                return
             }
-            if canMoveLeft { Button("Move Left") { actions.move(thread.id, -1) } }
-            if canMoveRight { Button("Move Right") { actions.move(thread.id, 1) } }
-            Divider()
-            Button(synced ? "Archive" : "Close", role: .destructive, action: onClose)
+            guard !items.isEmpty else { return }
+            // Nothing shows until the finger has stayed put: a scroll
+            // that starts on a chip lights nothing up.
+            let touched = Date()
+            settling = Task { @MainActor in
+                try? await Task.sleep(nanoseconds: UInt64(Self.settle * 1_000_000_000))
+                guard !Task.isCancelled else { return }
+                holding = true
+                onHold(.began(middle, since: touched))
+            }
         }
-        if let actions, actions.synced {
-            Button("Archived Threads\u{2026}") { actions.openArchived() }
+        #if os(macOS)
+        // A right click on the Mac gets the system's menu, as elsewhere.
+        .contextMenu {
+            ForEach(items) { item in
+                if item == .close { Divider() }
+                Button(item.title(for: thread, synced: synced), role: item == .close ? .destructive : nil) { perform(item) }
+            }
         }
+        #endif
     }
 
     private var label: String {

@@ -60,6 +60,36 @@ final class ControlSnapshotTests: XCTestCase {
         .frame(width: 393, height: 520)
         .background(Backdrop())
         try write(picker, to: out.appendingPathComponent("saved-view-picker.png"))
+
+        let thread = ThreadInfo(
+            id: "t1", title: "Porch lights schedule", busy: false, unread: false, isMain: false, runningSubAgents: 0)
+        let menu = ZStack {
+            Theme.void.opacity(0.82)
+            ThreadMenuPanel(
+                thread: thread, synced: true, items: ThreadMenu.Item.allCases, pick: { _ in }, close: {})
+                .padding(20)
+        }
+        .frame(width: 393, height: 600)
+        .background(Backdrop())
+        try write(menu, to: out.appendingPathComponent("thread-menu.png"))
+
+        // As wide as a phone's conversation: no row may push it wider.
+        let commands = ChatMenu(
+            heading: "Commands",
+            rows: [
+                ChatMenuRow(id: "/model", title: "/model", detail: "Show or switch the model", note: "[alias]"),
+                ChatMenuRow(id: "/stop", title: "/stop", detail: "Stop the current operation, or one sub-agent by label", note: "[sub-agent]"),
+                ChatMenuRow(
+                    id: "/topic", title: "/topic", detail: "List, switch or manage topics",
+                    note: "[slug|home|park|close|rename|persona|stitch]"),
+                ChatMenuRow(id: "/reset", title: "/reset", detail: "Clear the conversation and start fresh", destructive: true),
+            ],
+            onPick: { _ in })
+            .frame(width: 361)
+            .padding(16)
+            .frame(width: 393)
+            .background(Backdrop())
+        try write(commands, to: out.appendingPathComponent("command-menu.png"))
     }
 
     @MainActor
