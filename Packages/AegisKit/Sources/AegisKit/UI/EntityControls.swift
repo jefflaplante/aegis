@@ -63,10 +63,13 @@ struct EntityChip: View {
             .padding(.horizontal, 10)
             .padding(.vertical, 6)
             .frame(minWidth: Theme.minTarget, minHeight: Theme.minTarget)
-            .background(ChamferedRect(cut: 5).fill(selected ? tint : tint.opacity(lit && enabled ? 0.18 : 0.06)))
+            .background(
+                ChamferedRect(cut: 5)
+                    .fill(selected ? tint : tint.opacity(enabled ? (pressed ? 0.5 : (lit ? 0.18 : 0.06)) : 0.06)))
             .overlay(ChamferedRect(cut: 5).strokeBorder(tint.opacity(enabled ? (lit ? 0.9 : 0.5) : 0.2), lineWidth: 1))
+            .shadow(color: tint.opacity(pressed && enabled ? 0.85 : 0), radius: 12)
             .scaleEffect(pressed ? 0.96 : 1)
-            .animation(.easeOut(duration: 0.12), value: pressed)
+            .animation(.pressGlow(pressed), value: pressed)
             .onHover { hovering = enabled && $0 }
             .modifier(PressAction(pressed: $pressed, enabled: enabled, action: action))
             .accessibilityElement()

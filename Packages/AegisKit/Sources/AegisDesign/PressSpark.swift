@@ -1,27 +1,30 @@
 import SwiftUI
 
-// What a press looks like: a small particle event at the fingertip, drawn in
-// amber whatever the control's own tint.
+// What a press looks like: the fingertip gives off embers, drawn in amber
+// whatever the control's own tint.
 //
-// - Touch down: a collision. Charged tracks leave the point of contact and
-//   curl as they slow, as in a bubble chamber; a few neutral ones fly
-//   straight.
-// - Held: electrons orbit the contact point. On a control with a long-press
-//   action the orbits fall inward as the hold charges, and when it fires
-//   they are thrown out in a second, larger burst.
+// - Touch down: a puff of embers leaves from just outside the fingertip, so
+//   they are seen round the finger and not under it, with a soft halo and a
+//   slow wavefront.
+// - Held: embers keep coming, like a source radiating. They drift outward,
+//   slow, rise a little, flicker and cool from near white through amber to
+//   a dull red before they go out.
+// - On a control with a long-press action a ring round the finger fills as
+//   the hold charges; when it fires the halo flares, a wider wave leaves
+//   and a thicker flurry of embers is given off.
 //
 // Every position is a function of the time since the press and a seed, so
-// nothing is stored per particle and the drawing stops when the press is
-// over. Nothing is drawn with Reduce Motion on.
+// nothing is stored per particle and the drawing stops when the last ember
+// is out. Nothing is drawn with Reduce Motion on.
 
 /// One press, as the effect needs it.
 public struct PressSpark: Equatable {
     /// How long a press is held before a long-press action fires.
     public static let holdDuration: TimeInterval = 0.45
-    /// How far past the control's edge the particles may travel.
-    public static let reach: CGFloat = 64
-    /// How long after release the last particle is gone.
-    public static let afterglow: TimeInterval = 0.9
+    /// How far past the control's edge the embers may travel.
+    public static let reach: CGFloat = 130
+    /// How long after release the last ember is out.
+    public static let afterglow: TimeInterval = Ember.longestLife + 0.4
 
     /// Where the control was touched, in its own coordinates.
     public var origin: CGPoint = .zero
@@ -44,7 +47,7 @@ public struct PressSpark: Equatable {
 }
 
 /// A small repeatable generator (SplitMix64): the same seed draws the same
-/// event on every frame.
+/// ember on every frame.
 struct SparkRandom {
     private var state: UInt64
 
@@ -64,65 +67,127 @@ struct SparkRandom {
     mutating func range(_ low: Double, _ high: Double) -> Double { low + (high - low) * unit() }
 }
 
-/// One track of a burst.
-struct SparkTrack: Equatable {
+/// One ember: where it starts, how it drifts and how long it glows.
+struct Ember: Equatable {
+    static let longestLife = 2.6
+    /// How far from the touch the embers start: about the edge of a
+    /// fingertip, so they appear round it.
+    static let fingertip = 16.0...30.0
+    /// Embers given off per second while a press is held.
+    static let rate = 34.0
+    /// The puff a touch gives off at once, over `puffSpan` seconds.
+    static let puff = 26
+    static let puffSpan = 0.22
+    /// The flurry a fired long press gives off, over `flurrySpan` seconds.
+    static let flurry = 44
+    static let flurrySpan = 0.4
+
+    /// Seconds after the press began that it leaves.
+    var born: Double
     /// Direction it leaves in, radians.
     var heading: Double
+    /// Distance from the touch it starts at.
+    var start: Double
     /// Speed it leaves at, points per second.
     var speed: Double
-    /// How fast it turns, radians per second: signed by charge, 0 when
-    /// neutral. Constant as it slows, so the track spirals inward.
-    var turn: Double
-    /// How quickly it loses speed, per second.
+    /// How quickly it loses that speed, per second.
     var drag: Double
+    /// How fast it rises once it is drifting, points per second.
+    var lift: Double
+    /// Sideways wander: how far, how fast and where in the cycle it starts.
+    var sway: Double
+    var swayRate: Double
+    var swayPhase: Double
+    var flickerRate: Double
     var life: Double
     var size: Double
 
-    /// The points along the track from `from` to `until` seconds after the
-    /// burst, oldest first. Integrated in small steps: a turning track with
-    /// drag has no tidy closed form worth the trouble.
-    func points(from: Double, until: Double, step: Double = 1.0 / 120) -> [CGPoint] {
-        let end = min(until, life)
-        guard end > 0 else { return [.zero] }
-        var x = 0.0, y = 0.0, t = 0.0
-        var out: [CGPoint] = from <= 0 ? [.zero] : []
-        while t < end {
-            let dt = min(step, end - t)
-            let v = speed * exp(-drag * t)
-            let a = heading + turn * t
-            x += cos(a) * v * dt
-            y += sin(a) * v * dt
-            t += dt
-            if t >= from { out.append(CGPoint(x: x, y: y)) }
-        }
-        return out
+    /// Where it is `age` seconds after it left, from the touch.
+    func position(age: Double) -> CGPoint {
+        let t = min(max(age, 0), life)
+        let out = start + speed / drag * (1 - exp(-drag * t))
+        let wander = sway * sin(swayRate * t + swayPhase) * min(1, t * 2)
+        // Rises more the longer it has drifted, as hot air carries it.
+        let rise = lift * t * t / life
+        return CGPoint(
+            x: cos(heading) * out - sin(heading) * wander,
+            y: sin(heading) * out + cos(heading) * wander - rise)
     }
 
-    /// The tracks of one burst. `strength` 1 is a tap; the burst a fired
-    /// long press throws is larger.
-    static func burst(seed: UInt64, strength: Double = 1) -> [SparkTrack] {
-        var random = SparkRandom(seed: seed)
-        let count = Int((14 * strength).rounded())
-        return (0..<count).map { index in
-            // Spread round the circle with some jitter, so no burst is
-            // lopsided.
-            let slot = (Double(index) + random.range(-0.4, 0.4)) / Double(count)
-            let neutral = index % 5 == 4
-            let charge: Double = random.unit() < 0.5 ? -1 : 1
-            var track = SparkTrack(
-                heading: slot * 2 * .pi,
-                speed: random.range(90, 190) * (neutral ? 1.5 : 1) * (0.8 + 0.2 * strength),
-                turn: neutral ? 0 : charge * random.range(3, 11),
-                drag: random.range(3.2, 5.5),
-                life: random.range(0.38, 0.72) * (neutral ? 0.6 : 1),
-                size: random.range(1.1, 2.1))
-            // Nothing may outrun the canvas, which ends `reach` past the
-            // control: a track that would is slowed to end inside it.
-            let limit = Double(PressSpark.reach) - 8
-            let travel = track.speed / track.drag * (1 - exp(-track.drag * track.life))
-            if travel > limit { track.speed *= limit / travel }
-            return track
+    /// 0 to 1: in quickly, a long glow, a slow death, flickering throughout.
+    func brightness(age: Double) -> Double {
+        guard age >= 0, age < life else { return 0 }
+        let p = age / life
+        let envelope = min(1, age / 0.12) * pow(1 - p, 1.4)
+        let flicker = 0.72 + 0.28 * sin(flickerRate * age + swayPhase * 3)
+        return envelope * flicker
+    }
+
+    /// The farthest it can get from the touch, for keeping it on the canvas.
+    var farthest: Double {
+        start + speed / drag * (1 - exp(-drag * life)) + sway + lift * life
+    }
+
+    /// Ember `index` of a stream: the same for the same seed and index.
+    static func make(seed: UInt64, index: Int, born: Double, vigor: Double = 1) -> Ember {
+        var random = SparkRandom(seed: seed ^ (UInt64(truncatingIfNeeded: index) &* 0xD6E8_FEB8_6659_FD93))
+        var ember = Ember(
+            born: born,
+            heading: random.range(0, 2 * .pi),
+            start: random.range(fingertip.lowerBound, fingertip.upperBound),
+            speed: random.range(26, 78) * vigor,
+            drag: random.range(0.9, 1.7),
+            lift: random.range(4, 16),
+            sway: random.range(2, 9),
+            swayRate: random.range(1.2, 3.4),
+            swayPhase: random.range(0, 2 * .pi),
+            flickerRate: random.range(9, 22),
+            life: random.range(1.3, longestLife),
+            size: random.range(0.9, 2.3))
+        // Nothing may outrun the canvas, which ends `reach` past the
+        // control: an ember that would is slowed to die inside it, halo
+        // and all.
+        let limit = Double(PressSpark.reach) - ember.size * Ember.haloScale - 2
+        let fixed = ember.start + ember.sway + ember.lift * ember.life
+        let travel = ember.farthest - fixed
+        if ember.farthest > limit, travel > 0 { ember.speed *= max(0, limit - fixed) / travel }
+        return ember
+    }
+
+    /// How many times its size an ember's halo reaches.
+    static let haloScale = 6.0
+
+    /// The embers that have left and are not yet out, `age` seconds into a
+    /// press: the puff of the touch, the stream while it is held (until
+    /// `released`), and the flurry of a long press that fired at `fired`.
+    static func alive(seed: UInt64, age: Double, released: Double?, fired: Double?) -> [Ember] {
+        var out: [Ember] = []
+        func keep(_ ember: Ember) {
+            if ember.born <= age, age - ember.born < ember.life { out.append(ember) }
         }
+        for index in 0..<puff {
+            keep(make(seed: seed, index: index, born: puffSpan * Double(index) / Double(puff)))
+        }
+        // The stream: one ember every 1/rate seconds while the finger is
+        // down, counted from the end of the puff.
+        let until = min(age, released ?? age)
+        if until > puffSpan {
+            let first = max(0, Int(((age - longestLife - puffSpan) * rate).rounded(.up)))
+            let last = Int(((until - puffSpan) * rate).rounded(.down))
+            if first <= last {
+                for n in first...last {
+                    keep(make(seed: seed ^ 0x57EA, index: n, born: puffSpan + Double(n) / rate))
+                }
+            }
+        }
+        if let fired {
+            for index in 0..<flurry {
+                keep(make(
+                    seed: seed ^ 0xF1AE, index: index,
+                    born: fired + flurrySpan * Double(index) / Double(flurry), vigor: 1.35))
+            }
+        }
+        return out
     }
 }
 
@@ -163,128 +228,111 @@ public struct PressSparkView: View {
     }
 
     private static let amber = Palette.warn
-    private static let hot = Color(hex: 0xFFE9C4)
+    private static let hot = Color(hex: 0xFFF1D6)
+    private static let cooling = Color(hex: 0xFF7A2E)
 
     private func draw(_ context: inout GraphicsContext, now: Date, began: Date) {
         let age = now.timeIntervalSince(began)
-        burst(&context, age: age, seed: spark.seed, strength: 1)
-        orbits(&context, now: now, age: age)
-        if let fired = spark.fired {
-            burst(&context, age: now.timeIntervalSince(fired), seed: spark.seed ^ 0xA5A5_5A5A, strength: 2)
-        }
-    }
-
-    /// The collision: a ring leaving the vertex and the tracks behind it.
-    private func burst(_ context: inout GraphicsContext, age: Double, seed: UInt64, strength: Double) {
         guard age >= 0 else { return }
-        let ringLife = 0.32 * strength
-        if age < ringLife {
-            let p = age / ringLife
-            let radius = (5 + 24 * strength * (1 - pow(1 - p, 3)))
-            let ring = Path(ellipseIn: CGRect(x: -radius, y: -radius, width: radius * 2, height: radius * 2))
-            context.stroke(ring, with: .color(Self.amber.opacity(0.75 * (1 - p))), lineWidth: 1 + (1 - p) * strength)
-        }
-        if age < 0.12 {
-            // The vertex flashes.
-            let r = 3 + 5 * strength
-            context.fill(
-                Path(ellipseIn: CGRect(x: -r, y: -r, width: r * 2, height: r * 2)),
-                with: .radialGradient(
-                    Gradient(colors: [Self.hot.opacity(0.9 * (1 - age / 0.12)), .clear]),
-                    center: .zero, startRadius: 0, endRadius: r))
-        }
-        for track in SparkTrack.burst(seed: seed, strength: strength) where age < track.life {
-            let fade = 1 - age / track.life
-            let tail = track.points(from: age - 0.14, until: age)
-            guard let head = tail.last else { continue }
-            // The tail in a few pieces, fainter the older they are.
-            let pieces = 4
-            let per = max(1, tail.count / pieces)
-            var start = 0
-            while start < tail.count - 1 {
-                let stop = min(tail.count - 1, start + per)
-                var path = Path()
-                path.move(to: tail[start])
-                for point in tail[(start + 1)...stop] { path.addLine(to: point) }
-                let along = Double(stop) / Double(tail.count - 1)
-                context.stroke(
-                    path, with: .color(Self.amber.opacity(0.85 * fade * along * along)),
-                    style: StrokeStyle(lineWidth: track.size * 0.8, lineCap: .round))
-                start = stop
-            }
-            dot(&context, at: head, size: track.size, opacity: fade)
+        let released = spark.ended.map { $0.timeIntervalSince(began) }
+        let fired = spark.fired.map { $0.timeIntervalSince(began) }
+
+        // How much the source itself glows: up as the finger lands, down
+        // slowly once it lifts.
+        var presence = min(1, age / 0.25)
+        if let released { presence *= max(0, 1 - (age - released) / 0.9) }
+
+        halo(&context, age: age, presence: presence, fired: fired)
+        waves(&context, age: age, released: released, fired: fired)
+        if spark.charges { dose(&context, age: age, presence: presence, fired: fired) }
+        for ember in Ember.alive(seed: spark.seed, age: age, released: released, fired: fired) {
+            draw(&context, ember: ember, age: age - ember.born)
         }
     }
 
-    /// The held press: three tilted orbits with an electron on each.
-    private func orbits(_ context: inout GraphicsContext, now: Date, age: Double) {
-        let delay = 0.12
-        guard age > delay else { return }
-        // Gone a moment after release, or thrown out when the hold fires.
-        var presence = min(1, (age - delay) / 0.2)
-        if let fired = spark.fired {
-            presence *= max(0, 1 - now.timeIntervalSince(fired) / 0.1)
-        } else if let ended = spark.ended {
-            presence *= max(0, 1 - now.timeIntervalSince(ended) / 0.18)
+    /// The glow round the fingertip, breathing slowly.
+    private func halo(_ context: inout GraphicsContext, age: Double, presence: Double, fired: Double?) {
+        var strength = presence * (0.8 + 0.2 * sin(age * 2.6))
+        var radius = 62.0
+        if let fired, age >= fired {
+            // The flare of a long press, fading over a second.
+            let flare = max(0, 1 - (age - fired) / 1.0)
+            strength = max(strength, flare) + 0.6 * flare
+            radius += 34 * flare
         }
-        guard presence > 0 else { return }
-
-        // 0 to 1 over the hold, on a control that charges.
-        let charge = spark.charges ? min(1, max(0, (age - delay) / (PressSpark.holdDuration - delay))) : 0
-        let collapse = charge * charge
-        var random = SparkRandom(seed: spark.seed ^ 0x0B17)
-        for index in 0..<3 {
-            let tilt = Double(index) * .pi / 3 + random.range(-0.2, 0.2)
-            let major = (26 - Double(index) * 3) * (1 - 0.72 * collapse)
-            let minor = major * (0.38 + 0.5 * collapse)
-            let rate = random.range(5.5, 7.5) * (index == 1 ? -1 : 1)
-            // Faster as it falls in.
-            let phase = random.range(0, 2 * .pi) + rate * (age + 0.9 * charge * age)
-
-            var orbit = Path()
-            orbit.addEllipse(in: CGRect(x: -major, y: -minor, width: major * 2, height: minor * 2))
-            let turned = orbit.applying(CGAffineTransform(rotationAngle: tilt))
-            context.stroke(turned, with: .color(Self.amber.opacity((0.16 + 0.3 * charge) * presence)), lineWidth: 0.7)
-
-            // The electron and the arc it has just covered.
-            let steps = 7
-            for step in 0...steps {
-                let back = Double(steps - step) * 0.09 * (rate < 0 ? -1 : 1)
-                let angle = phase - back
-                let local = CGPoint(x: cos(angle) * major, y: sin(angle) * minor)
-                let point = local.applying(CGAffineTransform(rotationAngle: tilt))
-                let along = Double(step) / Double(steps)
-                if step == steps {
-                    dot(&context, at: point, size: 1.7 + charge, opacity: presence)
-                } else {
-                    let r = 0.9 * along + 0.3
-                    context.fill(
-                        Path(ellipseIn: CGRect(x: point.x - r, y: point.y - r, width: r * 2, height: r * 2)),
-                        with: .color(Self.amber.opacity(0.6 * along * presence)))
-                }
-            }
-        }
-        if charge > 0 {
-            // The nucleus heats up as the hold nears its end.
-            let r = 4 + 9 * charge
-            context.fill(
-                Path(ellipseIn: CGRect(x: -r, y: -r, width: r * 2, height: r * 2)),
-                with: .radialGradient(
-                    Gradient(colors: [Self.hot.opacity(0.75 * charge * presence), Self.amber.opacity(0.25 * charge * presence), .clear]),
-                    center: .zero, startRadius: 0, endRadius: r))
-        }
+        guard strength > 0 else { return }
+        context.fill(
+            Path(ellipseIn: CGRect(x: -radius, y: -radius, width: radius * 2, height: radius * 2)),
+            with: .radialGradient(
+                Gradient(stops: [
+                    .init(color: Self.amber.opacity(0.05 * strength), location: 0),
+                    .init(color: Self.amber.opacity(0.30 * strength), location: 0.34),
+                    .init(color: Self.cooling.opacity(0.10 * strength), location: 0.66),
+                    .init(color: .clear, location: 1),
+                ]),
+                center: .zero, startRadius: 0, endRadius: radius))
     }
 
-    /// A particle: a hot point in a soft amber halo.
-    private func dot(_ context: inout GraphicsContext, at point: CGPoint, size: Double, opacity: Double) {
-        let halo = size * 3.2
+    /// Wavefronts leaving the source: one as the finger lands, then one
+    /// every so often while it stays, and a wider one when a hold fires.
+    private func waves(_ context: inout GraphicsContext, age: Double, released: Double?, fired: Double?) {
+        let period = 0.85
+        let life = 1.7
+        let until = min(age, released ?? age)
+        let last = Int((until / period).rounded(.down))
+        let first = max(0, Int(((age - life) / period).rounded(.up)))
+        if first <= last {
+            for n in first...last { wave(&context, age: age - Double(n) * period, life: life, to: 96, strength: 0.5) }
+        }
+        if let fired { wave(&context, age: age - fired, life: 2.0, to: Double(PressSpark.reach) - 6, strength: 0.9) }
+    }
+
+    private func wave(_ context: inout GraphicsContext, age: Double, life: Double, to: Double, strength: Double) {
+        guard age >= 0, age < life else { return }
+        let p = age / life
+        // Leaves quickly and slows, like the embers.
+        let radius = 20 + (to - 20) * (1 - pow(1 - p, 2.2))
+        let ring = Path(ellipseIn: CGRect(x: -radius, y: -radius, width: radius * 2, height: radius * 2))
+        let fade = pow(1 - p, 1.6) * strength
+        // A wide soft band under a thin bright line.
+        context.stroke(ring, with: .color(Self.amber.opacity(0.16 * fade)), lineWidth: 9)
+        context.stroke(ring, with: .color(Self.amber.opacity(0.55 * fade)), lineWidth: 1)
+    }
+
+    /// The ring that fills while a hold charges.
+    private func dose(_ context: inout GraphicsContext, age: Double, presence: Double, fired: Double?) {
+        guard fired == nil, presence > 0 else { return }
+        let delay = 0.1
+        let charge = min(1, max(0, (age - delay) / (PressSpark.holdDuration - delay)))
+        guard charge > 0 else { return }
+        let radius = 36.0
+        var arc = Path()
+        arc.addArc(
+            center: .zero, radius: radius, startAngle: .degrees(-90), endAngle: .degrees(-90 + 360 * charge),
+            clockwise: false)
+        context.stroke(
+            arc, with: .color(Self.amber.opacity(0.22 * presence)), style: StrokeStyle(lineWidth: 7, lineCap: .round))
+        context.stroke(
+            arc, with: .color(Self.hot.opacity(0.85 * presence)), style: StrokeStyle(lineWidth: 1.4, lineCap: .round))
+    }
+
+    /// An ember: a hot point in a wide soft halo, cooling as it dies.
+    private func draw(_ context: inout GraphicsContext, ember: Ember, age: Double) {
+        let glow = ember.brightness(age: age)
+        guard glow > 0.01 else { return }
+        let point = ember.position(age: age)
+        let p = age / ember.life
+        let halo = ember.size * Ember.haloScale
+        // Amber while it is young, a duller red by the end.
+        let outer = p < 0.55 ? Self.amber : Self.cooling
         context.fill(
             Path(ellipseIn: CGRect(x: point.x - halo, y: point.y - halo, width: halo * 2, height: halo * 2)),
             with: .radialGradient(
-                Gradient(colors: [Self.amber.opacity(0.55 * opacity), .clear]),
+                Gradient(colors: [outer.opacity(0.5 * glow), outer.opacity(0.14 * glow), .clear]),
                 center: point, startRadius: 0, endRadius: halo))
+        let core = ember.size * (0.55 + 0.45 * (1 - p))
         context.fill(
-            Path(ellipseIn: CGRect(x: point.x - size, y: point.y - size, width: size * 2, height: size * 2)),
-            with: .color(Self.hot.opacity(opacity)))
+            Path(ellipseIn: CGRect(x: point.x - core, y: point.y - core, width: core * 2, height: core * 2)),
+            with: .color((p < 0.35 ? Self.hot : Self.amber).opacity(min(1, glow * 1.3))))
     }
 }

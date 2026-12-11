@@ -27,22 +27,30 @@ final class ControlSnapshotTests: XCTestCase {
                 HUDButton(title: "Canvas") {}
                     .fixedSize()
                     .overlay(PressSparkView(spark: spark, frozenAt: began.addingTimeInterval(after)))
-                    .frame(width: 220, height: 170)
+                    .frame(width: 320, height: 300)
                 HUDLabel(text: title, color: Theme.dim, size: 9)
             }
         }
-        let strip = HStack(spacing: 0) {
-            frame("touch 60 ms", after: 0.06)
-            frame("touch 220 ms", after: 0.22)
-            frame("hold 300 ms", after: 0.30, charges: true)
-            frame("hold 440 ms", after: 0.44, charges: true)
-            frame("fired +90 ms", after: 0.54, charges: true, fired: 0.45)
-            frame("fired +260 ms", after: 0.71, charges: true, fired: 0.45)
+        let strip = VStack(spacing: 0) {
+            HStack(spacing: 0) {
+                frame("touch 150 ms", after: 0.15)
+                frame("touch 600 ms", after: 0.6)
+                frame("held 1.5 s", after: 1.5)
+                frame("released +700 ms", after: 2.2, ended: 1.5)
+            }
+            HStack(spacing: 0) {
+                frame("hold 300 ms", after: 0.30, charges: true)
+                frame("fired +150 ms", after: 0.60, charges: true, fired: 0.45)
+                frame("fired +700 ms", after: 1.15, charges: true, fired: 0.45)
+                frame("released +900 ms", after: 2.1, charges: true, fired: 0.45, ended: 1.2)
+            }
         }
         .padding(20)
         .background(Backdrop())
         try write(strip, to: out.appendingPathComponent("press-particles.png"))
 
+        // The fill and glow of a touched button cannot be drawn from
+        // here (the pressed state is the control's own), only the embers.
         let picker = ZStack {
             Theme.void.opacity(0.82)
             SavedViewPanel(

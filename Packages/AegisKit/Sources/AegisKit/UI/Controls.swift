@@ -89,6 +89,14 @@ struct PressAction: ViewModifier {
     }
 }
 
+/// How a control lights up under a finger: on at once, off slowly, so the
+/// glow outlasts a quick tap.
+extension Animation {
+    static func pressGlow(_ pressed: Bool) -> Animation {
+        pressed ? .easeOut(duration: 0.07) : .easeOut(duration: 0.55)
+    }
+}
+
 /// The tap a long press gives when it fires. Nothing on the Mac.
 enum Haptics {
     @MainActor
@@ -119,11 +127,12 @@ struct HUDIconButton: View {
             .frame(
                 width: max(Theme.minTarget, Theme.scaled(30)),
                 height: max(Theme.minTarget, Theme.scaled(24)))
-            .background(ChamferedRect(cut: 6).fill(tint.opacity(on ? 0.18 : 0.06)))
-            .overlay(ChamferedRect(cut: 6).strokeBorder(tint.opacity(on ? 0.9 : 0.45), lineWidth: 1))
-            .shadow(color: tint.opacity(on ? 0.4 : 0), radius: 6)
+            .brightness(pressed ? 0.25 : 0)
+            .background(ChamferedRect(cut: 6).fill(tint.opacity(pressed ? 0.5 : (on ? 0.18 : 0.06))))
+            .overlay(ChamferedRect(cut: 6).strokeBorder(tint.opacity(on ? 0.9 : 0.45), lineWidth: pressed ? 1.5 : 1))
+            .shadow(color: tint.opacity(pressed ? 0.85 : (on ? 0.4 : 0)), radius: pressed ? 14 : 6)
             .scaleEffect(pressed ? 0.95 : 1)
-            .animation(.easeOut(duration: 0.12), value: pressed)
+            .animation(.pressGlow(pressed), value: pressed)
             .animation(.easeOut(duration: 0.15), value: hovering)
             .onHover { hovering = $0 }
             .modifier(PressAction(pressed: $pressed, enabled: true, action: action))
@@ -164,17 +173,23 @@ struct HUDButton: View {
             .font(Theme.label(11))
             .tracking(1.8)
             .foregroundStyle(prominent ? Theme.void : tint.opacity(enabled ? 1 : 0.35))
+            // Under a finger the label brightens with the frame.
+            .brightness(pressed && !prominent ? 0.25 : 0)
             .padding(.horizontal, 16)
             .padding(.vertical, 9)
             .frame(minHeight: Theme.minTarget)
             .background(
+                // Touched, the button fills with its own colour and glows.
                 ChamferedRect(cut: 7)
-                    .fill(prominent ? tint.opacity(pressed ? 0.75 : 1) : tint.opacity(lit ? 0.18 : 0.06))
+                    .fill(prominent ? tint : tint.opacity(pressed ? 0.5 : (lit ? 0.18 : 0.06)))
+                    .brightness(pressed && prominent ? 0.18 : 0)
             )
-            .overlay(ChamferedRect(cut: 7).strokeBorder(tint.opacity(enabled ? (lit ? 0.9 : 0.5) : 0.2), lineWidth: 1))
-            .shadow(color: tint.opacity(lit && enabled ? 0.45 : 0), radius: 8)
+            .overlay(
+                ChamferedRect(cut: 7)
+                    .strokeBorder(tint.opacity(enabled ? (lit ? 1 : 0.5) : 0.2), lineWidth: pressed ? 1.5 : 1))
+            .shadow(color: tint.opacity(enabled ? (pressed ? 0.9 : (lit ? 0.45 : 0)) : 0), radius: pressed ? 18 : 8)
             .scaleEffect(pressed ? 0.97 : 1)
-            .animation(.easeOut(duration: 0.12), value: pressed)
+            .animation(.pressGlow(pressed), value: pressed)
             .animation(.easeOut(duration: 0.15), value: hovering)
             .onHover { hovering = $0 }
             .modifier(PressAction(pressed: $pressed, enabled: enabled, onLongPress: onLongPress, action: action))
@@ -258,8 +273,10 @@ struct HUDSegments<Value: Hashable>: View {
                 .padding(.horizontal, 10)
                 .padding(.vertical, 7)
                 .frame(maxWidth: .infinity, minHeight: Theme.minTarget)
-                .background(ChamferedRect(cut: 5).fill(selected ? Theme.accent : Theme.accent.opacity(pressed ? 0.15 : 0.04)))
-                .overlay(ChamferedRect(cut: 5).strokeBorder(selected ? Theme.accent : Theme.line, lineWidth: 1))
+                .background(ChamferedRect(cut: 5).fill(selected ? Theme.accent : Theme.accent.opacity(pressed ? 0.45 : 0.04)))
+                .overlay(ChamferedRect(cut: 5).strokeBorder(selected || pressed ? Theme.accent : Theme.line, lineWidth: 1))
+                .shadow(color: Theme.accent.opacity(pressed ? 0.8 : 0), radius: 12)
+                .animation(.pressGlow(pressed), value: pressed)
                 .modifier(PressAction(pressed: $pressed, enabled: true, action: action))
                 .accessibilityElement()
                 .accessibilityLabel(label)
