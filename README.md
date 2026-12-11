@@ -1391,7 +1391,7 @@ from your certificates on every build (`make signing-status` shows which).
 | `make` / `make build` | Builds the Mac app in Release into `build/` with the embedded tailnet, signs it, clears the download flag. |
 | `make help` | Lists the targets. |
 | `make run` | `build`, then opens the app from `build/`. |
-| `make install` | `build`, then copies the app to `/Applications`, or `~/Applications` when this account may not write there. Refuses while Aegis is running. |
+| `make install` | `build`, then copies the app to `/Applications`, or `~/Applications` when this account may not write there. An installed copy is moved aside and replaced, never written over. Refuses while Aegis is running. |
 | `make update` | `git pull`, then `run`. |
 | `make ios-build` | Builds the iPhone app (with the watch app inside and the embedded tailnet), signed for your team, into `build-ios/`. |
 | `make ios-install` | `ios-build`, then installs on every connected iPhone and iPad, cabled ones first. |
