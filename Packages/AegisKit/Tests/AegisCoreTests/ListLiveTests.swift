@@ -69,6 +69,24 @@ final class ListLiveTests: XCTestCase {
 
     // MARK: The gateway's row states
 
+    /// An action the agent handles waits a while. The gateway marks its
+    /// row with `pending` for as long, beside the flags a set shows at
+    /// once; the row is as the tile has it when the agent is done.
+    func testARowWaitingForTheAgentKeepsItsFlagAndIsMarked() throws {
+        var home = SurfaceState()
+        XCTAssertEqual(home.apply(try op("""
+            {"type":"surface_op","scope":"home","op":"snapshot","rev":4,"widgets":[\(tile)],
+             "item_states":[{"widget_id":"inbox","node_id":"rows","item_id":"m1","flags":{"flagged":true},"pending":"star"}]}
+            """)), .applied)
+        XCTAssertEqual(home.itemStates[key]?.flags, ["flagged": true])
+        XCTAssertEqual(home.itemStates[key]?.pending, "star")
+        XCTAssertEqual(home.apply(try op("""
+            {"type":"surface_op","scope":"home","op":"item.state","rev":5,"widget_id":"inbox","node_id":"rows",
+             "item_id":"m1","state":{"flags":{"flagged":true},"commit":true}}
+            """)), .applied)
+        XCTAssertNil(home.itemStates[key]?.pending)
+    }
+
     func testSnapshotPutAndItemStateOps() throws {
         var home = SurfaceState()
         XCTAssertEqual(home.apply(try op("""

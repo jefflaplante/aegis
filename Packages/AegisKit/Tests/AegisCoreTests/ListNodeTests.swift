@@ -9,6 +9,21 @@ final class ListNodeTests: XCTestCase {
         return try XCTUnwrap(SceneNode(value))
     }
 
+    /// A list whose actions the agent handles (conduit
+    /// internal/surface/testdata/list_agent.json, the same file). Who
+    /// handles an action is the gateway's business: this build offers and
+    /// sends such an action like any other.
+    func testAListWithAgentActionsIsReadLikeAnyOther() throws {
+        let url = try XCTUnwrap(Bundle.module.url(forResource: "list_agent", withExtension: "json", subdirectory: "Fixtures"))
+        let value = try JSONDecoder().decode(JSONValue.self, from: Data(contentsOf: url))
+        let spec = ListSpec(try XCTUnwrap(SceneNode(value)))
+        XCTAssertEqual(spec.actions.map(\.id), ["file", "star", "later", "read"])
+        XCTAssertEqual(spec.actions.map(\.effect), [.remove, .set, .keep, .set])
+        let first = try XCTUnwrap(spec.items.first)
+        XCTAssertEqual(spec.actions(for: first, edge: .trailing).map(\.label), ["File", "Read later"])
+        XCTAssertEqual(spec.actions(for: first, edge: .leading).map(\.label), ["Read", "Star"])
+    }
+
     /// The fixture the gateway's validator accepts (conduit
     /// internal/surface/testdata/list_mail.json, the same file): what the
     /// gateway lets through, this build reads in full.
