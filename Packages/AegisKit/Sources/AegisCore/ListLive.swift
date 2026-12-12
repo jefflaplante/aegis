@@ -48,6 +48,11 @@ public struct ListItemState: Codable, Equatable, Sendable {
     public var failed: String?
     public var reason: String?
     public var opID: String?
+    /// The id of an action that was carried out away from the tile (by
+    /// the agent or a chain) on a row that stays, and what the agent said
+    /// it did. The gateway keeps them for a while, then drops them.
+    public var done: String?
+    public var note: String?
     /// On an `item.state` op: the gateway also wrote `hidden` or `flags`
     /// into the tile, and this copy of the tile is to get the same.
     public var commit: Bool
@@ -56,14 +61,16 @@ public struct ListItemState: Codable, Equatable, Sendable {
         case widgetID = "widget_id"
         case nodeID = "node_id"
         case itemID = "item_id"
-        case hidden, flags, pending, failed, reason, commit
+        case hidden, flags, pending, failed, reason, commit, done, note
         case opID = "op_id"
     }
 
     public init(
         hidden: Bool = false, flags: [String: Bool] = [:], pending: String? = nil, failed: String? = nil,
-        reason: String? = nil, opID: String? = nil, commit: Bool = false
+        reason: String? = nil, opID: String? = nil, commit: Bool = false, done: String? = nil, note: String? = nil
     ) {
+        self.done = done
+        self.note = note
         self.hidden = hidden
         self.flags = flags
         self.pending = pending
@@ -89,10 +96,19 @@ public struct ListItemState: Codable, Equatable, Sendable {
         failed = text(.failed)
         reason = text(.reason)
         opID = text(.opID)
+        done = text(.done)
+        // A note says what a finished action did: none without one.
+        note = done == nil ? nil : text(.note)
         commit = (try? c.decodeIfPresent(Bool.self, forKey: .commit)) ?? false
     }
 
-    public var isEmpty: Bool { !hidden && flags.isEmpty && pending == nil && failed == nil }
+    public var isEmpty: Bool { !hidden && flags.isEmpty && pending == nil && failed == nil && done == nil }
+
+    /// What a row says about its finished action: "Later: Snoozed until
+    /// Monday", or "Later: done" when the agent gave no note.
+    public static func outcome(label: String, note: String?) -> String {
+        "\(label): \(note ?? "done")"
+    }
 
     public var key: ListRowKey? {
         guard let widgetID, let nodeID, let itemID else { return nil }
@@ -257,6 +273,9 @@ public struct SurfaceItemResultIn: Decodable, Equatable, Sendable {
         case "too_late": return "Too late to undo"
         case "unknown_op": return "Nothing to undo"
         case "forbidden": return "Not available on this connection"
+        case "needs_approval": return "Its chain needs your approval again"
+        case "not_allowed": return "The gateway does not allow that"
+        case "unavailable": return "Not available right now"
         default: return "It did not go through"
         }
     }

@@ -70,6 +70,9 @@ public struct LiveFields: Decodable, Equatable, Sendable {
     /// `command_response` `approval` on a live connection: the code, on
     /// the prompt and on its result notice.
     public var approvalCode: String?
+    /// An approval prompt: when it stops taking an answer (a gateway that
+    /// says so; an older one only writes it in the prompt's text).
+    public var approvalExpiresAt: Date?
     /// `command_response` `steered`: the stored row of the folded message.
     public var messageID: String?
 
@@ -77,13 +80,16 @@ public struct LiveFields: Decodable, Equatable, Sendable {
         case seq, mirror, by, catchup, truncated, cancelled
         case userMessage = "user_message"
         case approvalCode = "approval_code"
+        case approvalExpiresAt = "approval_expires_at"
         case messageID = "message_id"
     }
 
     public init(
         seq: Int? = nil, mirror: Bool = false, by: String? = nil, catchup: Bool = false, truncated: Bool = false,
-        cancelled: Bool = false, userMessage: HistoryMessage? = nil, approvalCode: String? = nil, messageID: String? = nil
+        cancelled: Bool = false, userMessage: HistoryMessage? = nil, approvalCode: String? = nil, messageID: String? = nil,
+        approvalExpiresAt: Date? = nil
     ) {
+        self.approvalExpiresAt = approvalExpiresAt
         self.seq = seq
         self.mirror = mirror
         self.by = by
@@ -109,7 +115,17 @@ public struct LiveFields: Decodable, Equatable, Sendable {
         cancelled = ((try? c.decodeIfPresent(Bool.self, forKey: .cancelled)) ?? nil) ?? false
         userMessage = (try? c.decodeIfPresent(HistoryMessage.self, forKey: .userMessage)) ?? nil
         approvalCode = text(.approvalCode)
+        approvalExpiresAt = text(.approvalExpiresAt).flatMap(Self.time)
         messageID = text(.messageID)
+    }
+
+    /// An RFC 3339 time, with or without fractions of a second.
+    static func time(_ text: String) -> Date? {
+        let whole = ISO8601DateFormatter()
+        if let date = whole.date(from: text) { return date }
+        let fine = ISO8601DateFormatter()
+        fine.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return fine.date(from: text)
     }
 
     /// The fields of a frame; nil when it carries none (a gateway or a

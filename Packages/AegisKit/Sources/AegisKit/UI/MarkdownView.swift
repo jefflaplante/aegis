@@ -90,12 +90,18 @@ struct MarkdownView: View {
         case .code(let language, let text):
             VStack(alignment: .leading, spacing: 6) {
                 if let language { HUDLabel(text: language, color: Theme.faint, size: 9) }
-                ScrollView(.horizontal, showsIndicators: false) {
-                    Text(text.isEmpty ? " " : text)
-                        .font(Theme.mono(size - 1))
-                        .foregroundStyle(color.opacity(0.9))
-                        .fixedSize(horizontal: true, vertical: true)
-                        .textSelection(.enabled)
+                // Lines as written while they fit; a line too long for
+                // the block (one-line JSON, a long command) wraps, so
+                // nothing is cut off at the edge or hidden behind a
+                // sideways scroll with no sign of it.
+                let code = Text(text.isEmpty ? " " : text)
+                    .font(Theme.mono(size - 1))
+                    .foregroundStyle(color.opacity(0.9))
+                    .textSelection(.enabled)
+                ViewThatFits(in: .horizontal) {
+                    code.fixedSize(horizontal: true, vertical: true)
+                    code.fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
             .padding(10)

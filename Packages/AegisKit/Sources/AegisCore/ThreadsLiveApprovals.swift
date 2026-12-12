@@ -62,6 +62,31 @@ public struct ApprovalCard: Equatable, Sendable, Identifiable {
     /// When it stopped waiting for an answer (approved, denied, expired,
     /// cancelled, closed); it leaves the strip a while after.
     public var doneAt: Date?
+    /// When the gateway stops taking an answer, when it said so.
+    public var expiresAt: Date? = nil
+
+    /// The prompt as the card shows it. With the time known the card
+    /// counts down itself, so the gateway's closing "Expires in 5m0s
+    /// (13:51:02)." (true only when it was written) is left out.
+    public var shownText: String {
+        guard expiresAt != nil, let range = text.range(of: " Expires in ", options: .backwards) else { return text }
+        let tail = text[range.upperBound...]
+        guard !tail.contains("\n"), tail.count < 60 else { return text }
+        return String(text[..<range.lowerBound])
+    }
+
+    /// "Expires in 4:59" while the card waits; nil with no time known or
+    /// once it no longer waits. At zero the gateway's word is awaited.
+    public func countdown(now: Date = Date()) -> String? {
+        guard isOpen, let expiresAt else { return nil }
+        let left = Int(expiresAt.timeIntervalSince(now).rounded(.up))
+        guard left > 0 else { return "Expiring\u{2026}" }
+        let hours = left / 3600, minutes = left % 3600 / 60, seconds = left % 60
+        let clock = hours > 0
+            ? "\(hours):" + String(format: "%02d:%02d", minutes, seconds)
+            : "\(minutes):" + String(format: "%02d", seconds)
+        return "Expires in \(clock)"
+    }
 
     public var id: String { code }
 
@@ -109,7 +134,8 @@ public struct ApprovalCards: Equatable, Sendable {
     /// after a reconnect) gives a card still open its whole text when this
     /// copy has it.
     public mutating func prompt(
-        code: String, sessionKey: String, text: String, by: String?, turn: String? = nil, truncated: Bool = false
+        code: String, sessionKey: String, text: String, by: String?, turn: String? = nil, truncated: Bool = false,
+        expiresAt: Date? = nil
     ) {
         guard !code.isEmpty else { return }
         if let index = cards.firstIndex(where: { $0.code == code }) {
@@ -119,11 +145,12 @@ public struct ApprovalCards: Equatable, Sendable {
                 cards[index].truncated = false
             }
             if cards[index].turn == nil { cards[index].turn = turn }
+            if cards[index].expiresAt == nil { cards[index].expiresAt = expiresAt }
             return
         }
         cards.append(ApprovalCard(
             code: code, sessionKey: sessionKey, text: text, truncated: truncated, by: by, turn: turn, state: .open,
-            settled: false, alreadyAnswered: false, result: nil, doneAt: nil))
+            settled: false, alreadyAnswered: false, result: nil, doneAt: nil, expiresAt: expiresAt))
         // Evict the oldest card that no longer waits; one that waits for
         // an answer (or for its action) is never dropped.
         while cards.count > Self.maxCards, let old = cards.firstIndex(where: { $0.doneAt != nil }) {

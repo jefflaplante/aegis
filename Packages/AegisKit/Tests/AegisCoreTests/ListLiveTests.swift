@@ -286,4 +286,35 @@ final class ListLiveTests: XCTestCase {
         XCTAssertNil(shown["m1"]?.failed)
         XCTAssertEqual(shown["m1"]?.flags, ["flagged": true, "unread": false])
     }
+
+    // MARK: What a finished action leaves on its row
+
+    func testAFinishedActionLeavesItsOutcomeOnTheRow() throws {
+        let json = """
+            {"widget_id":"inbox","node_id":"rows","item_id":"m2","done":"later","note":"Snoozed until Monday","op_id":"op-1"}
+            """
+        let state = try JSONDecoder().decode(ListItemState.self, from: Data(json.utf8))
+        XCTAssertEqual(state.done, "later")
+        XCTAssertEqual(state.note, "Snoozed until Monday")
+        XCTAssertFalse(state.isEmpty, "an outcome alone keeps the row's state")
+        XCTAssertEqual(ListItemState.table([state]).count, 1)
+        XCTAssertEqual(ListItemState.outcome(label: "Later", note: state.note), "Later: Snoozed until Monday")
+        XCTAssertEqual(ListItemState.outcome(label: "Ping", note: nil), "Ping: done")
+
+        // A note with no finished action says nothing, and an older
+        // gateway's state (neither field) reads as before.
+        let stray = try JSONDecoder().decode(ListItemState.self, from: Data(#"{"item_id":"m2","note":"x"}"#.utf8))
+        XCTAssertNil(stray.note)
+        XCTAssertTrue(stray.isEmpty)
+        let old = try JSONDecoder().decode(ListItemState.self, from: Data(#"{"item_id":"m2","pending":"later"}"#.utf8))
+        XCTAssertNil(old.done)
+        XCTAssertEqual(old.pending, "later")
+    }
+
+    func testARefusedChainSaysTheOwnerCanCureIt() {
+        XCTAssertEqual(SurfaceItemResultIn.reason(code: "needs_approval"), "Its chain needs your approval again")
+        XCTAssertEqual(SurfaceItemResultIn.reason(code: "not_allowed"), "The gateway does not allow that")
+        XCTAssertEqual(SurfaceItemResultIn.reason(code: "unavailable"), "Not available right now")
+        XCTAssertEqual(SurfaceItemResultIn.reason(code: "something_new"), "It did not go through")
+    }
 }

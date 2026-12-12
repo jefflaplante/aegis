@@ -80,15 +80,32 @@ struct LiveStopDialog: ViewModifier {
     }
 }
 
-private struct ApprovalCardView: View {
+struct ApprovalCardView: View {
     let card: ApprovalCard
     let live: Bool
     let answer: (Bool) -> Void
     let dismiss: () -> Void
 
-    /// The prompt's text scrolls past this height, so the title and the
-    /// buttons stay in view.
-    private static let textHeight: CGFloat = 140
+    /// The card is as tall as its prompt up to this height; a longer
+    /// prompt scrolls inside it, so the title and the buttons stay in view.
+    private static var textHeight: CGFloat {
+        #if os(macOS)
+        360
+        #else
+        260
+        #endif
+    }
+
+    @State private var promptHeight: CGFloat = 0
+
+    private var prompt: some View {
+        Text(card.shownText)
+            .font(Theme.body(12))
+            .foregroundStyle(Theme.text)
+            .textSelection(.enabled)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -100,20 +117,31 @@ private struct ApprovalCardView: View {
                         .foregroundStyle(Theme.faint)
                 }
                 Spacer(minLength: 0)
+                if card.isOpen, card.expiresAt != nil {
+                    // Counts down by itself, once a second.
+                    TimelineView(.periodic(from: .now, by: 1)) { context in
+                        if let left = card.countdown(now: context.date) {
+                            Text(left)
+                                .font(Theme.mono(10))
+                                .monospacedDigit()
+                                .foregroundStyle(Theme.warn)
+                                .accessibilityLabel(left)
+                        }
+                    }
+                }
                 if card.doneAt != nil {
                     CardButton(title: "Close", tint: Theme.dim, action: dismiss)
                         .accessibilityLabel("Close approval \(card.code)")
                 }
             }
+            // As tall as the prompt, up to the cap; past it the prompt
+            // scrolls. (A measured height: a flexible frame would take
+            // the cap's height for a two-line prompt too.)
             ScrollView {
-                Text(card.text)
-                    .font(Theme.body(12))
-                    .foregroundStyle(Theme.text)
-                    .textSelection(.enabled)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                prompt.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { promptHeight = $0 }
             }
-            .frame(maxHeight: Self.textHeight)
+            .scrollBounceBehavior(.basedOnSize)
+            .frame(height: min(max(promptHeight, 16), Self.textHeight))
             if card.truncated {
                 Text("Shortened by the gateway")
                     .font(Theme.mono(10))

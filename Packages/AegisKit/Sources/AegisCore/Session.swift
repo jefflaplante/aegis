@@ -217,6 +217,17 @@ public struct SessionStatus: Equatable, Sendable {
     }
 }
 
+/// The second tap on a row that asks "Tap again to confirm" (`/reset`).
+public enum ConfirmTap {
+    /// A second tap sooner than this after the first is the same gesture
+    /// (a double click, a bounce), not an answer to the question.
+    public static let minimumGap: TimeInterval = 0.6
+
+    public static func confirms(armedAt: Date, now: Date = Date()) -> Bool {
+        now.timeIntervalSince(armedAt) >= minimumGap
+    }
+}
+
 /// Slash commands on the client side: the list to offer when the gateway
 /// has not sent one, and matching what is being typed against it.
 public enum SlashCommands {
