@@ -321,8 +321,20 @@ public struct ListOutbox: Equatable, Sendable {
         public var at: Date
     }
 
+    /// A refusal the owner can cure (a chain that needs approving again):
+    /// it stays on its row, with the action to try again, where a row the
+    /// gateway failed later says the same.
+    public struct Refusal: Equatable, Sendable {
+        public var action: String
+        public var reason: String
+    }
+
+    /// The refusal codes that stay on the row and are not just said once.
+    public static let lastingCodes: Set<String> = ["needs_approval"]
+
     public private(set) var sent: [Sent] = []
     public private(set) var notice: Notice?
+    public private(set) var refused: [ListRowKey: Refusal] = [:]
 
     public init() {}
 
@@ -331,6 +343,7 @@ public struct ListOutbox: Equatable, Sendable {
         opID: String, key: ListRowKey, action: ListAction, itemTitle: String
     ) -> SurfaceItemActionOut {
         if notice?.key == key { notice = nil }
+        refused[key] = nil // the new action is the retry
         sent.append(Sent(opID: opID, key: key, action: action, itemTitle: itemTitle))
         return SurfaceItemActionOut(key: key, action: action.id, opID: opID)
     }
@@ -351,7 +364,13 @@ public struct ListOutbox: Equatable, Sendable {
                 sent[index].answered = true
             } else {
                 // Refused: the row goes back to how the gateway has it.
+                let action = sent[index].action.id
                 sent.remove(at: index)
+                if Self.lastingCodes.contains(result.code ?? "") {
+                    refused[key] = Refusal(action: action, reason: SurfaceItemResultIn.reason(code: result.code))
+                    if notice?.key == key { notice = nil }
+                    return
+                }
             }
             notice = Notice(key: key, text: SurfaceItemResultIn.reason(code: result.code), at: now)
             return
@@ -377,6 +396,7 @@ public struct ListOutbox: Equatable, Sendable {
 
     /// The gateway said how this row stands (an `item.state` op).
     public mutating func gatewaySpoke(of key: ListRowKey) {
+        refused[key] = nil // its word about the row is newer
         for index in sent.indices where sent[index].key == key { sent[index].confirmed = true }
         prune()
     }
@@ -453,6 +473,16 @@ public struct ListOutbox: Equatable, Sendable {
             state.failed = nil
             state.reason = nil
             out[entry.key.itemID] = state
+        }
+        for (key, refusal) in refused where key.widgetID == widgetID && key.nodeID == nodeID {
+            var state = out[key.itemID] ?? ListItemState()
+            // Not over an action on its way, nor a row that is gone.
+            guard state.pending == nil, !state.hidden else { continue }
+            state.failed = refusal.action
+            state.reason = refusal.reason
+            state.done = nil
+            state.note = nil
+            out[key.itemID] = state
         }
         return out
     }

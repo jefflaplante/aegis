@@ -317,4 +317,49 @@ final class ListLiveTests: XCTestCase {
         XCTAssertEqual(SurfaceItemResultIn.reason(code: "unavailable"), "Not available right now")
         XCTAssertEqual(SurfaceItemResultIn.reason(code: "something_new"), "It did not go through")
     }
+
+    func testAChainRefusalStaysOnItsRowUntilRetried() throws {
+        var outbox = ListOutbox()
+        _ = outbox.begin(opID: "op-1", key: key, action: remind, itemTitle: "Acme Billing")
+        outbox.apply(SurfaceItemResultIn(opID: "op-1", ok: false, code: "needs_approval"), now: t0)
+        XCTAssertNil(outbox.notice, "said on the row, not in the passing bar")
+        var shown = outbox.states(widgetID: "inbox", nodeID: "rows", gateway: [:])
+        XCTAssertEqual(shown["m1"]?.failed, "remind")
+        XCTAssertEqual(shown["m1"]?.reason, "Its chain needs your approval again")
+        // It does not go with time.
+        outbox.expire(now: t0.addingTimeInterval(600))
+        XCTAssertEqual(outbox.states(widgetID: "inbox", nodeID: "rows", gateway: [:])["m1"]?.failed, "remind")
+        XCTAssertTrue(outbox.states(widgetID: "inbox", nodeID: "other", gateway: [:]).isEmpty)
+
+        // Retry is the same action again: the row waits, and the gateway's
+        // word from then on is what shows.
+        _ = outbox.begin(opID: "op-2", key: key, action: remind, itemTitle: "Acme Billing")
+        shown = outbox.states(widgetID: "inbox", nodeID: "rows", gateway: [:])
+        XCTAssertNil(shown["m1"]?.failed)
+        XCTAssertEqual(shown["m1"]?.pending, "remind")
+
+        // Any other refusal is still said once and leaves the row alone.
+        outbox.apply(SurfaceItemResultIn(opID: "op-2", ok: false, code: "rate_limited"), now: t0)
+        XCTAssertNotNil(outbox.notice)
+        XCTAssertNil(outbox.states(widgetID: "inbox", nodeID: "rows", gateway: [:])["m1"])
+
+        // The gateway speaking of the row replaces a refusal kept here.
+        _ = outbox.begin(opID: "op-3", key: key, action: remind, itemTitle: "Acme Billing")
+        outbox.apply(SurfaceItemResultIn(opID: "op-3", ok: false, code: "needs_approval"), now: t0)
+        outbox.gatewaySpoke(of: key)
+        XCTAssertTrue(outbox.refused.isEmpty)
+    }
+
+    func testAButtonWithoutAKnownIconStillLooksLikeItsAction() {
+        XCTAssertEqual(ListIcon.buttonSymbol(icon: "flag", id: "x", label: "X"), "flag.fill")
+        XCTAssertEqual(ListIcon.buttonSymbol(icon: "tray", id: "file", label: "File"), "folder.fill")
+        XCTAssertEqual(ListIcon.buttonSymbol(icon: nil, id: "done", label: "Done"), "checkmark")
+        XCTAssertEqual(ListIcon.buttonSymbol(icon: "sparkles", id: "a1", label: "Triage"), "t.circle.fill")
+        XCTAssertEqual(ListIcon.buttonSymbol(icon: nil, id: "a1", label: "Zap"), "z.circle.fill")
+        XCTAssertEqual(ListIcon.buttonSymbol(icon: nil, id: "1", label: "42"), "ellipsis")
+        let three = [("file", "File"), ("done", "Done"), ("flag-it", "Flag")].map {
+            ListIcon.buttonSymbol(icon: "unknown", id: $0.0, label: $0.1)
+        }
+        XCTAssertEqual(Set(three).count, 3, "File, Done and Flag no longer look the same")
+    }
 }

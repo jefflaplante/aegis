@@ -306,6 +306,40 @@ public enum ListIcon {
         guard let name else { return nil }
         return symbols[name]
     }
+
+    /// Words an action is often called by, for an icon name outside the
+    /// set (or none): the symbol that says the same.
+    private static let hints: [(words: [String], symbol: String)] = [
+        (["done", "complete", "finish", "resolve", "ack", "approve", "accept", "ok"], "checkmark"),
+        (["archive"], "archivebox.fill"),
+        (["file", "folder", "move"], "folder.fill"),
+        (["delete", "trash", "remove", "discard"], "trash.fill"),
+        (["flag"], "flag.fill"),
+        (["star", "favorite", "favourite"], "star.fill"),
+        (["snooze", "later", "defer", "remind", "clock"], "clock.fill"),
+        (["reply", "respond", "answer"], "arrowshape.turn.up.left.fill"),
+        (["read", "open", "view", "show"], "eye.fill"),
+        (["mute", "silence", "ignore"], "bell.slash.fill"),
+        (["notify", "ping", "alert", "bell"], "bell.fill"),
+        (["pin"], "pin.fill"),
+        (["mail", "send", "forward"], "envelope.fill"),
+        (["undo", "revert"], "arrow.uturn.backward"),
+    ]
+
+    /// A symbol for a button that has room for nothing else, so that two
+    /// actions never look alike for want of a known icon: the icon when
+    /// this build knows it, else one its id, icon name or label suggests,
+    /// else the label's first letter in a circle.
+    public static func buttonSymbol(icon: String?, id: String, label: String) -> String {
+        if let known = symbol(icon) { return known }
+        let words = [icon ?? "", id, label].joined(separator: " ").lowercased()
+            .split(whereSeparator: { !$0.isLetter }).map(String.init)
+        for hint in hints where words.contains(where: { word in hint.words.contains { word.hasPrefix($0) } }) {
+            return hint.symbol
+        }
+        let first = (label.isEmpty ? id : label).lowercased().unicodeScalars.first { ("a"..."z").contains($0) }
+        return first.map { "\($0).circle.fill" } ?? symbols["more"] ?? "ellipsis"
+    }
 }
 
 // MARK: Local effects

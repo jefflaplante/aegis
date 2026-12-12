@@ -722,7 +722,7 @@ private struct ListRowView: View {
         HStack(spacing: 5) {
             ForEach(all.prefix(4)) { action in
                 HUDIconButton(
-                    symbol: ListIcon.symbol(action.icon) ?? "ellipsis", label: action.label,
+                    symbol: ListIcon.buttonSymbol(icon: action.icon, id: action.id, label: action.label), label: action.label,
                     tint: Theme.mark(action.tone)
                 ) { run(action) }
             }
