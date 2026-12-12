@@ -26,7 +26,7 @@ var targets: [Target] = [
     .target(name: "AegisCore"),
     .target(name: "AegisDesign"),
     .target(name: "AegisWatchKit", dependencies: ["AegisCore", "AegisDesign"]),
-    .testTarget(name: "AegisCoreTests", dependencies: ["AegisCore"]),
+    .testTarget(name: "AegisCoreTests", dependencies: ["AegisCore"], resources: [.copy("Fixtures")]),
     .testTarget(name: "AegisDesignTests", dependencies: ["AegisDesign"]),
 ]
 if hasTailscale {

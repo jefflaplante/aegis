@@ -35,6 +35,20 @@ extension EnvironmentValues {
     }
 }
 
+private struct SceneListActionsKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    /// Whether a `list` node's actions run on this device alone: true on
+    /// the demo's home tiles. Against a gateway they go through
+    /// `sceneListLive`; with neither, a list is rows and their details.
+    var sceneListActions: Bool {
+        get { self[SceneListActionsKey.self] }
+        set { self[SceneListActionsKey.self] = newValue }
+    }
+}
+
 private struct SceneMaxColumnsKey: EnvironmentKey {
     static let defaultValue = 6
 }
@@ -109,6 +123,8 @@ struct SceneNodeView: View {
         case "markdown":
             MarkdownView(text: node.string("value") ?? "", color: Theme.color(node.tone))
         case "checklist": ChecklistView(node: node)
+        // Rows that are swiped for actions (ListNodeView.swift).
+        case ListSpec.nodeType: ListNodeView(node: node)
         case "forecast": ForecastView(node: node)
         case "html": HTMLNodeView(node: node)
         case "icon": IconNodeView(node: node)

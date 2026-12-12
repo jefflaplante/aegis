@@ -1,0 +1,128 @@
+import AegisCore
+import SwiftUI
+
+// Actions on the rows of lists on the gateway's home tiles
+// (`surface.list.v1`, ListLive.swift). A swipe is sent to the gateway and
+// shown at once; from its answer on, the gateway's word about the row is
+// what is drawn. Nothing here runs in the demo, whose lists change on this
+// device only.
+
+extension AppModel {
+    /// Whether rows of home tile lists offer their actions: the gateway
+    /// said it takes them. Stays true while the connection is down, when a
+    /// swipe springs back with a word about why.
+    var listActionsOffered: Bool {
+        !demoMode && !memberAccess.isMember && gatewaySupports?.contains(Capability.surfaceListV1) == true
+    }
+
+    /// What a list on a home tile needs to draw and run its rows' actions.
+    func listLive(widgetID: String) -> SceneListLive {
+        SceneListLive(
+            states: { [home, listOutbox] nodeID in
+                listOutbox.states(widgetID: widgetID, nodeID: nodeID, gateway: home.itemStates)
+            },
+            undoable: { [listOutbox] nodeID in
+                listOutbox.undoable(widgetID: widgetID, nodeID: nodeID, now: Date())
+            },
+            notice: { [listOutbox] nodeID in
+                guard let notice = listOutbox.notice, notice.key.widgetID == widgetID, notice.key.nodeID == nodeID
+                else { return nil }
+                return notice.text
+            },
+            run: { [weak self] nodeID, item, action in
+                self?.runListAction(ListRowKey(widgetID: widgetID, nodeID: nodeID, itemID: item.id), item: item, action: action)
+            },
+            undo: { [weak self] opID in self?.undoListAction(opID: opID) })
+    }
+
+    /// Sends one action on one row. Offline nothing is sent or shown as
+    /// done: the row stays as it is and the list says why.
+    func runListAction(_ key: ListRowKey, item: ListItem, action: ListAction) {
+        guard listActionsOffered else { return }
+        guard connection == .online, let gateway else {
+            withAnimation(.easeInOut(duration: 0.2)) {
+                listOutbox.note("Not connected. Nothing was sent", key: key, now: Date())
+            }
+            scheduleListExpiry()
+            return
+        }
+        var frame: SurfaceItemActionOut?
+        withAnimation(.easeInOut(duration: 0.25)) {
+            frame = listOutbox.begin(opID: UUID().uuidString.lowercased(), key: key, action: action, itemTitle: item.title)
+        }
+        guard let frame else { return }
+        Task { try? await gateway.send(frame) }
+    }
+
+    func undoListAction(opID: String) {
+        guard connection == .online, let gateway else { return }
+        withAnimation(.easeInOut(duration: 0.2)) { listOutbox.undoRequested(opID: opID) }
+        Task { try? await gateway.send(SurfaceItemUndoOut(opID: opID)) }
+    }
+
+    func handleSurfaceItemResult(_ result: SurfaceItemResultIn) {
+        withAnimation(.easeInOut(duration: 0.25)) { listOutbox.apply(result, now: Date()) }
+        scheduleListExpiry()
+    }
+
+    /// A home op was applied: the gateway's word replaces this device's
+    /// guesses, and after a snapshot (a reconnect, a resync) every action
+    /// it never answered is sent again under the same id.
+    func listStatesChanged(by op: SurfaceOp) {
+        guard !listOutbox.sent.isEmpty else { return }
+        switch op.op {
+        case "item.state":
+            if let widgetID = op.widgetID, let nodeID = op.nodeID, let itemID = op.itemID {
+                listOutbox.gatewaySpoke(of: ListRowKey(widgetID: widgetID, nodeID: nodeID, itemID: itemID))
+            }
+        case "widget.put":
+            if let id = op.widget?.id { listOutbox.gatewaySent(widgetID: id) }
+        case "snapshot":
+            listOutbox.gatewaySent(widgetID: nil)
+            let again = listOutbox.unanswered()
+            guard !again.isEmpty, connection == .online, let gateway else { return }
+            Task { for frame in again { try? await gateway.send(frame) } }
+        default:
+            break
+        }
+    }
+
+    /// Wakes when the next undo window or notice runs out.
+    func scheduleListExpiry() {
+        listExpiry?.cancel()
+        guard let next = listOutbox.nextExpiry() else { return }
+        let wait = max(0.05, next.timeIntervalSinceNow)
+        listExpiry = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))
+            guard !Task.isCancelled, let self else { return }
+            withAnimation(.easeInOut(duration: 0.2)) { self.listOutbox.expire(now: Date()) }
+            self.scheduleListExpiry()
+        }
+    }
+}
+
+/// What `ListNodeView` is given on a home tile whose gateway takes row
+/// actions. Each closure takes the list node's id.
+struct SceneListLive {
+    /// How each row is to be shown, by row id.
+    var states: (String) -> [String: ListItemState]
+    /// The action that can still be undone.
+    var undoable: (String) -> ListOutbox.Sent?
+    /// Something to tell the user about the last action.
+    var notice: (String) -> String?
+    var run: (String, ListItem, ListAction) -> Void
+    /// Takes back the action with this op id.
+    var undo: (String) -> Void
+}
+
+private struct SceneListLiveKey: EnvironmentKey {
+    static let defaultValue: SceneListLive? = nil
+}
+
+extension EnvironmentValues {
+    /// Set on the owner's home tiles when the gateway takes row actions.
+    var sceneListLive: SceneListLive? {
+        get { self[SceneListLiveKey.self] }
+        set { self[SceneListLiveKey.self] = newValue }
+    }
+}

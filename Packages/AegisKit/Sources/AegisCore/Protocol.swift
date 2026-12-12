@@ -406,6 +406,7 @@ public enum Inbound: Equatable, Sendable {
     case entityState(EntityStateIn)
     /// The answer to an `entity_command`. Belongs to no session.
     case entityResult(EntityResultIn)
+    case surfaceItemResult(SurfaceItemResultIn)
     /// The saved views (SavedViews.swift). Belongs to no session.
     case surfaceViews(SurfaceViewsIn)
     /// A saved view this app asked for is on the session's canvas.
