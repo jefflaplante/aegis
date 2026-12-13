@@ -100,6 +100,25 @@ public enum Trace {
         if log.count > capacity { log.removeFirst(log.count - capacity) }
     }
 
+    /// The request that started a turn on another device, once (a
+    /// catch-up sends the turn's start again).
+    public static func mirroredRequest(
+        _ log: inout [TraceEntry], requestID: String, by device: String?, text: String, now: Date = Date()
+    ) {
+        guard !log.contains(where: { $0.kind == .request && $0.requestID == requestID }) else { return }
+        append(&log, TraceEntry(
+            kind: .request, requestID: requestID,
+            title: device.map { "Request on \($0)" } ?? "Request on another device", detail: clip(text), time: now))
+    }
+
+    /// A turn is being sent again from its start (a catch-up after a
+    /// reconnect or a late join): what the log holds of it goes, except
+    /// the request, so nothing is listed twice.
+    public static func restart(_ log: inout [TraceEntry], requestID: String) {
+        guard !requestID.isEmpty else { return }
+        log.removeAll { $0.requestID == requestID && $0.kind != .request }
+    }
+
     /// A turn that ended (or a dropped connection) leaves nothing running.
     public static func settle(_ log: inout [TraceEntry], requestID: String?) {
         for index in log.indices where log[index].status == .running {

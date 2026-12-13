@@ -792,6 +792,28 @@ final class CertificateFingerprintTests: XCTestCase {
 }
 
 final class TraceTests: XCTestCase {
+    func testMirroredTurnIsLoggedOnceAcrossCatchUps() {
+        var log: [TraceEntry] = []
+        Trace.mirroredRequest(&log, requestID: "r1", by: "Phone", text: "what is the load?")
+        Trace.record(&log, tool: "Bash", event: "start", requestID: "r1", args: "uptime", result: nil, error: nil, duration: nil)
+        Trace.record(&log, tool: "Read", event: "start", requestID: "r2", args: "a", result: nil, error: nil, duration: nil)
+        XCTAssertEqual(log.first?.title, "Request on Phone")
+        XCTAssertEqual(log.first?.kind, .request)
+
+        // A reconnect: the turn comes again from its start.
+        Trace.restart(&log, requestID: "r1")
+        Trace.mirroredRequest(&log, requestID: "r1", by: "Phone", text: "what is the load?")
+        Trace.record(&log, tool: "Bash", event: "start", requestID: "r1", args: "uptime", result: nil, error: nil, duration: nil)
+        XCTAssertEqual(log.filter { $0.requestID == "r1" && $0.kind == .request }.count, 1)
+        XCTAssertEqual(log.filter { $0.requestID == "r1" && $0.kind == .tool }.count, 1)
+        // Another turn's entries are untouched.
+        XCTAssertEqual(log.filter { $0.requestID == "r2" }.count, 1)
+
+        var unnamed: [TraceEntry] = []
+        Trace.mirroredRequest(&unnamed, requestID: "r3", by: nil, text: "hi")
+        XCTAssertEqual(unnamed.first?.title, "Request on another device")
+    }
+
     func testToolCallIsStartedThenCompleted() {
         var log: [TraceEntry] = []
         Trace.record(&log, tool: "Bash", event: "start", requestID: "r1", args: #"{"command":"ls"}"#, result: nil, error: nil, duration: nil)

@@ -15,13 +15,15 @@ extension AppModel {
         input.listening = listening
         input.speaking = speaking
         let thread = threads.first { $0.id == activeThreadID }
-        input.busy = thread?.busy ?? false
+        // A turn another device started in this thread counts: the avatar
+        // says what the assistant is doing, wherever it was asked.
+        input.busy = (thread?.busy ?? false) || (thread?.remoteBusy ?? false)
         input.runningTools = (thread?.activity ?? []).filter { $0.phase == .running }.map(\.name)
         input.replyStarted = thread?.items.last.map { $0.role == .assistant && $0.streaming && !$0.text.isEmpty } ?? false
         input.recentFault = faultShowing
         let hidden = thread?.dismissedSubAgents ?? []
         input.runningSubAgents = (thread?.subagents ?? []).filter { $0.isRunning && !hidden.contains($0.id) }.count
-        input.busyElsewhere = threads.filter { $0.id != activeThreadID && $0.busy }.count
+        input.busyElsewhere = threads.filter { $0.id != activeThreadID && ($0.busy || $0.remoteBusy) }.count
         return input
     }
 
