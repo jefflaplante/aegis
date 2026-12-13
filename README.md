@@ -455,6 +455,13 @@ thread queue behind each other (or steer the running turn).
   the **×** on the thread you are in closes it (the main thread stays). A
   pulsing dot means a thread is working, a solid one that it has a reply
   you have not seen.
+- A thread that waits on you (an approval to answer, or an unread reply
+  that ends with a question) has its chip's edge lit in amber, and the bar
+  scrolls to bring that chip into view. Opening the thread, or answering
+  the approval, clears it.
+- With more threads than the bar has room for, the chips show numbers
+  instead of titles, as the home pages do; the thread on screen keeps its
+  title. Past that the bar scrolls.
 - A thread that is not on screen keeps receiving: its transcript, canvas,
   model and context meter are current when you come back. Its replies are
   not spoken.

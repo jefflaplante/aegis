@@ -9,10 +9,14 @@ extension AppModel {
 
     /// The open threads, in order.
     public var threadList: [ThreadInfo] {
-        threads.map {
+        // Sessions with an approval still waiting for an answer.
+        let waiting = Set(approvals.cards.filter(\.isOpen).map(\.sessionKey))
+        return threads.map {
             ThreadInfo(
                 id: $0.id, title: $0.title, busy: $0.busy || $0.remoteBusy, unread: $0.unread, isMain: $0.id == Threads.mainID,
-                runningSubAgents: $0.subagents.filter(\.isRunning).count, keep: $0.keep, localOnly: $0.localOnly)
+                runningSubAgents: $0.subagents.filter(\.isRunning).count, keep: $0.keep, localOnly: $0.localOnly,
+                needsAttention: ThreadInfo.needsAttention(
+                    unread: $0.unread, asked: $0.asked, approvalWaiting: $0.sessionKey.map(waiting.contains) ?? false))
         }
     }
 
@@ -343,6 +347,7 @@ extension AppModel {
         scopeThreadID = id
         sessionBox.value = threads[next].sessionKey
         threads[next].unread = false
+        threads[next].asked = false
         unsentDraft = threads[next].draft
         canvasPresented = threads[next].canvasOpen && threads[next].surface.canvas != nil
         // Images put back for it while it was not on screen.
@@ -450,6 +455,31 @@ extension AppModel {
         ]
         // The list is shown as the gateway keeps it, with an archive.
         loadDemoThreadSync()
+    }
+
+    /// Demo only (`--demo-threads=12`): this many open threads, more than a
+    /// narrow bar has room for, the last one waiting on the user.
+    public func loadDemoThreadCrowd(_ count: Int) {
+        guard demoMode, threadMode == .synced else { return }
+        let titles = [
+            "Porch lights schedule", "Compare error rates", "Plan the Acme migration", "Rollout notes for job A",
+            "Weekly summary", "Garage door routine", "Review projects.alpha", "Pack list", "Backup check",
+        ]
+        var rev = threadBoard.rev
+        while threadBoard.threads.count < min(count, threadBoard.maxOpen) {
+            let number = threadBoard.threads.count
+            rev += 1
+            var op = ThreadOpIn(op: "thread.put", thread: GatewayThread(
+                id: "t-demo-c\(number)", title: titles[number % titles.count], titleAuto: false,
+                sessionKey: "demo-c\(number)", position: number))
+            op.rev = rev
+            threadBoard.apply(op)
+        }
+        rebuildThreads()
+        if let last = threads.indices.last, threads[last].id != activeThreadID {
+            threads[last].unread = true
+            threads[last].asked = true
+        }
     }
 
     /// Demo only: a running sub-agent's transcript open.

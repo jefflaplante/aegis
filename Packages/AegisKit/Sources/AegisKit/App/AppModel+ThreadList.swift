@@ -256,6 +256,7 @@ extension AppModel {
         if !sameConversation {
             openSubAgent = nil
             threads[index].unread = false
+            threads[index].asked = false
             unsentDraft = threads[index].draft
             composerRestore = ComposerRestore(text: unsentDraft)
             canvasPresented = threads[index].canvasOpen && threads[index].surface.canvas != nil

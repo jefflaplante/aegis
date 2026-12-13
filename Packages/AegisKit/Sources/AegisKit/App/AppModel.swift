@@ -779,7 +779,10 @@ public final class AppModel: ObservableObject {
                 // A reply in a thread that is not on screen: mark it, and
                 // do not talk over whatever the user is doing.
                 spokenRequests.remove(end.requestID)
-                if !finalText.isEmpty { threads[scopeIndex].unread = true }
+                if !finalText.isEmpty {
+                    threads[scopeIndex].unread = true
+                    threads[scopeIndex].asked = ReplyCue.kind(of: finalText, awaitingUser: end.awaitingUser) == .question
+                }
             }
             if !finalText.isEmpty { replyArrived(finalText, awaitingUser: end.awaitingUser, threadID: scopeThreadID, spoken: spoken) }
 

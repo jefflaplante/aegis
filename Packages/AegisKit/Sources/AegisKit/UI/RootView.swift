@@ -172,6 +172,12 @@ public struct RootView: View {
                    let number = Int(flag.dropFirst("--demo-page=".count)) {
                     model.showHomePage(number: number)
                 }
+                // --demo-threads=12: that many open threads, one waiting
+                // on the user.
+                if let flag = arguments.first(where: { $0.hasPrefix("--demo-threads=") }),
+                   let count = Int(flag.dropFirst("--demo-threads=".count)) {
+                    model.loadDemoThreadCrowd(count)
+                }
                 if arguments.contains("--demo-wake") { voice.previewWake() }
                 // --demo-member: as a household member sees it.
                 if arguments.contains("--demo-member") { model.loadDemoMember() }

@@ -73,6 +73,36 @@ final class ControlSnapshotTests: XCTestCase {
         .background(Backdrop())
         try write(menu, to: out.appendingPathComponent("thread-menu.png"))
 
+        // The thread bar: titles while they fit, numbers when they do
+        // not, and a chip that waits on the user lit at its edge. Hosted:
+        // the numbered row is in a scroll view.
+        let titles = [
+            "Main", "Survey the alpha logs", "Draft the release note", "Porch lights schedule", "Compare error rates",
+            "Plan the Acme migration", "Rollout notes for job A", "Weekly summary", "Garage door routine",
+        ]
+        func bar(_ count: Int, waiting: Set<Int>, width: CGFloat) -> some View {
+            let threads = (0..<count).map { index in
+                ThreadInfo(
+                    id: "t\(index)", title: titles[index % titles.count], busy: index == 1, unread: index == 2,
+                    isMain: index == 0, runningSubAgents: 0, needsAttention: waiting.contains(index))
+            }
+            return ThreadBar(
+                threads: threads, active: "t0", canAdd: true, onSelect: { _ in }, onClose: { _ in }, onAdd: {},
+                actions: ThreadChipActions(
+                    synced: true, rename: { _ in }, keep: { _, _ in }, move: { _, _ in }, openArchived: {}))
+                .padding(12)
+                .frame(width: width, alignment: .leading)
+        }
+        let bars = VStack(alignment: .leading, spacing: 0) {
+            bar(4, waiting: [3], width: 900)
+            bar(9, waiting: [5], width: 900)
+            bar(4, waiting: [3], width: 393)
+            bar(12, waiting: [2, 7], width: 393)
+        }
+        .frame(width: 900, alignment: .leading)
+        .background(Backdrop())
+        try writeHosted(bars, size: CGSize(width: 900, height: 240), to: out.appendingPathComponent("thread-bar.png"))
+
         // Notifications: one panel sized to its rows in a wide window,
         // on a phone, and with more than fit (which scroll).
         let notes = [

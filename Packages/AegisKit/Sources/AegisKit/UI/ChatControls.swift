@@ -345,9 +345,6 @@ private struct HoldDragRecognizer: UIGestureRecognizerRepresentable {
 }
 #endif
 
-/// The open threads, above the conversation: one chip each, the one on
-/// screen lit. A pulsing dot means the thread is working, a solid one that
-/// it has an answer you have not seen.
 /// What can be done to a thread from its chip's menu (and its
 /// accessibility actions).
 struct ThreadChipActions {
@@ -386,6 +383,12 @@ private enum ChipPress: Equatable {
     case held(CGFloat)
 }
 
+/// The open threads, above the conversation: one chip each, the one on
+/// screen lit. A pulsing dot means the thread is working, a solid one that
+/// it has an answer you have not seen. A chip whose edge is lit in the
+/// warning color waits on you (an approval, or a reply that asks), and
+/// comes into view when it starts to. With more threads than fit, the
+/// chips show numbers instead of titles.
 struct ThreadBar: View {
     let threads: [ThreadInfo]
     let active: String
@@ -420,32 +423,47 @@ struct ThreadBar: View {
         return ordered.count == threads.count ? ordered : threads
     }
 
+    /// The threads that wait on the user, in the row's order.
+    private var waiting: [String] { threads.filter(\.needsAttention).map(\.id) }
+
+    private func row(compact: Bool) -> some View {
+        HStack(spacing: Self.spacing) {
+            ForEach(Array(shown.enumerated()), id: \.element.id) { index, thread in
+                let items = ThreadMenu.items(for: thread, in: shown, synced: actions?.synced, at: index)
+                let lifted = thread.id == draggedID && dragOrder != nil
+                ThreadChip(
+                    thread: thread, active: thread.id == active, number: index + 1, compact: compact,
+                    items: items, space: Self.space, actions: actions,
+                    onSelect: { onSelect(thread.id) }, onClose: { onClose(thread.id) },
+                    onHold: { hold($0, thread: thread.id) })
+                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { widths[thread.id] = $0 }
+                    // The dragged chip follows the finger; the others
+                    // slide out of its way.
+                    .offset(x: lifted ? dragOffset : 0)
+                    .zIndex(lifted ? 1 : 0)
+                    .animation(lifted || reduceMotion ? nil : .easeInOut(duration: 0.18), value: dragOrder)
+                    .id(thread.id)
+            }
+        }
+        // Room for the glow of a chip that waits on the user.
+        .padding(.vertical, 1)
+    }
+
     var body: some View {
         HStack(spacing: 6) {
             ScrollViewReader { proxy in
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: Self.spacing) {
-                        ForEach(Array(shown.enumerated()), id: \.element.id) { index, thread in
-                            let items = ThreadMenu.items(for: thread, in: shown, synced: actions?.synced, at: index)
-                            let lifted = thread.id == draggedID && dragOrder != nil
-                            ThreadChip(
-                                thread: thread, active: thread.id == active,
-                                items: items, space: Self.space, actions: actions,
-                                onSelect: { onSelect(thread.id) }, onClose: { onClose(thread.id) },
-                                onHold: { hold($0, thread: thread.id) })
-                                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { widths[thread.id] = $0 }
-                                // The dragged chip follows the finger; the
-                                // others slide out of its way.
-                                .offset(x: lifted ? dragOffset : 0)
-                                .zIndex(lifted ? 1 : 0)
-                                .animation(lifted || reduceMotion ? nil : .easeInOut(duration: 0.18), value: dragOrder)
-                                .id(thread.id)
-                        }
-                    }
-                    .padding(.vertical, 1)
+                // Titles on every chip while they fit. When they do not,
+                // numbers, as the home pages do, with the title of the
+                // thread on screen; past that the row scrolls.
+                ViewThatFits(in: .horizontal) {
+                    row(compact: false)
+                    ScrollView(.horizontal, showsIndicators: false) { row(compact: true) }
+                        // A picked-up chip moves along the row; the row
+                        // stays put.
+                        .scrollDisabled(draggedID != nil)
                 }
-                // A picked-up chip moves along the row; the row stays put.
-                .scrollDisabled(draggedID != nil)
+                // The + button stays at the far end.
+                .frame(maxWidth: .infinity, alignment: .leading)
                 // The chip of the thread on screen is always whole: the
                 // row scrolls just far enough to bring it out from under
                 // the edge beside the + button, and stays put otherwise.
@@ -458,6 +476,12 @@ struct ThreadBar: View {
                 // A new thread's chip can arrive after it became active,
                 // and a title that grows can push the chip out again.
                 .onChange(of: threads.map { "\($0.id)\u{0}\($0.title)" }) { reveal(proxy, animated: true) }
+                // A thread that starts waiting on the user comes into
+                // view, wherever the row was. Not under a held chip.
+                .onChange(of: waiting) { before, now in
+                    guard draggedID == nil, let id = ThreadInfo.newlyWaiting(before: before, now: now) else { return }
+                    scroll(proxy, to: id, animated: true)
+                }
             }
             // Outside the scrolling row, so it is always within reach.
             if canAdd {
@@ -474,11 +498,15 @@ struct ThreadBar: View {
     /// Scrolls the active chip fully into view if any of it is hidden.
     private func reveal(_ proxy: ScrollViewProxy, animated: Bool) {
         guard threads.contains(where: { $0.id == active }) else { return }
+        scroll(proxy, to: active, animated: animated)
+    }
+
+    private func scroll(_ proxy: ScrollViewProxy, to id: String, animated: Bool) {
         // No anchor: the least movement that shows the whole chip.
         if animated, !reduceMotion {
-            withAnimation(.easeInOut(duration: 0.3)) { proxy.scrollTo(active) }
+            withAnimation(.easeInOut(duration: 0.3)) { proxy.scrollTo(id) }
         } else {
-            proxy.scrollTo(active)
+            proxy.scrollTo(id)
         }
     }
 
@@ -580,6 +608,11 @@ struct ThreadBar: View {
 private struct ThreadChip: View {
     let thread: ThreadInfo
     let active: Bool
+    /// The thread's place in the row, from 1.
+    let number: Int
+    /// The row has no room for titles: the number, and the title only of
+    /// the thread on screen.
+    let compact: Bool
     /// What the chip's menu offers; empty, there is no menu to hold for.
     let items: [ThreadMenu.Item]
     /// The bar's coordinate space, where the embers are drawn.
@@ -589,6 +622,7 @@ private struct ThreadChip: View {
     let onClose: () -> Void
     let onHold: (ChipHold) -> Void
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hovering = false
     @State private var holding = false
     /// Waits out the start of a touch before the chip reacts to it.
@@ -601,6 +635,7 @@ private struct ThreadChip: View {
     @State private var middle = CGPoint.zero
 
     private var marker: Color? {
+        if thread.needsAttention { return Theme.warn }
         if thread.busy || thread.runningSubAgents > 0 { return Theme.info }
         if thread.unread { return Theme.ok }
         return nil
@@ -632,7 +667,20 @@ private struct ThreadChip: View {
 
     private var chip: some View {
         let tint = active ? Theme.accent : Theme.dim
+        let waits = thread.needsAttention
         return HStack(spacing: 6) {
+            if compact {
+                // As a home page's number: filled for the one on screen,
+                // and in the warning color for one that waits.
+                Text("\(number)")
+                    .font(Theme.mono(11))
+                    .monospacedDigit()
+                    .foregroundStyle(active ? Theme.void : (waits ? Theme.warn : Theme.dim))
+                    .frame(minWidth: Theme.scaled(18))
+                    .padding(.vertical, 2)
+                    .background(ChamferedRect(cut: 4).fill(
+                        active ? Theme.accent : (waits ? Theme.warn.opacity(0.18) : Theme.accent.opacity(0.06))))
+            }
             if let marker {
                 TimelineView(.animation(minimumInterval: 1.0 / 20, paused: !thread.busy)) { timeline in
                     let phase = thread.busy ? (sin(timeline.date.timeIntervalSinceReferenceDate * 4) + 1) / 2 : 1
@@ -641,14 +689,16 @@ private struct ThreadChip: View {
                         .shadow(color: marker.opacity(0.8), radius: 3)
                 }
             }
-            Text(thread.title)
-                .font(Theme.label(10))
-                .tracking(0.6)
-                .foregroundStyle(active ? Theme.text : Theme.dim)
-                .lineLimit(1)
-                .frame(maxWidth: Theme.scaled(150))
-                .fixedSize()
-            if thread.localOnly {
+            if !compact || active {
+                Text(thread.title)
+                    .font(Theme.label(10))
+                    .tracking(0.6)
+                    .foregroundStyle(active ? Theme.text : Theme.dim)
+                    .lineLimit(1)
+                    .frame(maxWidth: Theme.scaled(150))
+                    .fixedSize()
+            }
+            if thread.localOnly, !compact || active {
                 // Not synced: the gateway did not take it.
                 Text("LOCAL")
                     .font(Theme.label(8))
@@ -674,10 +724,25 @@ private struct ThreadChip: View {
         // Held, the chip lights up as a touched button does.
         .background(ChamferedRect(cut: 5).fill(tint.opacity(holding ? 0.4 : (active ? 0.16 : (hovering ? 0.1 : 0.04)))))
         .overlay(ChamferedRect(cut: 5).strokeBorder(tint.opacity(holding || active ? 0.8 : 0.3), lineWidth: 1))
+        // Waiting on the user: the edge lit in the warning color, slowly
+        // breathing (steady with Reduce Motion).
+        .overlay {
+            if waits {
+                TimelineView(.animation(minimumInterval: 1.0 / 20, paused: reduceMotion)) { timeline in
+                    let phase = reduceMotion ? 1 : (sin(timeline.date.timeIntervalSinceReferenceDate * 3) + 1) / 2
+                    ChamferedRect(cut: 5)
+                        .strokeBorder(Theme.warn.opacity(0.55 + 0.45 * phase), lineWidth: 1.5)
+                        .shadow(color: Theme.warn.opacity(0.35 + 0.5 * phase), radius: 5)
+                }
+                .allowsHitTesting(false)
+            }
+        }
         .shadow(color: Theme.accent.opacity(holding ? 0.6 : 0), radius: 10)
         .animation(.pressGlow(holding), value: holding)
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
+        // Where a pointer can rest, a numbered chip says which thread.
+        .help(compact && !active ? thread.title : "")
         .onGeometryChange(for: CGPoint.self) { geometry in
             let frame = geometry.frame(in: .named(space))
             return CGPoint(x: frame.midX, y: frame.midY)
@@ -733,6 +798,7 @@ private struct ThreadChip: View {
 
     private var label: String {
         var parts = ["Thread \(thread.title)"]
+        if thread.needsAttention { parts.append("waiting for you") }
         if thread.busy { parts.append("working") }
         if thread.unread { parts.append("new reply") }
         if thread.keep { parts.append("kept") }
