@@ -1,0 +1,209 @@
+import AegisCore
+import SwiftUI
+
+// The `camera` node: one camera's current picture, fetched from the gateway
+// again every few seconds while it is on screen, and its live view on a
+// tap (CameraLiveView.swift). Nothing is fetched for a tile that is
+// scrolled away, on another home page, or behind a backgrounded app.
+
+struct CameraNodeView: View {
+    let node: SceneNode
+
+    @Environment(\.entityModel) private var model
+
+    var body: some View {
+        if let spec = CameraNodeSpec(node) {
+            if let model {
+                CameraTile(spec: spec, height: node.number("height").map { CGFloat($0) }, model: model, hub: model.cameraHub)
+            } else {
+                CameraFrame(height: nil, ratio: CameraTile.defaultRatio) {
+                    CameraNotice(title: CameraFailure.notConnected.title, message: "Not connected to a gateway.", warn: false)
+                }
+            }
+        } else {
+            CameraFrame(height: nil, ratio: CameraTile.defaultRatio) {
+                CameraNotice(title: "Camera unavailable", message: "The gateway named no camera for this tile.", warn: true)
+            }
+        }
+    }
+}
+
+private struct CameraTile: View {
+    static let defaultRatio: CGFloat = 16.0 / 9.0
+
+    let spec: CameraNodeSpec
+    let height: CGFloat?
+    let model: AppModel
+    @ObservedObject var hub: CameraHub
+
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var image: CGImage?
+    @State private var failure: CameraFailure?
+    @State private var onScreen = false
+
+    /// What restarts the fetch loop when it changes.
+    private struct Watch: Equatable {
+        var camera: String
+        var refresh: Double
+        var fetching: Bool
+        var available: Bool
+    }
+
+    private var appShowing: Bool {
+        #if os(macOS)
+        // A Mac window that is not in front is still on a display.
+        return scenePhase != .background
+        #else
+        return scenePhase == .active
+        #endif
+    }
+
+    /// The live view covers the window: no pictures are fetched behind it.
+    private var fetching: Bool { onScreen && appShowing && hub.live == nil }
+    private var info: CameraInfo? { hub.cameras[spec.camera] }
+    private var name: String { spec.label ?? info?.name ?? "Camera" }
+    private var ratio: CGFloat {
+        guard let image, image.height > 0 else { return Self.defaultRatio }
+        return CGFloat(image.width) / CGFloat(image.height)
+    }
+
+    /// What to say over the picture, if anything. A camera the list calls
+    /// offline says so even while an older picture is still shown.
+    private var problem: CameraFailure? {
+        if let failure { return failure }
+        if let info, !info.online { return .offline }
+        return nil
+    }
+
+    var body: some View {
+        Button {
+            model.openCamera(spec)
+        } label: {
+            CameraFrame(height: height, ratio: ratio) {
+                ZStack {
+                    if let image {
+                        Image(decorative: image, scale: 1)
+                            .resizable()
+                            .aspectRatio(contentMode: height == nil ? .fit : .fill)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .clipped()
+                            // An old picture under a problem is dimmed.
+                            .opacity(problem == nil ? 1 : 0.35)
+                    }
+                    if let problem {
+                        CameraNotice(title: problem.title, message: image == nil ? problem.message : nil, warn: true)
+                    } else if image == nil {
+                        CameraNotice(title: "Loading picture", message: nil, warn: false)
+                    }
+                    caption
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(problem.map { !$0.retries } ?? false)
+        .accessibilityElement()
+        .accessibilityLabel("\(name) camera")
+        .accessibilityValue(problem?.title ?? (image == nil ? "Loading" : "Showing the current picture"))
+        .accessibilityHint("Opens the live view")
+        .accessibilityAddTraits(.isButton)
+        .onAppear { onScreen = true }
+        .onDisappear { onScreen = false }
+        .task(id: Watch(camera: spec.camera, refresh: spec.refresh, fetching: fetching, available: hub.available)) {
+            await run()
+        }
+    }
+
+    private var caption: some View {
+        VStack {
+            Spacer(minLength: 0)
+            HStack(spacing: 6) {
+                HUDLabel(text: name, color: Theme.text, size: 10)
+                Spacer(minLength: 4)
+                if problem == nil, image != nil {
+                    HUDLabel(text: "Live ▸", color: Theme.accent, size: 9)
+                }
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 5)
+            .background(Theme.void.opacity(0.62))
+        }
+    }
+
+    /// Fetches the picture now and then again every `refresh` seconds,
+    /// until the tile leaves the screen (the task is cancelled).
+    private func run() async {
+        guard fetching else { return }
+        var failures = 0
+        while !Task.isCancelled {
+            let result = await model.cameraSnapshot(spec.camera)
+            if Task.isCancelled { return }
+            switch result {
+            case .success(let data):
+                if let decoded = ImagePrep.decode(data, maxSide: 1920) {
+                    image = decoded
+                    failure = nil
+                    failures = 0
+                } else {
+                    failure = .other("The camera's picture could not be read.")
+                    failures += 1
+                }
+            case .failure(let reason):
+                failure = reason
+                failures += 1
+                // Nothing to wait for: the loop starts again when the
+                // gateway's camera support or the tile's place changes.
+                if !reason.retries { return }
+            }
+            let wait = CameraRefresh.wait(interval: spec.refresh, failures: failures)
+            try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))
+        }
+    }
+}
+
+/// The picture's frame: a fixed height when the node has one, otherwise the
+/// height the width and the picture's shape give.
+struct CameraFrame<Content: View>: View {
+    let height: CGFloat?
+    let ratio: CGFloat
+    @ViewBuilder var content: () -> Content
+
+    var body: some View {
+        let framed = ZStack {
+            Theme.void.opacity(0.5)
+            content()
+        }
+        .frame(maxWidth: .infinity)
+        Group {
+            if let height {
+                framed.frame(height: height)
+            } else {
+                framed.aspectRatio(ratio, contentMode: .fit)
+            }
+        }
+        .clipShape(ChamferedRect(cut: 8))
+        .overlay(ChamferedRect(cut: 8).strokeBorder(Theme.line, lineWidth: 1))
+    }
+}
+
+/// A heading and a sentence in the middle of a camera frame.
+struct CameraNotice: View {
+    let title: String
+    let message: String?
+    let warn: Bool
+
+    var body: some View {
+        VStack(spacing: 4) {
+            HUDLabel(text: title, color: warn ? Theme.warn : Theme.faint, size: 9)
+            if let message {
+                Text(message)
+                    .font(Theme.body(11))
+                    .foregroundStyle(Theme.dim)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.bottom, 18)
+    }
+}

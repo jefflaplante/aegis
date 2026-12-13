@@ -1093,6 +1093,51 @@ bound node its own value, dimmed. An Aegis build from before home devices
 draws nothing for an `entity` node, so a tile of devices appears as an
 empty frame, and it draws a bound node as if it had no `source`.
 
+## Cameras
+
+A `camera` node shows one of your UniFi Protect cameras: a still picture that
+is fetched again every few seconds while the tile is on screen, and the live
+stream when you tap it. Ask the assistant to "show the front door camera" and
+it draws one on the canvas or pins it to the home screen.
+
+Aegis never talks to the camera system. Conduit relays it: the picture and
+the stream come from the gateway's `/api/cameras` routes with this device's
+token, over the same connection, pinned certificate and tailnet as
+everything else. Aegis holds no camera credentials, and the NVR's address
+never reaches it. Setting it up is all on the gateway (Conduit's
+`docs/rich-client.md`, "Cameras").
+
+- **The tile** keeps the last picture while the next one loads and says when
+  the camera is offline, unknown, or the gateway has no camera support. A
+  failing camera is asked less often, at most once a minute. Nothing is
+  fetched for a tile that is off screen.
+- **The live view** starts the stream on demand; the gateway stops it soon
+  after the last viewer closes. It runs about 2 to 4 seconds behind the
+  camera. When the camera sends sound the gateway can relay (AAC or Opus),
+  a **Muted / Sound on** button appears beside Close. Every live view
+  starts muted. Muted, it does not interrupt music or a call's audio;
+  with the sound on, an iPhone plays it even with the silent switch on.
+  Tiles and the watch are always silent. The gateway relays a few streams
+  at once (three by default); past that the view says the streams are in
+  use.
+- **The owner's, and the family's if the owner says so.** A household
+  member sees cameras only after `conduit member set <name> --cameras on`
+  on the gateway: then camera tiles the owner shares, and ones on the
+  member's own home screen, show the picture and open the live view, with
+  sound. Without it a camera tile reads "Unavailable". Turning it off takes
+  effect within a second or two, a live view that is open included. Guests
+  and automation tokens never see cameras, and the assistant shows cameras
+  in the owner's conversation only.
+- **On the watch** there is a camera list under the avatar. A camera opens
+  as a still picture, fetched by the iPhone, shrunk to fit a watch message
+  and refreshed every 10 seconds. There is no live video on the watch.
+
+The system player cannot send the device token or use the tailnet, so the
+live view plays through a small proxy inside the app
+(`Net/CameraStreamProxy.swift`). It listens on 127.0.0.1 on a port the
+system picks, answers only under a random path, and exists for as long as
+one live view is open.
+
 ## Replies, notifications and the menu bar
 
 ### When a reply arrives
@@ -1211,7 +1256,8 @@ What that means in use:
   iPhone is open or was used recently.
 - Allow speech recognition in Aegis on the iPhone once before using the
   watch; the permission prompt cannot appear in the background.
-- Voice only for now: no typing, no canvas, no widgets on the watch.
+- Voice, and [camera](#cameras) stills: no typing, no canvas, no widgets on
+  the watch.
 - Questions from the watch always go to the Main thread, whichever thread
   is on the iPhone's screen, so the answer is in the same place on every
   device.
@@ -1790,8 +1836,8 @@ Aegis asks for features by name in `client_hello` and uses only what the
 gateway takes up, so one build works against an older Conduit with less.
 The current Conduit `main` has all of these. This build declares
 `surface.v1`, `surface.home.v1`, `surface.home.pages.v1`,
-`surface.views.v1`, `session.info.v1`, `entities`, `shared.v1` and
-`threads.v1` (`Capability.declared`, `AegisCore/Entities.swift`); a household
+`surface.views.v1`, `session.info.v1`, `entities`, `shared.v1`,
+`threads.v1` and `cameras.v1` (`Capability.declared`, `AegisCore/Entities.swift`); a household
 member's connection declares fewer (see [Household](#household)).
 `threads.live.v1` is asked for only when the gateway lists it in
 `gateway_info.supports`, and `threads.memos.v1` is never declared: Aegis
@@ -1810,6 +1856,7 @@ reads it from `supports`.
 | `threads.v1` | [The same threads on every device](#the-same-threads-on-every-device): synced list, archive, retention, paged history, busy dots for other devices | Each device keeps its own list (up to 12 threads) and reads recent messages on reopening |
 | `threads.memos.v1` in `supports` | The Memos tab, each archived thread's memo state, the deletion mode in Configuration | None of these (a gateway that sends no `supports` at all, but a deletion mode in its thread settings, is taken to have memos) |
 | `threads.live.v1` in `supports`, with `threads.v1` | Another device's turn streaming here, *Added to the running turn* notes, **Interrupt and send**, approval cards on every device, watch answers from a turn on another device | A turn elsewhere shows as a busy dot and its reply appears when it ends; approvals are answered by typing `yes CODE` / `no CODE`; no Interrupt |
+| `cameras.v1` in `supports` (a Conduit built with `with_unifi` and `cameras` configured); for a member, only with the owner's cameras switch | [Cameras](#cameras) | A camera tile says the gateway has no camera support; the assistant is not offered the node |
 | `media: true` in `/api/voice/capabilities`, owner token | [Sending pictures](#images) | A message with pictures is not sent, and Aegis says why |
 | The `Device` tool in `enabled_tools` | [Notifications from the assistant](#notifications-from-the-assistant) | The assistant cannot call `notify` |
 | `GET /api/status` | Health and host readings in the gateway details | The details show the connection only |
@@ -2011,6 +2058,7 @@ address works through the system's tailnet, on any Mac Aegis supports.
 | Synced threads (`threads.v1`) | The list reducer, the queue of edits, adoption, the sync/local decision, archive state and retention are unit-tested (`ThreadSyncTests`, `ThreadAdoptTests`, `ThreadSyncPolicyTests`). The thread bar menu, archive sheet and retention setting compile in CI. Not run against a gateway; never tried with two devices |
 | Paged history, archived transcripts, memos | Paging, catch-up, the transcript merge and its bounds, ranged reads and memo text are unit-tested (`ThreadHistoryTests`, `TranscriptMergeTests`). The views compile in CI. Not run against a gateway |
 | Live mirror, steering, interrupt, approvals (`threads.live.v1`) | Ordering by `seq`, gaps, steering notes, interrupt choice, stop confirmation, answer routing for the watch and voice, and approval card states are unit-tested (`ThreadsLiveTests`, `ThreadsLiveAnswerTests`, `ThreadsLiveApprovalTests`). The app glue (`AppModel+ThreadsLive.swift`, `AppModel+LiveState.swift`) and the card strip (`LiveViews.swift`) only compile. Not run against a gateway; never tried with two devices or the watch |
+| Cameras | Node decoding, ids, failure states, refresh back-off, the proxy's request parsing, the watch messages and the picture shrinking are unit-tested (`CameraTests`, `CameraProxyTests`, `CameraThumbnailTests`, `WatchLinkTests`). Seen in the iPhone simulator against a Conduit built from the matching branch and a stand-in NVR: tiles refreshing and the live view playing, about 2.5 s behind. Not yet run against a real NVR, in the Mac app, on a device or on a watch |
 | Kiosk mode, iPad | Seen in captures: Mac full screen, iPad simulator. Display-sleep prevention and the long-press exit not exercised |
 | Networking, voice, UI | Compile in CI; UI seen in demo mode only (Mac app, iPhone simulator). Networking has run only in the one iPhone session noted under the tailnet; voice never run. SwiftUI views are not covered by tests |
 | Watch module and iPhone relay | Compile for watchOS and iOS in CI; never run on a watch |

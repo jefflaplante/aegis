@@ -19,6 +19,12 @@ public final class WatchModel: NSObject, ObservableObject {
     @Published public private(set) var heard = ""
     @Published public private(set) var reply = ""
     @Published public private(set) var fault: String?
+    /// The gateway's cameras, once the iPhone has listed them.
+    @Published public private(set) var cameras: [WatchCamera] = []
+    /// The camera whose picture is open, its picture and why there is none.
+    @Published public var openCamera: WatchCamera?
+    @Published public private(set) var snapshot: Data?
+    @Published public private(set) var snapshotFault: String?
     /// Microphone energy while recording, 0...1.
     @Published public private(set) var level: Double = 0
 
@@ -173,7 +179,36 @@ public final class WatchModel: NSObject, ObservableObject {
             }
         case .failed(let id, let message):
             fail(id: id, message: message)
+        case .cameras(let list, _):
+            // Without cameras the watch simply shows no list.
+            if cameras != list { cameras = list }
+        case .snapshot(let camera, let jpeg):
+            guard camera == openCamera?.id else { return }
+            snapshot = jpeg
+            snapshotFault = nil
+        case .snapshotFailed(let camera, let message):
+            guard camera == openCamera?.id else { return }
+            snapshotFault = message
         }
+    }
+
+    // MARK: Cameras
+
+    /// Opens a camera's picture.
+    public func open(_ camera: WatchCamera) {
+        snapshot = nil
+        snapshotFault = nil
+        openCamera = camera
+    }
+
+    /// Asks the iPhone for the open camera's picture again.
+    public func refreshSnapshot() {
+        guard let camera = openCamera else { return }
+        guard WCSession.default.activationState == .activated, WCSession.default.isReachable else {
+            snapshotFault = "iPhone not reachable."
+            return
+        }
+        send(.snapshot(camera: camera.id))
     }
 
     private func fail(id: String, message: String) {
@@ -187,7 +222,10 @@ public final class WatchModel: NSObject, ObservableObject {
 
     fileprivate func setReachable(_ value: Bool) {
         reachable = value
-        if value { send(.hello) }
+        if value {
+            send(.hello)
+            send(.cameras)
+        }
     }
 
     private func send(_ request: WatchRequest) {

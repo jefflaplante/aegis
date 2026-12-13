@@ -262,6 +262,8 @@ public final class AppModel: ObservableObject {
     @Published public internal(set) var attention: [AttentionItem] = []
     /// Home devices on any scene the app shows (AppModel+Entities).
     public let entityHub = EntityHub()
+    /// Cameras the gateway relays (AppModel+Cameras).
+    public let cameraHub = CameraHub()
     var entityTicker: Task<Void, Never>?
     var entityNoticeTimers: [String: Task<Void, Never>] = [:]
     /// Failed attempts in a row since the gateway was last reached, and
@@ -508,6 +510,7 @@ public final class AppModel: ObservableObject {
         home = demoHome
         savedViews = SavedViewList(all: SavedViewsDemo.views)
         startDemoEntities()
+        updateCameraSupport()
         household = HouseholdState(items: HouseholdDemo.items(now: Date()))
         relayInbox = RelayInbox()
         relayInbox.receive(HouseholdDemo.notice, id: "demo-relay", now: Date().addingTimeInterval(-300))

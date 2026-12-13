@@ -146,6 +146,7 @@ extension AppModel {
     func threadSyncInfo(_ info: GatewayInfo) {
         guard !demoMode, connection == .online else { return }
         gatewaySupports = info.supports
+        updateCameraSupport()
         if threadRound.start != nil {
             // Sent again on this connection (a member's features changed).
             switch ThreadSyncGate.recheck(

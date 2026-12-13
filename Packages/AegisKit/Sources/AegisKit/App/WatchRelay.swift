@@ -49,6 +49,45 @@ public final class WatchRelay: NSObject {
             sendState()
         case .ask(let id, let text):
             Task { await ask(id: id, text: text) }
+        case .cameras:
+            Task { await sendCameras() }
+        case .snapshot(let camera):
+            Task { await sendSnapshot(camera) }
+        }
+    }
+
+    // MARK: Cameras
+
+    // The watch shows a camera's picture, never its stream: the iPhone
+    // asks the gateway and passes a small copy on.
+
+    private func sendCameras() async {
+        guard let model, await model.ensureOnline(timeout: 25) else {
+            send(.cameras(list: [], reason: "The iPhone could not reach the gateway."))
+            return
+        }
+        switch await model.cameraList() {
+        case .success(let list):
+            send(.cameras(list: list.map { WatchCamera(id: $0.id, name: $0.name, online: $0.online) }, reason: nil))
+        case .failure(let failure):
+            send(.cameras(list: [], reason: failure.message))
+        }
+    }
+
+    private func sendSnapshot(_ camera: String) async {
+        guard let model, await model.ensureOnline(timeout: 25) else {
+            send(.snapshotFailed(camera: camera, message: "The iPhone could not reach the gateway."))
+            return
+        }
+        switch await model.cameraSnapshot(camera) {
+        case .success(let data):
+            if let small = CameraThumbnail.jpeg(from: data, maxPixel: WatchLink.snapshotPixels, byteLimit: WatchLink.snapshotByteLimit) {
+                send(.snapshot(camera: camera, jpeg: small))
+            } else {
+                send(.snapshotFailed(camera: camera, message: "The picture could not be read."))
+            }
+        case .failure(let failure):
+            send(.snapshotFailed(camera: camera, message: failure.message))
         }
     }
 

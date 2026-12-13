@@ -73,6 +73,10 @@ public struct RootView: View {
                 SavedViewPicker(model: model)
                     .id(RootView.buildIdentity(model))
             }
+            if !model.showSettings {
+                // A camera's live view, opened from its tile.
+                CameraLiveHost(model: model, hub: model.cameraHub)
+            }
             if model.showSettings {
                 SettingsView(model: model)
                     .id(RootView.buildIdentity(model))

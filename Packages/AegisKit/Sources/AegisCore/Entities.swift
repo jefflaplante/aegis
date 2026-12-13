@@ -18,7 +18,7 @@ extension Capability {
     /// Everything this build declares in `client_hello`.
     public static let declared: [String] = [
         surfaceV1, surfaceHomeV1, surfaceHomePagesV1, surfaceViewsV1, surfaceListV1, sessionInfoV1, entities, sharedV1,
-        threadsV1,
+        threadsV1, camerasV1,
     ]
 }
 

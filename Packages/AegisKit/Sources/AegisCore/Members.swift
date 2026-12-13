@@ -140,6 +140,10 @@ public struct MemberAccess: Codable, Equatable, Sendable {
             // Row actions are the owner's home screen's.
             case Capability.surfaceListV1: return false
             case Capability.entities: return entities
+            // Declaring cameras.v1 is for the assistant's side, which is
+            // the owner's. A member allowed to see cameras learns it
+            // from `gateway_info.supports` (CameraSupport).
+            case Capability.camerasV1: return false
             case Capability.sharedV1: return householdSpace || relay
             default: return true
             }
