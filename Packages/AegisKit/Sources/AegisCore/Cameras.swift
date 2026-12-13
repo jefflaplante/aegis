@@ -91,7 +91,8 @@ public enum CameraFailure: Error, Equatable, Sendable {
     /// The gateway is older than cameras, built without them, or has them
     /// switched off.
     case unsupported
-    /// This token may not see cameras (they are the owner's).
+    /// This token may not see cameras: they are the owner's, and a
+    /// household member's only while the owner allows it.
     case forbidden
     /// The gateway knows no camera with this id.
     case unknownCamera
@@ -135,7 +136,7 @@ public enum CameraFailure: Error, Equatable, Sendable {
         switch self {
         case .notConnected: return "Not connected to the gateway yet."
         case .unsupported: return "This gateway has no camera support. It needs a newer Conduit with cameras configured."
-        case .forbidden: return "This token may not see cameras (owner tokens only)."
+        case .forbidden: return "This token may not see cameras. The owner decides who can."
         case .unknownCamera: return "The gateway knows no camera with this id."
         case .offline: return "The camera is offline."
         case .busy: return "The gateway is already relaying as many live streams as it allows. Close another one and try again."

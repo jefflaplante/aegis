@@ -25,10 +25,12 @@ public struct LiveCamera: Equatable, Identifiable, Sendable {
 
 extension AppModel {
     /// `gateway_info` arrived or the connection changed: whether cameras
-    /// can be asked for now.
+    /// can be asked for now. The gateway lists cameras.v1 for the owner,
+    /// and for a household member the owner let see the cameras; it sends
+    /// `gateway_info` again when that changes.
     func updateCameraSupport() {
         let available = demoMode || (
-            connection == .online && !memberAccess.isMember && CameraSupport.available(supports: gatewaySupports))
+            connection == .online && CameraSupport.available(supports: gatewaySupports))
         if cameraHub.available != available { cameraHub.available = available }
         if available { refreshCameraList() }
     }

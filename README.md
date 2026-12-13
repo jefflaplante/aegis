@@ -1112,12 +1112,22 @@ never reaches it. Setting it up is all on the gateway (Conduit's
   failing camera is asked less often, at most once a minute. Nothing is
   fetched for a tile that is off screen.
 - **The live view** starts the stream on demand; the gateway stops it soon
-  after the last viewer closes. It is video only, with no sound, and runs
-  about 2 to 4 seconds behind the camera. The gateway relays a few streams
+  after the last viewer closes. It runs about 2 to 4 seconds behind the
+  camera. When the camera sends sound the gateway can relay (AAC or Opus),
+  a **Muted / Sound on** button appears beside Close. Every live view
+  starts muted. Muted, it does not interrupt music or a call's audio;
+  with the sound on, an iPhone plays it even with the silent switch on.
+  Tiles and the watch are always silent. The gateway relays a few streams
   at once (three by default); past that the view says the streams are in
   use.
-- **Owner only.** Cameras are refused to member and automation tokens, and a
-  member's connection does not ask for them.
+- **The owner's, and the family's if the owner says so.** A household
+  member sees cameras only after `conduit member set <name> --cameras on`
+  on the gateway: then camera tiles the owner shares, and ones on the
+  member's own home screen, show the picture and open the live view, with
+  sound. Without it a camera tile reads "Unavailable". Turning it off takes
+  effect within a second or two, a live view that is open included. Guests
+  and automation tokens never see cameras, and the assistant shows cameras
+  in the owner's conversation only.
 - **On the watch** there is a camera list under the avatar. A camera opens
   as a still picture, fetched by the iPhone, shrunk to fit a watch message
   and refreshed every 10 seconds. There is no live video on the watch.
@@ -1846,7 +1856,7 @@ reads it from `supports`.
 | `threads.v1` | [The same threads on every device](#the-same-threads-on-every-device): synced list, archive, retention, paged history, busy dots for other devices | Each device keeps its own list (up to 12 threads) and reads recent messages on reopening |
 | `threads.memos.v1` in `supports` | The Memos tab, each archived thread's memo state, the deletion mode in Configuration | None of these (a gateway that sends no `supports` at all, but a deletion mode in its thread settings, is taken to have memos) |
 | `threads.live.v1` in `supports`, with `threads.v1` | Another device's turn streaming here, *Added to the running turn* notes, **Interrupt and send**, approval cards on every device, watch answers from a turn on another device | A turn elsewhere shows as a busy dot and its reply appears when it ends; approvals are answered by typing `yes CODE` / `no CODE`; no Interrupt |
-| `cameras.v1` in `supports` (a Conduit built with `with_unifi` and `cameras` configured), owner token | [Cameras](#cameras) | A camera tile says the gateway has no camera support; the assistant is not offered the node |
+| `cameras.v1` in `supports` (a Conduit built with `with_unifi` and `cameras` configured); for a member, only with the owner's cameras switch | [Cameras](#cameras) | A camera tile says the gateway has no camera support; the assistant is not offered the node |
 | `media: true` in `/api/voice/capabilities`, owner token | [Sending pictures](#images) | A message with pictures is not sent, and Aegis says why |
 | The `Device` tool in `enabled_tools` | [Notifications from the assistant](#notifications-from-the-assistant) | The assistant cannot call `notify` |
 | `GET /api/status` | Health and host readings in the gateway details | The details show the connection only |

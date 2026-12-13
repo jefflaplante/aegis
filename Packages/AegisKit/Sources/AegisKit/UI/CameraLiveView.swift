@@ -22,10 +22,23 @@ struct CameraLiveView: View {
                 .onTapGesture { model.closeCamera() }
             VStack(alignment: .leading, spacing: 12) {
                 HStack(spacing: 10) {
-                    HUDLabel(text: camera.title, color: Theme.accent, size: 12)
-                    statusLabel
-                    Spacer()
+                    // Name over state, so both stay whole on a phone
+                    // beside two buttons.
+                    VStack(alignment: .leading, spacing: 4) {
+                        HUDLabel(text: camera.title, color: Theme.accent, size: 12)
+                        statusLabel
+                    }
+                    Spacer(minLength: 8)
+                    if !demo, live.hasAudio {
+                        // Says what you hear now; a tap changes it.
+                        HUDButton(title: live.muted ? "Muted" : "Sound on", tint: live.muted ? Theme.dim : Theme.accent) {
+                            live.setMuted(!live.muted)
+                        }
+                        .fixedSize()
+                        .accessibilityLabel(live.muted ? "Camera sound is off. Turn it on" : "Camera sound is on. Turn it off")
+                    }
                     HUDButton(title: "Close", tint: Theme.dim) { model.closeCamera() }
+                        .fixedSize()
                 }
                 picture
             }

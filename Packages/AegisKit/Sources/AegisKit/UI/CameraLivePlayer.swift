@@ -18,6 +18,11 @@ final class CameraLivePlayer: ObservableObject {
     @Published private(set) var phase: Phase = .starting
     /// Width over height of the video, once known.
     @Published private(set) var ratio: CGFloat = 16.0 / 9.0
+    /// Whether the stream carries sound (a camera without a microphone, or
+    /// with one the gateway cannot relay, does not).
+    @Published private(set) var hasAudio = false
+    /// A live view starts silent: sound is the viewer's choice, each time.
+    @Published private(set) var muted = true
 
     let player = AVPlayer()
 
@@ -46,6 +51,10 @@ final class CameraLivePlayer: ObservableObject {
         generation += 1
         let mine = generation
         phase = .starting
+        hasAudio = false
+        // Quiet before the first sample: watching a muted camera must not
+        // stop the music.
+        if muted { CameraAudio.quiet() }
         guard model.cameraHub.available else {
             phase = .failed(model.connection == .online ? .unsupported : .notConnected)
             return
@@ -84,11 +93,21 @@ final class CameraLivePlayer: ObservableObject {
         }
     }
 
+    /// Turns the camera's sound on or off.
+    func setMuted(_ muted: Bool) {
+        self.muted = muted
+        if !muted { CameraAudio.unmuted() }
+        player.isMuted = muted
+        if muted { CameraAudio.quiet() }
+    }
+
     /// Closes the stream. The gateway stops its relay by itself once
     /// nothing asks for the stream any more.
     func stop() {
         generation += 1
         close()
+        if !muted { setMuted(true) }
+        CameraAudio.done()
     }
 
     private func close() {
@@ -110,6 +129,13 @@ final class CameraLivePlayer: ObservableObject {
             Task { @MainActor [weak self, weak model] in
                 guard let self, let model, self.generation == mine else { return }
                 self.fail(.other(reason ?? "The stream could not be played."), model: model, camera: camera)
+            }
+        })
+        observations.append(item.observe(\.tracks, options: [.initial, .new]) { [weak self] item, _ in
+            let audio = item.tracks.contains { $0.assetTrack?.mediaType == .audio }
+            Task { @MainActor [weak self] in
+                guard let self, self.generation == mine, self.hasAudio != audio else { return }
+                self.hasAudio = audio
             }
         })
         observations.append(item.observe(\.presentationSize, options: [.new]) { [weak self] item, _ in
@@ -165,6 +191,47 @@ final class CameraLivePlayer: ObservableObject {
         if case .other = failure { return true }
         return false
     }
+}
+
+/// The app's audio session while a camera is open (iOS; a Mac has none).
+/// Muted, the live view is ambient and mixes, so it interrupts nothing.
+/// Unmuted it is playback: the viewer asked for the sound, so it plays
+/// with the silent switch on, over whatever else was playing.
+enum CameraAudio {
+    #if os(iOS)
+    private static var took = false
+
+    static func quiet() {
+        guard !took else {
+            done()
+            return
+        }
+        let session = AVAudioSession.sharedInstance()
+        // Leave a session someone else set up (voice) as it is.
+        guard session.category == .soloAmbient else { return }
+        try? session.setCategory(.ambient, mode: .default, options: [.mixWithOthers])
+    }
+
+    static func unmuted() {
+        let session = AVAudioSession.sharedInstance()
+        guard session.category != .playAndRecord else { return }
+        try? session.setCategory(.playback, mode: .moviePlayback)
+        try? session.setActive(true)
+        took = true
+    }
+
+    static func done() {
+        guard took else { return }
+        took = false
+        let session = AVAudioSession.sharedInstance()
+        try? session.setActive(false, options: .notifyOthersOnDeactivation)
+        try? session.setCategory(.ambient, mode: .default, options: [.mixWithOthers])
+    }
+    #else
+    static func quiet() {}
+    static func unmuted() {}
+    static func done() {}
+    #endif
 }
 
 #if os(macOS)
