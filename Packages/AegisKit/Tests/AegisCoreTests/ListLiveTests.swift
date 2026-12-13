@@ -386,4 +386,21 @@ final class ListLiveTests: XCTestCase {
         outbox.gatewaySent(widgetID: "inbox")
         XCTAssertTrue(outbox.refused.isEmpty)
     }
+
+    func testActionsWithNoSideNamedAreTrailing() throws {
+        func spec(_ sides: String) throws -> ListSpec {
+            let json = """
+                {"type":"list","id":"rows","actions":[{"id":"a","label":"A"},{"id":"b","label":"B"},
+                 {"id":"c","label":"C"},{"id":"d","label":"D"}]\(sides),"items":[{"id":"r1","title":"Acme"}]}
+                """
+            return ListSpec(try XCTUnwrap(SceneNode(try JSONDecoder().decode(JSONValue.self, from: Data(json.utf8)))))
+        }
+        let bare = try spec("")
+        XCTAssertEqual(bare.allActions(for: bare.items[0]).map(\.id), ["a", "b", "c"])
+        XCTAssertTrue(bare.leading.isEmpty)
+        let led = try spec(#","leading":["b"]"#)
+        XCTAssertEqual(led.allActions(for: led.items[0]).map(\.id), ["b"])
+        let none = try spec(#","trailing":[]"#)
+        XCTAssertTrue(none.allActions(for: none.items[0]).isEmpty)
+    }
 }

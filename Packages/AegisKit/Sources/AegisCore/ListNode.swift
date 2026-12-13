@@ -210,7 +210,11 @@ public struct ListSpec: Equatable, Sendable {
                 confirm: raw["confirm"]?.stringValue)
         }
         leading = node.strings("leading")
-        trailing = node.strings("trailing")
+        // A list that declares actions and names neither side would offer
+        // none of them: its first actions are then on the trailing side,
+        // in the order declared. The gateway applies the same rule.
+        trailing = node.raw["leading"] == nil && node.raw["trailing"] == nil
+            ? actions.prefix(Self.maxPerEdge).map(\.id) : node.strings("trailing")
         var seenItems = Set<String>()
         items = node.objects("items").compactMap { raw in
             guard let id = raw["id"]?.stringValue, !id.isEmpty, seenItems.insert(id).inserted else { return nil }
