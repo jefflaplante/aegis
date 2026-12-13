@@ -3,12 +3,16 @@ import Foundation
 
 public enum MediaAPIError: LocalizedError {
     case badEndpoint
+    /// No connection to the gateway yet (the app has just started, or the
+    /// tailnet is still coming up).
+    case notConnected
     case badID
     case http(Int)
 
     public var errorDescription: String? {
         switch self {
         case .badEndpoint: return "The gateway address is not valid."
+        case .notConnected: return "Not connected to the gateway yet."
         case .badID: return "The image reference is not valid."
         case .http(404): return "The gateway no longer has this image."
         case .http(413): return "The image is larger than the gateway accepts."
@@ -16,6 +20,24 @@ public enum MediaAPIError: LocalizedError {
         case .http(403): return "This token may not upload images."
         case .http(503): return "The gateway has no image store."
         case .http(let code): return "The gateway answered \(code)."
+        }
+    }
+}
+
+/// When a picture that could not be fetched is asked for again. A tile
+/// kept from the last run is drawn before the connection is up, and its
+/// pictures used to fail there for good.
+public enum MediaRetry {
+    /// Seconds before each further try, while the picture is on screen.
+    public static let waits: [Double] = [1, 2, 4, 8, 15, 30, 60]
+
+    /// Whether asking again can help: not when the gateway has answered
+    /// that it will not serve this picture.
+    public static func worthwhile(after error: Error) -> Bool {
+        switch error {
+        case MediaAPIError.badID, MediaAPIError.badEndpoint: return false
+        case MediaAPIError.http(let code): return code == 0 || code == 408 || code == 429 || code >= 500
+        default: return true // not connected yet, or the network failed
         }
     }
 }
