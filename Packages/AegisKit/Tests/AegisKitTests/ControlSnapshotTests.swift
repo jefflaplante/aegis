@@ -119,6 +119,37 @@ final class ControlSnapshotTests: XCTestCase {
             .frame(width: 393)
             .background(Backdrop())
         try write(commands, to: out.appendingPathComponent("command-menu.png"))
+
+        // The questions asked before something happens, in the app's own
+        // frame: a destructive one, one with a field and a plain one.
+        let questions: [Decision] = [
+            Decision(
+                id: "delete", label: "Delete", title: "Move this thread to Gmail Trash?", message: "Acme Support",
+                confirmTitle: "Delete", destructive: true, confirm: { _ in }, cancel: {}),
+            Decision(
+                id: "archive", label: "Archive", title: "Archive \u{201C}projects.alpha\u{201D}?",
+                message: "Work is running in this thread, maybe on another device. Archiving stops it. "
+                    + "The thread can be recalled from Archived threads.",
+                confirmTitle: "Archive and Stop the Work", destructive: true, confirm: { _ in }, cancel: {}),
+            Decision(
+                id: "rename", label: "Rename thread", title: "Name this thread",
+                message: "A name you give is kept: it is not replaced by one made from the first message.",
+                confirmTitle: "Rename", field: Decision.Field(label: "Title", text: "Job A"), confirm: { _ in }, cancel: {}),
+            Decision(
+                id: "link", label: "Open link", title: "Open this link in your browser?",
+                message: "https://example.com/reports/2026/summary?view=full", confirmTitle: "Open example.com",
+                confirm: { _ in }, cancel: {}),
+        ]
+        func decisions(width: CGFloat) -> some View {
+            VStack(spacing: 20) {
+                ForEach(questions) { DecisionCard(decision: $0) }
+            }
+            .padding(24)
+            .frame(width: width)
+            .background(Backdrop())
+        }
+        try writeHosted(decisions(width: 520), size: CGSize(width: 520, height: 900), to: out.appendingPathComponent("decisions.png"))
+        try writeHosted(decisions(width: 340), size: CGSize(width: 340, height: 1100), to: out.appendingPathComponent("decisions-phone.png"))
     }
 
     @MainActor

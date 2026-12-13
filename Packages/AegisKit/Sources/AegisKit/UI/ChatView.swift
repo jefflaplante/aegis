@@ -217,7 +217,6 @@ struct ChatView: View {
             model.pasteImages(unlessText: true)
         })
         #endif
-        .modifier(LiveStopDialog(model: model))
         .animation(.easeOut(duration: 0.15), value: model.pendingAttachments.count)
         .animation(.easeOut(duration: 0.15), value: menu)
         .animation(.easeOut(duration: 0.15), value: typedMatches.count)

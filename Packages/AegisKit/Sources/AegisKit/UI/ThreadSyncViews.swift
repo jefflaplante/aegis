@@ -2,16 +2,58 @@ import AegisCore
 import SwiftUI
 
 /// What thread sync puts over the window: the archived threads, the
-/// question before archiving a thread with work running, and the rename
-/// field. Applied once, on the main window.
+/// questions before archiving a thread with work running and before
+/// stopping a turn that runs on another device, and the rename field.
+/// Applied once per window, inside its `DecisionHost`.
 struct ThreadSyncChrome: ViewModifier {
     @ObservedObject var model: AppModel
     /// Where this is applied. Questions are shown in one place only: the
     /// menu-bar conversation while it is open, else the window.
     let host: ThreadChromeHost
-    @State private var renameText = ""
 
     private var here: Bool { model.chromeHost == host }
+
+    /// "Archive anyway?" for a thread with work running.
+    private var archiveDecision: Decision? {
+        guard here, let id = model.archiveConfirmation else { return nil }
+        return Decision(
+            id: "archive:\(id)",
+            label: "Archive",
+            title: "Archive \u{201C}\(model.archiveConfirmationTitle ?? "this thread")\u{201D}?",
+            message: "Work is running in this thread, maybe on another device. Archiving stops it. "
+                + "The thread can be recalled from Archived threads.",
+            confirmTitle: "Archive and Stop the Work",
+            destructive: true,
+            confirm: { _ in model.confirmArchive() },
+            cancel: { model.cancelArchive() })
+    }
+
+    private var renameDecision: Decision? {
+        guard here, let id = model.renamingThread else { return nil }
+        return Decision(
+            id: "rename:\(id)",
+            label: "Rename thread",
+            title: "Name this thread",
+            message: "A name you give is kept: it is not replaced by one made from the first message.",
+            confirmTitle: "Rename",
+            field: Decision.Field(label: "Title", text: model.title(ofThread: id)),
+            confirm: { model.renameThread(id, to: $0) },
+            cancel: { model.renamingThread = nil })
+    }
+
+    /// Before stopping (or interrupting) a turn that runs on another
+    /// device.
+    private var stopDecision: Decision? {
+        guard here, let asking = model.stopConfirmation else { return nil }
+        return Decision(
+            id: "stop:\(asking.id)",
+            label: asking.interrupt ? "Interrupt" : "Stop",
+            title: asking.question,
+            confirmTitle: asking.interrupt ? "Interrupt and send" : "Stop it",
+            destructive: true,
+            confirm: { _ in model.answerStopConfirmation(true) },
+            cancel: { model.answerStopConfirmation(false) })
+    }
 
     func body(content: Content) -> some View {
         content
@@ -31,35 +73,9 @@ struct ThreadSyncChrome: ViewModifier {
             .onAppear { model.chromeAppeared(host) }
             .onDisappear { model.chromeDisappeared(host) }
             .animation(.easeInOut(duration: 0.2), value: model.archivedOpen)
-            .confirmationDialog(
-                "Archive \u{201C}\(model.archiveConfirmationTitle ?? "this thread")\u{201D}?",
-                isPresented: Binding(
-                    get: { here && model.archiveConfirmation != nil },
-                    set: { if !$0 { model.cancelArchive() } }),
-                titleVisibility: .visible
-            ) {
-                Button("Archive and Stop the Work", role: .destructive) { model.confirmArchive() }
-                Button("Cancel", role: .cancel) { model.cancelArchive() }
-            } message: {
-                Text("Work is running in this thread, maybe on another device. Archiving stops it. The thread can be recalled from Archived threads.")
-            }
-            .alert(
-                "Rename Thread",
-                isPresented: Binding(
-                    get: { here && model.renamingThread != nil },
-                    set: { if !$0 { model.renamingThread = nil } })
-            ) {
-                TextField("Title", text: $renameText)
-                Button("Rename") {
-                    if let id = model.renamingThread { model.renameThread(id, to: renameText) }
-                }
-                Button("Cancel", role: .cancel) { model.renamingThread = nil }
-            } message: {
-                Text("A name you give is kept: it is not replaced by one made from the first message.")
-            }
-            .onChange(of: model.renamingThread) {
-                if let id = model.renamingThread { renameText = model.title(ofThread: id) }
-            }
+            .decision(archiveDecision)
+            .decision(renameDecision)
+            .decision(stopDecision)
     }
 }
 

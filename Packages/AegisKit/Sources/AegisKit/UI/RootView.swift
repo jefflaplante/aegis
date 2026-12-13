@@ -128,6 +128,9 @@ public struct RootView: View {
         .overlay {
             if let flash = model.replyFlash { ReplyFlashView(flash: flash).id(flash.id) }
         }
+        // Questions asked before something happens (a list row's action,
+        // archive, rename, stop, opening a link), over all of the above.
+        .modifier(DecisionHost())
         // A device command the gateway wants confirmed, or a code for:
         // above everything, the canvas and notifications included.
         .overlay {

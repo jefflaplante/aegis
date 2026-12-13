@@ -274,6 +274,7 @@ private struct MenuBarTalkView: View {
         // Archive anyway, rename and the archive, asked here while open.
         .modifier(ThreadSyncChrome(model: model, host: .menuBar))
         .background(Theme.void)
+        .modifier(DecisionHost())
         .environment(\.mediaFetch, MediaFetch(load: model.mediaFetcher))
         .environment(\.sceneLinksEnabled, true)
         .preferredColorScheme(.dark)

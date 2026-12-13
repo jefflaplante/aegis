@@ -60,26 +60,6 @@ struct LiveStrip: View {
     }
 }
 
-/// The confirmation before stopping (or interrupting) a turn that runs on
-/// another device.
-struct LiveStopDialog: ViewModifier {
-    @ObservedObject var model: AppModel
-
-    func body(content: Content) -> some View {
-        let asking = model.stopConfirmation
-        return content.confirmationDialog(
-            asking?.question ?? "",
-            isPresented: Binding(get: { model.stopConfirmation != nil }, set: { if !$0 { model.answerStopConfirmation(false) } }),
-            titleVisibility: .visible
-        ) {
-            Button(asking?.interrupt == true ? "Interrupt and send" : "Stop it", role: .destructive) {
-                model.answerStopConfirmation(true)
-            }
-            Button("Cancel", role: .cancel) { model.answerStopConfirmation(false) }
-        }
-    }
-}
-
 struct ApprovalCardView: View {
     let card: ApprovalCard
     let live: Bool

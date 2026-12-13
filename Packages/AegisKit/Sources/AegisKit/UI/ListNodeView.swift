@@ -221,22 +221,22 @@ struct ListNodeView: View {
                 detail = nil
             }
         }
-        .confirmationDialog(
-            asking?.title ?? "",
-            isPresented: Binding(get: { asking != nil }, set: { if !$0 { asking = nil } }),
-            titleVisibility: .visible,
-            presenting: asking
-        ) { question in
-            Button(question.button, role: question.destructive ? .destructive : nil) {
-                asking = nil
-                if let item = rows.first(where: { $0.id == question.itemID }) {
-                    send(question.action, on: item)
-                }
-            }
-            Button("Cancel", role: .cancel) { asking = nil }
-        } message: { question in
-            Text(verbatim: question.subject)
-        }
+        .decision(asking.map { question in
+            Decision(
+                id: "list:\(nodeID ?? ""):\(question.id)",
+                label: question.button,
+                title: question.title,
+                message: question.subject,
+                confirmTitle: question.button,
+                destructive: question.destructive,
+                confirm: { _ in
+                    asking = nil
+                    if let item = rows.first(where: { $0.id == question.itemID }) {
+                        send(question.action, on: item)
+                    }
+                },
+                cancel: { asking = nil })
+        })
         #if os(macOS)
         .onAppear { bindTrackpad() }
         .onChange(of: node) { _, _ in bindTrackpad() }

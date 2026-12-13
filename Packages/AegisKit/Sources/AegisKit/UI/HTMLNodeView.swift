@@ -67,22 +67,20 @@ struct HTMLNodeView: View {
         .frame(height: fixedHeight ? nil : measured)
         .frame(maxHeight: fixedHeight ? .infinity : nil)
         .accessibilityLabel("HTML content")
-        .confirmationDialog(
-            "Open this link in your browser?",
-            isPresented: Binding(get: { pendingLink != nil }, set: { if !$0 { pendingLink = nil } }),
-            titleVisibility: .visible
-        ) {
-            if let url = pendingLink {
-                Button("Open \(WebLink.host(url.absoluteString) ?? "link")") {
+        .decision(pendingLink.map { url in
+            Decision(
+                id: "link:\(url.absoluteString)",
+                label: "Open link",
+                title: "Open this link in your browser?",
+                // The whole address: what it would send is part of the decision.
+                message: url.absoluteString,
+                confirmTitle: "Open \(WebLink.host(url.absoluteString) ?? "link")",
+                confirm: { _ in
                     openURL(url)
                     pendingLink = nil
-                }
-            }
-            Button("Cancel", role: .cancel) { pendingLink = nil }
-        } message: {
-            // The whole address: what it would send is part of the decision.
-            Text(pendingLink?.absoluteString ?? "")
-        }
+                },
+                cancel: { pendingLink = nil })
+        })
         #else
         Text("HTML content is not shown on this device.")
             .font(Theme.body(12))
