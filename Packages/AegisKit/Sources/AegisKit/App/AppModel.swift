@@ -750,14 +750,7 @@ public final class AppModel: ObservableObject {
             busy = false
             session.apply(turnModel: end.model, contextTokens: end.contextTokens, contextWindow: end.contextWindow)
             activity.removeAll { $0.phase != .running }
-            Trace.settle(&trace, requestID: end.requestID)
-            let closing = Trace.summary(
-                model: end.model, promptTokens: end.promptTokens, completionTokens: end.completionTokens,
-                totalTokens: end.totalTokens, contextTokens: end.contextTokens, contextWindow: end.contextWindow,
-                requestCost: end.requestCost, sessionCost: end.sessionCost)
-            Trace.append(&trace, TraceEntry(
-                kind: .summary, requestID: end.requestID, title: "Turn finished",
-                detail: closing.isEmpty ? "The gateway reported no usage for this turn." : closing))
+            closeTrace(end)
             var finalText = end.content
             if let index = items.lastIndex(where: { $0.id == end.requestID }) {
                 if !end.content.isEmpty { items[index].text = end.content }
@@ -933,7 +926,22 @@ public final class AppModel: ObservableObject {
         items.removeAll { $0.role == .assistant && $0.text.isEmpty }
     }
 
-    private func record(_ event: ToolEvent) {
+    /// The activity log's last line of a turn (this device's or a
+    /// mirrored one): nothing left running, then model, tokens and cost.
+    func closeTrace(_ end: StreamEnd) {
+        Trace.settle(&trace, requestID: end.requestID)
+        let closing = Trace.summary(
+            model: end.model, promptTokens: end.promptTokens, completionTokens: end.completionTokens,
+            totalTokens: end.totalTokens, contextTokens: end.contextTokens, contextWindow: end.contextWindow,
+            requestCost: end.requestCost, sessionCost: end.sessionCost)
+        Trace.append(&trace, TraceEntry(
+            kind: .summary, requestID: end.requestID, title: "Turn finished",
+            detail: closing.isEmpty ? "The gateway reported no usage for this turn." : closing))
+    }
+
+    /// A tool event of a turn in this thread, this device's or a mirrored
+    /// one: the activity log, the chips, the avatar's pulse.
+    func record(_ event: ToolEvent) {
         Trace.record(
             &trace, tool: event.toolName, event: event.eventType, requestID: event.requestID ?? "",
             args: MirrorText.cut(event.args, truncated: event.live?.truncated == true),

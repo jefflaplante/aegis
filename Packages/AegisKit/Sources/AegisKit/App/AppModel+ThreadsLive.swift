@@ -99,7 +99,7 @@ extension AppModel {
         case .toolEvent(let f):
             guard admitted(f.requestID ?? "", f.sessionKey, .tool, f.live) else { return true }
             guard others(f.requestID, f.live) else { return false }
-            mirrorTool(f)
+            record(f)
         case .streamEnd(let f):
             let admission = liveState.turns.admit(requestID: f.requestID, sessionKey: f.sessionKey, kind: .end, live: f.live)
             guard case .apply(let turn) = admission else { return true }
@@ -123,6 +123,9 @@ extension AppModel {
             if f.live?.seq != nil { deliver(liveState.answers.turnEnded(id, .failed(f.message))) }
             guard others(id, f.live) else { return false }
             finishMirror(id, stop: .ended)
+            activity.removeAll { $0.phase == .running }
+            Trace.settle(&trace, requestID: id)
+            if scopeIsActive { pulse(.fault) }
             append(ChatItem(role: .fault, text: f.message))
         case .commandResponse(let f):
             return liveCommand(f)
@@ -199,6 +202,8 @@ extension AppModel {
     /// usual path: busy here, spoken, relayed to the watch.
     private func ownCaughtUp(_ start: StreamStart) {
         busy = true
+        // Its tool calls come again too.
+        Trace.restart(&trace, requestID: start.requestID)
         if let message = start.live?.userMessage,
            items.contains(where: { $0.id == UserLineState.lineID(start.requestID) }) {
             // Its question is this device's own line: confirmed by id (a
@@ -234,6 +239,14 @@ extension AppModel {
                 append(row)
             }
         }
+        // The activity log follows the turn as it does on the device that
+        // started it; a catch-up sends its tool calls again.
+        Trace.restart(&trace, requestID: start.requestID)
+        if let message = live.userMessage {
+            Trace.mirroredRequest(
+                &trace, requestID: start.requestID, by: MirrorText.clean(live.by),
+                text: CatchUp.displayText(ofStoredUserMessage: message.content))
+        }
         if live.truncated { append(ChatItem(role: .notice, text: MirrorText.truncated)) }
         if let index = items.lastIndex(where: { $0.id == start.requestID }) {
             // Caught up again (a reconnect): the text comes again whole.
@@ -244,19 +257,6 @@ extension AppModel {
             var row = ChatItem(id: start.requestID, role: .assistant, text: "", streaming: true, local: true)
             row.note = MirrorText.clean(live.by).map { "on \($0)" }
             append(row)
-        }
-    }
-
-    private func mirrorTool(_ event: ToolEvent) {
-        switch event.eventType {
-        case "start":
-            activity.append(ToolActivity(id: UUID().uuidString, name: event.toolName, phase: .running))
-        case "complete", "error":
-            if let index = activity.lastIndex(where: { $0.name == event.toolName && $0.phase == .running }) {
-                activity[index].phase = event.eventType == "error" ? .failed : .done
-            }
-        default:
-            break
         }
     }
 
@@ -277,6 +277,9 @@ extension AppModel {
         }
         clearMirror(end.requestID)
         activity.removeAll { $0.phase != .running }
+        session.apply(turnModel: end.model, contextTokens: end.contextTokens, contextWindow: end.contextWindow)
+        closeTrace(end)
+        pulse(.done)
         if !scopeIsActive, !end.content.isEmpty { threads[scopeIndex].unread = true }
         // A question of this device folded into it is answered by it:
         // relayed to the watch, and spoken when it was said aloud here.
@@ -304,10 +307,10 @@ extension AppModel {
         liveTicker()
         let notice = MirrorText.stopNotice(by: end.live?.by, here: here)
         deliver(liveState.answers.turnEnded(end.requestID, .failed(notice ?? MirrorText.stopped(by: nil, here: true))))
+        activity.removeAll()
+        Trace.settle(&trace, requestID: end.requestID)
         if !mirrored {
             busy = false
-            activity.removeAll()
-            Trace.settle(&trace, requestID: end.requestID)
             spokenRequests.remove(end.requestID)
             ownTurnEnded()
         }
