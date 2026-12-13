@@ -470,7 +470,12 @@ struct ThreadBar: View {
                 .onAppear {
                     reveal(proxy, animated: false)
                     // Once more when the row has been laid out.
-                    DispatchQueue.main.async { reveal(proxy, animated: false) }
+                    DispatchQueue.main.async {
+                        reveal(proxy, animated: false)
+                        // A thread already waiting when the bar comes up
+                        // is brought into view as one that starts to is.
+                        if let id = waiting.first { scroll(proxy, to: id, animated: false) }
+                    }
                 }
                 .onChange(of: active) { reveal(proxy, animated: true) }
                 // A new thread's chip can arrive after it became active,
@@ -730,9 +735,17 @@ private struct ThreadChip: View {
             if waits {
                 TimelineView(.animation(minimumInterval: 1.0 / 20, paused: reduceMotion)) { timeline in
                     let phase = reduceMotion ? 1 : (sin(timeline.date.timeIntervalSinceReferenceDate * 3) + 1) / 2
-                    ChamferedRect(cut: 5)
-                        .strokeBorder(Theme.warn.opacity(0.55 + 0.45 * phase), lineWidth: 1.5)
-                        .shadow(color: Theme.warn.opacity(0.35 + 0.5 * phase), radius: 5)
+                    ZStack {
+                        // The light also falls inward: the row's scroll view
+                        // cuts off most of what falls outside the chip.
+                        ChamferedRect(cut: 5)
+                            .strokeBorder(Theme.warn.opacity(0.3 + 0.4 * phase), lineWidth: 6)
+                            .blur(radius: 4)
+                            .clipShape(ChamferedRect(cut: 5))
+                        ChamferedRect(cut: 5)
+                            .strokeBorder(Theme.warn.opacity(0.65 + 0.35 * phase), lineWidth: 1.5)
+                            .shadow(color: Theme.warn.opacity(0.5 + 0.5 * phase), radius: 6)
+                    }
                 }
                 .allowsHitTesting(false)
             }
