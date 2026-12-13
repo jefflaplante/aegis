@@ -24,14 +24,27 @@ cat > "$tmp/list.json" <<'JSON'
   {"identifier": "AAAAAAAA-0000-0000-0000-000000000004",
    "deviceProperties": {"name": "Sam’s Apple Watch"},
    "hardwareProperties": {"platform": "watchOS", "deviceType": "appleWatch"},
-   "connectionProperties": {"tunnelState": "connected"}}
+   "connectionProperties": {"tunnelState": "connected"}},
+  {"identifier": "BBBBBBBB-0000-0000-0000-000000000005", "visibilityClass": "simulators",
+   "deviceProperties": {"name": "iPhone 16 Pro"},
+   "hardwareProperties": {"platform": "iOS", "deviceType": "iPhone", "reality": "simulated", "udid": "BBBBBBBB-0000-0000-0000-000000000005", "marketingName": "iPhone 16 Pro"},
+   "connectionProperties": {"tunnelState": "connected", "transportType": "sameMachine", "pairingState": "paired"}},
+  {"identifier": "BBBBBBBB-0000-0000-0000-000000000006", "visibilityClass": "simulators",
+   "deviceProperties": {"name": "Sim Pad"},
+   "hardwareProperties": {"platform": "iOS", "deviceType": "iPad", "udid": "BBBBBBBB-0000-0000-0000-000000000006", "marketingName": "iPad Pro 13-inch"},
+   "connectionProperties": {"tunnelState": "connected", "transportType": "sameMachine", "pairingState": "paired"}},
+  {"identifier": "BBBBBBBB-0000-0000-0000-000000000007",
+   "deviceProperties": {"name": "Sim Phone"},
+   "hardwareProperties": {"platform": "iOS", "deviceType": "iPhone", "reality": "simulated", "udid": "BBBBBBBB-0000-0000-0000-000000000007"},
+   "connectionProperties": {"tunnelState": "connected", "transportType": "wired"}}
 ]}}
 JSON
 ipad="AAAAAAAA-0000-0000-0000-000000000001"; phone="AAAAAAAA-0000-0000-0000-000000000002"
+sim="BBBBBBBB-0000-0000-0000-000000000005"
 ids() { cut -f1 | tr '\n' ' '; }
 
 # No selector: every reachable iPhone and iPad, the cabled one first; never
-# the unreachable phone or the watch.
+# the unreachable phone, the watch or a booted simulator.
 [ "$(pick "$tmp/list.json" | ids)" = "$phone $ipad " ] || fail "all reachable, cabled first"
 [ "$(pick "$tmp/list.json" "" | ids)" = "$phone $ipad " ] || fail "empty selector means all"
 
@@ -49,11 +62,20 @@ ids() { cut -f1 | tr '\n' ' '; }
 [ "$(pick "$tmp/list.json" "ipad, $phone,ipad" | ids)" = "$ipad $phone " ] || fail "several"
 
 # Refusals: nothing printed on stdout, status 2, the reason on stderr.
-for bad in "Nobody's phone" "sam" "Old iPhone" "apple watch"; do
+# A simulator is refused by name and by identifier, whether devicectl marks
+# it with "reality" (the first and third) or only as older ones do (the second).
+for bad in "Nobody's phone" "sam" "Old iPhone" "apple watch" \
+           "iPhone 16 Pro" "$sim" "Sim Pad" "BBBBBBBB-0000-0000-0000-000000000006" "Sim Phone"; do
   set +e; out="$(pick "$tmp/list.json" "$bad" 2>"$tmp/err")"; status=$?; set -e
   [ "$status" = 2 ] && [ -z "$out" ] && grep -q "^error:" "$tmp/err" || fail "refuses \"$bad\""
 done
 grep -q "Devices this Mac knows" "$tmp/err" || fail "lists the devices to choose from"
+grep -q "Sam’s iPad" "$tmp/err" || fail "lists the real devices"
+! grep -Eq "BBBBBBBB|Sim Pad|iPhone 16 Pro" "$tmp/err" || fail "leaves simulators out of the list"
+
+# A real device that says so is chosen like one from an older devicectl.
+sed 's/"marketingName": "iPad Air"/"marketingName": "iPad Air", "reality": "physical"/' "$tmp/list.json" > "$tmp/real.json"
+[ "$(pick "$tmp/real.json" | ids)" = "$phone $ipad " ] || fail "reality physical"
 
 # The name column survives an apostrophe; nothing but id<TAB>name per line.
 [ "$(pick "$tmp/list.json" "$ipad")" = "$(printf '%s\tSam\xe2\x80\x99s iPad' "$ipad")" ] || fail "output shape"

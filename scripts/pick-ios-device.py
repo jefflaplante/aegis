@@ -5,6 +5,10 @@ Usage: pick-ios-device.py LIST.json [SELECTOR]
 
 LIST.json is what `xcrun devicectl list devices --json-output FILE` wrote.
 
+Only real devices count. devicectl also lists the simulators that are
+booted, and they are left out: they are never chosen, by default or by
+SELECTOR, and never shown in the list of devices to choose from.
+
 With no SELECTOR, every iPhone and iPad that can take an install right now
 is chosen, cabled ones first. SELECTOR names devices, separated by commas:
 each term is an identifier (the CoreDevice identifier or the hardware UDID)
@@ -57,10 +61,19 @@ class Device:
         self.wired = connection.get("transportType") == "wired"
         # A device that is paired but not reachable cannot take an install.
         self.reachable = connection.get("tunnelState") != "unavailable"
+        # A booted simulator is listed like a device, with the platform and
+        # type of the iPhone or iPad it imitates. devicectl says which it is
+        # in "reality"; older ones that lack it still mark a simulator by
+        # its visibility class and by a transport on this same machine.
+        self.physical = (
+            str(hardware.get("reality") or "physical") == "physical"
+            and raw.get("visibilityClass") != "simulators"
+            and connection.get("transportType") != "sameMachine"
+        )
 
     @property
     def is_phone_or_pad(self) -> bool:
-        if not self.identifier:
+        if not self.identifier or not self.physical:
             return False
         if self.platform in ("iOS", "iPadOS"):
             return True
