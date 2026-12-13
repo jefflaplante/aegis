@@ -1,4 +1,5 @@
 #if os(watchOS)
+import AegisCore
 import AegisDesign
 import SwiftUI
 
@@ -55,9 +56,44 @@ public struct WatchRootView: View {
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                     }
+                    if !model.cameras.isEmpty {
+                        cameraList
+                    }
                 }
                 .padding(.horizontal, 6)
                 .padding(.bottom, 12)
+            }
+        }
+        .sheet(item: $model.openCamera) { camera in
+            WatchCameraView(model: model, camera: camera)
+        }
+    }
+
+    private var cameraList: some View {
+        VStack(spacing: 4) {
+            Text("CAMERAS")
+                .font(.system(size: 10, weight: .medium, design: .monospaced))
+                .tracking(1.2)
+                .foregroundStyle(Palette.faint)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.top, 8)
+            ForEach(model.cameras) { camera in
+                Button {
+                    model.open(camera)
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: camera.online ? "video" : "video.slash")
+                            .font(.system(size: 12))
+                            .foregroundStyle(camera.online ? Palette.accent : Palette.faint)
+                        Text(camera.name)
+                            .font(.system(size: 14))
+                            .foregroundStyle(camera.online ? Palette.text : Palette.dim)
+                            .lineLimit(1)
+                        Spacer(minLength: 0)
+                    }
+                }
+                .accessibilityLabel(camera.name)
+                .accessibilityValue(camera.online ? "Online" : "Offline")
             }
         }
     }
@@ -67,6 +103,51 @@ public struct WatchRootView: View {
         case .offline: return Palette.faint
         case .idle: return Palette.dim
         default: return model.phase.tint
+        }
+    }
+}
+/// One camera's picture, fetched again every ten seconds while it is open.
+/// The watch shows pictures only; the live view is on the iPhone and Mac.
+struct WatchCameraView: View {
+    @ObservedObject var model: WatchModel
+    let camera: WatchCamera
+    @Environment(\.scenePhase) private var scenePhase
+
+    var body: some View {
+        VStack(spacing: 6) {
+            Group {
+                if let data = model.snapshot, let image = UIImage(data: data) {
+                    Image(uiImage: image)
+                        .resizable()
+                        .aspectRatio(contentMode: .fit)
+                        .clipShape(RoundedRectangle(cornerRadius: 6))
+                        .accessibilityLabel("Picture from \(camera.name)")
+                } else if model.snapshotFault == nil {
+                    ProgressView()
+                        .frame(maxWidth: .infinity, minHeight: 80)
+                }
+            }
+            .onTapGesture { model.refreshSnapshot() }
+            Text(camera.name)
+                .font(.system(size: 13))
+                .foregroundStyle(Palette.text)
+                .lineLimit(1)
+            if let fault = model.snapshotFault {
+                Text(fault)
+                    .font(.system(size: 12))
+                    .foregroundStyle(Palette.crit)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(.horizontal, 4)
+        // Only while the picture is on screen and the watch is awake.
+        .task(id: scenePhase == .active) {
+            guard scenePhase == .active else { return }
+            while !Task.isCancelled {
+                model.refreshSnapshot()
+                try? await Task.sleep(nanoseconds: 10_000_000_000)
+            }
         }
     }
 }

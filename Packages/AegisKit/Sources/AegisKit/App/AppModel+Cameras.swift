@@ -74,6 +74,22 @@ extension AppModel {
         }
     }
 
+    /// The gateway's cameras, asked now (the watch's list).
+    func cameraList() async -> Result<[CameraInfo], CameraFailure> {
+        if demoMode { return .success(DemoCameras.list) }
+        guard cameraHub.available else {
+            return .failure(connection == .online ? .unsupported : .notConnected)
+        }
+        guard let api = mediaAPI else { return .failure(.notConnected) }
+        do {
+            return .success(try await api.cameras())
+        } catch let failure as CameraFailure {
+            return .failure(failure)
+        } catch {
+            return .failure(.other(error.localizedDescription))
+        }
+    }
+
     /// One file of a camera's live stream, for the player's proxy.
     func cameraLiveFile(camera: String, file: String, query: String?) async throws -> CameraLiveResponse {
         guard let api = mediaAPI else { throw CameraFailure.notConnected }

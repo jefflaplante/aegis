@@ -144,12 +144,16 @@ final class SpeechTextTests: XCTestCase {
 
 final class WatchLinkTests: XCTestCase {
     func testRequestsAndEventsRoundTrip() throws {
-        let requests: [WatchRequest] = [.hello, .ask(id: "w1", text: "status of service alpha?")]
+        let requests: [WatchRequest] = [.hello, .ask(id: "w1", text: "status of service alpha?"), .cameras, .snapshot(camera: "cam-1")]
         for request in requests {
             let data = try XCTUnwrap(WatchLink.encode(request))
             XCTAssertEqual(WatchLink.decodeRequest(data), request)
         }
         let events: [WatchEvent] = [
+            .cameras(list: [WatchCamera(id: "cam-1", name: "Front door", online: true)], reason: nil),
+            .cameras(list: [], reason: "This gateway has no camera support."),
+            .snapshot(camera: "cam-1", jpeg: Data([0xFF, 0xD8, 0xFF, 0xD9])),
+            .snapshotFailed(camera: "cam-1", message: "The camera is offline."),
             .state(assistantName: "Aegis", online: true),
             .heard(id: "w1", text: "status of service alpha"),
             .reply(id: "w1", text: "Mostly healthy.", final: false),

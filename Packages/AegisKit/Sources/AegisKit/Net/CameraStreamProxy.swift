@@ -40,8 +40,10 @@ final class CameraStreamProxy: @unchecked Sendable {
     /// Starts listening and returns the playlist address for the player.
     func start() async throws -> URL {
         let parameters = NWParameters.tcp
+        // Bound to loopback, which is what keeps other machines out.
+        // (`acceptLocalOnly` on top of it resets every connection in the
+        // iOS Simulator.)
         parameters.requiredLocalEndpoint = .hostPort(host: .ipv4(.loopback), port: .any)
-        parameters.acceptLocalOnly = true
         let listener = try NWListener(using: parameters)
         listener.newConnectionHandler = { [weak self] connection in self?.accept(connection) }
 

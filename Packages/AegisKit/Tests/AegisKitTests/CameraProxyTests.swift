@@ -1,4 +1,5 @@
 import AegisCore
+import ImageIO
 import XCTest
 @testable import AegisKit
 
@@ -211,5 +212,23 @@ final class CameraAPITests: XCTestCase {
 
         let bad = await failure { try await self.api.cameraLive(id: "cam-1", file: "../../status", query: nil) }
         XCTAssertEqual(bad, .unknownCamera)
+    }
+}
+
+final class CameraThumbnailTests: XCTestCase {
+    func testAPictureIsScaledDownToFit() throws {
+        let big = DemoCameras.snapshot("demo-front-door")
+        let small = try XCTUnwrap(CameraThumbnail.jpeg(from: big, maxPixel: 200, byteLimit: 40_000))
+        XCTAssertEqual(Array(small.prefix(2)), [0xFF, 0xD8])
+        XCTAssertLessThanOrEqual(small.count, 40_000)
+        let source = try XCTUnwrap(CGImageSourceCreateWithData(small as CFData, nil))
+        let image = try XCTUnwrap(CGImageSourceCreateImageAtIndex(source, 0, nil))
+        XCTAssertLessThanOrEqual(max(image.width, image.height), 200)
+    }
+
+    func testWhatIsNotAPictureIsRefused() {
+        XCTAssertNil(CameraThumbnail.jpeg(from: Data("not a picture".utf8), maxPixel: 200, byteLimit: 40_000))
+        // A limit nothing fits under.
+        XCTAssertNil(CameraThumbnail.jpeg(from: DemoCameras.snapshot("demo-front-door"), maxPixel: 200, byteLimit: 10))
     }
 }
