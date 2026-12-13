@@ -180,6 +180,20 @@ final class ControlSnapshotTests: XCTestCase {
         }
         try writeHosted(decisions(width: 520), size: CGSize(width: 520, height: 900), to: out.appendingPathComponent("decisions.png"))
         try writeHosted(decisions(width: 340), size: CGSize(width: 340, height: 1100), to: out.appendingPathComponent("decisions-phone.png"))
+
+        // The conversation as one text to select from, in place of the
+        // transcript. Hosted: the text is in the system's own text view.
+        let said = TranscriptText.plain(
+            [
+                ChatItem(role: .user, text: "Compare the error rates for job A before and after the rollout."),
+                ChatItem(role: .assistant, text: "Before the rollout job A failed 2.1% of its runs. After it, 0.4%.\n\nThe drop is in timeouts."),
+                ChatItem(role: .user, text: "And the alpha logs?"),
+                ChatItem(role: .assistant, text: "Nothing new in projects.alpha since Tuesday."),
+            ], assistant: "Aegis")
+        let selecting = TranscriptSelectView(text: said, done: {})
+            .padding(16)
+            .background(Backdrop())
+        try writeHosted(selecting, size: CGSize(width: 520, height: 420), to: out.appendingPathComponent("transcript-select.png"))
     }
 
     @MainActor
