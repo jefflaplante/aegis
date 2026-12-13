@@ -306,15 +306,21 @@ struct HUDField: View {
     var placeholder: String = ""
     @Binding var text: String
     var secure = false
+    /// Takes the keyboard as soon as it is shown.
+    var autofocus = false
     var onSubmit: () -> Void = {}
 
     @FocusState private var focused: Bool
 
-    init(label: String, placeholder: String = "", text: Binding<String>, secure: Bool = false, onSubmit: @escaping () -> Void = {}) {
+    init(
+        label: String, placeholder: String = "", text: Binding<String>, secure: Bool = false, autofocus: Bool = false,
+        onSubmit: @escaping () -> Void = {}
+    ) {
         self.label = label
         self.placeholder = placeholder
         self._text = text
         self.secure = secure
+        self.autofocus = autofocus
         self.onSubmit = onSubmit
     }
 
@@ -350,6 +356,7 @@ struct HUDField: View {
             .shadow(color: Theme.accent.opacity(focused ? 0.25 : 0), radius: 6)
             .animation(.easeOut(duration: 0.15), value: focused)
         }
+        .onAppear { if autofocus { focused = true } }
     }
 }
 
