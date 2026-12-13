@@ -229,7 +229,7 @@ ios-install: ios-build ## Build, then install on every connected iPhone and iPad
 	if ! /usr/bin/python3 scripts/pick-ios-device.py "$$list" "$$DEVICE" > "$$targets"; then \
 		echo "       make ios-install DEVICE=\"a name or identifier from the list\""; exit 1; fi; \
 	if [ ! -s "$$targets" ]; then \
-		echo "error: no iPhone or iPad to install on. Connect and unlock one; this Mac sees:"; \
+		echo "error: no iPhone or iPad to install on (simulators do not count). Connect and unlock one; this Mac sees:"; \
 		xcrun devicectl list devices || true; exit 1; fi; \
 	failed=""; count=0; \
 	while IFS="$$(printf '\t')" read -r id name; do \
