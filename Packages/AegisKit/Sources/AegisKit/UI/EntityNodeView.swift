@@ -149,7 +149,7 @@ struct EntityRow: View {
     private var readout: String {
         guard let state else { return "unavailable" }
         // A scene, or an idle script, has no state word (contract v1.5).
-        let words = EntityControl.readout(state)
+        let words = EntityControl.readout(state, sigDigits: spec.sigDigits)
         if state.available { return words }
         return state.state == "unknown" || words.isEmpty ? "unavailable" : "unavailable · \(words)"
     }
@@ -207,7 +207,8 @@ struct EntityRow: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(EntityControl.spoken(
-            name: name, secondary: gatewayName, area: state?.area, state: state, id: spec.entity, now: now))
+            name: name, secondary: gatewayName, area: state?.area, state: state, id: spec.entity, now: now,
+            sigDigits: spec.sigDigits))
         .accessibilityValue(notice?.text ?? (runSending ? EntityControl.runSendingText : ""))
     }
 

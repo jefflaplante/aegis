@@ -1043,6 +1043,32 @@ a value the agent wrote, with `source`:
   is not usable (no `entity`, or not a device id) is ignored and the node
   is drawn as before.
 
+**Rounding.** `sig_digits` (a whole number from 1 to 15) on a `metric`,
+`gauge`, `spark` or `entity` node rounds a value that is a number to that
+many significant digits, for readings with more precision than anyone
+reads:
+
+```json
+{"type": "metric", "label": "Attic", "sig_digits": 3, "source": {"entity": "sensor.attic_temperature"}}
+```
+
+- It applies to a live reading (state or attribute, sent as a number or
+  as numeric text) and to the node's own value. A metric's `value` is
+  rounded only when all of it is a number: "SW 18", "85%" and "16:16"
+  stay as they are.
+- Half rounds away from zero, there is never scientific notation, and
+  digits left of the decimal point are never dropped (12345 at 3 is
+  12300). Zeros are kept so the width holds while a reading ticks: 1.5 at
+  3 is 1.50, 11 is 11.0, 9.996 is 10.0, 0.0123456 at 2 is 0.012, and 0 at
+  3 is 0.00.
+- A metric's text is rounded. A gauge rounds the number it writes; the
+  dial follows the exact value. A spark rounds the latest value beside the
+  line; the line is exact. An entity row rounds a sensor's numeric state.
+  VoiceOver reads what is drawn.
+- Without `sig_digits`, or with one that is not a whole number from 1 to
+  15, nothing is rounded. A number at or above 1e21 or below 1e-15 is not
+  rounded either: it would not fit written out.
+
 **Spark history.** For a spark bound to a device's state, Conduit sends up
 to 120 earlier values of the state; they replace the line. A spark bound to
 an attribute gets no history: it starts from the current reading. After
@@ -1076,7 +1102,9 @@ without a gateway:
   slider for the same door, and a water flow sensor.
 - On the same page, a Readings tile: a metric bound to the outdoor temperature, a gauge bound
   to the thermostat's temperature, and a spark bound to an invented plug
-  whose power reading changes every three seconds.
+  whose power reading changes every three seconds. Two more metrics show
+  an invented attic sensor that reports four decimals: one rounded to
+  three significant digits with `sig_digits`, one as reported.
 
 The lock, the garage door and the scene ask for a confirmation. The alarm
 asks for a code to disarm and to arm away (any code works); arming goes
@@ -1087,7 +1115,8 @@ on a tap and is "running" for four seconds.
 
 Needs a current Conduit main with home devices set up (see
 [Gateway setup](#gateway-setup)). Live values, spark history and areas
-need contract v1.3, scenes and scripts v1.5. Against a gateway without home
+need contract v1.3, scenes and scripts v1.5. `sig_digits` needs a Conduit
+that accepts it (contract v1.7); the rounding itself is done here. Against a gateway without home
 devices the app works as before: a device row shows as unavailable, and a
 bound node its own value, dimmed. An Aegis build from before home devices
 draws nothing for an `entity` node, so a tile of devices appears as an

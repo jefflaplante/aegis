@@ -113,7 +113,9 @@ enum DemoContent {
         {"id": "readings", "slot": "home", "page": "house", "title": "Readings", "order": 6, "root": {"type": "stack", "axis": "v", "gap": 10, "children": [
           {"type": "grid", "columns": 2, "gap": 12, "children": [
             {"type": "metric", "label": "Outdoor", "source": {"entity": "sensor.outdoor_temperature"}},
-            {"type": "gauge", "label": "Hallway", "min": 10, "max": 30, "unit": "°C", "style": "ring", "source": {"entity": "climate.hallway", "attribute": "temperature"}}
+            {"type": "gauge", "label": "Hallway", "min": 10, "max": 30, "unit": "°C", "style": "ring", "source": {"entity": "climate.hallway", "attribute": "temperature"}},
+            {"type": "metric", "label": "Attic", "sig_digits": 3, "source": {"entity": "sensor.attic_temperature"}},
+            {"type": "metric", "label": "Attic, as reported", "source": {"entity": "sensor.attic_temperature"}}
           ]},
           {"type": "spark", "label": "Desk plug power", "source": {"entity": "sensor.desk_plug_power"}}
         ]}},

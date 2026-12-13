@@ -32,7 +32,9 @@ extension EntityControl {
     }
 
     /// The short state line ("on · 62%", "heat · 20.5 °C", "leak").
-    public static func readout(_ state: EntityState) -> String {
+    /// With `sigDigits`, a sensor's state that is a number is rounded to
+    /// that many significant digits; every other readout is unchanged.
+    public static func readout(_ state: EntityState, sigDigits: Int? = nil) -> String {
         if state.state == "unknown", !state.available { return "unavailable" }
         let words = state.state.replacingOccurrences(of: "_", with: " ")
         switch state.domain {
@@ -49,8 +51,9 @@ extension EntityControl {
             guard let current = state.temperature else { return words }
             return "\(words) · \(measure(current, unit: state.unit))"
         case "sensor":
-            guard let unit = state.unit else { return state.state }
-            return unit == "%" ? state.state + unit : "\(state.state) \(unit)"
+            let reading = SceneFormat.text(state.state, sigDigits: sigDigits)
+            guard let unit = state.unit else { return reading }
+            return unit == "%" ? reading + unit : "\(reading) \(unit)"
         case "binary_sensor":
             return binaryWord(state)
         case "alarm_control_panel":
@@ -108,12 +111,12 @@ extension EntityControl {
     /// ("Goodnight, script, running, ran 5 min ago").
     public static func spoken(
         name: String, secondary: String? = nil, area: String? = nil, state: EntityState?, id: String,
-        now: Date = Date()
+        now: Date = Date(), sigDigits: Int? = nil
     ) -> String {
         let domain = state?.domain ?? EntityID.domain(of: id)
         let value: String
         if let state, state.available {
-            value = readout(state)
+            value = readout(state, sigDigits: sigDigits)
                 .replacingOccurrences(of: " · ", with: ", ")
                 .replacingOccurrences(of: "%", with: " percent")
         } else {

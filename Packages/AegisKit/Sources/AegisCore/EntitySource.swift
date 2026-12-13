@@ -74,11 +74,16 @@ public struct SourcedValue: Equatable, Sendable {
     public var isDimmed: Bool
     /// The node's own value is shown in place of a reading.
     public var usesFallback: Bool
+    /// The node's `sig_digits`: `text` is already rounded to it; a gauge's
+    /// `number` and a spark's `series` stay exact for the dial and the
+    /// line, and are rounded where they are written as text.
+    public var sigDigits: Int?
 
     public init(
         text: String? = nil, unit: String? = nil, number: Double? = nil, series: [Double] = [], isLive: Bool = false,
-        isDimmed: Bool = false, usesFallback: Bool = false
+        isDimmed: Bool = false, usesFallback: Bool = false, sigDigits: Int? = nil
     ) {
+        self.sigDigits = sigDigits
         self.text = text
         self.unit = unit
         self.number = number
@@ -118,14 +123,17 @@ public enum EntitySourceResolver {
     }
 
     /// What `node` draws. A node without a usable `source` gets its own
-    /// values back, untouched.
+    /// values back. With `sig_digits`, a metric's text is rounded when it
+    /// is a number (a live reading or the node's own value alike).
     public static func resolve(_ node: SceneNode, store: EntityStore) -> SourcedValue {
-        let ownText = node.string("value")
+        let digits = SceneFormat.sigDigits(node)
+        let ownText = node.string("value").map { SceneFormat.text($0, sigDigits: digits) }
         let ownUnit = node.string("unit")
         let ownNumber = node.number("value")
         let ownSeries = node.raw["values"] == nil ? nil : node.numbers("values")
         guard let spec = EntitySourceSpec(node) else {
-            return SourcedValue(text: ownText, unit: ownUnit, number: ownNumber, series: ownSeries ?? [])
+            return SourcedValue(
+                text: ownText, unit: ownUnit, number: ownNumber, series: ownSeries ?? [], sigDigits: digits)
         }
         // Not heard of yet is drawn like unavailable, as an entity row is.
         let state = store.shown(spec.entity)
@@ -133,7 +141,7 @@ public enum EntitySourceResolver {
         var current = EntityReading.missing
         if available, let state { current = Self.reading(state, attribute: spec.attribute) }
         let unit = ownUnit ?? (spec.attribute == nil ? state?.unit : nil)
-        var value = SourcedValue(isDimmed: !available)
+        var value = SourcedValue(isDimmed: !available, sigDigits: digits)
 
         switch node.type {
         case "gauge":
@@ -164,8 +172,10 @@ public enum EntitySourceResolver {
             value.unit = unit
         default: // metric
             switch current {
-            case .number(_, let text):
-                value.text = text
+            case .number(let number, let text):
+                // Rounded from the number itself, whether the gateway
+                // sent it as one or as text; unrounded, its own text.
+                value.text = digits.flatMap { SceneFormat.significant(number, digits: $0) } ?? text
                 value.unit = unit
                 value.isLive = true
             case .text(let text):
@@ -212,8 +222,8 @@ public enum EntitySourceResolver {
     public static func spoken(_ value: SourcedValue, type: String) -> String {
         var shown: String
         switch type {
-        case "gauge": shown = value.number.map(SceneFormat.number) ?? "No value"
-        case "spark": shown = value.series.last.map(SceneFormat.number) ?? "No data"
+        case "gauge": shown = value.number.map { SceneFormat.number($0, sigDigits: value.sigDigits) } ?? "No value"
+        case "spark": shown = value.series.last.map { SceneFormat.number($0, sigDigits: value.sigDigits) } ?? "No data"
         default: shown = (value.text == nil || value.text == emDash) ? "No value" : (value.text ?? "")
         }
         let hasValue = type == "gauge" ? value.number != nil

@@ -7,11 +7,14 @@ import Foundation
 /// alarm, and arming it away, ask for a code, as a gateway with those tiers
 /// would; any code is accepted and none is kept. Arming goes through a
 /// five-second exit delay (`arming`). An invented plug's power
-/// reading changes every few seconds, for the live values on the Home tile.
+/// reading changes every few seconds, for the live values on the Home tile,
+/// and an invented attic sensor reports more decimals than anyone reads,
+/// for the tile that rounds them (`sig_digits`).
 /// The scene asks for a confirmation (tier `confirm`); the script runs on a
 /// tap (tier `direct`), is `running` for a few seconds, then `idle`.
 enum DemoEntities {
     static let powerID = "sensor.desk_plug_power"
+    static let atticID = "sensor.attic_temperature"
     static let sceneID = "scene.movie_night"
     static let scriptID = "script.goodnight"
     /// How long the invented alarm panel stays `arming`.
@@ -28,6 +31,10 @@ enum DemoEntities {
             id: powerID, name: "Desk plug power", state: SceneFormat.number(power(tick: 48)),
             attributes: ["unit": .string("W"), "device_class": .string("power")], available: true,
             controllable: false, tier: .direct, history: history, area: "Office"))
+        entities.append(EntityState(
+            id: atticID, name: "Attic", state: attic(tick: 48),
+            attributes: ["unit": .string("°C"), "device_class": .string("temperature")], available: true,
+            controllable: false, tier: .direct, area: "Attic"))
         entities.append(EntityState(
             id: sceneID, name: "Movie night", state: "idle",
             attributes: ["last_run": .string(timestamp(Date().addingTimeInterval(-2 * 3600)))], capabilities: ["run"],
@@ -54,6 +61,21 @@ enum DemoEntities {
         guard var next = base else { return nil }
         next.state = SceneFormat.number(power(tick: tick))
         next.history = nil
+        return EntityStateIn(snapshot: false, entities: [next])
+    }
+
+    /// An invented attic temperature with four decimals of sensor noise,
+    /// as the gateway would pass it on: "17.4375".
+    static func attic(tick: Int) -> String {
+        let drift = 0.9 * sin(Double(tick) / 9)
+        let noise = Double((tick * 37) % 16) / 160
+        return String(format: "%.4f", 17.2 + drift + noise)
+    }
+
+    /// The attic reading at `tick`, as a delta.
+    static func atticDelta(tick: Int, base: EntityState?) -> EntityStateIn? {
+        guard var next = base else { return nil }
+        next.state = attic(tick: tick)
         return EntityStateIn(snapshot: false, entities: [next])
     }
 
@@ -140,8 +162,8 @@ enum DemoEntities {
 }
 
 extension AppModel {
-    /// Demo mode: the invented devices, and a power reading that changes
-    /// every three seconds for as long as the app runs.
+    /// Demo mode: the invented devices, and a power and an attic reading
+    /// that change every three seconds for as long as the app runs.
     func startDemoEntities() {
         resetEntityStore()
         handleEntityState(DemoEntities.snapshot)
@@ -155,6 +177,8 @@ extension AppModel {
                 guard let self, self.demoActive else { return }
                 let base = self.entityHub.store.states[DemoEntities.powerID]
                 if let delta = DemoEntities.powerDelta(tick: tick, base: base) { self.handleEntityState(delta) }
+                let attic = self.entityHub.store.states[DemoEntities.atticID]
+                if let delta = DemoEntities.atticDelta(tick: tick, base: attic) { self.handleEntityState(delta) }
                 tick += 1
             }
         }

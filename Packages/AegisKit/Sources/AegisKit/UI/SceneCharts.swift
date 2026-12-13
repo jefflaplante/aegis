@@ -46,12 +46,14 @@ struct SparkNodeView: View {
     var body: some View {
         let values = node.numbers("values")
         let tint = Theme.mark(node.tone)
+        // `sig_digits` rounds the latest value as text; the line is exact.
+        let latest = values.last.map { SceneFormat.number($0, sigDigits: SceneFormat.sigDigits(node)) }
         VStack(alignment: .leading, spacing: 5) {
             HStack {
                 if let label = node.string("label") { HUDLabel(text: label) }
                 Spacer()
-                if let last = values.last {
-                    Text(sceneNumber(last)).font(Theme.mono(11)).foregroundStyle(tint)
+                if let latest {
+                    Text(latest).font(Theme.mono(11)).foregroundStyle(tint)
                 }
             }
             Canvas { context, size in
@@ -69,7 +71,7 @@ struct SparkNodeView: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(node.string("label") ?? "Trend")
-        .accessibilityValue(values.last.map(sceneNumber) ?? "No data")
+        .accessibilityValue(latest ?? "No data")
     }
 }
 
