@@ -64,6 +64,16 @@ struct ListNodeView: View {
         return spec.actions.first { $0.id == id }?.label ?? id
     }
 
+    /// The height of these rows together, once each has been measured.
+    private func measured(_ rows: [ListItem]) -> CGFloat? {
+        var total: CGFloat = 0
+        for row in rows {
+            guard let height = heights[row.id], height > 0 else { return nil }
+            total += height
+        }
+        return rows.isEmpty ? nil : total
+    }
+
     /// The action that failed on a row, as the row offers it now.
     private func failed(_ item: ListItem, spec: ListSpec) -> ListAction? {
         guard live != nil, let id = states[item.id]?.failed else { return nil }
@@ -135,7 +145,8 @@ struct ListNodeView: View {
             }
             // A node with its own `height` is boxed and scrolled by the
             // layout; a second box inside that one would be one too many.
-            let box = node.number("height") == nil
+            let fixed = node.number("height") != nil
+            let box = !fixed
                 ? ListSpec.boxHeight(rowHeights: rows.map { Double(heights[$0.id] ?? 0) }, maxRows: spec.rowLimit(narrow: narrow))
                 : nil
             ScrollView(.vertical, showsIndicators: false) {
@@ -150,8 +161,13 @@ struct ListNodeView: View {
             // With every row on show there is nothing to scroll, and a drag
             // goes straight to the page.
             .scrollDisabled(box == nil)
-            .frame(height: box.map { CGFloat($0) })
-            .fixedSize(horizontal: false, vertical: box == nil)
+            // Unboxed, the list is as tall as its rows measure, and that
+            // sum is given outright once it is known. Left to the scroll
+            // view's own ideal height, a tile was seen a few points short
+            // after a line about an action appeared under a row, with its
+            // last row cut at the border.
+            .frame(height: box.map { CGFloat($0) } ?? (fixed ? nil : measured(rows)))
+            .fixedSize(horizontal: false, vertical: box == nil && (fixed || measured(rows) == nil))
             .modifier(ListEdgeFade(active: box != nil))
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -309,8 +325,14 @@ struct ListNodeView: View {
                 .lineLimit(2)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 6)
-            HUDButton(title: "Retry", tint: Theme.crit) { run(action, on: item) }
-                .fixedSize()
+            if reason == ListOutbox.needsApprovalReason, let ask = live?.askApproval, let nodeID {
+                // Trying again would only be refused again.
+                HUDButton(title: "Ask to approve", tint: Theme.crit) { ask(nodeID, item, action) }
+                    .fixedSize()
+            } else {
+                HUDButton(title: "Retry", tint: Theme.crit) { run(action, on: item) }
+                    .fixedSize()
+            }
         }
         .padding(.leading, 16)
         .padding(.bottom, 6)

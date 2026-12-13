@@ -6,6 +6,38 @@ import SwiftUI
 import XCTest
 @testable import AegisKit
 
+@MainActor
+private final class RowStates: ObservableObject {
+    @Published var states: [String: ListItemState] = [:]
+}
+
+/// A list in a home tile's panel, in the home grid, whose rows' states
+/// change while it is on screen.
+private struct LiveTile: View {
+    @ObservedObject var holder: RowStates
+    let node: SceneNode
+
+    var body: some View {
+        // Built from the states as they are now, as the app does.
+        let live = SceneListLive(
+            states: { [states = holder.states] _ in states }, undoable: { _ in nil }, notice: { _ in nil },
+            run: { _, _, _ in }, undo: { _ in })
+        ScrollView(.vertical) {
+            SpanGridLayout(wanted: nil, minCell: 300, cap: 12, spacing: 14, spans: [1, 1]) {
+                HUDPanel(title: "Agent test", trailing: "now", padding: 12, fillHeight: true) {
+                    Text(verbatim: "Another tile in the same row").font(Theme.body(12)).foregroundStyle(Theme.dim)
+                }
+                HUDPanel(title: "List test", trailing: "now", padding: 12, fillHeight: true) {
+                    ListNodeView(node: node).environment(\.sceneListLive, live)
+                }
+            }
+            .padding(16)
+        }
+        .frame(width: 1036)
+        .background(Backdrop())
+    }
+}
+
 /// Renders a list row with a finished action, approval cards and a code
 /// block to PNG files so their look can be reviewed without a gateway.
 /// Skipped unless AEGIS_SNAPSHOT_DIR names a directory.
@@ -45,6 +77,48 @@ final class OutcomeSnapshotTests: XCTestCase {
         }
         try writeHosted(list(width: 520), size: CGSize(width: 520, height: 420), to: out.appendingPathComponent("list-outcomes.png"))
         try writeHosted(list(width: 393), size: CGSize(width: 393, height: 460), to: out.appendingPathComponent("list-outcomes-phone.png"))
+
+        // A refusal under a row of a list that shows fewer rows than it
+        // has: the box grows with the line, no row is cut.
+        let boxedJSON = json.replacingOccurrences(of: "\"id\":\"rows\",", with: "\"id\":\"rows\",\"max_rows\":3,")
+        let boxedNode = try XCTUnwrap(SceneNode(try JSONDecoder().decode(JSONValue.self, from: Data(boxedJSON.utf8))))
+        let refused: [String: ListItemState] = ["m2": ListItemState(failed: "file", reason: ListOutbox.needsApprovalReason)]
+        let asking = SceneListLive(
+            states: { _ in refused }, undoable: { _ in nil }, notice: { _ in nil }, run: { _, _, _ in }, undo: { _ in },
+            askApproval: { _, _, _ in })
+        func boxed(width: CGFloat) -> some View {
+            VStack(alignment: .leading, spacing: 8) {
+                ListNodeView(node: boxedNode).environment(\.sceneListLive, asking)
+                Text(verbatim: "below the list").font(Theme.body(11)).foregroundStyle(Theme.dim)
+            }
+            .padding(16)
+            .frame(width: width)
+            .background(Backdrop())
+        }
+        try writeHosted(boxed(width: 520), size: CGSize(width: 520, height: 360), to: out.appendingPathComponent("list-refused.png"))
+
+        // The refusal arrives while the tile is on screen: the tile grows
+        // with it, as it does when laid out with the line from the start.
+        let holder = RowStates()
+        let previewJSON = json.replacingOccurrences(of: "\"meta\":", with: "\"preview\":\"Synthetic row, ready for swipe testing.\",\"meta\":")
+        let previewNode = try XCTUnwrap(SceneNode(try JSONDecoder().decode(JSONValue.self, from: Data(previewJSON.utf8))))
+        let tile = LiveTile(holder: holder, node: previewNode)
+        let host = NSHostingView(rootView: tile.environment(\.colorScheme, .dark))
+        host.frame = CGRect(x: 0, y: 0, width: 1036, height: 520)
+        let window = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.contentView = host
+        host.layoutSubtreeIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+        withAnimation(.easeInOut(duration: 0.25)) { holder.states = ["m1": ListItemState(done: "file")] }
+        RunLoop.main.run(until: Date().addingTimeInterval(0.6))
+        withAnimation(.easeInOut(duration: 0.25)) {
+            holder.states = ["m1": ListItemState(done: "file"), "m2": ListItemState(failed: "file", reason: ListOutbox.needsApprovalReason)]
+        }
+        RunLoop.main.run(until: Date().addingTimeInterval(0.8))
+        let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+        host.cacheDisplay(in: host.bounds, to: bitmap)
+        try XCTUnwrap(bitmap.representation(using: .png, properties: [:])).write(to: out.appendingPathComponent("list-refused-late.png"))
+        try writeHosted(boxed(width: 320), size: CGSize(width: 320, height: 380), to: out.appendingPathComponent("list-refused-narrow.png"))
 
         let now = Date()
         let steps = (1...4).map { "  \($0). Filer: {\"id\":\"{{item.ref}}\",\"folder\":\"Archive/2026\"}" }.joined(separator: "\n")

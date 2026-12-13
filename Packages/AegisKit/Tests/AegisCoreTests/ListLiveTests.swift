@@ -362,4 +362,28 @@ final class ListLiveTests: XCTestCase {
         }
         XCTAssertEqual(Set(three).count, 3, "File, Done and Flag no longer look the same")
     }
+
+    func testARefusedChainLeadsToAskingForItsApproval() {
+        let text = ListOutbox.approvalRequest(tileTitle: "Inbox", tileID: "inbox", action: "File")
+        XCTAssertTrue(text.contains("\"File\"") && text.contains("Inbox (inbox)") && text.contains("Put the tile again"))
+        XCTAssertTrue(ListOutbox.approvalRequest(tileTitle: "", tileID: "inbox", action: "File").contains("home tile inbox "))
+
+        var outbox = ListOutbox()
+        _ = outbox.begin(opID: "op-1", key: key, action: remind, itemTitle: "Acme Billing")
+        outbox.apply(SurfaceItemResultIn(opID: "op-1", ok: false, code: "needs_approval"), now: t0)
+        XCTAssertEqual(
+            outbox.states(widgetID: "inbox", nodeID: "rows", gateway: [:])["m1"]?.reason, ListOutbox.needsApprovalReason)
+        // Asked: the row stops saying it was refused.
+        outbox.approvalAsked(for: key)
+        XCTAssertTrue(outbox.refused.isEmpty)
+
+        // The tile put again (how a chain gets approved) clears it too,
+        // and only for that tile.
+        _ = outbox.begin(opID: "op-2", key: key, action: remind, itemTitle: "Acme Billing")
+        outbox.apply(SurfaceItemResultIn(opID: "op-2", ok: false, code: "needs_approval"), now: t0)
+        outbox.gatewaySent(widgetID: "other")
+        XCTAssertEqual(outbox.refused.count, 1)
+        outbox.gatewaySent(widgetID: "inbox")
+        XCTAssertTrue(outbox.refused.isEmpty)
+    }
 }

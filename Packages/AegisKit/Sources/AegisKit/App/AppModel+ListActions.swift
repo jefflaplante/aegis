@@ -32,7 +32,28 @@ extension AppModel {
             run: { [weak self] nodeID, item, action in
                 self?.runListAction(ListRowKey(widgetID: widgetID, nodeID: nodeID, itemID: item.id), item: item, action: action)
             },
-            undo: { [weak self] opID in self?.undoListAction(opID: opID) })
+            undo: { [weak self] opID in self?.undoListAction(opID: opID) },
+            askApproval: { [weak self] nodeID, item, action in
+                self?.askListApproval(ListRowKey(widgetID: widgetID, nodeID: nodeID, itemID: item.id), action: action)
+            })
+    }
+
+    /// Asks the assistant, in Main, to put the tile again: that is what
+    /// raises the prompt to approve a chain, which a swipe never does.
+    func askListApproval(_ key: ListRowKey, action: ListAction) {
+        let title = home.widgets.first { $0.id == key.widgetID }?.title ?? ""
+        let text = ListOutbox.approvalRequest(tileTitle: title, tileID: key.widgetID, action: action.label)
+        var sent = false
+        withThread(Threads.mainID) { sent = send(text, source: .tile, requestID: nil) }
+        withAnimation(.easeInOut(duration: 0.2)) {
+            if sent {
+                listOutbox.approvalAsked(for: key)
+                listOutbox.note("Asked in Main. Approve the prompt there, then swipe again", key: key, now: Date())
+            } else {
+                listOutbox.note("Not connected. Nothing was sent", key: key, now: Date())
+            }
+        }
+        scheduleListExpiry()
     }
 
     /// Sends one action on one row. Offline nothing is sent or shown as
@@ -113,6 +134,9 @@ struct SceneListLive {
     var run: (String, ListItem, ListAction) -> Void
     /// Takes back the action with this op id.
     var undo: (String) -> Void
+    /// Asks the assistant to get the action's chain approved again. Nil
+    /// where nothing can be asked.
+    var askApproval: ((String, ListItem, ListAction) -> Void)?
 }
 
 private struct SceneListLiveKey: EnvironmentKey {

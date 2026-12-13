@@ -329,6 +329,25 @@ public struct ListOutbox: Equatable, Sendable {
         public var reason: String
     }
 
+    /// What the owner is told when a row's chain is not approved, whether
+    /// the gateway refused the swipe or stopped the action later.
+    public static let needsApprovalReason = SurfaceItemResultIn.reason(code: "needs_approval")
+
+    /// What to ask the assistant so that the owner gets to approve the
+    /// chain again: only a put of the tile in the owner's own conversation
+    /// raises that prompt, a swipe never does.
+    public static func approvalRequest(tileTitle: String, tileID: String, action: String) -> String {
+        let name = tileTitle.isEmpty ? tileID : "\(tileTitle) (\(tileID))"
+        return "The \"\(action)\" action on my home tile \(name) was refused: its chain needs my approval again. "
+            + "Put the tile again so I am asked to approve it."
+    }
+
+    /// The owner asked the assistant for the approval: the row stops
+    /// saying it was refused, and the put that follows brings it up to date.
+    public mutating func approvalAsked(for key: ListRowKey) {
+        refused[key] = nil
+    }
+
     /// The refusal codes that stay on the row and are not just said once.
     public static let lastingCodes: Set<String> = ["needs_approval"]
 
@@ -404,6 +423,8 @@ public struct ListOutbox: Equatable, Sendable {
     /// The gateway sent a tile again with its rows' states, or (nil) the
     /// whole home screen.
     public mutating func gatewaySent(widgetID: String?) {
+        // A tile put again is how a chain gets approved again.
+        refused = refused.filter { widgetID != nil && $0.key.widgetID != widgetID }
         for index in sent.indices where widgetID == nil || sent[index].key.widgetID == widgetID {
             // An action it has not answered is not in what it sent.
             if sent[index].answered { sent[index].confirmed = true }
