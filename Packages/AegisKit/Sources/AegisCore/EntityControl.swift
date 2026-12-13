@@ -15,11 +15,15 @@ public struct EntityNodeSpec: Equatable, Sendable {
     public var entity: String
     public var label: String?
     public var show: EntityShow
+    /// `sig_digits`: a sensor's numeric state is rounded to this many
+    /// significant digits in the readout (home contract v1.7).
+    public var sigDigits: Int?
 
-    public init(entity: String, label: String? = nil, show: EntityShow = .auto) {
+    public init(entity: String, label: String? = nil, show: EntityShow = .auto, sigDigits: Int? = nil) {
         self.entity = entity
         self.label = label
         self.show = show
+        self.sigDigits = sigDigits
     }
 
     public init?(_ node: SceneNode) {
@@ -28,6 +32,7 @@ public struct EntityNodeSpec: Equatable, Sendable {
         let label = node.string("label")?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         self.label = label.isEmpty ? nil : label
         show = node.string("show").flatMap(EntityShow.init(rawValue:)) ?? .auto
+        sigDigits = SceneFormat.sigDigits(node)
     }
 }
 

@@ -316,7 +316,7 @@ struct MetricView: View {
                             .padding(.trailing, 3)
                             .accessibilityLabel(WeatherIcon.spoken(node.string("icon") ?? ""))
                     }
-                    Text(node.string("value") ?? "–")
+                    Text(SceneFormat.metricText(node) ?? "–")
                         .font(Theme.display(32))
                         .foregroundStyle(tint)
                         .shadow(color: tint.opacity(0.45), radius: 8)
@@ -355,7 +355,7 @@ struct MetricView: View {
                     .minimumScaleFactor(0.8)
                 Spacer(minLength: 6)
                 HStack(alignment: .firstTextBaseline, spacing: 3) {
-                    Text(node.string("value") ?? "–")
+                    Text(SceneFormat.metricText(node) ?? "–")
                         .font(Theme.mono(16))
                         .foregroundStyle(node.tone == nil ? Theme.text : tint)
                         .lineLimit(1)
@@ -543,7 +543,9 @@ struct GaugeView: View {
 
     var body: some View {
         let value = node.number("value") ?? 0
-        let figure = missing ? EntitySourceResolver.emDash : sceneNumber(value)
+        // `sig_digits` rounds the figure only; the dial keeps the exact value.
+        let figure = missing ? EntitySourceResolver.emDash
+            : SceneFormat.number(value, sigDigits: SceneFormat.sigDigits(node))
         let low = node.number("min") ?? 0
         let high = node.number("max") ?? 100
         let span = high - low
