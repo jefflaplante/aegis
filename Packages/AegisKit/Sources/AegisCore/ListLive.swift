@@ -48,6 +48,11 @@ public struct ListItemState: Codable, Equatable, Sendable {
     public var failed: String?
     public var reason: String?
     public var opID: String?
+    /// The id of an action that was carried out away from the tile (by
+    /// the agent or a chain) on a row that stays, and what the agent said
+    /// it did. The gateway keeps them for a while, then drops them.
+    public var done: String?
+    public var note: String?
     /// On an `item.state` op: the gateway also wrote `hidden` or `flags`
     /// into the tile, and this copy of the tile is to get the same.
     public var commit: Bool
@@ -56,14 +61,16 @@ public struct ListItemState: Codable, Equatable, Sendable {
         case widgetID = "widget_id"
         case nodeID = "node_id"
         case itemID = "item_id"
-        case hidden, flags, pending, failed, reason, commit
+        case hidden, flags, pending, failed, reason, commit, done, note
         case opID = "op_id"
     }
 
     public init(
         hidden: Bool = false, flags: [String: Bool] = [:], pending: String? = nil, failed: String? = nil,
-        reason: String? = nil, opID: String? = nil, commit: Bool = false
+        reason: String? = nil, opID: String? = nil, commit: Bool = false, done: String? = nil, note: String? = nil
     ) {
+        self.done = done
+        self.note = note
         self.hidden = hidden
         self.flags = flags
         self.pending = pending
@@ -89,10 +96,19 @@ public struct ListItemState: Codable, Equatable, Sendable {
         failed = text(.failed)
         reason = text(.reason)
         opID = text(.opID)
+        done = text(.done)
+        // A note says what a finished action did: none without one.
+        note = done == nil ? nil : text(.note)
         commit = (try? c.decodeIfPresent(Bool.self, forKey: .commit)) ?? false
     }
 
-    public var isEmpty: Bool { !hidden && flags.isEmpty && pending == nil && failed == nil }
+    public var isEmpty: Bool { !hidden && flags.isEmpty && pending == nil && failed == nil && done == nil }
+
+    /// What a row says about its finished action: "Later: Snoozed until
+    /// Monday", or "Later: done" when the agent gave no note.
+    public static func outcome(label: String, note: String?) -> String {
+        "\(label): \(note ?? "done")"
+    }
 
     public var key: ListRowKey? {
         guard let widgetID, let nodeID, let itemID else { return nil }
@@ -257,6 +273,9 @@ public struct SurfaceItemResultIn: Decodable, Equatable, Sendable {
         case "too_late": return "Too late to undo"
         case "unknown_op": return "Nothing to undo"
         case "forbidden": return "Not available on this connection"
+        case "needs_approval": return "Its chain needs your approval again"
+        case "not_allowed": return "The gateway does not allow that"
+        case "unavailable": return "Not available right now"
         default: return "It did not go through"
         }
     }
@@ -302,8 +321,39 @@ public struct ListOutbox: Equatable, Sendable {
         public var at: Date
     }
 
+    /// A refusal the owner can cure (a chain that needs approving again):
+    /// it stays on its row, with the action to try again, where a row the
+    /// gateway failed later says the same.
+    public struct Refusal: Equatable, Sendable {
+        public var action: String
+        public var reason: String
+    }
+
+    /// What the owner is told when a row's chain is not approved, whether
+    /// the gateway refused the swipe or stopped the action later.
+    public static let needsApprovalReason = SurfaceItemResultIn.reason(code: "needs_approval")
+
+    /// What to ask the assistant so that the owner gets to approve the
+    /// chain again: only a put of the tile in the owner's own conversation
+    /// raises that prompt, a swipe never does.
+    public static func approvalRequest(tileTitle: String, tileID: String, action: String) -> String {
+        let name = tileTitle.isEmpty ? tileID : "\(tileTitle) (\(tileID))"
+        return "The \"\(action)\" action on my home tile \(name) was refused: its chain needs my approval again. "
+            + "Put the tile again so I am asked to approve it."
+    }
+
+    /// The owner asked the assistant for the approval: the row stops
+    /// saying it was refused, and the put that follows brings it up to date.
+    public mutating func approvalAsked(for key: ListRowKey) {
+        refused[key] = nil
+    }
+
+    /// The refusal codes that stay on the row and are not just said once.
+    public static let lastingCodes: Set<String> = ["needs_approval"]
+
     public private(set) var sent: [Sent] = []
     public private(set) var notice: Notice?
+    public private(set) var refused: [ListRowKey: Refusal] = [:]
 
     public init() {}
 
@@ -312,6 +362,7 @@ public struct ListOutbox: Equatable, Sendable {
         opID: String, key: ListRowKey, action: ListAction, itemTitle: String
     ) -> SurfaceItemActionOut {
         if notice?.key == key { notice = nil }
+        refused[key] = nil // the new action is the retry
         sent.append(Sent(opID: opID, key: key, action: action, itemTitle: itemTitle))
         return SurfaceItemActionOut(key: key, action: action.id, opID: opID)
     }
@@ -332,7 +383,13 @@ public struct ListOutbox: Equatable, Sendable {
                 sent[index].answered = true
             } else {
                 // Refused: the row goes back to how the gateway has it.
+                let action = sent[index].action.id
                 sent.remove(at: index)
+                if Self.lastingCodes.contains(result.code ?? "") {
+                    refused[key] = Refusal(action: action, reason: SurfaceItemResultIn.reason(code: result.code))
+                    if notice?.key == key { notice = nil }
+                    return
+                }
             }
             notice = Notice(key: key, text: SurfaceItemResultIn.reason(code: result.code), at: now)
             return
@@ -358,6 +415,7 @@ public struct ListOutbox: Equatable, Sendable {
 
     /// The gateway said how this row stands (an `item.state` op).
     public mutating func gatewaySpoke(of key: ListRowKey) {
+        refused[key] = nil // its word about the row is newer
         for index in sent.indices where sent[index].key == key { sent[index].confirmed = true }
         prune()
     }
@@ -365,6 +423,8 @@ public struct ListOutbox: Equatable, Sendable {
     /// The gateway sent a tile again with its rows' states, or (nil) the
     /// whole home screen.
     public mutating func gatewaySent(widgetID: String?) {
+        // A tile put again is how a chain gets approved again.
+        refused = refused.filter { widgetID != nil && $0.key.widgetID != widgetID }
         for index in sent.indices where widgetID == nil || sent[index].key.widgetID == widgetID {
             // An action it has not answered is not in what it sent.
             if sent[index].answered { sent[index].confirmed = true }
@@ -434,6 +494,16 @@ public struct ListOutbox: Equatable, Sendable {
             state.failed = nil
             state.reason = nil
             out[entry.key.itemID] = state
+        }
+        for (key, refusal) in refused where key.widgetID == widgetID && key.nodeID == nodeID {
+            var state = out[key.itemID] ?? ListItemState()
+            // Not over an action on its way, nor a row that is gone.
+            guard state.pending == nil, !state.hidden else { continue }
+            state.failed = refusal.action
+            state.reason = refusal.reason
+            state.done = nil
+            state.note = nil
+            out[key.itemID] = state
         }
         return out
     }

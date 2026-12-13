@@ -49,7 +49,7 @@ extension AppModel {
     public func loadMedia(_ id: String) async throws -> (data: Data, mediaType: String) {
         if let cached = mediaCache[id] { return cached }
         if demoActive, let demo = DemoContent.media(id) { return demo }
-        guard let api = mediaAPI else { throw MediaAPIError.badEndpoint }
+        guard let api = mediaAPI else { throw MediaAPIError.notConnected }
         let fetched = try await api.fetch(id: id)
         // The header can be missing or generic; the bytes say what it is.
         let kind = ImageKind.sniff(fetched.data) ?? ImageKind(mediaType: fetched.mediaType)
@@ -67,7 +67,7 @@ extension AppModel {
     /// model.
     public var mediaFetcher: @Sendable (String) async throws -> (data: Data, mediaType: String) {
         { [weak self] id in
-            guard let self else { throw MediaAPIError.badEndpoint }
+            guard let self else { throw MediaAPIError.notConnected }
             return try await self.loadMedia(id)
         }
     }
@@ -208,7 +208,7 @@ extension AppModel {
 
     /// Uploads the pending images and returns their gateway ids, in order.
     func upload(_ attachments: [PendingAttachment]) async throws -> [String] {
-        guard let api = mediaAPI else { throw MediaAPIError.badEndpoint }
+        guard let api = mediaAPI else { throw MediaAPIError.notConnected }
         var ids: [String] = []
         for attachment in attachments {
             let stored = try await api.upload(attachment.data, mediaType: attachment.mediaType, filename: attachment.name)

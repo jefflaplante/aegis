@@ -210,7 +210,11 @@ public struct ListSpec: Equatable, Sendable {
                 confirm: raw["confirm"]?.stringValue)
         }
         leading = node.strings("leading")
-        trailing = node.strings("trailing")
+        // A list that declares actions and names neither side would offer
+        // none of them: its first actions are then on the trailing side,
+        // in the order declared. The gateway applies the same rule.
+        trailing = node.raw["leading"] == nil && node.raw["trailing"] == nil
+            ? actions.prefix(Self.maxPerEdge).map(\.id) : node.strings("trailing")
         var seenItems = Set<String>()
         items = node.objects("items").compactMap { raw in
             guard let id = raw["id"]?.stringValue, !id.isEmpty, seenItems.insert(id).inserted else { return nil }
@@ -305,6 +309,40 @@ public enum ListIcon {
     public static func symbol(_ name: String?) -> String? {
         guard let name else { return nil }
         return symbols[name]
+    }
+
+    /// Words an action is often called by, for an icon name outside the
+    /// set (or none): the symbol that says the same.
+    private static let hints: [(words: [String], symbol: String)] = [
+        (["done", "complete", "finish", "resolve", "ack", "approve", "accept", "ok"], "checkmark"),
+        (["archive"], "archivebox.fill"),
+        (["file", "folder", "move"], "folder.fill"),
+        (["delete", "trash", "remove", "discard"], "trash.fill"),
+        (["flag"], "flag.fill"),
+        (["star", "favorite", "favourite"], "star.fill"),
+        (["snooze", "later", "defer", "remind", "clock"], "clock.fill"),
+        (["reply", "respond", "answer"], "arrowshape.turn.up.left.fill"),
+        (["read", "open", "view", "show"], "eye.fill"),
+        (["mute", "silence", "ignore"], "bell.slash.fill"),
+        (["notify", "ping", "alert", "bell"], "bell.fill"),
+        (["pin"], "pin.fill"),
+        (["mail", "send", "forward"], "envelope.fill"),
+        (["undo", "revert"], "arrow.uturn.backward"),
+    ]
+
+    /// A symbol for a button that has room for nothing else, so that two
+    /// actions never look alike for want of a known icon: the icon when
+    /// this build knows it, else one its id, icon name or label suggests,
+    /// else the label's first letter in a circle.
+    public static func buttonSymbol(icon: String?, id: String, label: String) -> String {
+        if let known = symbol(icon) { return known }
+        let words = [icon ?? "", id, label].joined(separator: " ").lowercased()
+            .split(whereSeparator: { !$0.isLetter }).map(String.init)
+        for hint in hints where words.contains(where: { word in hint.words.contains { word.hasPrefix($0) } }) {
+            return hint.symbol
+        }
+        let first = (label.isEmpty ? id : label).lowercased().unicodeScalars.first { ("a"..."z").contains($0) }
+        return first.map { "\($0).circle.fill" } ?? symbols["more"] ?? "ellipsis"
     }
 }
 

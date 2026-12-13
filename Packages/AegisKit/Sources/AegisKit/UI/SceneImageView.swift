@@ -141,20 +141,37 @@ struct SceneImageView: View {
             return
         }
         phase = .loading
-        do {
-            let (data, mediaType) = try await fetch(id)
-            if Task.isCancelled { return }
-            let kind = ImageKind.sniff(data) ?? ImageKind(mediaType: mediaType)
-            if let kind, !kind.isRaster {
-                phase = .document(data, kind.mediaType)
-            } else if let image = ImagePrep.decode(data) {
-                phase = .pixels(image)
-            } else {
-                phase = .failed("The image could not be decoded.")
+        // Asked again while it is on screen: a tile kept from the last run
+        // is drawn before the connection is up.
+        var waits = MediaRetry.waits[...]
+        while true {
+            do {
+                let (data, mediaType) = try await fetch(id)
+                if Task.isCancelled { return }
+                let kind = ImageKind.sniff(data) ?? ImageKind(mediaType: mediaType)
+                if let kind, !kind.isRaster {
+                    phase = .document(data, kind.mediaType)
+                } else if let image = ImagePrep.decode(data) {
+                    phase = .pixels(image)
+                } else {
+                    phase = .failed("The image could not be decoded.")
+                }
+                return
+            } catch {
+                if Task.isCancelled { return }
+                guard MediaRetry.worthwhile(after: error) else {
+                    phase = .failed(error.localizedDescription)
+                    return
+                }
+                // Past the listed waits it keeps asking at the last one:
+                // the gateway may be out of reach for a long while.
+                let wait = waits.popFirst() ?? MediaRetry.waits.last ?? 60
+                // The first tries are quiet; after that the reason shows
+                // while it keeps trying.
+                if waits.count < MediaRetry.waits.count - 3 { phase = .failed(error.localizedDescription) }
+                try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))
+                if Task.isCancelled { return }
             }
-        } catch {
-            if Task.isCancelled { return }
-            phase = .failed(error.localizedDescription)
         }
     }
 }

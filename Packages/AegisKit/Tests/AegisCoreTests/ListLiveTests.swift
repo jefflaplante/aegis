@@ -286,4 +286,121 @@ final class ListLiveTests: XCTestCase {
         XCTAssertNil(shown["m1"]?.failed)
         XCTAssertEqual(shown["m1"]?.flags, ["flagged": true, "unread": false])
     }
+
+    // MARK: What a finished action leaves on its row
+
+    func testAFinishedActionLeavesItsOutcomeOnTheRow() throws {
+        let json = """
+            {"widget_id":"inbox","node_id":"rows","item_id":"m2","done":"later","note":"Snoozed until Monday","op_id":"op-1"}
+            """
+        let state = try JSONDecoder().decode(ListItemState.self, from: Data(json.utf8))
+        XCTAssertEqual(state.done, "later")
+        XCTAssertEqual(state.note, "Snoozed until Monday")
+        XCTAssertFalse(state.isEmpty, "an outcome alone keeps the row's state")
+        XCTAssertEqual(ListItemState.table([state]).count, 1)
+        XCTAssertEqual(ListItemState.outcome(label: "Later", note: state.note), "Later: Snoozed until Monday")
+        XCTAssertEqual(ListItemState.outcome(label: "Ping", note: nil), "Ping: done")
+
+        // A note with no finished action says nothing, and an older
+        // gateway's state (neither field) reads as before.
+        let stray = try JSONDecoder().decode(ListItemState.self, from: Data(#"{"item_id":"m2","note":"x"}"#.utf8))
+        XCTAssertNil(stray.note)
+        XCTAssertTrue(stray.isEmpty)
+        let old = try JSONDecoder().decode(ListItemState.self, from: Data(#"{"item_id":"m2","pending":"later"}"#.utf8))
+        XCTAssertNil(old.done)
+        XCTAssertEqual(old.pending, "later")
+    }
+
+    func testARefusedChainSaysTheOwnerCanCureIt() {
+        XCTAssertEqual(SurfaceItemResultIn.reason(code: "needs_approval"), "Its chain needs your approval again")
+        XCTAssertEqual(SurfaceItemResultIn.reason(code: "not_allowed"), "The gateway does not allow that")
+        XCTAssertEqual(SurfaceItemResultIn.reason(code: "unavailable"), "Not available right now")
+        XCTAssertEqual(SurfaceItemResultIn.reason(code: "something_new"), "It did not go through")
+    }
+
+    func testAChainRefusalStaysOnItsRowUntilRetried() throws {
+        var outbox = ListOutbox()
+        _ = outbox.begin(opID: "op-1", key: key, action: remind, itemTitle: "Acme Billing")
+        outbox.apply(SurfaceItemResultIn(opID: "op-1", ok: false, code: "needs_approval"), now: t0)
+        XCTAssertNil(outbox.notice, "said on the row, not in the passing bar")
+        var shown = outbox.states(widgetID: "inbox", nodeID: "rows", gateway: [:])
+        XCTAssertEqual(shown["m1"]?.failed, "remind")
+        XCTAssertEqual(shown["m1"]?.reason, "Its chain needs your approval again")
+        // It does not go with time.
+        outbox.expire(now: t0.addingTimeInterval(600))
+        XCTAssertEqual(outbox.states(widgetID: "inbox", nodeID: "rows", gateway: [:])["m1"]?.failed, "remind")
+        XCTAssertTrue(outbox.states(widgetID: "inbox", nodeID: "other", gateway: [:]).isEmpty)
+
+        // Retry is the same action again: the row waits, and the gateway's
+        // word from then on is what shows.
+        _ = outbox.begin(opID: "op-2", key: key, action: remind, itemTitle: "Acme Billing")
+        shown = outbox.states(widgetID: "inbox", nodeID: "rows", gateway: [:])
+        XCTAssertNil(shown["m1"]?.failed)
+        XCTAssertEqual(shown["m1"]?.pending, "remind")
+
+        // Any other refusal is still said once and leaves the row alone.
+        outbox.apply(SurfaceItemResultIn(opID: "op-2", ok: false, code: "rate_limited"), now: t0)
+        XCTAssertNotNil(outbox.notice)
+        XCTAssertNil(outbox.states(widgetID: "inbox", nodeID: "rows", gateway: [:])["m1"])
+
+        // The gateway speaking of the row replaces a refusal kept here.
+        _ = outbox.begin(opID: "op-3", key: key, action: remind, itemTitle: "Acme Billing")
+        outbox.apply(SurfaceItemResultIn(opID: "op-3", ok: false, code: "needs_approval"), now: t0)
+        outbox.gatewaySpoke(of: key)
+        XCTAssertTrue(outbox.refused.isEmpty)
+    }
+
+    func testAButtonWithoutAKnownIconStillLooksLikeItsAction() {
+        XCTAssertEqual(ListIcon.buttonSymbol(icon: "flag", id: "x", label: "X"), "flag.fill")
+        XCTAssertEqual(ListIcon.buttonSymbol(icon: "tray", id: "file", label: "File"), "folder.fill")
+        XCTAssertEqual(ListIcon.buttonSymbol(icon: nil, id: "done", label: "Done"), "checkmark")
+        XCTAssertEqual(ListIcon.buttonSymbol(icon: "sparkles", id: "a1", label: "Triage"), "t.circle.fill")
+        XCTAssertEqual(ListIcon.buttonSymbol(icon: nil, id: "a1", label: "Zap"), "z.circle.fill")
+        XCTAssertEqual(ListIcon.buttonSymbol(icon: nil, id: "1", label: "42"), "ellipsis")
+        let three = [("file", "File"), ("done", "Done"), ("flag-it", "Flag")].map {
+            ListIcon.buttonSymbol(icon: "unknown", id: $0.0, label: $0.1)
+        }
+        XCTAssertEqual(Set(three).count, 3, "File, Done and Flag no longer look the same")
+    }
+
+    func testARefusedChainLeadsToAskingForItsApproval() {
+        let text = ListOutbox.approvalRequest(tileTitle: "Inbox", tileID: "inbox", action: "File")
+        XCTAssertTrue(text.contains("\"File\"") && text.contains("Inbox (inbox)") && text.contains("Put the tile again"))
+        XCTAssertTrue(ListOutbox.approvalRequest(tileTitle: "", tileID: "inbox", action: "File").contains("home tile inbox "))
+
+        var outbox = ListOutbox()
+        _ = outbox.begin(opID: "op-1", key: key, action: remind, itemTitle: "Acme Billing")
+        outbox.apply(SurfaceItemResultIn(opID: "op-1", ok: false, code: "needs_approval"), now: t0)
+        XCTAssertEqual(
+            outbox.states(widgetID: "inbox", nodeID: "rows", gateway: [:])["m1"]?.reason, ListOutbox.needsApprovalReason)
+        // Asked: the row stops saying it was refused.
+        outbox.approvalAsked(for: key)
+        XCTAssertTrue(outbox.refused.isEmpty)
+
+        // The tile put again (how a chain gets approved) clears it too,
+        // and only for that tile.
+        _ = outbox.begin(opID: "op-2", key: key, action: remind, itemTitle: "Acme Billing")
+        outbox.apply(SurfaceItemResultIn(opID: "op-2", ok: false, code: "needs_approval"), now: t0)
+        outbox.gatewaySent(widgetID: "other")
+        XCTAssertEqual(outbox.refused.count, 1)
+        outbox.gatewaySent(widgetID: "inbox")
+        XCTAssertTrue(outbox.refused.isEmpty)
+    }
+
+    func testActionsWithNoSideNamedAreTrailing() throws {
+        func spec(_ sides: String) throws -> ListSpec {
+            let json = """
+                {"type":"list","id":"rows","actions":[{"id":"a","label":"A"},{"id":"b","label":"B"},
+                 {"id":"c","label":"C"},{"id":"d","label":"D"}]\(sides),"items":[{"id":"r1","title":"Acme"}]}
+                """
+            return ListSpec(try XCTUnwrap(SceneNode(try JSONDecoder().decode(JSONValue.self, from: Data(json.utf8)))))
+        }
+        let bare = try spec("")
+        XCTAssertEqual(bare.allActions(for: bare.items[0]).map(\.id), ["a", "b", "c"])
+        XCTAssertTrue(bare.leading.isEmpty)
+        let led = try spec(#","leading":["b"]"#)
+        XCTAssertEqual(led.allActions(for: led.items[0]).map(\.id), ["b"])
+        let none = try spec(#","trailing":[]"#)
+        XCTAssertTrue(none.allActions(for: none.items[0]).isEmpty)
+    }
 }

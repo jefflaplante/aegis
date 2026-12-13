@@ -230,4 +230,47 @@ final class ApprovalCardTests: XCTestCase {
         XCTAssertFalse(ApprovalNotice.isPrompt(text: "Approved (AB12CD) and done: Send mail", live: LiveFields(approvalCode: "AB12CD")))
         XCTAssertFalse(ApprovalNotice.isPrompt(text: "Cancelled (AB12CD): x", live: nil))
     }
+
+    // MARK: Expiry
+
+    func testACardCountsDownToTheGatewaysExpiry() {
+        var cards = ApprovalCards()
+        let text = "APPROVAL NEEDED [AB12CD]\nRun the chain\n\nReply \"YES AB12CD\" to approve or \"NO AB12CD\" to cancel. Expires in 5m0s (13:51:02)."
+        cards.prompt(code: "AB12CD", sessionKey: "s1", text: text, by: nil, expiresAt: t0.addingTimeInterval(300))
+        let open = card(cards)
+        XCTAssertEqual(open.countdown(now: t0), "Expires in 5:00")
+        XCTAssertEqual(open.countdown(now: t0.addingTimeInterval(28.2)), "Expires in 4:32")
+        XCTAssertEqual(open.countdown(now: t0.addingTimeInterval(299.5)), "Expires in 0:01")
+        XCTAssertEqual(open.countdown(now: t0.addingTimeInterval(301)), "Expiring\u{2026}")
+        // The static sentence is not shown beside the live one.
+        XCTAssertTrue(open.shownText.hasSuffix("to cancel."))
+        XCTAssertFalse(open.shownText.contains("5m0s"))
+        XCTAssertEqual(open.text, text, "the prompt itself is kept whole")
+
+        cards.resolved(code: "AB12CD", decision: "expired", by: nil, ownName: "aegis-macos", now: t0)
+        XCTAssertNil(card(cards).countdown(now: t0), "nothing counts down once it is over")
+    }
+
+    func testAnOlderGatewaysPromptIsShownAsWritten() {
+        var cards = ApprovalCards()
+        let text = "APPROVAL NEEDED [AB12CD]\nSend mail. Expires in 5m0s (13:51:02)."
+        cards.prompt(code: "AB12CD", sessionKey: "s1", text: text, by: nil)
+        XCTAssertNil(card(cards).countdown(now: t0))
+        XCTAssertEqual(card(cards).shownText, text)
+        // A catch-up that knows the time adds it.
+        cards.prompt(code: "AB12CD", sessionKey: "s1", text: text, by: nil, expiresAt: t0.addingTimeInterval(90))
+        XCTAssertEqual(card(cards).countdown(now: t0), "Expires in 1:30")
+    }
+
+    func testTheExpiryIsReadFromThePromptFrame() throws {
+        let frame = #"{"type":"command_response","session_key":"s1","command":"approval","response":"APPROVAL NEEDED [AB12CD]","approval_code":"AB12CD","approval_expires_at":"2026-01-01T10:05:00Z"}"#
+        guard case .commandResponse(let f) = try WireCodec.decode(Data(frame.utf8)) else { return XCTFail("not a command_response") }
+        XCTAssertEqual(f.live?.approvalExpiresAt, Date(timeIntervalSince1970: 1_767_261_900))
+        XCTAssertNil(LiveFields.read(Data(#"{"approval_expires_at":"soon"}"#.utf8)), "an unreadable time is no time")
+    }
+
+    func testAConfirmNeedsASecondTapNotADoubleClick() {
+        XCTAssertFalse(ConfirmTap.confirms(armedAt: t0, now: t0.addingTimeInterval(0.2)))
+        XCTAssertTrue(ConfirmTap.confirms(armedAt: t0, now: t0.addingTimeInterval(0.8)))
+    }
 }

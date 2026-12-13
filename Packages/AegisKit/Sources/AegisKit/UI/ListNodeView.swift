@@ -64,10 +64,28 @@ struct ListNodeView: View {
         return spec.actions.first { $0.id == id }?.label ?? id
     }
 
+    /// The height of these rows together, once each has been measured.
+    private func measured(_ rows: [ListItem]) -> CGFloat? {
+        var total: CGFloat = 0
+        for row in rows {
+            guard let height = heights[row.id], height > 0 else { return nil }
+            total += height
+        }
+        return rows.isEmpty ? nil : total
+    }
+
     /// The action that failed on a row, as the row offers it now.
     private func failed(_ item: ListItem, spec: ListSpec) -> ListAction? {
         guard live != nil, let id = states[item.id]?.failed else { return nil }
         return spec.actions.first { $0.id == id }?.resolved(for: item)
+    }
+
+    /// What a finished action left on a row: the action as the row names
+    /// it, with what the agent said it did.
+    private func done(_ item: ListItem, spec: ListSpec) -> String? {
+        guard live != nil, let state = states[item.id], let id = state.done else { return nil }
+        let label = spec.actions.first { $0.id == id }?.label ?? id
+        return ListItemState.outcome(label: label, note: state.note)
     }
 
     /// A screen as narrow as a phone's.
@@ -127,7 +145,8 @@ struct ListNodeView: View {
             }
             // A node with its own `height` is boxed and scrolled by the
             // layout; a second box inside that one would be one too many.
-            let box = node.number("height") == nil
+            let fixed = node.number("height") != nil
+            let box = !fixed
                 ? ListSpec.boxHeight(rowHeights: rows.map { Double(heights[$0.id] ?? 0) }, maxRows: spec.rowLimit(narrow: narrow))
                 : nil
             ScrollView(.vertical, showsIndicators: false) {
@@ -142,8 +161,13 @@ struct ListNodeView: View {
             // With every row on show there is nothing to scroll, and a drag
             // goes straight to the page.
             .scrollDisabled(box == nil)
-            .frame(height: box.map { CGFloat($0) })
-            .fixedSize(horizontal: false, vertical: box == nil)
+            // Unboxed, the list is as tall as its rows measure, and that
+            // sum is given outright once it is known. Left to the scroll
+            // view's own ideal height, a tile was seen a few points short
+            // after a line about an action appeared under a row, with its
+            // last row cut at the border.
+            .frame(height: box.map { CGFloat($0) } ?? (fixed ? nil : measured(rows)))
+            .fixedSize(horizontal: false, vertical: box == nil && (fixed || measured(rows) == nil))
             .modifier(ListEdgeFade(active: box != nil))
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -183,7 +207,7 @@ struct ListNodeView: View {
             }
         ) { item in
             ListDetailSheet(
-                item: item, pending: pending(item, spec: spec),
+                item: item, pending: pending(item, spec: spec), done: done(item, spec: spec),
                 failed: failed(item, spec: spec).map { ($0, states[item.id]?.reason) },
                 actions: enabled ? spec.allActions(for: item) : []
             ) { action in
@@ -240,6 +264,7 @@ struct ListNodeView: View {
         let dragging = drag?.id == item.id ? drag : nil
         let all = enabled ? spec.allActions(for: item) : []
         let failed = failed(item, spec: spec)
+        let done = failed == nil ? done(item, spec: spec) : nil
         return VStack(alignment: .leading, spacing: 0) {
           ListRowView(
             item: item,
@@ -247,10 +272,11 @@ struct ListNodeView: View {
             trailing: enabled ? spec.actions(for: item, edge: .trailing) : [],
             all: all,
             pending: pending(item, spec: spec),
+            done: done,
             offset: CGFloat(dragging?.offset ?? rest(item, spec: spec)),
             full: dragging?.full ?? false,
             buttonWidth: CGFloat(metrics(item, spec: spec).button),
-            showsDivider: !last && failed == nil,
+            showsDivider: !last && failed == nil && done == nil,
             claims: { dx, dy in
                 detail == nil && metrics(item, spec: spec).claims(dx: Double(dx), dy: Double(dy), start: rest(item, spec: spec))
             },
@@ -279,6 +305,8 @@ struct ListNodeView: View {
             showDetail: { detail = item.id })
           if let failed {
               failedBar(failed, reason: states[item.id]?.reason, on: item, divider: !last)
+          } else if let done {
+              doneBar(done, divider: !last)
           }
         }
     }
@@ -297,8 +325,14 @@ struct ListNodeView: View {
                 .lineLimit(2)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 6)
-            HUDButton(title: "Retry", tint: Theme.crit) { run(action, on: item) }
-                .fixedSize()
+            if reason == ListOutbox.needsApprovalReason, let ask = live?.askApproval, let nodeID {
+                // Trying again would only be refused again.
+                HUDButton(title: "Ask to approve", tint: Theme.crit) { ask(nodeID, item, action) }
+                    .fixedSize()
+            } else {
+                HUDButton(title: "Retry", tint: Theme.crit) { run(action, on: item) }
+                    .fixedSize()
+            }
         }
         .padding(.leading, 16)
         .padding(.bottom, 6)
@@ -307,6 +341,29 @@ struct ListNodeView: View {
         }
         .transition(.opacity)
         .accessibilityElement(children: .contain)
+    }
+
+    /// Under a row whose action was carried out elsewhere: what was done.
+    private func doneBar(_ text: String, divider: Bool) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: "checkmark.circle.fill")
+                .font(.system(size: Theme.scaled(10), weight: .semibold))
+                .foregroundStyle(Theme.ok)
+                .accessibilityHidden(true)
+            Text(verbatim: text)
+                .font(Theme.body(11))
+                .foregroundStyle(Theme.dim)
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 6)
+        }
+        .padding(.leading, 16)
+        .padding(.bottom, 6)
+        .overlay(alignment: .bottom) {
+            if divider { Rectangle().fill(Theme.line.opacity(0.7)).frame(height: 1).padding(.leading, 16) }
+        }
+        .transition(.opacity)
+        .accessibilityHidden(true) // the row itself says it
     }
 
     private var settleAnimation: Animation? {
@@ -459,6 +516,9 @@ private struct ListRowView: View {
     let all: [ListAction]
     /// The label of the action the row waits on.
     let pending: String?
+    /// What a finished action left on the row, for assistive technology
+    /// (it is drawn under the row).
+    var done: String? = nil
     /// How far the row is pulled aside. Positive is to the right.
     let offset: CGFloat
     let full: Bool
@@ -562,6 +622,7 @@ private struct ListRowView: View {
         if item.flagged { parts.append("Flagged") }
         if let badge = item.badge { parts.append(badge) }
         if let pending { parts.append("\(pending), pending") }
+        if let done { parts.append(done) }
         if let preview = item.preview { parts.append(preview) }
         return parts.joined(separator: ", ")
     }
@@ -683,7 +744,7 @@ private struct ListRowView: View {
         HStack(spacing: 5) {
             ForEach(all.prefix(4)) { action in
                 HUDIconButton(
-                    symbol: ListIcon.symbol(action.icon) ?? "ellipsis", label: action.label,
+                    symbol: ListIcon.buttonSymbol(icon: action.icon, id: action.id, label: action.label), label: action.label,
                     tint: Theme.mark(action.tone)
                 ) { run(action) }
             }
@@ -701,6 +762,8 @@ private struct ListRowView: View {
 private struct ListDetailSheet: View {
     let item: ListItem
     let pending: String?
+    /// What a finished action left on the row.
+    var done: String? = nil
     /// The action that did not go through, and why.
     var failed: (ListAction, String?)?
     let actions: [ListAction]
@@ -737,6 +800,18 @@ private struct ListDetailSheet: View {
                         .fixedSize()
                         // Escape closes it.
                         .background(Button("Close", action: close).keyboardShortcut(.cancelAction).opacity(0))
+                }
+                if let done, failed == nil {
+                    HStack(spacing: 6) {
+                        Image(systemName: "checkmark.circle.fill")
+                            .font(.system(size: Theme.scaled(11), weight: .semibold))
+                            .foregroundStyle(Theme.ok)
+                            .accessibilityHidden(true)
+                        Text(verbatim: done)
+                            .font(Theme.body(12))
+                            .foregroundStyle(Theme.text.opacity(0.9))
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
                 if let failed {
                     HStack(spacing: 8) {

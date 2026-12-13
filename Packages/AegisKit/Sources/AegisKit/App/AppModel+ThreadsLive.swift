@@ -183,7 +183,8 @@ extension AppModel {
         let turn = f.live?.seq == nil ? nil : liveState.turns.turn(inSession: key)?.requestID
         // A card instead of the notice; typed "yes CODE" still works.
         approvals.prompt(
-            code: code, sessionKey: key, text: f.response, by: f.live?.by, turn: turn, truncated: f.live?.truncated ?? false)
+            code: code, sessionKey: key, text: f.response, by: f.live?.by, turn: turn, truncated: f.live?.truncated ?? false,
+            expiresAt: f.live?.approvalExpiresAt)
         if !scopeIsActive { threads[scopeIndex].unread = true }
         return true
     }

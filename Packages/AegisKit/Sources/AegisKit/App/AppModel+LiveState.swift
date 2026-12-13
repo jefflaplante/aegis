@@ -91,7 +91,7 @@ extension AppModel {
         switch source {
         case .watch: liveState.answers.asked(requestID, threadID: scopeThreadID, kind: .watch)
         case .voice: liveState.answers.asked(requestID, threadID: scopeThreadID, kind: .voice)
-        case .composer, .approval: break
+        case .composer, .approval, .tile: break
         }
     }
 

@@ -119,6 +119,8 @@ struct ChatView: View {
     @State private var dropTargeted = false
     /// The command waiting for a second tap before it is sent.
     @State private var confirming: String?
+    /// When the row in `confirming` was first tapped.
+    @State private var armedAt: Date?
 
     init(model: AppModel, readOnly: Bool = false) {
         self.model = model
@@ -404,9 +406,14 @@ struct ChatView: View {
             menu = .models
             return
         }
-        if command.confirm == true, confirming != command.name {
-            confirming = command.name
-            return
+        if command.confirm == true {
+            // Two taps, and not a double click: the second counts only
+            // once "Tap again to confirm" has had time to be read.
+            guard confirming == command.name, let armedAt, ConfirmTap.confirms(armedAt: armedAt) else {
+                if confirming != command.name { armedAt = Date() }
+                confirming = command.name
+                return
+            }
         }
         confirming = nil
         menu = nil
