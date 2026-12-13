@@ -462,6 +462,11 @@ thread queue behind each other (or steer the running turn).
 - With more threads than the bar has room for, the chips show numbers
   instead of titles, as the home pages do; the thread on screen keeps its
   title. Past that the bar scrolls.
+- **Copying across messages**: text in the conversation selects inside
+  one paragraph at a time. To select from one message into another, open
+  the **/** menu and choose **select text**: the conversation is shown as
+  one text, where a selection can run across any number of messages
+  (**Copy all** takes the lot). **Done** goes back.
 - A thread that is not on screen keeps receiving: its transcript, canvas,
   model and context meter are current when you come back. Its replies are
   not spoken.
