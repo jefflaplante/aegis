@@ -241,7 +241,7 @@ final class SceneLayoutTests: XCTestCase {
         // declaration that breaks one is dropped there, and the agent is
         // never told about the node.
         let builtIn: Set<String> = [
-            "action", "chart", "checklist", "divider", "forecast", "gauge", "graph", "grid", "html", "icon",
+            "action", "camera", "chart", "checklist", "divider", "forecast", "gauge", "graph", "grid", "html", "icon",
             "image", "kv", "link", "log", "markdown", "metric", "panel", "path", "progress", "spacer", "spark",
             "stack", "status_list", "table", "template", "text", "timeline",
         ]

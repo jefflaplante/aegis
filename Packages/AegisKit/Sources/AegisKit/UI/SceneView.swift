@@ -81,10 +81,11 @@ struct SceneNodeView: View {
 
     var body: some View {
         // The subtree walk runs only for a node that has an address.
-        if node.type == "link" || (node.string("href") != nil && node.contains(type: EntityNodeSpec.nodeType)) {
+        if node.type == "link" || (node.string("href") != nil
+            && (node.contains(type: EntityNodeSpec.nodeType) || node.contains(type: CameraNodeSpec.nodeType))) {
             // A link draws its own arrow and handles its own address. A
-            // device row, or anything holding one, takes taps for the
-            // controls, so an address on it is ignored: a link there would
+            // device row or a camera, or anything holding one, takes taps
+            // itself, so an address on it is ignored: a link there would
             // swallow or double up a tap on a switch.
             content.modifier(NodeLayoutModifier(node: node))
         } else {
@@ -147,6 +148,8 @@ struct SceneNodeView: View {
         case "action": ActionView(node: node, onAction: onAction)
         // A home device (EntityNodeView.swift).
         case "entity": EntityNodeView(node: node)
+        // A camera's picture and live view (CameraNodeView.swift).
+        case CameraNodeSpec.nodeType: CameraNodeView(node: node)
         // Declared to the gateway in ClientNode.catalog.
         case "badge": BadgeView(node: node)
         default:

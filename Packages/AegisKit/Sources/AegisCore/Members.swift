@@ -140,6 +140,8 @@ public struct MemberAccess: Codable, Equatable, Sendable {
             // Row actions are the owner's home screen's.
             case Capability.surfaceListV1: return false
             case Capability.entities: return entities
+            // Cameras are the owner's.
+            case Capability.camerasV1: return false
             case Capability.sharedV1: return householdSpace || relay
             default: return true
             }
