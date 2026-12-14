@@ -33,15 +33,46 @@ struct MarkdownView: View {
 
     /// Inline Markdown as attributed text. Falls back to the raw string,
     /// so text the reader cannot parse is still shown.
-    static func inline(_ string: String) -> AttributedString {
+    ///
+    /// Kept by its source string (nothing else decides the result: fonts
+    /// and colours are applied to the text afterwards), so a reply that is
+    /// streaming in reads only the block that is growing and not every
+    /// block above it on each update. `keep: false` for that growing
+    /// block: each of its lengths is seen once and would only push
+    /// finished text out.
+    static func inline(_ string: String, keep: Bool = true) -> AttributedString {
+        guard keep else { return parseInline(string) }
+        let key = string as NSString
+        if let kept = inlineCache.object(forKey: key) { return kept.text }
+        let text = parseInline(string)
+        inlineCache.setObject(InlineText(text), forKey: key, cost: string.utf8.count)
+        return text
+    }
+
+    static func parseInline(_ string: String) -> AttributedString {
         let options = AttributedString.MarkdownParsingOptions(
             interpretedSyntax: .inlineOnlyPreservingWhitespace,
             failurePolicy: .returnPartiallyParsedIfPossible)
         return (try? AttributedString(markdown: string, options: options)) ?? AttributedString(string)
     }
 
+    private final class InlineText {
+        let text: AttributedString
+        init(_ text: AttributedString) { self.text = text }
+    }
+
+    /// Bounded both ways: a transcript is a few hundred rows of a few
+    /// blocks each, and the cost is the source's size in bytes.
+    private static let inlineCache: NSCache<NSString, InlineText> = {
+        let cache = NSCache<NSString, InlineText>()
+        cache.countLimit = 4096
+        cache.totalCostLimit = 4 << 20
+        return cache
+    }()
+
     private func prose(_ string: String, caret: Bool = false) -> Text {
-        let base = Text(Self.inline(string))
+        // The block that carries the caret is the one still growing.
+        let base = Text(Self.inline(string, keep: !(caret && !trailing.isEmpty)))
         return caret && !trailing.isEmpty ? base + Text(trailing).foregroundColor(Theme.accent) : base
     }
 
