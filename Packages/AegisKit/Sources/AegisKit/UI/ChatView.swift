@@ -332,7 +332,10 @@ private struct TranscriptColumn: View {
                 // needs one explicit jump once layout has settled.
                 DispatchQueue.main.async { proxy.scrollTo("end", anchor: .bottom) }
             }
-            .onChange(of: model.items.last?.text) {
+            // The newest row grew (a reply streaming in). Its length is
+            // watched, not its text: comparing the whole reply each time it
+            // is drawn costs more the longer it gets.
+            .onChange(of: transcript.items.last?.text.utf8.count) {
                 proxy.scrollTo("end", anchor: .bottom)
             }
             .onChange(of: voice.partialTranscript) {
