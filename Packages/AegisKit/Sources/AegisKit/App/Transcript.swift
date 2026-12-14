@@ -34,6 +34,11 @@ final class Transcript: ObservableObject {
         }
     }
 
+    /// How many rows the conversation column last put on screen, set by
+    /// the column once the system has taken its rows: a test's way to see
+    /// that a change here reached the view. Nothing is drawn from it.
+    var rowsShown = 0
+
     /// Where the row last streamed into was, so the next piece of text
     /// does not search for it again.
     private var streamedAt = 0

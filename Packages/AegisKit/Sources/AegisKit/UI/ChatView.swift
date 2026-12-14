@@ -307,8 +307,8 @@ private struct TranscriptColumn: View, Equatable {
     /// Not watched: what the column shows of the model is handed to it
     /// below, and its rows are the transcript's.
     let model: AppModel
-    @ObservedObject var voice: VoiceController
-    @ObservedObject var transcript: Transcript
+    let voice: VoiceController
+    let transcript: Transcript
     let canLoadEarlier: Bool
     let loadingEarlier: Bool
     let newestMissing: Bool
@@ -320,6 +320,30 @@ private struct TranscriptColumn: View, Equatable {
             && lhs.canLoadEarlier == rhs.canLoadEarlier && lhs.loadingEarlier == rhs.loadingEarlier
             && lhs.newestMissing == rhs.newestMissing
     }
+
+    // Nothing is watched here. A view that is compared before it is built
+    // again and also watches an object can lose what the object says: a
+    // message sent tells the model and the transcript at once, the
+    // comparison (made for the model's sake) finds the column the same,
+    // and the rows built for the transcript's sake are dropped with it.
+    // The rows are a view of their own below, which is only watched.
+    var body: some View {
+        TranscriptRows(
+            model: model, voice: voice, transcript: transcript, canLoadEarlier: canLoadEarlier,
+            loadingEarlier: loadingEarlier, newestMissing: newestMissing, hideKeyboard: hideKeyboard)
+    }
+}
+
+/// The rows themselves: built again when the transcript or the voice says
+/// something, and when `TranscriptColumn` hands it other values.
+private struct TranscriptRows: View {
+    let model: AppModel
+    @ObservedObject var voice: VoiceController
+    @ObservedObject var transcript: Transcript
+    let canLoadEarlier: Bool
+    let loadingEarlier: Bool
+    let newestMissing: Bool
+    let hideKeyboard: () -> Void
 
     var body: some View {
         ScrollViewReader { proxy in
@@ -401,23 +425,37 @@ private struct TranscriptColumn: View, Equatable {
             .onChange(of: voice.isListening) {
                 proxy.scrollTo("end", anchor: .bottom)
             }
-            .onChange(of: transcript.items.count) {
+            .onChange(of: transcript.items.count, initial: true) { _, count in
+                transcript.rowsShown = count
                 withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo("end", anchor: .bottom) }
             }
         }
     }
 }
 
-/// One row of the conversation. The row a reply is streaming into shows
-/// the text as it comes (`LiveText`); every other row is its item.
+/// One row of the conversation, built again when its item is another.
+/// It watches nothing, for the reason `TranscriptColumn` gives: the row a
+/// reply is streaming into is `LiveRow` below.
 private struct TranscriptRow: View, Equatable {
     let item: ChatItem
-    @ObservedObject var live: LiveText
+    let live: LiveText
     let model: AppModel
 
     nonisolated static func == (lhs: TranscriptRow, rhs: TranscriptRow) -> Bool {
         lhs.item == rhs.item && lhs.live === rhs.live && lhs.model === rhs.model
     }
+
+    var body: some View {
+        LiveRow(item: item, live: live, model: model)
+    }
+}
+
+/// A row showing the text as it comes (`LiveText`); a row nothing streams
+/// into watches the text that never changes, and is its item.
+private struct LiveRow: View {
+    let item: ChatItem
+    @ObservedObject var live: LiveText
+    let model: AppModel
 
     var body: some View {
         ChatRow(item: live.shown(item)) { model.loadFullMessage($0) }.equatable()

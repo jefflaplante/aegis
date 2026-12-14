@@ -193,6 +193,16 @@ and a tool call about every half second:
 | `main_pass_ms` sum of 30 s | 30.1 s | 17.1 s |
 | flushes that reached the screen | 460 | 693 |
 
+A view that is compared before it is built again (`.equatable()`) must
+not also watch an object. The conversation column did both: a message
+sent tells the model and the transcript at once, the comparison found the
+column the same, and the rows built for the transcript's sake were
+dropped, so the message showed only when the thread was shown again. The
+compared views now watch nothing and hand what they are given to a view
+below that does the watching. With rows reaching the screen as they
+should, the load demo counts 6 stretches of 50 ms or more in 30 seconds
+(longest 73 ms), not the 0 to 3 measured while some were being dropped.
+
 ### The avatar's share of the main thread
 
 Sitting still, the app spends part of every frame on the avatar. A sample
