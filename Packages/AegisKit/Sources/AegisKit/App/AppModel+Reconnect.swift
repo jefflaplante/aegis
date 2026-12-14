@@ -86,6 +86,9 @@ extension AppModel {
         // The entry when the page was asked for, not the entry now: a
         // message announced in between may not be on the page.
         threads[index].history.mark = threads[index].history.asked
+        // While a turn of this device runs, the entry may count its
+        // question already (`OwnTurnPage.Turn.readMidTurn`).
+        if threads[index].busy { threads[index].readMidTurn = true }
     }
 
     /// The list now counts a turn this device streamed. The page that

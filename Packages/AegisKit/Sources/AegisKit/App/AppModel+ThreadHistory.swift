@@ -56,6 +56,7 @@ extension AppModel {
         // The list has yet to count this turn when its entry is still
         // the one the transcript was last read at (`ownTurnListed`).
         let mark = threads[scopeIndex].history.mark
+        threads[scopeIndex].readMidTurn = false
         threads[scopeIndex].ownTurnUnlisted = mark != nil
             && mark == threadBoard.thread(scopeThreadID).map(HistoryMark.init)
         loadHistory(scopeThreadID, .newer, limit: HistoryPager.ownTurnLimit)
@@ -76,7 +77,9 @@ extension AppModel {
             replyID: items.last { $0.id == end.requestID }?.messageID,
             replyWhole: !end.content.isEmpty,
             gap: gap,
-            unconfirmed: items.contains { $0.streaming || $0.interrupted || ($0.local && $0.messageID == nil) })
+            unconfirmed: items.contains { $0.streaming || $0.interrupted || ($0.local && $0.messageID == nil) },
+            readMidTurn: threads[scopeIndex].readMidTurn)
+        threads[scopeIndex].readMidTurn = false
         let listed = threadBoard.thread(scopeThreadID).map(HistoryMark.init)
         guard case .wait(let waiting) = OwnTurnPage.atEnd(turn, pager: threads[scopeIndex].history, listed: listed) else {
             ownTurnEnded()

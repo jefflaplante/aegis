@@ -1381,7 +1381,15 @@ public final class AppModel: ObservableObject {
         }
         // Nil is the timeout or a cancelled caller: the answer is the state
         // as it stands.
-        return reached ?? (connection == .online)
+        guard reached ?? (connection == .online) else { return false }
+        // Online is said a moment before the gateway says what it supports
+        // (cameras among it): on the first connection of a run the caller
+        // would ask too early and be told the gateway has none.
+        if gatewaySupports == nil {
+            let told = $gatewaySupports.buffer(size: 1, prefetch: .keepFull, whenFull: .dropOldest).values
+            _ = await FirstDecisive.outcome(in: told, timeout: min(timeout, 2)) { $0 == nil ? nil : true }
+        }
+        return connection == .online
     }
 
     /// Transcribes a recorded utterance the way Configuration asks: on this

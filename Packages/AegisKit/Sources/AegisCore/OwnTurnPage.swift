@@ -44,13 +44,22 @@ public enum OwnTurnPage {
         /// streamed here without a stored id (a message folded into the
         /// turn whose id did not come), one streaming or cut off.
         public var unconfirmed: Bool
+        /// The transcript was read to its end while the turn ran (a
+        /// reconnect, the thread opened again): the mark may already count
+        /// the question, and two more would then be the reply and a line
+        /// of someone else's.
+        public var readMidTurn: Bool
 
-        public init(userID: String?, replyID: String?, replyWhole: Bool = true, gap: Bool = false, unconfirmed: Bool = false) {
+        public init(
+            userID: String?, replyID: String?, replyWhole: Bool = true, gap: Bool = false, unconfirmed: Bool = false,
+            readMidTurn: Bool = false
+        ) {
             self.userID = userID
             self.replyID = replyID
             self.replyWhole = replyWhole
             self.gap = gap
             self.unconfirmed = unconfirmed
+            self.readMidTurn = readMidTurn
         }
     }
 
@@ -77,7 +86,7 @@ public enum OwnTurnPage {
     /// the turn and what it counted cannot be told apart).
     public static func atEnd(_ turn: Turn, pager: HistoryPager, listed: HistoryMark?) -> Decision {
         guard let userID = turn.userID, !userID.isEmpty, let replyID = turn.replyID, !replyID.isEmpty,
-              turn.replyWhole, !turn.gap, !turn.unconfirmed else { return .read }
+              turn.replyWhole, !turn.gap, !turn.unconfirmed, !turn.readMidTurn else { return .read }
         guard atEnd(of: pager), pager.ownTurn == nil,
               let mark = pager.mark, let listed, listed == mark, pager.epoch == mark.epoch else { return .read }
         return .wait(HistoryPager.OwnTurn(base: mark, replyID: replyID))

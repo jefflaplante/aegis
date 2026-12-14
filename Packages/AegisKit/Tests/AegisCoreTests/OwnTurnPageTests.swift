@@ -206,4 +206,12 @@ final class OwnTurnPageTests: XCTestCase {
         counted.ownTurnListed(as: listed(4))
         XCTAssertEqual(counted.mark, listed(2), "once per turn")
     }
+
+    func testATranscriptReadWhileTheTurnRanAsksForThePage() {
+        var pager = HistoryPager()
+        let turn = OwnTurnPage.Turn(userID: "u1", replyID: "a1", readMidTurn: true)
+        XCTAssertEqual(OwnTurnPage.atEnd(turn, pager: pager, listed: nil), .read)
+        pager.mark = HistoryMark(epoch: 1, messageCount: 4, lastActivityAt: nil)
+        XCTAssertEqual(OwnTurnPage.atEnd(turn, pager: pager, listed: pager.mark), .read)
+    }
 }
