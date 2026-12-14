@@ -66,7 +66,10 @@ public struct CoreView: View {
                 // faster still, which half the frames would show as steps.
                 TimelineView(.animation(minimumInterval: Self.frameInterval, paused: paused)) { timeline in
                     let date = timeline.date.timeIntervalSinceReferenceDate
-                    Canvas { context, size in
+                    // Its lines are turned into pixels off the main
+                    // thread: a few hundred stroked curves a frame took
+                    // about a third of the main thread, all the time.
+                    Canvas(rendersAsynchronously: true) { context, size in
                         draw(in: &context, size: size, date: date, clocks: clocks)
                     }
                 }

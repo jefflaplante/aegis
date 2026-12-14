@@ -193,6 +193,18 @@ and a tool call about every half second:
 | `main_pass_ms` sum of 30 s | 30.1 s | 17.1 s |
 | flushes that reached the screen | 460 | 693 |
 
+### The avatar's share of the main thread
+
+Sitting still, the app spends part of every frame on the avatar. A sample
+shows two parts: its drawing code and the view update around it, and under
+`-[RBLayer display]` the turning of its stroked curves into pixels. The
+second part is now done off the main thread (the canvas renders
+asynchronously); the drawing code still runs on the main thread, where its
+clocks are kept. Plain demo, 10 seconds sampled, one Mac: the main thread
+was busy 21 to 24% of the time before and 18% after, with the process's
+whole CPU use about the same (24 to 26% before, 26 to 29% after). On a
+larger avatar at work the pixel part was 14% of the main thread.
+
 ### Reading the stream's waits
 
 Text that streams in is shown at most once per 40 ms. The first text
