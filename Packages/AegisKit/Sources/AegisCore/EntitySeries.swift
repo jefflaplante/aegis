@@ -66,10 +66,11 @@ public struct EntitySeries: Equatable, Sendable {
     /// The scenes changed: follow `keys` from now on. Lines no longer
     /// wanted are dropped; a newly followed state line starts from the
     /// latest snapshot's history of its entity, then the current reading in
-    /// `states`.
-    public mutating func track(_ keys: Set<EntitySeriesKey>, states: [String: EntityState]) {
+    /// `states`. Returns whether anything changed.
+    @discardableResult
+    public mutating func track(_ keys: Set<EntitySeriesKey>, states: [String: EntityState]) -> Bool {
         let followed = keys.count > Self.maxKeys ? Set(keys.sorted().prefix(Self.maxKeys)) : keys
-        guard followed != tracked else { return }
+        guard followed != tracked else { return false }
         tracked = followed
         for key in lines.keys where !followed.contains(key) { lines[key] = nil }
         for key in followed where lines[key] == nil {
@@ -77,21 +78,31 @@ public struct EntitySeries: Equatable, Sendable {
             if let state = states[key.entity], state.available { Self.append(state, key: key, to: &values) }
             if !values.isEmpty { lines[key] = values }
         }
+        return true
     }
 
-    /// Applies an `entity_state` frame to the tracked lines.
-    public mutating func apply(_ frame: EntityStateIn) {
+    /// Applies an `entity_state` frame to the tracked lines. Returns
+    /// whether anything changed.
+    @discardableResult
+    public mutating func apply(_ frame: EntityStateIn) -> Bool {
+        var changed = false
         if frame.snapshot {
             var kept: [String: [Double]] = [:]
             for entity in frame.entities {
                 if let history = entity.history { kept[entity.id] = Array(history.suffix(Self.maxPoints)) }
             }
-            if kept != snapshotHistory { snapshotHistory = kept }
+            if kept != snapshotHistory {
+                snapshotHistory = kept
+                changed = true
+            }
         }
-        guard !tracked.isEmpty else { return }
+        guard !tracked.isEmpty else { return changed }
         if frame.snapshot {
             let present = Set(frame.entities.map(\.id))
-            for key in lines.keys where !present.contains(key.entity) { lines[key] = nil }
+            for key in lines.keys where !present.contains(key.entity) {
+                lines[key] = nil
+                changed = true
+            }
         }
         let byEntity = Dictionary(grouping: tracked, by: \.entity)
         for entity in frame.entities where entity.available {
@@ -99,9 +110,13 @@ public struct EntitySeries: Equatable, Sendable {
                 var values = lines[key] ?? []
                 if frame.snapshot, key.attribute == nil, let history = entity.history { values = history }
                 Self.append(entity, key: key, to: &values)
-                if !values.isEmpty, lines[key] != values { lines[key] = values }
+                if !values.isEmpty, lines[key] != values {
+                    lines[key] = values
+                    changed = true
+                }
             }
         }
+        return changed
     }
 
     /// Appends the reading of `key` in `entity` when it is a number that

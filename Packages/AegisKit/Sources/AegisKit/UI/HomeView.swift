@@ -5,8 +5,30 @@ import SwiftUI
 /// agent has pinned. The app ships the tiles; the agent fills, redesigns,
 /// reorders, adds and hides them (see `HomeBoard`), so the screen is
 /// customized by asking.
-struct HomeView: View {
-    @ObservedObject var model: AppModel
+///
+/// It does not watch the model. The model says it changed for every tool
+/// call, every thread's state and every notice, and a home screen of many
+/// tiles built and laid out again for each of those kept the main thread
+/// from anything else while a reply streamed. It is built again when what
+/// it shows changes (`HomeInputs`), when its own state does, and every
+/// minute. Tiles that follow something by themselves (a device, a camera)
+/// watch that themselves.
+struct HomeView: View, Equatable {
+    /// Read when the view is built, and asked to do things. Not watched.
+    let model: AppModel
+    /// What of the model this view shows, as it was when the view was
+    /// made: the view is built again when it differs.
+    private let inputs: HomeInputs
+
+    init(model: AppModel) {
+        self.model = model
+        inputs = HomeInputs(model)
+    }
+
+    nonisolated static func == (lhs: HomeView, rhs: HomeView) -> Bool {
+        lhs.model === rhs.model && lhs.inputs == rhs.inputs
+    }
+
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Compact on a phone (and a narrow iPad split): the header is drawn
     /// small there, to leave the height to the tiles.
@@ -21,16 +43,17 @@ struct HomeView: View {
     private var pinned: [SurfaceWidget] { HomeBoard.pinned(widgets: model.surface.widgets) }
 
     var body: some View {
-        // The clock is this device's own: the view is re-evaluated by the
-        // system at the top of every minute, with or without a gateway, so
-        // the time changes exactly when the minute does. Tile ages are
-        // recomputed on the same tick.
-        TimelineView(.everyMinute) { context in
+        // The clock is this device's own: the view is built again at the
+        // top of every minute, with or without a gateway, so the time
+        // changes exactly when the minute does. Tile ages are recomputed on
+        // the same tick. Not a TimelineView: see Ticking.
+        Ticking(every: 60) { now in
+            let _ = Perf.count(.viewBodies, label: .home)
             let board = model.homeBoard
             // The time and date stay put; only the tiles scroll under them,
             // and with pages, only the tiles move sideways.
             VStack(alignment: .leading, spacing: widthClass == .compact ? 10 : 16) {
-                header(now: context.date)
+                header(now: now)
                 homeUndoBar
                 if !model.memberAccess.homeScreen {
                     // A household member the owner gave no home screen.
@@ -45,10 +68,10 @@ struct HomeView: View {
                     HomePageStrip(pages: board, current: model.homePageInView.id) { id in
                         model.showHomePage(id)
                     }
-                    pager(board, now: context.date)
+                    pager(board, now: now)
                 } else {
                     // One page: exactly the home screen from before pages.
-                    page(board.first?.tiles ?? [], targets: [], showsPinned: true, now: context.date)
+                    page(board.first?.tiles ?? [], targets: [], showsPinned: true, now: now)
                 }
             }
         }
@@ -72,6 +95,13 @@ struct HomeView: View {
                     // first page.
                     page(entry.tiles, targets: targets(from: entry, in: board), showsPinned: entry.number == 1, now: now)
                         .containerRelativeFrame(.horizontal)
+                        // Every page is laid out and has "appeared": this
+                        // is how a tile knows it is not the one shown.
+                        // The pager's own position decides, so a page
+                        // it landed on by itself is not taken for hidden.
+                        .environment(\.homePageInView, HomePages.shows(
+                            entry.id, scrolled: scrolledPage, wanted: model.homePageInView.id,
+                            pages: board.map(\.id)))
                         .accessibilityElement(children: .contain)
                         .accessibilityLabel(entry.spokenName)
                 }
@@ -81,8 +111,19 @@ struct HomeView: View {
         .scrollTargetBehavior(.paging)
         .scrollPosition(id: $scrolledPage)
         .onAppear { scrolledPage = model.homePageInView.id }
+        // A window or display that changed size can leave the pager naming
+        // no page: it goes back to the one this device means to show.
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { _ in
+            if scrolledPage == nil { scrolledPage = model.homePageInView.id }
+        }
         .onChange(of: scrolledPage) { _, shown in
-            if let shown { model.showHomePage(shown) }
+            if let shown { return model.showHomePage(shown) }
+            // Naming no page for any other reason: put back once the
+            // pager has finished what it was doing, so that every page
+            // does not go on counting as in view.
+            DispatchQueue.main.async {
+                if scrolledPage == nil { scrolledPage = model.homePageInView.id }
+            }
         }
         .onChange(of: model.homePageInView.id) { _, wanted in
             if let entry = board.first(where: { $0.id == wanted }) { HomePageStrip.announce(entry) }
@@ -296,6 +337,7 @@ struct HomeView: View {
 
     @ViewBuilder
     private func tileView(_ tile: HomeTile, now: Date, menu: PanelMenu?) -> some View {
+        let _ = Perf.count(.viewBodies, label: .tile)
         let folded = model.homeCollapsed.contains(tile.id)
         // Click the title to fold a tile, drag it to move the tile. Kiosk
         // mode has no controls.
@@ -392,10 +434,9 @@ struct HomeView: View {
     @ViewBuilder
     private func scene(_ widget: SurfaceWidget, shared: Bool = false) -> some View {
         if let root = SceneNode(widget.root) {
-            SceneNodeView(node: root) { actionID in
-                guard !shared else { return }
-                model.activate(actionID: actionID, widgetID: widget.id)
-            }
+            SceneNodeView(node: root)
+                .equatable()
+                .environment(\.sceneAction, shared ? nil : SceneAction(model: model, widgetID: widget.id))
             // Checklists can be ticked on the gateway's home tiles.
             .environment(\.sceneCheck, !shared && model.home.widgets.contains { $0.id == widget.id }
                 ? { itemID, done in model.checkHomeItem(widgetID: widget.id, itemID: itemID, done: done) }
@@ -405,5 +446,67 @@ struct HomeView: View {
             .environment(\.sceneListLive, !shared && model.listActionsOffered
                 && model.home.widgets.contains { $0.id == widget.id } ? model.listLive(widgetID: widget.id) : nil)
         }
+    }
+}
+
+private struct HomePageInViewKey: EnvironmentKey {
+    static let defaultValue = true
+}
+
+extension EnvironmentValues {
+    /// Whether the home page a view is on is the one the pager shows (see
+    /// `HomePages.shows`). The
+    /// pager keeps every page laid out side by side, so the tiles of a
+    /// page scrolled away have appeared like any other: work that repeats
+    /// (a camera's pictures, an animation) asks this as well. True for the
+    /// only page of a home screen and for anything not on a home page (the
+    /// canvas, a sheet).
+    var homePageInView: Bool {
+        get { self[HomePageInViewKey.self] }
+        set { self[HomePageInViewKey.self] = newValue }
+    }
+}
+
+/// Everything of the model that the home screen shows. A view of the home
+/// screen that reads something else of the model's must add it here, or it
+/// will show the old value until something listed changes.
+struct HomeInputs: Equatable {
+    let home: SurfaceState
+    let board: [HomePageTiles]
+    let pageInView: HomePage
+    let pinned: [SurfaceWidget]
+    let order: [String]
+    let collapsed: Set<String>
+    let dismissed: Set<String>
+    let undo: HomeUndo?
+    let notices: [String: String]
+    let lists: ListOutbox
+    let listActions: Bool
+    let canMove: Bool
+    let access: MemberAccess
+    let household: Bool
+    let assistant: String
+    let kiosk: Bool
+    let demo: Bool
+
+    @MainActor
+    init(_ model: AppModel) {
+        home = model.home
+        board = model.homeBoard
+        pageInView = model.homePageInView
+        pinned = HomeBoard.pinned(widgets: model.surface.widgets)
+        order = model.homeOrder
+        collapsed = model.homeCollapsed
+        dismissed = model.homeDismissedBuiltIns
+        undo = model.homeUndo
+        notices = model.tileNotices
+        lists = model.listOutbox
+        listActions = model.listActionsOffered
+        canMove = model.canMoveHomeTiles
+        access = model.memberAccess
+        household = model.householdAvailable
+        assistant = model.assistantName
+        kiosk = model.kiosk
+        demo = model.demoActive
     }
 }

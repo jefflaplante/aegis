@@ -28,7 +28,42 @@ struct PressAction: ViewModifier {
         self.action = action
     }
 
+    @Environment(\.pressesLetScroll) private var letsScroll
+
     func body(content: Content) -> some View {
+        #if os(iOS)
+        if letsScroll, onLongPress == nil {
+            tapped(content)
+        } else {
+            tracked(content)
+        }
+        #else
+        tracked(content)
+        #endif
+    }
+
+    #if os(iOS)
+    /// A tap, taking no drag: a drag that starts on the control scrolls
+    /// the page it is in. Lit for a moment, as a press would light it.
+    private func tapped(_ content: Content) -> some View {
+        content
+            .contentShape(Rectangle())
+            .onTapGesture {
+                guard enabled else { return }
+                pressed = true
+                action()
+                Task { @MainActor in
+                    try? await Task.sleep(nanoseconds: 120_000_000)
+                    pressed = false
+                }
+            }
+    }
+    #endif
+
+    /// The press followed from where the finger lands. On a touch screen
+    /// it has the touch from then on: a drag that starts here scrolls
+    /// nothing.
+    private func tracked(_ content: Content) -> some View {
         content
             .contentShape(Rectangle())
             .gesture(
@@ -91,6 +126,21 @@ struct PressAction: ViewModifier {
             try? await Task.sleep(nanoseconds: UInt64(PressSpark.afterglow * 1_000_000_000))
             if spark.ended == ended { spark = PressSpark() }
         }
+    }
+}
+
+private struct PressesLetScrollKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    /// Set on a scrolling page of controls (Config): on a touch screen a
+    /// switch, a segment or a button there takes a tap and no drag, so a
+    /// drag that starts on one scrolls the page. A control with a long
+    /// press keeps following the touch.
+    var pressesLetScroll: Bool {
+        get { self[PressesLetScrollKey.self] }
+        set { self[PressesLetScrollKey.self] = newValue }
     }
 }
 
@@ -368,14 +418,12 @@ struct StatusPill: View {
 
     var body: some View {
         HStack(spacing: 7) {
-            TimelineView(.animation(minimumInterval: 1.0 / 20, paused: !pulsing)) { timeline in
-                let phase = pulsing ? (sin(timeline.date.timeIntervalSinceReferenceDate * 4) + 1) / 2 : 1
-                Circle()
-                    .fill(color)
-                    .frame(width: 6, height: 6)
-                    .opacity(0.45 + 0.55 * phase)
-                    .shadow(color: color.opacity(0.8), radius: 4)
-            }
+            // Not drawn again for every step of the pulse: see Breathing.
+            let dot = Circle()
+                .fill(color)
+                .frame(width: 6, height: 6)
+                .shadow(color: color.opacity(0.8), radius: 4)
+            if pulsing { Breathing(period: .pi / 2) { dot } } else { dot }
             HUDLabel(text: label, color: color.opacity(0.9), size: 9)
         }
         .padding(.horizontal, 9)

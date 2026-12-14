@@ -4,7 +4,8 @@ import Foundation
 /// Paged history (`thread_history`) for synced threads. The newest page
 /// when a thread is opened with nothing (or something of another epoch)
 /// shown, older pages on request, and what was written since on reconnect,
-/// when another device wrote and after a turn here. Pages and the lines
+/// when another device wrote, and after a turn here unless the gateway
+/// named the turn's lines on its frames (`OwnTurnPage`). Pages and the lines
 /// sent or streamed here are merged by AegisCore's `TranscriptMerge`, so no
 /// message is shown twice. Transcripts stay in memory only, per identity,
 /// bounded. Long messages and archived threads: AppModel+HistoryReads.
@@ -39,15 +40,60 @@ extension AppModel {
         case .newer: request = threads[index].history.newer(requestID: requestID, threadID: threadID, limit: limit)
         }
         guard let request else { return }
+        if direction != .older {
+            // What the list says now is what a page reaching the end is
+            // marked with (`historyReadToEnd`).
+            threads[index].history.asked = threadBoard.thread(threadID).map(HistoryMark.init)
+        }
         sendTracked(request, requestID: request.requestID)
     }
 
     /// A turn ended here (its `stream_end`): one small page of what was
     /// written since confirms the lines just shown, so they have stored ids
     /// (the anchor for reading back, no gap, nothing marked unread later).
-    func ownTurnEnded() {
+    ///
+    /// `named`: the gateway named both of the turn's lines.
+    func ownTurnEnded(named: Bool = false) {
         guard pagedHistory(scopeIndex) else { return }
+        // The turns the list has yet to count, this one with those before
+        // it that still wait: the page is asked for before the list says
+        // so and leaves the mark behind them (`ownTurnListed`). Worked out
+        // before asking, which ends the wait of turns no page was asked
+        // for.
+        let listed = threadBoard.thread(scopeThreadID).map(HistoryMark.init)
+        threads[scopeIndex].readMidTurn = false
+        threads[scopeIndex].history.ownTurnRead(
+            OwnTurnPage.readAtEnd(named: named, pager: threads[scopeIndex].history, listed: listed))
+        Perf.count(.historyOwnTurnPage, label: .read)
         loadHistory(scopeThreadID, .newer, limit: HistoryPager.ownTurnLimit)
+    }
+
+    /// This device's turn ended with the `stream_end` of `end`. When the
+    /// gateway named both of its lines on the stream's frames, they have
+    /// their stored ids already and the page is not asked for
+    /// (`OwnTurnPage`): the list's op for the turn then says whether
+    /// anything else was written (`ownTurnListed`). A turn that ran
+    /// while the list's op for the one before came, unseen, waits with
+    /// it. In every other case the page is read as before.
+    func ownTurnEnded(streamed end: StreamEnd) {
+        guard pagedHistory(scopeIndex) else { return }
+        let gap = liveState.ownEndGap == end.requestID
+        liveState.ownEndGap = nil
+        let turn = OwnTurnPage.Turn(
+            userID: items.first { $0.id == UserLineState.lineID(end.requestID) }?.messageID,
+            replyID: items.last { $0.id == end.requestID }?.messageID,
+            replyWhole: !end.content.isEmpty,
+            gap: gap,
+            unconfirmed: items.contains { $0.streaming || $0.interrupted || ($0.local && $0.messageID == nil) },
+            readMidTurn: threads[scopeIndex].readMidTurn)
+        threads[scopeIndex].readMidTurn = false
+        let listed = threadBoard.thread(scopeThreadID).map(HistoryMark.init)
+        guard case .wait(let waiting) = OwnTurnPage.atEnd(turn, pager: threads[scopeIndex].history, listed: listed) else {
+            ownTurnEnded(named: turn.named)
+            return
+        }
+        threads[scopeIndex].history.ownTurnAwaitsList(waiting)
+        Perf.count(.historyOwnTurnPage, label: .skipped)
     }
 
     /// The thread on screen has older messages the gateway can send.
@@ -128,7 +174,13 @@ extension AppModel {
            }) {
             threads[index].unread = true
         }
-        if again { loadHistory(id, .newer) }
+        if again {
+            loadHistory(id, .newer)
+        } else if case .prepend = received {
+            // An older page says nothing about the transcript's end.
+        } else {
+            historyReadToEnd(index)
+        }
     }
 
     /// A history request failed, timed out or could not be sent.

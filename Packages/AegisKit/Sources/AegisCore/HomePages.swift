@@ -117,6 +117,24 @@ public enum HomePages {
         return list.first { $0.id == stored } ?? list[0]
     }
 
+    /// Whether `page` counts as the one the pager shows, for work that
+    /// repeats only on a page somebody can see (a camera's pictures, an
+    /// animation). The pager's own scroll position decides; the page this
+    /// device means to show counts as well, because the two differ while
+    /// one follows the other (a swipe, the strip, the keys) and could
+    /// differ for longer after the window or the display changes size.
+    /// When the pager names no page, or one that is not in the list, every
+    /// page counts: a tile that fetches unseen costs a little, one that
+    /// goes stale in view is wrong.
+    /// - Parameters:
+    ///   - scrolled: the page the pager says it is scrolled to.
+    ///   - wanted: the page in view as this device keeps it (`inView`).
+    ///   - pages: the ids of the pages the pager lays out.
+    public static func shows(_ page: String, scrolled: String?, wanted: String, pages: [String]) -> Bool {
+        guard let scrolled, pages.contains(scrolled) else { return true }
+        return page == scrolled || page == wanted
+    }
+
     /// The page with this number, or nil when there is none.
     public static func page(number: Int, in pages: [HomePage]?) -> HomePage? {
         let list = normalized(pages)

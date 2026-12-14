@@ -20,6 +20,9 @@ public final class MenuBarController: NSObject {
     private let popover = NSPopover()
     private weak var model: AppModel?
     private var watching: AnyCancellable?
+    /// The icon in the menu bar now, and whether a look at it is due.
+    private var shownIcon: MenuBarIcon?
+    private var refreshDue = false
     private var reopen: (() -> Void)?
 
     /// Puts the item in the menu bar. Safe to call again: the window calls
@@ -58,32 +61,30 @@ public final class MenuBarController: NSObject {
         }
 
         watching = model.objectWillChange
-            .receive(on: RunLoop.main)
-            .sink { [weak self] _ in self?.refreshIcon() }
+            .sink { [weak self] _ in self?.iconMayHaveChanged() }
         refreshIcon()
+    }
+
+    /// The model changes many times for one thing the user sees: one look
+    /// at the icon covers all the changes of this turn of the main actor.
+    private func iconMayHaveChanged() {
+        guard !refreshDue else { return }
+        refreshDue = true
+        Task { @MainActor [weak self] in
+            self?.refreshDue = false
+            self?.refreshIcon()
+        }
     }
 
     private func refreshIcon() {
         guard let button = item?.button, let model else { return }
-        let symbol: String
-        let label: String
-        if !model.attention.isEmpty {
-            symbol = "bell.badge.fill"
-            label = "Aegis, \(model.attention.count) to look at"
-        } else if let waiting = model.replyWaiting {
-            symbol = waiting == .question ? "questionmark.bubble.fill" : "text.bubble.fill"
-            label = waiting == .question ? "Aegis, waiting for your answer" : "Aegis, replied"
-        } else if model.busy {
-            symbol = "ellipsis.circle.fill"
-            label = "Aegis, working"
-        } else if model.connection == .online {
-            symbol = "shield.lefthalf.filled"
-            label = "Aegis"
-        } else {
-            symbol = "shield.slash"
-            label = "Aegis, not connected"
-        }
-        button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: label)
+        let icon = MenuBarIcon.showing(
+            attention: model.attention.count, waiting: model.replyWaiting, busy: model.busy,
+            online: model.connection == .online)
+        // Nearly every change of the model leaves the icon as it is.
+        guard icon != shownIcon else { return }
+        shownIcon = icon
+        button.image = NSImage(systemSymbolName: icon.symbol, accessibilityDescription: icon.label)
         button.image?.isTemplate = true
     }
 
@@ -239,6 +240,27 @@ private final class ActionItem: NSMenuItem {
     @objc private func fire() { run() }
 }
 
+/// What the menu bar item shows: the most pressing of something to look
+/// at, a reply waiting, work running, and the connection.
+struct MenuBarIcon: Equatable {
+    var symbol: String
+    var label: String
+
+    static func showing(attention: Int, waiting: ReplyCue.Kind?, busy: Bool, online: Bool) -> MenuBarIcon {
+        if attention > 0 {
+            return MenuBarIcon(symbol: "bell.badge.fill", label: "Aegis, \(attention) to look at")
+        }
+        if let waiting {
+            return waiting == .question
+                ? MenuBarIcon(symbol: "questionmark.bubble.fill", label: "Aegis, waiting for your answer")
+                : MenuBarIcon(symbol: "text.bubble.fill", label: "Aegis, replied")
+        }
+        if busy { return MenuBarIcon(symbol: "ellipsis.circle.fill", label: "Aegis, working") }
+        if online { return MenuBarIcon(symbol: "shield.lefthalf.filled", label: "Aegis") }
+        return MenuBarIcon(symbol: "shield.slash", label: "Aegis, not connected")
+    }
+}
+
 /// The popover: the conversation on screen, with its message box and
 /// microphone, at menu bar size.
 private struct MenuBarTalkView: View {
@@ -263,7 +285,9 @@ private struct MenuBarTalkView: View {
                     PanelCloseMark(name: "notification") { model.dismissAttention(top.id) }
                 }
             }
-            ChatView(model: model).id(model.activeThreadID)
+            // Built again at another text size, as the window is: fonts
+            // are sized when a view is built.
+            ChatView(model: model).id("\(model.activeThreadID)-\(RootView.buildIdentity(model))")
             if let notice = model.currentNotice {
                 // The window's notices, here too while this is open.
                 NoticeBar(notice: notice) { model.performNoticeAction(notice.id) }
@@ -275,7 +299,7 @@ private struct MenuBarTalkView: View {
         .modifier(ThreadSyncChrome(model: model, host: .menuBar))
         .background(Theme.void)
         .modifier(DecisionHost())
-        .environment(\.mediaFetch, MediaFetch(load: model.mediaFetcher))
+        .environment(\.mediaFetch, MediaFetch(owner: model, load: model.mediaFetcher))
         .environment(\.sceneLinksEnabled, true)
         .preferredColorScheme(.dark)
     }

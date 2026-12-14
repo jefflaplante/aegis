@@ -44,23 +44,26 @@ extension AppModel {
 
     // MARK: Showing images
 
-    /// The bytes of an image the agent put on a surface. Cached, so a
-    /// scene that is redrawn does not fetch again.
+    /// The bytes of an image the agent put on a surface. Cached in memory
+    /// and on disk (`MediaStore`), so a scene that is redrawn does not
+    /// fetch again and a tile kept from the last run shows its picture
+    /// before the connection is up. Views asking for one picture at once
+    /// share one request.
     public func loadMedia(_ id: String) async throws -> (data: Data, mediaType: String) {
-        if let cached = mediaCache[id] { return cached }
-        if demoActive, let demo = DemoContent.media(id) { return demo }
-        guard let api = mediaAPI else { throw MediaAPIError.notConnected }
-        let fetched = try await api.fetch(id: id)
-        // The header can be missing or generic; the bytes say what it is.
-        let kind = ImageKind.sniff(fetched.data) ?? ImageKind(mediaType: fetched.mediaType)
-        let entry = (data: fetched.data, mediaType: kind?.mediaType ?? fetched.mediaType)
-        mediaCache[id] = entry
-        mediaCacheOrder.append(id)
-        // A few dozen megabytes at most: drop the oldest beyond 40 images.
-        while mediaCacheOrder.count > 40 {
-            mediaCache.removeValue(forKey: mediaCacheOrder.removeFirst())
+        if let cached = mediaStore.cached(id) {
+            Perf.count(.mediaLoads, label: .memory)
+            return cached
         }
-        return entry
+        if demoActive {
+            if let demo = DemoContent.media(id) { return demo }
+            // The demo has no gateway, and shows nothing one sent before.
+            throw MediaAPIError.notConnected
+        }
+        let api = mediaAPI
+        return try await mediaStore.load(id, scope: identity) {
+            guard let api else { throw MediaAPIError.notConnected }
+            return try await api.fetch(id: id)
+        }
     }
 
     /// `loadMedia` in a form scene views can hold without holding the
@@ -206,14 +209,12 @@ extension AppModel {
         appendNotice(fault: text)
     }
 
-    /// Uploads the pending images and returns their gateway ids, in order.
+    /// Uploads the pending images, all at once, and returns their gateway
+    /// ids in the order the images were attached.
     func upload(_ attachments: [PendingAttachment]) async throws -> [String] {
         guard let api = mediaAPI else { throw MediaAPIError.notConnected }
-        var ids: [String] = []
-        for attachment in attachments {
-            let stored = try await api.upload(attachment.data, mediaType: attachment.mediaType, filename: attachment.name)
-            ids.append(stored.id)
+        return try await attachments.concurrentMap { attachment in
+            try await api.upload(attachment.data, mediaType: attachment.mediaType, filename: attachment.name).id
         }
-        return ids
     }
 }

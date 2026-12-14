@@ -299,7 +299,7 @@ private struct ArchivedTranscriptPanel: View {
                             text: transcript.loading ? "Fetching the transcript" : "Nothing stored",
                             color: Theme.faint)
                     }
-                    ForEach(transcript.items) { item in ChatRow(item: item) { model.loadFullMessage($0) } }
+                    ForEach(transcript.items) { item in ChatRow(item: item) { model.loadFullMessage($0) }.equatable() }
                 }
                 .padding(.vertical, 6)
                 .frame(maxWidth: .infinity, alignment: .leading)

@@ -875,6 +875,39 @@ final class TraceTests: XCTestCase {
         XCTAssertEqual(Trace.count(1_000_000), "1,000,000")
     }
 
+    func testShownDetailFollowsTheDetailAndTheKind() {
+        var log: [TraceEntry] = []
+        Trace.record(&log, tool: "Bash", event: "start", requestID: "r1", args: nil, result: nil, error: nil, duration: nil)
+        XCTAssertEqual(log[0].shownDetail, "")
+        // The arguments only came with the completion.
+        Trace.record(&log, tool: "Bash", event: "complete", requestID: "r1", args: #"{"b":1,"a":2}"#, result: "ok", error: nil, duration: nil)
+        XCTAssertEqual(log[0].detail, #"{"b":1,"a":2}"#)
+        XCTAssertEqual(log[0].shownDetail, "{\n  \"a\" : 2,\n  \"b\" : 1\n}")
+        XCTAssertEqual(TraceEntry(kind: .tool, requestID: "r", title: "t", detail: "map[a:1]").shownDetail, "map[a:1]")
+
+        // Only a tool's arguments are re-indented: a request that happens
+        // to be JSON is shown as it was typed.
+        var entry = TraceEntry(kind: .request, requestID: "r", title: "Request", detail: #"{"a":1}"#)
+        XCTAssertEqual(entry.shownDetail, #"{"a":1}"#)
+        entry.kind = .tool
+        XCTAssertEqual(entry.shownDetail, "{\n  \"a\" : 1\n}")
+        entry.detail = "[1]"
+        XCTAssertEqual(entry.shownDetail, "[\n  1\n]")
+    }
+
+    func testTheFieldLimitCountsCharactersNotBytes() {
+        // Twice the limit in bytes, exactly the limit in characters: kept whole.
+        let wide = String(repeating: "é", count: Trace.fieldLimit)
+        var log: [TraceEntry] = []
+        Trace.record(&log, tool: "Read", event: "complete", requestID: "r", args: nil, result: wide, error: nil, duration: nil)
+        XCTAssertEqual(log[0].output, wide)
+        Trace.record(&log, tool: "Read", event: "complete", requestID: "r", args: nil, result: wide + "éé", error: nil, duration: nil)
+        XCTAssertEqual(log[1].output, wide + "\n… (2 more characters not kept)")
+        let short = String(repeating: "x", count: Trace.fieldLimit)
+        Trace.record(&log, tool: "Read", event: "complete", requestID: "r", args: nil, result: short, error: nil, duration: nil)
+        XCTAssertEqual(log[2].output, short)
+    }
+
     func testSummaryLeavesOutWhatWasNotReported() {
         XCTAssertEqual(
             Trace.summary(model: "model-x", promptTokens: 12000, completionTokens: 340, totalTokens: 12340, contextTokens: 52_000, contextWindow: 200_000, requestCost: 0.0412, sessionCost: 1.5),
@@ -1229,6 +1262,27 @@ final class ThreadTests: XCTestCase {
         let fresh = [ThreadSummary(id: Threads.mainID, title: "Main"), ThreadSummary(id: "t2", title: "Thread 2", sessionKey: "s-two")]
         XCTAssertEqual(Threads.route(sessionKey: "s-first", requestID: nil, threads: fresh, requestOwners: [:], active: "t2"), Threads.mainID)
         XCTAssertEqual(Threads.route(sessionKey: "s-two", requestID: nil, threads: fresh, requestOwners: [:], active: "main"), "t2")
+    }
+
+    /// The lookup a list of threads is routed by.
+    func testTheSessionLookupAnswersAsTheListDoes() {
+        let sessions = ThreadSessions(threads.map { ($0.id, $0.sessionKey) })
+        XCTAssertEqual(sessions.ids, [Threads.mainID, "t2", "t3"])
+        XCTAssertEqual(sessions.owners, ["s-main": Threads.mainID, "s-two": "t2"])
+        XCTAssertFalse(sessions.mainAwaitsSession)
+        XCTAssertEqual(Threads.route(sessionKey: "s-two", requestID: nil, sessions: sessions, requestOwners: [:], active: "main"), "t2")
+        XCTAssertEqual(Threads.route(sessionKey: "s-new", requestID: "req-9", sessions: sessions, requestOwners: ["req-9": "t3"], active: "main"), "t3")
+        XCTAssertNil(Threads.route(sessionKey: "s-other", requestID: "req-gone", sessions: sessions, requestOwners: ["req-gone": "closed"], active: "main"))
+
+        // Two threads with one session: the first in the list has it.
+        let twice: [(id: String, sessionKey: String?)] = [("t2", "s"), ("t3", "s")]
+        let shared = ThreadSessions(twice)
+        XCTAssertEqual(shared.owners, ["s": "t2"])
+        // No main thread: an unknown session is nobody's.
+        XCTAssertFalse(shared.mainAwaitsSession)
+        XCTAssertNil(Threads.route(sessionKey: "s-first", requestID: nil, sessions: shared, requestOwners: [:], active: "t2"))
+        let fresh: [(id: String, sessionKey: String?)] = [(Threads.mainID, nil)]
+        XCTAssertTrue(ThreadSessions(fresh).mainAwaitsSession)
     }
 
     func testTitles() {

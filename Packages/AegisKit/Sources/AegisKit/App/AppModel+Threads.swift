@@ -7,17 +7,22 @@ extension AppModel {
 
     // MARK: What the interface shows
 
-    /// The open threads, in order.
+    /// The open threads, in order. The chat column asks each time it is
+    /// drawn, so the list is kept until the threads or the approval cards
+    /// change.
     public var threadList: [ThreadInfo] {
+        if let threadListCache { return threadListCache }
         // Sessions with an approval still waiting for an answer.
         let waiting = Set(approvals.cards.filter(\.isOpen).map(\.sessionKey))
-        return threads.map {
+        let list = threads.map {
             ThreadInfo(
                 id: $0.id, title: $0.title, busy: $0.busy || $0.remoteBusy, unread: $0.unread, isMain: $0.id == Threads.mainID,
                 runningSubAgents: $0.subagents.filter(\.isRunning).count, keep: $0.keep, localOnly: $0.localOnly,
                 needsAttention: ThreadInfo.needsAttention(
                     unread: $0.unread, asked: $0.asked, approvalWaiting: $0.sessionKey.map(waiting.contains) ?? false))
         }
+        threadListCache = list
+        return list
     }
 
     public var canAddThread: Bool {
@@ -49,6 +54,15 @@ extension AppModel {
 
     /// Delivers a frame to the thread it belongs to.
     func route(_ frame: Inbound) {
+        perfObserve(frame)
+        // Streamed text is gathered and shown a few dozen times a second
+        // (`streamed`). Any other frame may read or change a reply, so
+        // what is waiting goes into its row first: frames keep their
+        // order. Device states touch no transcript and are frequent.
+        switch frame {
+        case .streamDelta, .entityState, .entityResult: break
+        default: flushStreamedText()
+        }
         if case .sessionSwitch(let change) = frame {
             handle(change)
             return
@@ -75,9 +89,8 @@ extension AppModel {
         // The household space, relay notices and a member's read-only
         // tiles are gateway-wide too, and never lines in a transcript.
         if householdTake(frame) { return }
-        let summaries = threads.map { ThreadSummary(id: $0.id, title: $0.title, sessionKey: $0.sessionKey) }
         guard let target = Threads.route(
-            sessionKey: frame.sessionKey, requestID: frame.requestID, threads: summaries,
+            sessionKey: frame.sessionKey, requestID: frame.requestID, sessions: threadSessions,
             requestOwners: requestOwners, active: activeThreadID)
         else {
             // A session no thread here has. A refusal of a message this
@@ -145,6 +158,7 @@ extension AppModel {
                     self?.interruptDropped(
                         message.requestID, notice: "Sent as a normal message: this connection cannot interrupt, so nothing was stopped.")
                 }
+                self?.perfSent(message.requestID)
                 try await gateway.send(ChatMessageOut(
                     sessionKey: key, requestID: message.requestID, text: message.text, attachments: ids, mode: mode))
             } catch {
@@ -336,12 +350,15 @@ extension AppModel {
     /// Shows another thread. The one left behind keeps running.
     public func selectThread(_ id: String) {
         guard id != activeThreadID, let next = threads.firstIndex(where: { $0.id == id }) else { return }
+        perfThreadSwitch(to: id)
         if let current = threads.firstIndex(where: { $0.id == activeThreadID }) {
             threads[current].draft = unsentDraft
             threads[current].canvasOpen = canvasPresented
         }
         voice.stopSpeaking()
         openSubAgent = nil
+        // The thread coming on screen shows all that has streamed into it.
+        flushStreamedText()
         cancelFullReads(keeping: id)
         activeThreadID = id
         scopeThreadID = id
@@ -365,6 +382,31 @@ extension AppModel {
     /// Shows the next or previous thread.
     public func cycleThread(forward: Bool) {
         if let id = Threads.neighbor(of: activeThreadID, in: threads.map(\.id), forward: forward) { selectThread(id) }
+    }
+
+    /// Shows the thread beside the one on screen, for a swipe on the
+    /// conversation: the chips' order, with no way round at the ends. It
+    /// is the same change as a tap on that thread's chip, made once for
+    /// the swipe.
+    public func swipeThread(forward: Bool) {
+        guard let id = ThreadSwipe.neighbor(of: activeThreadID, in: threads.map(\.id), forward: forward) else { return }
+        threadSwipeEntry = ThreadSwipeEntry(id: id, forward: forward, at: Date())
+        selectThread(id)
+    }
+
+    /// Whether the thread on screen was just brought by a swipe, and which
+    /// way: it slides in from that side. Asked as its view is made; a view
+    /// made later for another reason (the text size) does not slide.
+    func swipeEntry(now: Date = Date()) -> Bool? {
+        guard let entry = threadSwipeEntry, entry.id == activeThreadID,
+              now.timeIntervalSince(entry.at) < 0.5 else { return nil }
+        return entry.forward
+    }
+
+    /// The names of the threads before and after the one on screen.
+    var threadNeighbors: (previous: String?, next: String?) {
+        guard let index = threads.firstIndex(where: { $0.id == activeThreadID }) else { return (nil, nil) }
+        return (index > 0 ? threads[index - 1].title : nil, index + 1 < threads.count ? threads[index + 1].title : nil)
     }
 
     /// Shows the thread at a position in the list (1 is the first).
@@ -490,4 +532,12 @@ extension AppModel {
             ChatItem(role: .assistant, text: "Revisions so far:\n\n1. `41` at 19:12, image `v2.4.1`\n2. `40` at 09:03, image `v2.4.0`\n\nStill reading the events for revision 39."),
         ], loading: false)
     }
+}
+
+/// A thread brought on screen by a swipe on the conversation.
+struct ThreadSwipeEntry {
+    var id: String
+    /// Towards the next thread (true) or the one before.
+    var forward: Bool
+    var at: Date
 }

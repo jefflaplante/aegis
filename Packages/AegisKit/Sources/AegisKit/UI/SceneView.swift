@@ -61,9 +61,43 @@ extension EnvironmentValues {
     }
 }
 
+/// Where a pressed `action` node goes: the model, for the widget the scene
+/// belongs to (nil for the canvas). A value that compares and not a
+/// closure handed down the tree, so a scene drawn again with the same
+/// nodes is the same views.
+struct SceneAction: Equatable {
+    let model: AppModel
+    let widgetID: String?
+
+    static func == (lhs: SceneAction, rhs: SceneAction) -> Bool {
+        lhs.model === rhs.model && lhs.widgetID == rhs.widgetID
+    }
+
+    @MainActor
+    func callAsFunction(_ actionID: String) {
+        model.activate(actionID: actionID, widgetID: widgetID)
+    }
+}
+
+private struct SceneActionKey: EnvironmentKey {
+    static let defaultValue: SceneAction? = nil
+}
+
+extension EnvironmentValues {
+    /// Set where a scene's actions run (the canvas, the owner's tiles);
+    /// nil elsewhere, and a press then does nothing.
+    var sceneAction: SceneAction? {
+        get { self[SceneActionKey.self] }
+        set { self[SceneActionKey.self] = newValue }
+    }
+}
+
 func sceneNumber(_ value: Double) -> String { SceneFormat.number(value) }
 
-struct SceneNodeView: View {
+/// One node and everything under it. Equal while its node is: used with
+/// `.equatable()`, so a parent drawn again (a tile's frame, another
+/// widget's update) does not draw an unchanged subtree again.
+struct SceneNodeView: View, Equatable {
     /// Nodes that are small by nature and keep their own size in a row.
     static func hugs(_ node: SceneNode) -> Bool {
         (node.type == "icon" || node.type == "badge" || isPill(node))
@@ -76,14 +110,10 @@ struct SceneNodeView: View {
     }
 
     let node: SceneNode
-    let onAction: (String) -> Void
 
     @Environment(\.sceneMaxColumns) private var maxColumns
 
-    init(node: SceneNode, onAction: @escaping (String) -> Void) {
-        self.node = node
-        self.onAction = onAction
-    }
+    static func == (lhs: SceneNodeView, rhs: SceneNodeView) -> Bool { lhs.node == rhs.node }
 
     var body: some View {
         // The subtree walk runs only for a node that has an address.
@@ -110,7 +140,7 @@ struct SceneNodeView: View {
         switch node.type {
         case "stack": stack.padding(CGFloat(node.number("pad") ?? 0))
         case "grid": grid
-        case "template": TemplateView(node: node, onAction: onAction)
+        case "template": TemplateView(node: node)
         case "panel":
             HUDPanel(title: node.string("title"), trailing: node.string("subtitle"), tint: Theme.mark(node.tone)) {
                 if node.number("height") != nil {
@@ -154,7 +184,7 @@ struct SceneNodeView: View {
         case "kv": KeyValueView(node: node)
         case "graph": GraphView(node: node)
         case "path": PathNodeView(node: node)
-        case "action": ActionView(node: node, onAction: onAction)
+        case "action": ActionView(node: node)
         // A home device (EntityNodeView.swift).
         case "entity": EntityNodeView(node: node)
         // A camera's picture and live view (CameraNodeView.swift).
@@ -170,7 +200,7 @@ struct SceneNodeView: View {
 
     private var children: some View {
         ForEach(node.children) { child in
-            SceneNodeView(node: child, onAction: onAction)
+            SceneNodeView(node: child).equatable()
         }
     }
 
@@ -199,9 +229,9 @@ struct SceneNodeView: View {
                 HStack(alignment: compact ? .center : .top, spacing: gap) {
                     ForEach(node.children) { child in
                         if SceneNodeView.hugs(child) {
-                            SceneNodeView(node: child, onAction: onAction)
+                            SceneNodeView(node: child).equatable()
                         } else {
-                            SceneNodeView(node: child, onAction: onAction)
+                            SceneNodeView(node: child).equatable()
                                 .frame(maxWidth: .infinity, alignment: compact ? .leading : .topLeading)
                         }
                     }
@@ -216,7 +246,7 @@ struct SceneNodeView: View {
                 ForEach(Array(node.children.enumerated()), id: \.element.id) { index, child in
                     // A heading part-way down starts a new group: give it
                     // room above, whatever gap the agent chose.
-                    SceneNodeView(node: child, onAction: onAction)
+                    SceneNodeView(node: child).equatable()
                         .padding(.top, index > 0 && SceneNodeView.startsGroup(child) ? Theme.scaled(10) : 0)
                 }
             }
@@ -884,15 +914,10 @@ private struct KeyValueView: View {
 /// carry a `confirm` text need a second, deliberate tap.
 private struct ActionView: View {
     let node: SceneNode
-    let onAction: (String) -> Void
 
     @Environment(\.sceneActionsEnabled) private var enabled
+    @Environment(\.sceneAction) private var action
     @State private var armed = false
-
-    init(node: SceneNode, onAction: @escaping (String) -> Void) {
-        self.node = node
-        self.onAction = onAction
-    }
 
     var body: some View {
         let label = node.string("label") ?? "Run"
@@ -909,7 +934,7 @@ private struct ActionView: View {
                 return
             }
             armed = false
-            onAction(actionID)
+            action?(actionID)
         }
     }
 }

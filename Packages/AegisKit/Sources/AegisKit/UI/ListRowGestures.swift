@@ -195,12 +195,20 @@ struct TapOrHold: ViewModifier {
 /// A pan that belongs to the row: it begins only when the row claims the
 /// drag, and scroll views wait for its answer.
 @available(iOS 18.0, *)
-private struct RowPanGesture: UIGestureRecognizerRepresentable {
+struct RowPanGesture: UIGestureRecognizerRepresentable {
     let claims: (CGFloat, CGFloat) -> Bool
+    /// A second say on a drag the row claims, with the recognizer to ask
+    /// where the touch is.
+    var allows: (UIPanGestureRecognizer) -> Bool = { _ in true }
     let onDrag: (CGFloat) -> Void
     let onDrop: (CGFloat, CGFloat) -> Void
+    /// The drag was taken away (a sheet came up, the app left). Nil: it
+    /// is dropped where it is.
+    var onCancel: (() -> Void)?
 
-    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator(claims: claims) }
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator {
+        Coordinator(claims: claims, allows: allows)
+    }
 
     func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
         let pan = UIPanGestureRecognizer()
@@ -211,6 +219,7 @@ private struct RowPanGesture: UIGestureRecognizerRepresentable {
 
     func updateUIGestureRecognizer(_ recognizer: UIPanGestureRecognizer, context: Context) {
         context.coordinator.claims = claims
+        context.coordinator.allows = allows
     }
 
     func handleUIGestureRecognizerAction(_ recognizer: UIPanGestureRecognizer, context: Context) {
@@ -222,7 +231,7 @@ private struct RowPanGesture: UIGestureRecognizerRepresentable {
             onDrop(travel, recognizer.velocity(in: recognizer.view).x)
         case .cancelled, .failed:
             // Taken away (a sheet came up, the app left): settle where it is.
-            onDrop(travel, 0)
+            if let onCancel { onCancel() } else { onDrop(travel, 0) }
         default:
             break
         }
@@ -230,15 +239,19 @@ private struct RowPanGesture: UIGestureRecognizerRepresentable {
 
     final class Coordinator: NSObject, UIGestureRecognizerDelegate {
         var claims: (CGFloat, CGFloat) -> Bool
+        var allows: (UIPanGestureRecognizer) -> Bool
 
-        init(claims: @escaping (CGFloat, CGFloat) -> Bool) { self.claims = claims }
+        init(claims: @escaping (CGFloat, CGFloat) -> Bool, allows: @escaping (UIPanGestureRecognizer) -> Bool) {
+            self.claims = claims
+            self.allows = allows
+        }
 
         func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
             guard let pan = recognizer as? UIPanGestureRecognizer else { return false }
             // The travel so far is a few points; the velocity says the
             // same thing with less noise.
             let speed = pan.velocity(in: pan.view)
-            return claims(speed.x, speed.y)
+            return claims(speed.x, speed.y) && allows(pan)
         }
 
         /// Every scroll view's pan waits until this one has begun or
@@ -288,16 +301,26 @@ final class ListTrackpad {
     var onChanged: (String, CGFloat) -> Void = { _, _ in }
     var onEnded: (String, CGFloat) -> Void = { _, _ in }
 
+    /// Set on a watcher for something around lists (the conversation): a
+    /// swipe that a row of another watcher claims is left to that row.
+    var yields = false
+    /// Every watcher installed, for `yields`.
+    private static let installed = NSHashTable<ListTrackpad>.weakObjects()
+
     private var monitor: Any?
     /// The row the gesture under way belongs to.
     private var active: String?
     private var decided = false
     private var total: CGFloat = 0
-    /// The glide after a swipe that was the row's is dropped too.
-    private var swallowGlide = false
+    /// The travel before the gesture is decided (`yields` only).
+    private var early = CGSize.zero
+    /// The glide after a swipe that was the row's is dropped too. Shared:
+    /// the view that took the swipe may be gone by the time it glides.
+    private static var swallowGlide = false
 
     func install() {
         guard monitor == nil else { return }
+        Self.installed.add(self)
         monitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
             // Sign: follow the fingers, whichever way the user has
             // scrolling set.
@@ -322,15 +345,22 @@ final class ListTrackpad {
         if let monitor { NSEvent.removeMonitor(monitor) }
         monitor = nil
         active = nil
+        Self.installed.remove(self)
+    }
+
+    /// Whether the row under the pointer here claims a swipe starting out
+    /// by (dx, dy).
+    private func wouldClaim(_ dx: CGFloat, _ dy: CGFloat) -> Bool {
+        hovered.map { claims($0, dx, dy) } ?? false
     }
 
     /// Whether the event was the row's, and so goes no further.
     private func take(_ event: Scroll) -> Bool {
         // The glide after the fingers lift.
         if !event.glide.isEmpty {
-            let swallow = swallowGlide
-            if event.glide.contains(.ended) || event.glide.contains(.cancelled) { swallowGlide = false }
-            return swallow
+            // Asked of every watcher for the same event: the flag is put
+            // down when the next gesture begins, not here.
+            return Self.swallowGlide
         }
         // A wheel that clicks has no phases: never a swipe.
         guard !event.phase.isEmpty else { return false }
@@ -338,18 +368,32 @@ final class ListTrackpad {
             active = nil
             decided = false
             total = 0
-            swallowGlide = false
+            early = .zero
+            Self.swallowGlide = false
         }
         if !decided, event.dx != 0 || event.dy != 0 {
-            decided = true
-            if let hovered, claims(hovered, event.dx, event.dy) { active = hovered }
+            early.width += event.dx
+            early.height += event.dy
+            // A row decides on the first movement. What is around rows
+            // (the conversation) waits for a few points of travel, so a
+            // scroll up or down that starts a hair sideways stays a scroll.
+            if !yields || abs(early.width) + abs(early.height) >= 5 {
+                decided = true
+                let others = yields && Self.installed.allObjects.contains {
+                    $0 !== self && !$0.yields && $0.wouldClaim(early.width, early.height)
+                }
+                if !others, let hovered, claims(hovered, early.width, early.height) {
+                    active = hovered
+                    total = early.width - event.dx
+                }
+            }
         }
         guard let active else { return false }
         total += event.dx
         if event.phase.contains(.ended) || event.phase.contains(.cancelled) {
             onEnded(active, total)
             self.active = nil
-            swallowGlide = true
+            Self.swallowGlide = true
         } else {
             onChanged(active, total)
         }

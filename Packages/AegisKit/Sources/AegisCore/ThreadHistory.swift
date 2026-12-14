@@ -222,6 +222,48 @@ public struct HistoryPager: Equatable, Sendable {
         case stale
     }
 
+    /// Turns this device streamed whose lines are stored by the ids on
+    /// their frames, not yet counted by the list: one, or several that
+    /// ended one after another before the list counted the first.
+    public struct OwnTurn: Equatable, Sendable {
+        /// The list's entry the transcript was read to the end at, before
+        /// the first of them.
+        public var base: HistoryMark
+        /// The stored id of the last one's reply: the newest message shown.
+        public var replyID: String
+        /// How many turns wait. The list counts them, and nothing else,
+        /// when it has `OwnTurnPage.written` more messages for each.
+        public var turns: Int
+
+        public init(base: HistoryMark, replyID: String, turns: Int = 1) {
+            self.base = base
+            self.replyID = replyID
+            self.turns = turns
+        }
+    }
+
+    /// Turns of this device whose page was asked for at their end, before
+    /// the list counted them: the page leaves the mark that many turns
+    /// behind the list (`readTurnsListed`).
+    public struct ReadTurns: Equatable, Sendable {
+        /// The list's entry when the last of them ended: it counts none
+        /// of their lines, as far as can be told.
+        public var base: HistoryMark
+        public var turns: Int
+        /// The gateway named both lines of every one of them, so each
+        /// stored at least `OwnTurnPage.written` messages and the list
+        /// counts them and nothing else at exactly that many for each.
+        /// Without that the list's first change is taken, as the turns
+        /// being counted.
+        public var named: Bool
+
+        public init(base: HistoryMark, turns: Int = 1, named: Bool = false) {
+            self.base = base
+            self.turns = turns
+            self.named = named
+        }
+    }
+
     public static let pageLimit = 50
     /// The small page asked for after a turn of this device ended.
     public static let ownTurnLimit = 20
@@ -242,6 +284,27 @@ public struct HistoryPager: Equatable, Sendable {
     /// The next newest page drops the lines without a stored id (after the
     /// device kept its own transcript while sync was off).
     public private(set) var cleanReplace = false
+    /// The gateway's list entry when the transcript was last read to its
+    /// end (HistoryCatchUp); nil until then, and after a reset.
+    public var mark: HistoryMark?
+    /// The list's entry when the page that may reach the end was asked
+    /// for. The mark is this one and not the entry when the page arrives:
+    /// a message the list announced in between may not be on the page,
+    /// and then the next connection has to read.
+    public var asked: HistoryMark?
+    /// The list's entry on the last connection, for a thread with nothing
+    /// read yet: when a later connection's list differs, something was
+    /// written there while away (HistoryCatchUp.movedUnread).
+    public var seen: HistoryMark?
+    /// A turn this device streamed for which no page was asked: the
+    /// gateway named both of its lines on the stream's frames
+    /// (`OwnTurnPage`). It waits for the list to count the turn; until
+    /// then the cursor and the mark stay where the last page left them, so
+    /// a read from here still returns everything written since.
+    public private(set) var ownTurn: OwnTurn?
+    /// Turns of this device whose page was asked for and which the list
+    /// has yet to count.
+    public private(set) var readTurns: ReadTurns?
     private var newerWanted = false
     /// The `before` the older request in flight was sent with.
     private var olderAnchor: String?
@@ -261,6 +324,8 @@ public struct HistoryPager: Equatable, Sendable {
     /// dropped.
     public mutating func newest(requestID: String, threadID: String) -> ThreadHistoryOut? {
         guard !isLoading(.newest) else { return nil }
+        ownTurn = nil
+        readTurns = nil
         pending = [requestID: .newest]
         newerWanted = false
         olderAnchor = nil
@@ -282,6 +347,9 @@ public struct HistoryPager: Equatable, Sendable {
     public mutating func newer(requestID: String, threadID: String, limit: Int = HistoryPager.pageLimit) -> ThreadHistoryOut? {
         guard let cursor = afterCursor, !cursor.isEmpty, !tailMissing else { return newest(requestID: requestID, threadID: threadID) }
         guard !isLoading(.newest) else { return nil }
+        // A page is read after all: it says what the turn's ids said, and
+        // is marked like any other.
+        ownTurn = nil
         if isLoading(.newer) {
             newerWanted = true
             return nil
@@ -294,6 +362,8 @@ public struct HistoryPager: Equatable, Sendable {
     public mutating func receive(_ page: ThreadHistoryIn) -> Received? {
         guard let direction = pending.removeValue(forKey: page.requestID) else { return nil }
         if page.reset || direction == .newest {
+            ownTurn = nil
+            readTurns = nil
             pending = [:]
             newerWanted = false
             olderAnchor = nil
@@ -340,12 +410,101 @@ public struct HistoryPager: Equatable, Sendable {
         }
     }
 
+    /// No page is asked for a turn this device streamed (`OwnTurnPage`
+    /// said so): it waits for the list to count it.
+    public mutating func ownTurnAwaitsList(_ turn: OwnTurn) {
+        ownTurn = turn
+        readTurns = nil
+    }
+
+    /// The list counts the turns that wait and nothing else (and names the
+    /// last reply as its newest message, when it names one): the last
+    /// reply is the newest message the transcript holds, so the next read
+    /// starts after it, and `listed` is the entry the transcript is read
+    /// to the end at.
+    ///
+    /// `oldest`: the oldest stored line the transcript holds. It becomes
+    /// the anchor for reading back when no page set one (the thread was
+    /// empty before these turns, so there is nothing older).
+    public mutating func ownTurnListed(as listed: HistoryMark, oldest: String? = nil) {
+        guard let turn = ownTurn else { return }
+        ownTurn = nil
+        readTurns = nil
+        if oldestID == nil { oldestID = oldest }
+        afterCursor = turn.replyID
+        mark = listed
+        asked = listed
+    }
+
+    /// The page is asked for at the end of a turn of this device:
+    /// `OwnTurnPage.readAtEnd` says how many turns the list has yet to
+    /// count, nil when that cannot be told. Called before the request,
+    /// which ends the wait of the turns no page was asked for.
+    public mutating func ownTurnRead(_ turns: ReadTurns?) {
+        readTurns = turns
+    }
+
+    /// The list's op arrived after turns whose page was asked for at their
+    /// end. That page was asked for before the list counted them and would
+    /// leave the mark behind: the thread would read again at the next
+    /// connection for nothing, and no later turn could go without its
+    /// page. So the list counting them moves the mark with it: `listed` is
+    /// what the page is marked with when it lands, or the mark now when it
+    /// has landed.
+    ///
+    /// For turns the gateway named, only an entry that counts exactly
+    /// their lines, two for each, does that. Any other count has someone
+    /// else's writing in it, or the ops are out of order: the mark stays
+    /// and the answer is true, for the caller to read what was written
+    /// since. Turns it did not name stored an unknown number of rows:
+    /// their first change is taken as the list counting them, as it was
+    /// before the gateway named any.
+    ///
+    /// An op that leaves the entry as it was (the gateway says a turn is
+    /// over twice, after its stream and when its runner lets go) changes
+    /// nothing and the turns keep waiting. Otherwise once for the turns
+    /// that wait: a later change is someone else's writing.
+    ///
+    /// `newest` is the newest stored id the transcript holds (a line read
+    /// from a page, or one the turn's frames named). An entry that names
+    /// its newest message moves the mark only when that is the one: with
+    /// another, someone else's message is the newest, or the entry is an
+    /// old one, or the turn's own page has yet to bring the id (a turn the
+    /// gateway did not name). The mark stays and the answer is true, as
+    /// for a wrong count. This comes on top of the rules above and takes
+    /// the place of none. An entry that names none is judged as before.
+    @discardableResult
+    public mutating func readTurnsListed(as listed: HistoryMark?, newest: String? = nil) -> Bool {
+        guard let waiting = readTurns else { return false }
+        if let listed, listed.sameMessages(as: waiting.base) { return false }
+        readTurns = nil
+        if waiting.named {
+            guard let listed, asked == waiting.base,
+                  OwnTurnPage.counted(from: waiting.base, to: listed, of: waiting.turns) == waiting.turns else {
+                return listed != asked
+            }
+        }
+        if let listed, !listed.newest(is: newest, since: waiting.base) { return listed != asked }
+        if isLoading(.newer) || isLoading(.newest) {
+            // Still on its way: it is marked with this entry when it lands.
+            asked = listed
+        } else if mark != nil, mark == asked {
+            asked = listed
+            mark = listed
+        }
+        return false
+    }
+
     /// The request failed or will never be answered.
     public mutating func failed(_ requestID: String) {
         if pending.removeValue(forKey: requestID) == .older { olderAnchor = nil }
     }
 
     public mutating func connectionLost() {
+        // The list's op for the turn may never come: the next connection
+        // compares the mark with its list and reads.
+        ownTurn = nil
+        readTurns = nil
         pending = [:]
         newerWanted = false
         olderAnchor = nil
@@ -379,6 +538,10 @@ public struct HistoryPager: Equatable, Sendable {
     /// page again (a page of what was written since in flight is dropped).
     public mutating func tailDropped() {
         tailMissing = true
+        ownTurn = nil
+        readTurns = nil
+        // The end is no longer shown: the next connection reads.
+        mark = nil
         pending = pending.filter { $0.value != .newer }
         newerWanted = false
         newerChain = 0

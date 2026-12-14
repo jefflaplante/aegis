@@ -51,8 +51,9 @@ extension AppModel {
         var queue = entityHub.queue
         let outcome = change(&store, &queue)
         // Published only when something changed: the ticker runs this ten
-        // times a second while a command is out.
-        if store != entityHub.store { entityHub.store = store }
+        // times a second while a command is out. The store counts its own
+        // changes, so its states and spark lines are not compared each time.
+        if store.revision != entityHub.store.revision { entityHub.store = store }
         if queue != entityHub.queue { entityHub.queue = queue }
         return outcome
     }
@@ -60,10 +61,16 @@ extension AppModel {
     // MARK: From the gateway
 
     func handleEntityState(_ frame: EntityStateIn) {
+        let applying = Perf.begin(.entityState)
+        let revision = entityHub.store.revision
         let notices = updateEntities { store, queue -> [EntityNotice] in
             store.apply(frame)
             return queue.entitiesChanged(store: store)
         }
+        // The store's revision moves only when something changed: a frame
+        // that changed nothing published nothing.
+        Perf.end(
+            applying, label: entityHub.store.revision == revision ? .skipped : .applied, size: frame.entities.count)
         for notice in notices { showEntityNotice(notice) }
         if !entityHub.drafts.isEmpty {
             var drafts = entityHub.drafts
@@ -87,7 +94,7 @@ extension AppModel {
         entityHub.sparkKeys = keys
         var store = entityHub.store
         store.track(keys)
-        if store != entityHub.store { entityHub.store = store }
+        if store.revision != entityHub.store.revision { entityHub.store = store }
     }
 
     /// An empty store that follows the sparks on the scenes held now.

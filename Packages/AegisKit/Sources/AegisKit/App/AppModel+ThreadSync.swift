@@ -288,8 +288,13 @@ extension AppModel {
         case .threadSettings(let settings):
             handleThreadSettings(settings)
         case .threadHistory(let page):
-            requestAnswered(page.requestID)
+            requestAnswered(page.requestID, timed: true)
+            // The merge by itself: the apply time below also holds the
+            // wait for the main thread, which a busy one makes long.
+            let merge = Perf.registry.now()
             handleHistory(page)
+            Perf.registry.record(.historyPageMerge, since: merge)
+            perfHistoryApplied(page)
         case .threadMessageGet(let answer):
             requestAnswered(answer.requestID)
             handleMessageGet(answer)
@@ -408,11 +413,9 @@ extension AppModel {
             requestThreadSettings()
             if archivedOpen { refreshArchived() }
             releaseHeldSends()
-            // Paged history: what was written while away, for every thread
-            // with a transcript loaded, and the thread on screen.
-            for thread in threads where thread.history.loaded || thread.id == activeThreadID {
-                refreshHistory(thread.id)
-            }
+            // Paged history: what was written while away, for the thread
+            // on screen and the threads that moved (AppModel+Reconnect).
+            catchUpHistory()
             // An archived thread left open: read again what failed or
             // never came.
             if let open = archivedTranscript, open.failure != nil || (open.items.isEmpty && !open.pager.isLoading(.newest)) {
@@ -438,7 +441,14 @@ extension AppModel {
     func threadActivityEnded(_ id: String) {
         guard let thread = threads.first(where: { $0.id == id }), !thread.busy, thread.sessionKey != nil,
               !thread.items.isEmpty || thread.id == activeThreadID else { return }
-        if let end = thread.lastStreamEnd, Date().timeIntervalSince(end) < 5 { return }
+        // A turn that waits for the list to count it is settled by this
+        // op however late it comes (the gateway's runner may let go long
+        // after the stream ended): it is this op the wait is for.
+        if thread.history.ownTurn != nil { return ownTurnListed(id) }
+        if let end = thread.lastStreamEnd, Date().timeIntervalSince(end) < 5 {
+            ownTurnListed(id)
+            return
+        }
         fetchMissed(thread: id)
     }
 

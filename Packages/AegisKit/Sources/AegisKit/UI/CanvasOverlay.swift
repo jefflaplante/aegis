@@ -5,9 +5,25 @@ import SwiftUI
 /// draws. It ignites as a bright line, the line runs out to full width,
 /// the window unfolds from it, and a scan passes down the new surface.
 /// With Reduce Motion on it simply fades in.
-struct CanvasOverlay: View {
-    @ObservedObject var model: AppModel
-    var inset: CGFloat = 22
+///
+/// Like the home screen it does not watch the model: it is built again
+/// when the canvas, the thread or the wall-display setting changes.
+struct CanvasOverlay: View, Equatable {
+    /// Read when the view is built, and asked to do things. Not watched.
+    let model: AppModel
+    let inset: CGFloat
+    /// What of the model this view shows, as it was when the view was made.
+    private let inputs: CanvasInputs
+
+    init(model: AppModel, inset: CGFloat = 22) {
+        self.model = model
+        self.inset = inset
+        inputs = CanvasInputs(model)
+    }
+
+    nonisolated static func == (lhs: CanvasOverlay, rhs: CanvasOverlay) -> Bool {
+        lhs.model === rhs.model && lhs.inset == rhs.inset && lhs.inputs == rhs.inputs
+    }
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var spread = false
@@ -24,6 +40,7 @@ struct CanvasOverlay: View {
     }
 
     var body: some View {
+        let _ = Perf.count(.viewBodies, label: .canvas)
         ZStack {
             Theme.void.opacity(unfolded ? 0.78 : 0)
                 .contentShape(Rectangle())
@@ -77,10 +94,10 @@ struct CanvasOverlay: View {
                 GeometryReader { geometry in
                     ScrollViewReader { proxy in
                         ScrollView(.vertical, showsIndicators: false) {
-                            SceneNodeView(node: root) { actionID in
-                                model.activate(actionID: actionID, widgetID: nil)
-                            }
-                            .padding(.bottom, 8)
+                            SceneNodeView(node: root)
+                                .equatable()
+                                .environment(\.sceneAction, SceneAction(model: model, widgetID: nil))
+                                .padding(.bottom, 8)
                             .environment(\.sceneMaxColumns, Self.columns(forWidth: geometry.size.width))
                             .id(Self.topID)
                         }
@@ -145,8 +162,11 @@ struct CanvasOverlay: View {
         guard !closing else { return }
         closing = true
         withAnimation(.easeIn(duration: reduceMotion ? 0.15 : 0.24)) { unfolded = false }
+        // The canvas of the thread it was closed on, also when another
+        // thread has come on screen meanwhile (which keeps its own).
+        let thread = model.activeThreadID
         DispatchQueue.main.asyncAfter(deadline: .now() + (reduceMotion ? 0.15 : 0.26)) {
-            model.canvasPresented = false
+            model.closeCanvas(of: thread)
         }
     }
 }
@@ -169,5 +189,20 @@ private struct CornerBrackets: Shape {
             path.addLine(to: CGPoint(x: point.x, y: point.y + dy * length))
         }
         return path
+    }
+}
+
+/// Everything of the model that the canvas window shows. A view of the
+/// canvas that reads something else of the model's must add it here.
+struct CanvasInputs: Equatable {
+    let surface: SurfaceState
+    let thread: String
+    let kiosk: Bool
+
+    @MainActor
+    init(_ model: AppModel) {
+        surface = model.surface
+        thread = model.activeThreadID
+        kiosk = model.kiosk
     }
 }

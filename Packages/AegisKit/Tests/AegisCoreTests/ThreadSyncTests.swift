@@ -44,6 +44,44 @@ final class ThreadSyncWireTests: XCTestCase {
         XCTAssertNil(Inbound.threadOp(op).sessionKey, "a thread frame belongs to no transcript")
     }
 
+    func testDecodesTheNewestMessageOfAnEntryAndOfTheBusyOp() throws {
+        guard case .threadOp(let op) = try decode(#"""
+        {"type":"thread_op","op":"snapshot","rev":42,"max_open":24,"threads":[
+          {"id":"main","main":true,"title":"Main","session_key":"s-main","epoch":3,"message_count":40,
+           "last_message_id":"m-40"},
+          {"id":"t-old","title":"From a gateway that names none","session_key":"s-old","message_count":4},
+          {"id":"t-empty","title":"No message yet","session_key":"s-empty","message_count":0,"last_message_id":""},
+          {"id":"t-odd","title":"Not a string","session_key":"s-odd","message_count":2,"last_message_id":7}]}
+        """#) else { return XCTFail("not a thread op") }
+        let threads = try XCTUnwrap(op.threads)
+        XCTAssertEqual(threads.map(\.id), ["main", "t-old", "t-empty", "t-odd"], "no entry is lost to the field")
+        XCTAssertEqual(threads.map(\.lastMessageID), ["m-40", nil, nil, nil])
+        XCTAssertEqual(HistoryMark(threads[0]).lastMessageID, "m-40")
+        XCTAssertNil(threads[0].messageID, "the search hit of an archived thread is another field")
+
+        guard case .threadOp(let put) = try decode(#"""
+        {"type":"thread_op","op":"thread.put","rev":43,"thread":{"id":"t-a","title":"A","session_key":"s-a",
+         "message_count":2,"last_message_id":"m-2"}}
+        """#) else { return XCTFail("put") }
+        XCTAssertEqual(put.thread?.lastMessageID, "m-2")
+
+        guard case .threadOp(let busy) = try decode(#"""
+        {"type":"thread_op","op":"thread.busy","id":"t-a","busy":false,"message_count":4,
+         "last_activity_at":"2026-01-01T10:02:00Z","last_message_id":"m-4"}
+        """#) else { return XCTFail("busy") }
+        XCTAssertEqual(busy.messageCount, 4)
+        XCTAssertEqual(busy.lastMessageID, "m-4")
+        XCTAssertNil(busy.thread)
+
+        guard case .threadOp(let silent) = try decode(#"""
+        {"type":"thread_op","op":"thread.busy","id":"t-a","busy":true,"message_count":4,"last_message_id":""}
+        """#) else { return XCTFail("busy without one") }
+        XCTAssertNil(silent.lastMessageID)
+        guard case .threadOp(let older) = try decode(#"{"type":"thread_op","op":"thread.busy","id":"t-a","busy":true,"message_count":4}"#)
+        else { return XCTFail("busy from a gateway that names none") }
+        XCTAssertNil(older.lastMessageID)
+    }
+
     func testAnUnreadableThreadIsLeftOutNotTheFrame() throws {
         guard case .threadOp(let op) = try decode(#"""
         {"type":"thread_op","op":"snapshot","rev":1,"max_open":24,"threads":[{"title":"no id"},{"id":"main","main":true,"title":"Main","session_key":"s"}]}
@@ -231,6 +269,29 @@ final class ThreadBoardTests: XCTestCase {
         board.apply(put(2, Self.thread("main", "s-topic")))
         XCTAssertEqual(board.thread("main")?.sessionKey, "s-topic")
         XCTAssertEqual(board.threads.first?.id, "main")
+    }
+
+    func testTheBusyOpsNewestMessageGoesWithItsCount() {
+        var board = ThreadBoard()
+        board.apply(snapshot(rev: 7, ["main", "t-a"]))
+        XCTAssertNil(board.thread("t-a")?.lastMessageID)
+        board.apply(ThreadOpIn(op: "thread.busy", id: "t-a", busy: false, messageCount: 2, lastMessageID: "m-2"))
+        XCTAssertEqual(board.thread("t-a")?.lastMessageID, "m-2")
+        XCTAssertEqual(board.thread("t-a").map(HistoryMark.init)?.lastMessageID, "m-2")
+        // Busy alone says nothing of the messages.
+        board.apply(ThreadOpIn(op: "thread.busy", id: "t-a", busy: true))
+        XCTAssertEqual(board.thread("t-a")?.messageCount, 2)
+        XCTAssertEqual(board.thread("t-a")?.lastMessageID, "m-2")
+        // A count without an id does not keep the id of another count.
+        board.apply(ThreadOpIn(op: "thread.busy", id: "t-a", busy: false, messageCount: 4))
+        XCTAssertEqual(board.thread("t-a")?.messageCount, 4)
+        XCTAssertNil(board.thread("t-a")?.lastMessageID)
+        // An id without a count is not taken: it came with no count to
+        // belong to.
+        board.apply(ThreadOpIn(op: "thread.busy", id: "t-a", lastMessageID: "m-4"))
+        XCTAssertEqual(board.thread("t-a")?.messageCount, 4)
+        XCTAssertNil(board.thread("t-a")?.lastMessageID)
+        XCTAssertNil(board.thread("main")?.lastMessageID)
     }
 
     func testBusyHasNoRevisionAndIgnoresUnknownThreads() {

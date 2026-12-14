@@ -1,6 +1,7 @@
 import AegisCore
 import AegisDesign
 import AVFoundation
+import Combine
 import Foundation
 import SwiftUI
 
@@ -87,7 +88,9 @@ public final class AppModel: ObservableObject {
     /// `surface`, `session` and `busy` below are the state of one of them:
     /// the thread on screen, except while a frame for another thread is
     /// being handled.
-    @Published var threads: [Conversation] = [Conversation(id: Threads.mainID, title: Threads.mainTitle)]
+    @Published var threads: [Conversation] = [Conversation(id: Threads.mainID, title: Threads.mainTitle)] {
+        didSet { threadsDidChange() }
+    }
     /// The thread on screen.
     @Published public internal(set) var activeThreadID = Threads.mainID
     /// The sub-agent whose transcript is open in place of the conversation.
@@ -99,13 +102,67 @@ public final class AppModel: ObservableObject {
     var requestOwners: [String: String] = [:]
     var requestOrder: [String] = []
 
-    var scopeIndex: Int { threads.firstIndex { $0.id == scopeThreadID } ?? 0 }
+    /// Where the thread being addressed is in `threads`. Asked for with
+    /// nearly every frame, so the last answer is tried before searching.
+    var scopeIndex: Int {
+        let all = threads
+        if scopeIndexHint < all.count, all[scopeIndexHint].id == scopeThreadID { return scopeIndexHint }
+        scopeIndexHint = all.firstIndex { $0.id == scopeThreadID } ?? 0
+        return scopeIndexHint
+    }
+    private var scopeIndexHint = 0
+    /// Streamed reply text not yet in its row, and the timer that puts it
+    /// there (`streamed`, `flushStreamedText`).
+    private var streamText = StreamCoalescer<Transcript>()
+    private var streamFlush: Task<Void, Never>?
     /// True while the conversation properties address the thread on screen.
     var scopeIsActive: Bool { scopeThreadID == activeThreadID }
 
+    /// The rows of the thread being addressed. They live in the thread's
+    /// `Transcript`, not in `threads`: writing them publishes the
+    /// transcript, and tells the model through `onRowsChange`.
     public internal(set) var items: [ChatItem] {
         get { threads[scopeIndex].items }
         set { threads[scopeIndex].items = newValue }
+    }
+    /// The transcript of the thread on screen: what the chat column watches.
+    var activeTranscript: Transcript {
+        (threads.first { $0.id == activeThreadID } ?? threads[scopeIndex]).transcript
+    }
+
+    /// The list of threads changed, or something in one of them other
+    /// than its rows.
+    private func threadsDidChange() {
+        sessionLookup = nil
+        threadListCache = nil
+        watchTranscripts()
+    }
+
+    /// `threadList` as last worked out, until the threads or the approval
+    /// cards change (AppModel+Threads).
+    var threadListCache: [ThreadInfo]?
+
+    /// The thread a swipe on the conversation last brought on screen.
+    var threadSwipeEntry: ThreadSwipeEntry?
+
+    /// Which thread has which session, for routing frames. Made when first
+    /// asked for after the threads changed: text streaming into a reply
+    /// does not change them, so a reply's frames share one lookup.
+    var threadSessions: ThreadSessions {
+        if let sessionLookup { return sessionLookup }
+        let made = ThreadSessions(threads.map { ($0.id, $0.sessionKey) })
+        sessionLookup = made
+        return made
+    }
+    private var sessionLookup: ThreadSessions?
+
+    /// Every thread's transcript tells the model when its rows change, so
+    /// views that watch the model still hear of a message arriving. A new
+    /// thread's transcript is taken up here.
+    private func watchTranscripts() {
+        for thread in threads where thread.transcript.onRowsChange == nil {
+            thread.transcript.onRowsChange = { [weak self] in self?.objectWillChange.send() }
+        }
     }
     public internal(set) var activity: [ToolActivity] {
         get { threads[scopeIndex].activity }
@@ -229,7 +286,9 @@ public final class AppModel: ObservableObject {
     /// Phase 3 (AppModel+ThreadsLive, AppModel+LiveState): its state,
     /// approval cards, and a stop of another device's turn being confirmed.
     var liveState = LiveClient()
-    @Published public internal(set) var approvals = ApprovalCards()
+    @Published public internal(set) var approvals = ApprovalCards() {
+        didSet { threadListCache = nil } // a waiting approval marks its thread
+    }
     @Published public internal(set) var stopConfirmation: StopConfirmation?
     /// Memos (AppModel+ThreadMemos), behind the archived threads.
     @Published public internal(set) var memoList = MemoList()
@@ -254,7 +313,13 @@ public final class AppModel: ObservableObject {
         set { threads[scopeIndex].session = newValue }
     }
     @Published public private(set) var hasToken: Bool
-    @Published public var showSettings = false
+    @Published public var showSettings = false {
+        // Config opened over Diagnostics closes it: it does not come back
+        // when Config is closed.
+        didSet { if showSettings, showDiagnostics { showDiagnostics = false } }
+    }
+    /// The app's own measurements (DiagnosticsView), opened from Config.
+    @Published public var showDiagnostics = false
     /// The connection details opened from a status badge, if any.
     @Published public var statusSheet: StatusSheet?
     /// What the agent asked the user to look at (see AppModel+Device),
@@ -305,6 +370,12 @@ public final class AppModel: ObservableObject {
     var faultClear: Task<Void, Never>?
 
     public let voice = VoiceController()
+    /// Counts the change notices of this model and of what it keeps
+    /// (`publishes_total`).
+    private var publishWatch: Set<AnyCancellable> = []
+    /// The demo under load (`loadDemoLoad`).
+    var demoLoadTask: Task<Void, Never>?
+    var demoLoadReport: Task<Void, Never>?
 
     /// Observers for a companion surface (the watch relay). `onReplyProgress`
     /// receives the request id, the reply text so far and whether it is
@@ -331,11 +402,18 @@ public final class AppModel: ObservableObject {
     let sessionBox: SessionBox
     private var voiceCapabilities = VoiceCapabilities.none
     /// Images fetched from the gateway, by media id (AppModel+Media.swift).
-    var mediaCache: [String: (data: Data, mediaType: String)] = [:]
-    var mediaCacheOrder: [String] = []
+    let mediaStore = MediaStore()
+    /// What the model measures of itself (AppModel+Performance).
+    let perf = PerfState()
+    /// The gateway token of the connection in use, for its HTTP requests
+    /// (`mediaAPI`, `voiceAPI`): read from the Keychain once per connect,
+    /// not for every picture. Gone with the connection.
+    private var connectionToken: String?
     var spokenRequests: Set<String> = []
     var lastSyncRequest = Date.distantPast
     private var lastHomeSyncRequest = Date.distantPast
+    /// The cached home screen's file (AppModel+HomeCache).
+    let homeCache = HomeCacheWriter()
     private var canvasAutoClose: Task<Void, Never>?
     var demoMode = false
 
@@ -347,27 +425,42 @@ public final class AppModel: ObservableObject {
     static let homeCacheKey = "aegis.home.cache.v1"
     private static let maxItems = 400
 
-    public init(store: SettingsStore = .shared) {
+    public convenience init(store: SettingsStore = .shared) {
+        self.init(store: store, token: Keychain.read(.gatewayToken))
+    }
+
+    /// `token`: the gateway token as the Keychain holds it now. Handed in
+    /// so a test makes a model without reading the Keychain.
+    init(store: SettingsStore, token: String?) {
         self.store = store
         self.settings = store.load()
-        self.hasToken = !(Keychain.read(.gatewayToken) ?? "").isEmpty
+        MainThreadWatch.shared.start()
+        self.hasToken = !(token ?? "").isEmpty
         self.sessionBox = SessionBox(nil)
         let storedScale = UserDefaults.standard.double(forKey: TextScale.defaultsKey)
         self.textScale = storedScale > 0 ? TextScale.nearest(storedScale) : TextScale.standard
         Theme.textScale = CGFloat(self.textScale)
         // Threads, the cached home screen and the last known access of
         // this gateway and token (AppModel+Identity).
-        identity = Self.identityDigest(endpoint: settings.endpoint.normalizedBase, token: Keychain.read(.gatewayToken))
+        identity = Self.identityDigest(endpoint: settings.endpoint.normalizedBase, token: token)
         IdentityScope.migrateOnce(UserDefaults.standard, bases: Self.identityBases, identity: identity)
         loadIdentityState()
         self.kiosk = settings.kiosk || ProcessInfo.processInfo.arguments.contains("--kiosk")
         voice.onWakeCommand = { [weak self] text in self?.heardWakeRequest(text) }
+        MainThreadWatch.shared.onHitch = { [weak self] ms, start in
+            MainActor.assumeIsolated { self?.perfHitch(ms, passFrom: start) }
+        }
+        objectWillChange.sink { Perf.count(.publishes, label: .model) }.store(in: &publishWatch)
+        entityHub.objectWillChange.sink { Perf.count(.publishes, label: .entities) }.store(in: &publishWatch)
+        cameraHub.objectWillChange.sink { Perf.count(.publishes, label: .cameras) }.store(in: &publishWatch)
+        voice.objectWillChange.sink { Perf.count(.publishes, label: .voice) }.store(in: &publishWatch)
         #if os(iOS)
         WatchRelay.shared.attach(self)
         #endif
         // Observers do not run in the initializer: the cached home screen
         // may already bind sparks.
         scenesChanged()
+        watchTranscripts()
     }
 
     // MARK: Wake word and kiosk
@@ -618,6 +711,7 @@ public final class AppModel: ObservableObject {
             }
             self.gateway = link
             self.httpSession = session
+            self.connectionToken = token
             link.start()
             for await event in link.events {
                 if Task.isCancelled { break }
@@ -655,6 +749,8 @@ public final class AppModel: ObservableObject {
         connectTask = nil
         gateway?.stop()
         gateway = nil
+        flushStreamedText()
+        connectionToken = nil
         busy = false
         connection = .idle
         entitiesWentOffline()
@@ -686,7 +782,11 @@ public final class AppModel: ObservableObject {
             // connection (as a mirror; AppModel+ThreadsLive), so the turn
             // is not over for the watch when the connection drops.
             let wasLive = liveNegotiated
+            // What streamed before the change is in its row before any
+            // reply is closed below.
+            flushStreamedText()
             connection = state
+            perfConnection(state)
             noteConnectionState(state)
             if state == .online {
                 refreshVoiceCapabilities(endpoint: endpoint, token: token)
@@ -745,9 +845,7 @@ public final class AppModel: ObservableObject {
             append(ChatItem(id: start.requestID, role: .assistant, text: "", streaming: true, local: true))
 
         case .streamDelta(let delta):
-            guard let index = items.lastIndex(where: { $0.id == delta.requestID }) else { return }
-            items[index].text += delta.delta
-            replyProgress(delta.requestID, items[index].text, final: false)
+            streamed(delta.delta, into: delta.requestID)
 
         case .streamEnd(let end):
             busy = false
@@ -769,7 +867,7 @@ public final class AppModel: ObservableObject {
                 append(ChatItem(role: .assistant, text: end.content, local: true, expectedMessageID: end.messageID))
             }
             threads[scopeIndex].lastStreamEnd = Date()
-            ownTurnEnded()
+            ownTurnEnded(streamed: end)
             replyProgress(end.requestID, finalText, final: true)
             pulse(.done) // also for a background thread: something finished
             var spoken = false
@@ -912,6 +1010,59 @@ public final class AppModel: ObservableObject {
         }
     }
 
+    /// Text of a reply as it streams, this device's turn or a mirrored
+    /// one, added to its row in the thread being addressed. Text for a
+    /// row that is not there is dropped. Tokens arrive far faster than
+    /// they need drawing, so the text is gathered (AegisCore
+    /// `StreamCoalescer`) and shown a few dozen times a second.
+    func streamed(_ text: String, into requestID: String) {
+        let step = streamText.add(text, requestID: requestID, owner: threads[scopeIndex].transcript, now: Date())
+        if !text.isEmpty { perfDeltaWaits(step) }
+        switch step {
+        case .flushNow:
+            flushStreamedText()
+        case .flush(let delay):
+            streamFlush = Task { [weak self] in
+                // No leeway: the default lets a timer this short run
+                // several milliseconds late.
+                try? await Task.sleep(for: .seconds(delay), tolerance: .zero)
+                guard !Task.isCancelled else { return }
+                self?.flushStreamedText()
+            }
+        case .wait:
+            break
+        }
+    }
+
+    /// Puts the streamed text that is waiting into its rows. Called when
+    /// its time is up, and before anything else that reads or changes a
+    /// reply: every frame that is not streamed text (`route`), a dropped
+    /// connection, another thread coming on screen. So a `stream_end`, an
+    /// error or a stop finds the row as far as the stream got, and the
+    /// watch is sent the text so far before it is sent the last of it.
+    func flushStreamedText() {
+        streamFlush?.cancel()
+        streamFlush = nil
+        let chunks = streamText.drain(now: Date())
+        guard !chunks.isEmpty else { return }
+        let flush = perfFlushBegan()
+        var bytes = 0
+        for chunk in chunks {
+            bytes += chunk.text.utf8.count
+            apply(streamed: chunk.text, into: chunk.requestID, of: chunk.owner)
+        }
+        perfFlushEnded(flush, bytes: bytes)
+    }
+
+    /// Only the transcript is published: the chat column redraws, the rest
+    /// of the interface does not. The model says so once, when the reply's
+    /// first words arrive (the avatar goes from thinking to writing).
+    private func apply(streamed text: String, into requestID: String, of transcript: Transcript) {
+        guard let reply = transcript.appendStreamed(text, to: requestID) else { return }
+        if reply.started { objectWillChange.send() }
+        replyProgress(requestID, reply.text, final: false)
+    }
+
     /// How a stream that did not reach its `stream_end` stopped.
     enum StreamStop {
         /// The connection dropped; the turn goes on at the gateway.
@@ -924,6 +1075,8 @@ public final class AppModel: ObservableObject {
     func finishStreamingItems(_ stop: StreamStop) {
         for index in items.indices where items[index].streaming {
             items[index].streaming = false
+            // No stream_end came for it: its turn is not streaming any more.
+            perfTurnDropped(items[index].id)
             switch stop {
             case .interrupted: items[index].interrupted = true
             case .ended: items[index].local = false
@@ -1001,10 +1154,8 @@ public final class AppModel: ObservableObject {
         homePagesChanged(by: op)
         listStatesChanged(by: op)
         sharedTilesChanged()
-        if let data = try? JSONEncoder().encode(next.widgets) {
-            UserDefaults.standard.set(data, forKey: scoped(Self.homeCacheKey))
-        }
-        cacheHomePages(next.pages)
+        // Kept for the next launch; written once the ops pause.
+        homeCacheChanged(next)
     }
 
     func apply(_ op: SurfaceOp) {
@@ -1056,6 +1207,15 @@ public final class AppModel: ObservableObject {
         if op.op.hasPrefix("canvas.") || op.op == "snapshot" { scheduleCanvasAutoClose() }
     }
 
+    /// Closes one thread's canvas window, on screen or not.
+    func closeCanvas(of threadID: String) {
+        if threadID == activeThreadID {
+            canvasPresented = false
+        } else if let index = threads.firstIndex(where: { $0.id == threadID }) {
+            threads[index].canvasOpen = false
+        }
+    }
+
     /// Whether the agent has drawn a canvas that can be shown.
     public var hasCanvas: Bool { surface.canvas != nil }
 
@@ -1078,8 +1238,7 @@ public final class AppModel: ObservableObject {
     /// rebuilt, images are fetched again, and the gateway is asked for
     /// fresh copies of both surfaces in case this device missed a change.
     public func refreshDisplay() {
-        mediaCache.removeAll()
-        mediaCacheOrder.removeAll()
+        mediaStore.refetch()
         displayGeneration += 1
         guard connection == .online, !demoMode else { return }
         requestSurfaceSync(force: true)
@@ -1262,11 +1421,26 @@ public final class AppModel: ObservableObject {
         case .idle, .failed: connect()
         default: break
         }
-        let deadline = Date().addingTimeInterval(timeout)
-        while Date() < deadline {
-            if connection == .online { return true }
-            if case .failed = connection { return false }
-            try? await Task.sleep(nanoseconds: 250_000_000)
+        // The published value says when the state changes, so nothing is
+        // polled. The buffer keeps the latest state when several change
+        // before this reads one; the first value is the state as it is now.
+        let states = $connection.buffer(size: 1, prefetch: .keepFull, whenFull: .dropOldest).values
+        let reached = await FirstDecisive.outcome(in: states, timeout: timeout) { state -> Bool? in
+            switch state {
+            case .online: return true
+            case .failed: return false
+            case .idle, .connecting, .retrying: return nil
+            }
+        }
+        // Nil is the timeout or a cancelled caller: the answer is the state
+        // as it stands.
+        guard reached ?? (connection == .online) else { return false }
+        // Online is said a moment before the gateway says what it supports
+        // (cameras among it): on the first connection of a run the caller
+        // would ask too early and be told the gateway has none.
+        if gatewaySupports == nil {
+            let told = $gatewaySupports.buffer(size: 1, prefetch: .keepFull, whenFull: .dropOldest).values
+            _ = await FirstDecisive.outcome(in: told, timeout: min(timeout, 2)) { $0 == nil ? nil : true }
         }
         return connection == .online
     }
@@ -1295,7 +1469,7 @@ public final class AppModel: ObservableObject {
     }
 
     var mediaAPI: MediaAPI? {
-        guard let session = httpSession, let token = Keychain.read(.gatewayToken) else { return nil }
+        guard let session = httpSession, let token = connectionToken else { return nil }
         return MediaAPI(endpoint: settings.endpoint, token: token, session: session)
     }
 
@@ -1310,7 +1484,7 @@ public final class AppModel: ObservableObject {
     }
 
     private var voiceAPI: VoiceAPI? {
-        guard let session = httpSession, let token = Keychain.read(.gatewayToken) else { return nil }
+        guard let session = httpSession, let token = connectionToken else { return nil }
         return VoiceAPI(endpoint: settings.endpoint, token: token, session: session)
     }
 

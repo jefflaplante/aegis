@@ -65,14 +65,30 @@ extension AppModel {
             return .failure(connection == .online ? .unsupported : .notConnected)
         }
         guard let api = mediaAPI else { return .failure(.notConnected) }
+        let fetching = Perf.begin(.cameraSnapshot)
         do {
-            return .success(try await api.cameraSnapshot(id: id))
-        } catch let failure as CameraFailure {
+            let data = try await api.cameraSnapshot(id: id)
+            Perf.end(fetching, size: data.count)
+            return .success(data)
+        } catch {
+            // The tile left the screen while its picture was on the way
+            // (the home screen was built again, another page came into
+            // view): nothing failed, and nobody reads the result. The
+            // task's own state is asked, not the error's kind: a fetch cut
+            // short says so in several ways (a URL error, the gateway
+            // client's own).
+            if Task.isCancelled || error is CancellationError || (error as? URLError)?.code == .cancelled {
+                Perf.end(fetching, measured: false)
+                return .failure(.other("Cancelled."))
+            }
+            Perf.count(.cameraSnapshotFailures)
+            Perf.end(fetching, measured: false)
+            guard let failure = error as? CameraFailure else {
+                return .failure(.other(error.localizedDescription))
+            }
             // The list says which cameras are offline; ask again soon.
             if failure == .offline || failure == .unknownCamera { refreshCameraList() }
             return .failure(failure)
-        } catch {
-            return .failure(.other(error.localizedDescription))
         }
     }
 

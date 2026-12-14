@@ -23,6 +23,7 @@ home device controls, reached privately over an embedded tailnet.
 - [Replies, notifications and the menu bar](#replies-notifications-and-the-menu-bar): reply cues, the assistant's notifications, the Mac menu bar
 - [Gateway setup](#gateway-setup), including [the tailnet on both ends](#over-the-tailnet)
   and [what each feature needs from the gateway](#what-each-feature-needs-from-the-gateway)
+- [Files on this device](#files-on-this-device): the picture cache and the cached home screen, and how to clear them
 
 ## What it is
 
@@ -102,7 +103,8 @@ when they still do not fit, so values are not cut off.
 **The home screen is saved on the gateway**, not in the conversation: it
 survives a gateway restart and a new session, and every device signed in
 with an owner token shows the same one. Aegis also keeps the last home
-screen it saw and shows it at launch until the gateway answers; the
+screen it saw, in a file (see [Files on this device](#files-on-this-device)),
+and shows it at launch until the gateway answers; the
 gateway details (below) say whether the tiles are in sync or from last
 session.
 
@@ -262,7 +264,9 @@ gateway address with the token, kept as a digest from which the token
 cannot be read back. Entering another token shows that identity's own
 (possibly empty) threads and home screen; going back restores the first.
 Transcripts, images, saved views, the household and device state are held
-in memory and are dropped on any change of address or token. What was
+in memory and are dropped on any change of address or token. The cached
+home screen and the pictures fetched from the gateway are also kept in
+files, per identity (see [Files on this device](#files-on-this-device)). What was
 saved before this version moves to the identity in use at the first
 launch, once. A member's last access is applied at launch, so their cached
 home is drawn with member rules before the gateway answers.
@@ -2090,6 +2094,65 @@ Changing the device name or control server restarts Aegis's node. If the
 Tailscale app already runs on the Mac, the switch can stay off: the same
 address works through the system's tailnet, on any Mac Aegis supports.
 
+## Files on this device
+
+Aegis keeps two things in files, both per identity (the gateway address
+with the token, as a digest; see
+[Signed in as a member](#signed-in-as-a-member)). Neither holds a token.
+
+On the Mac the app is sandboxed, so its `~/Library` is the container's:
+`~/Library/Containers/<bundle id>/Data/Library`. The bundle id is
+`dev.aegis.mac` unless you changed the prefix (see [Build](#build)). A
+build without the sandbox uses `~/Library` itself. The iPhone keeps the
+same folders inside the app's container, which you cannot open from the
+phone.
+
+**Pictures from the gateway** are cached so a launch does not fetch again
+what the last run had:
+
+    ~/Library/Caches/<bundle id>/media/<identity>/<media id>
+
+- One folder per identity, one file per picture, named by its media id.
+  Another gateway or token reads only its own folder.
+- Only pictures fetched from the gateway by media id are written, and only
+  when the bytes are an image the app recognizes. Camera pictures and
+  streams, pictures waiting in the message box and the demo's pictures are
+  never written.
+- The whole cache is held under 256 MB, all identities together. Past
+  that, the files used longest ago are deleted until it is back at about
+  80 percent of the cap.
+- It is a cache: the system may empty it at any time, and the only cost is
+  fetching again.
+
+**The home screen** as this device last saw it, drawn at launch until the
+gateway answers:
+
+    ~/Library/Application Support/Aegis/home/<identity>.json
+
+- One file per identity, with the tiles and the pages.
+- It is written a second after the last change (at the latest ten seconds
+  after the first, when changes never pause), and at once when the app
+  goes to the background (on the Mac, stops being the active app) or quits.
+- Earlier versions kept it in the app's defaults. The first launch of this
+  version moves it to the file and removes the two defaults values, once
+  per identity. A `--demo` launch reads it and moves nothing.
+- A household member without a home screen has no file: the app deletes it
+  when the gateway says so.
+
+**To clear them**, quit Aegis first, then delete the folder:
+
+| To clear | Delete |
+|---|---|
+| The cached pictures | `~/Library/Caches/<bundle id>/media` (or one identity's folder in it) |
+| The cached home screen | `~/Library/Application Support/Aegis/home` (or one identity's file in it) |
+
+Both come back from the gateway at the next connection. Without deleting
+anything, View > Refresh Display (Command-R) on the Mac fetches every
+picture again and writes it over the cached file, and asks the gateway for
+a fresh home screen, which replaces the cached one. There is no command
+in the app that only empties the home screen cache. On the iPhone,
+deleting the app removes both.
+
 ## Security model
 
 - **Two gates.** A device must be an allowed tailnet peer (WhoIs against
@@ -2180,6 +2243,17 @@ Known gaps: no voice interruption while the assistant speaks, Markdown images ar
 loaded, the scene `graph` uses a fixed ring layout, vertical `grow` is ignored (the canvas scrolls, so there is no spare height
 to share), and charts have a height ceiling a larger `height` will not
 exceed.
+
+### Measuring performance
+
+The app times its own work (connecting, reading frames, streaming and
+drawing a reply, pictures, device states) as signposts for Instruments and
+as counters and histograms shown under Config > Diagnostics. What is
+measured, the subsystem and signpost names, and how to compare two builds
+are in [`docs/performance.md`](docs/performance.md). The registry, its
+percentiles, the export and the gateway-clock arithmetic are unit-tested
+(`MetricsTests`, `StreamTimelineTests`); the signposts and the Diagnostics
+view compile and have not been looked at in Instruments or on a device.
 
 ### Not yet verified on a device
 

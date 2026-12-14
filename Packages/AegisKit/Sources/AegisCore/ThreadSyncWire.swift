@@ -39,6 +39,10 @@ public struct GatewayThread: Decodable, Equatable, Sendable, Identifiable {
     public var createdAt: String?
     public var updatedAt: String?
     public var lastActivityAt: String?
+    /// The id of the thread's newest stored user or assistant message, as
+    /// `thread_history` and a turn's frames name it. Nil from a gateway
+    /// that does not say, and for a thread without one.
+    public var lastMessageID: String?
     /// Archived threads only.
     public var archivedAt: String?
     public var expiresAt: String?
@@ -61,6 +65,7 @@ public struct GatewayThread: Decodable, Equatable, Sendable, Identifiable {
         case createdAt = "created_at"
         case updatedAt = "updated_at"
         case lastActivityAt = "last_activity_at"
+        case lastMessageID = "last_message_id"
         case archivedAt = "archived_at"
         case expiresAt = "expires_at"
         case retentionState = "retention_state"
@@ -72,7 +77,8 @@ public struct GatewayThread: Decodable, Equatable, Sendable, Identifiable {
         position: Int = 0, busy: Bool = false, keep: Bool = false, stopOnDisconnect: Bool = false,
         graceSeconds: Int? = nil, epoch: Int64 = 0, messageCount: Int = 0, createdAt: String? = nil,
         updatedAt: String? = nil, lastActivityAt: String? = nil, archivedAt: String? = nil,
-        expiresAt: String? = nil, retentionState: String? = nil, snippet: String? = nil, messageID: String? = nil
+        expiresAt: String? = nil, retentionState: String? = nil, snippet: String? = nil, messageID: String? = nil,
+        lastMessageID: String? = nil
     ) {
         self.id = id
         self.main = main
@@ -94,6 +100,7 @@ public struct GatewayThread: Decodable, Equatable, Sendable, Identifiable {
         self.retentionState = retentionState
         self.snippet = snippet
         self.messageID = messageID
+        self.lastMessageID = lastMessageID
     }
 
     public init(from decoder: Decoder) throws {
@@ -117,6 +124,7 @@ public struct GatewayThread: Decodable, Equatable, Sendable, Identifiable {
         createdAt = try? c.decodeIfPresent(String.self, forKey: .createdAt)
         updatedAt = try? c.decodeIfPresent(String.self, forKey: .updatedAt)
         lastActivityAt = try? c.decodeIfPresent(String.self, forKey: .lastActivityAt)
+        lastMessageID = c.nonEmpty(forKey: .lastMessageID)
         archivedAt = try? c.decodeIfPresent(String.self, forKey: .archivedAt)
         expiresAt = try? c.decodeIfPresent(String.self, forKey: .expiresAt)
         retentionState = try? c.decodeIfPresent(String.self, forKey: .retentionState)
@@ -136,6 +144,12 @@ struct Lossy<Element: Decodable>: Decodable {
 }
 
 extension KeyedDecodingContainer {
+    /// A string that is there and not empty; nil for anything else.
+    func nonEmpty(forKey key: Key) -> String? {
+        guard let text = try? decodeIfPresent(String.self, forKey: key), !text.isEmpty else { return nil }
+        return text
+    }
+
     /// A list whose unreadable entries are left out; nil when the key is
     /// missing or is not a list.
     func lossyList<Element: Decodable>(_ type: Element.Type, forKey key: Key) -> [Element]? {
@@ -162,6 +176,9 @@ public struct ThreadOpIn: Decodable, Equatable, Sendable {
     public var busy: Bool?
     public var messageCount: Int?
     public var lastActivityAt: String?
+    /// The thread's newest stored message at that count
+    /// (`GatewayThread.lastMessageID`).
+    public var lastMessageID: String?
     /// The `thread_update` that caused the op, and the client name of the
     /// connection that sent it (addendum A4).
     public var requestID: String?
@@ -175,6 +192,7 @@ public struct ThreadOpIn: Decodable, Equatable, Sendable {
         case maxOpen = "max_open"
         case messageCount = "message_count"
         case lastActivityAt = "last_activity_at"
+        case lastMessageID = "last_message_id"
         case requestID = "request_id"
         case retryAfterMs = "retry_after_ms"
     }
@@ -182,7 +200,7 @@ public struct ThreadOpIn: Decodable, Equatable, Sendable {
     public init(
         op: String, rev: Int64? = nil, maxOpen: Int? = nil, threads: [GatewayThread]? = nil,
         thread: GatewayThread? = nil, id: String? = nil, reason: String? = nil, order: [String]? = nil,
-        busy: Bool? = nil, messageCount: Int? = nil, lastActivityAt: String? = nil
+        busy: Bool? = nil, messageCount: Int? = nil, lastActivityAt: String? = nil, lastMessageID: String? = nil
     ) {
         self.op = op
         self.rev = rev
@@ -195,6 +213,7 @@ public struct ThreadOpIn: Decodable, Equatable, Sendable {
         self.busy = busy
         self.messageCount = messageCount
         self.lastActivityAt = lastActivityAt
+        self.lastMessageID = lastMessageID
     }
 
     public init(from decoder: Decoder) throws {
@@ -210,6 +229,7 @@ public struct ThreadOpIn: Decodable, Equatable, Sendable {
         busy = try? c.decodeIfPresent(Bool.self, forKey: .busy)
         messageCount = try? c.decodeIfPresent(Int.self, forKey: .messageCount)
         lastActivityAt = try? c.decodeIfPresent(String.self, forKey: .lastActivityAt)
+        lastMessageID = c.nonEmpty(forKey: .lastMessageID)
         requestID = try? c.decodeIfPresent(String.self, forKey: .requestID)
         by = try? c.decodeIfPresent(String.self, forKey: .by)
         retryAfterMs = try? c.decodeIfPresent(Int.self, forKey: .retryAfterMs)

@@ -14,7 +14,9 @@ struct MarkdownView: View {
     var trailing: String = ""
 
     var body: some View {
+        let parsing = Perf.begin(.markdownBlocks)
         let blocks = Markdown.blocks(text)
+        let _ = Perf.end(parsing, size: text.utf8.count, count: blocks.count)
         VStack(alignment: .leading, spacing: 10) {
             if blocks.isEmpty, !trailing.isEmpty {
                 Text(trailing).font(Theme.body(size)).foregroundStyle(Theme.accent)
@@ -33,15 +35,48 @@ struct MarkdownView: View {
 
     /// Inline Markdown as attributed text. Falls back to the raw string,
     /// so text the reader cannot parse is still shown.
-    static func inline(_ string: String) -> AttributedString {
+    ///
+    /// Kept by its source string (nothing else decides the result: fonts
+    /// and colours are applied to the text afterwards), so a reply that is
+    /// streaming in reads only the block that is growing and not every
+    /// block above it on each update. `keep: false` for that growing
+    /// block: each of its lengths is seen once and would only push
+    /// finished text out.
+    static func inline(_ string: String, keep: Bool = true) -> AttributedString {
+        guard keep else { return parseInline(string, growing: true) }
+        let key = string as NSString
+        if let kept = inlineCache.object(forKey: key) { return kept.text }
+        let text = parseInline(string)
+        inlineCache.setObject(InlineText(text), forKey: key, cost: string.utf8.count)
+        return text
+    }
+
+    static func parseInline(_ string: String, growing: Bool = false) -> AttributedString {
+        let parsing = Perf.begin(.markdownInline)
+        defer { Perf.end(parsing, label: growing ? .growing : .settled, size: string.utf8.count) }
         let options = AttributedString.MarkdownParsingOptions(
             interpretedSyntax: .inlineOnlyPreservingWhitespace,
             failurePolicy: .returnPartiallyParsedIfPossible)
         return (try? AttributedString(markdown: string, options: options)) ?? AttributedString(string)
     }
 
+    private final class InlineText {
+        let text: AttributedString
+        init(_ text: AttributedString) { self.text = text }
+    }
+
+    /// Bounded both ways: a transcript is a few hundred rows of a few
+    /// blocks each, and the cost is the source's size in bytes.
+    private static let inlineCache: NSCache<NSString, InlineText> = {
+        let cache = NSCache<NSString, InlineText>()
+        cache.countLimit = 4096
+        cache.totalCostLimit = 4 << 20
+        return cache
+    }()
+
     private func prose(_ string: String, caret: Bool = false) -> Text {
-        let base = Text(Self.inline(string))
+        // The block that carries the caret is the one still growing.
+        let base = Text(Self.inline(string, keep: !(caret && !trailing.isEmpty)))
         return caret && !trailing.isEmpty ? base + Text(trailing).foregroundColor(Theme.accent) : base
     }
 
@@ -135,10 +170,14 @@ struct MarkdownView: View {
                         }
                     }
                     Rectangle().fill(Theme.line).frame(height: 1).gridCellUnsizedAxes(.horizontal)
-                    ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+                    ForEach(Array(rows.enumerated()), id: \.offset) { rowOffset, row in
                         GridRow {
-                            ForEach(Array(row.enumerated()), id: \.offset) { _, cell in
-                                Text(Self.inline(cell))
+                            ForEach(Array(row.enumerated()), id: \.offset) { cellOffset, cell in
+                                // The last cell of a table still streaming
+                                // in is the one growing.
+                                let growing = isLast && !trailing.isEmpty
+                                    && rowOffset == rows.count - 1 && cellOffset == row.count - 1
+                                Text(Self.inline(cell, keep: !growing))
                                     .font(Theme.body(size - 1))
                                     .foregroundStyle(color.opacity(0.92))
                                     .textSelection(.enabled)

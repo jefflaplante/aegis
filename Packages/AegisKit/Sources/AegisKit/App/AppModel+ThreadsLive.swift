@@ -92,10 +92,7 @@ extension AppModel {
             guard admitted(f.requestID, f.sessionKey, .delta, f.live) else { return true }
             liveState.answers.resumed(f.requestID)
             guard others(f.requestID, f.live) else { return false }
-            if let index = items.lastIndex(where: { $0.id == f.requestID }) {
-                items[index].text += f.delta
-                replyProgress(f.requestID, items[index].text, final: false)
-            }
+            streamed(f.delta, into: f.requestID)
         case .toolEvent(let f):
             guard admitted(f.requestID ?? "", f.sessionKey, .tool, f.live) else { return true }
             guard others(f.requestID, f.live) else { return false }
@@ -109,9 +106,12 @@ extension AppModel {
                 turnCancelled(f, mirrored: mirrored)
                 return true
             }
-            // This device's turn: as before (its end reads what was
-            // written since, which covers a gap too).
-            guard mirrored else { return false }
+            // This device's turn: as before. After a gap its end reads
+            // what was written since (`ownTurnEnded(streamed:)`).
+            guard mirrored else {
+                liveState.ownEndGap = turn?.gap == true ? f.requestID : nil
+                return false
+            }
             mirrorEnded(f, gap: turn?.gap ?? false)
         case .error(let f):
             guard let id = f.requestID, !id.isEmpty else { return false }
@@ -323,6 +323,8 @@ extension AppModel {
     private func finishMirror(_ requestID: String, stop: StreamStop) {
         guard let index = items.lastIndex(where: { $0.id == requestID }), items[index].streaming else { return }
         items[index].streaming = false
+        // Not followed any more (a turn that had its stream_end is not).
+        perfTurnDropped(requestID)
         if stop == .ended { items[index].local = false }
         if items[index].text.isEmpty { items.remove(at: index) }
     }
@@ -388,6 +390,9 @@ extension AppModel {
     /// come back as mirrors, and the questions waiting on them wait for
     /// that, for history, or fail in good time.
     func liveConnectionLost() {
+        // Streamed text still waiting belongs to the threads as they are
+        // now (an identity change replaces them next).
+        flushStreamedText()
         liveState.turns.connectionLost()
         liveState.interruptRequests.removeAll()
         liveState.onlineSince = nil

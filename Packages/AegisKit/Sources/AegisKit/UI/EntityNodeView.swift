@@ -87,7 +87,9 @@ struct EntityNodeView: View {
 }
 
 /// Watches the entity store only, so a reply streaming in does not redraw
-/// every device on screen.
+/// every device on screen. Any device changing runs this body for every
+/// device shown, which only works out the face again; the drawing under
+/// it is skipped unless its own face changed.
 struct LiveEntity: View {
     let spec: EntityNodeSpec
     let tone: Tone?
@@ -97,7 +99,7 @@ struct LiveEntity: View {
     var card = false
 
     var body: some View {
-        if card { EntityDetailCard(face: face) { model.closeEntityDetail() } } else { EntityStyled(face: face) }
+        if card { EntityDetailCard(face: face) { model.closeEntityDetail() } } else { EntityStyled(face: face).equatable() }
     }
 
     private var face: EntityFace {
@@ -108,13 +110,7 @@ struct LiveEntity: View {
             spec: spec, tone: tone, state: shown, reported: hub.store.states[id],
             pending: hub.store.isPending(id), busy: hub.queue.isBusy(id), notice: hub.notices[id],
             awaitingAnswer: hub.queue.isAwaitingAnswer(id),
-            actions: EntityActions(
-                toggle: { model.toggleEntity(id) },
-                send: { command in model.sendEntityCommand(entity: id, action: command.action, value: command.value) },
-                setLevel: { command in model.setEntityLevel(id, command) },
-                step: { up in model.stepThermostat(id, up: up) },
-                setTarget: { target in model.setThermostatTarget(id, to: target) },
-                detail: { model.showEntityDetail(spec) }))
+            actions: EntityActions(model: model, spec: spec))
     }
 }
 
@@ -122,8 +118,14 @@ struct LiveEntity: View {
 /// the room the node gets (EntityStyle.resolved): the container's crowd
 /// and the width offered, measured by a probe that takes no height, so the
 /// answer does not depend on the style it leads to.
-struct EntityStyled: View {
+///
+/// Equal while its face is (the crowd and the measured width reach it by
+/// themselves), so with `.equatable()` a device is drawn again only when
+/// something about it changed.
+struct EntityStyled: View, Equatable {
     let face: EntityFace
+
+    static func == (lhs: EntityStyled, rhs: EntityStyled) -> Bool { lhs.face == rhs.face }
 
     @Environment(\.entityCrowd) private var crowd
     @State private var width: CGFloat?
@@ -222,7 +224,7 @@ struct EntityRow: View {
                     .frame(width: Theme.scaled(22))
                     .accessibilityHidden(true)
                 if face.showsLastRun {
-                    TimelineView(.periodic(from: Date(), by: 30)) { context in details(now: context.date) }
+                    Ticking(every: 30) { now in details(now: now) }
                 } else {
                     details(now: Date())
                 }
@@ -408,9 +410,11 @@ struct LevelAdjustable: ViewModifier {
 /// confirms it.
 struct PendingPulse: ViewModifier {
     let active: Bool
+    /// Nothing is animated on a home page that is scrolled away.
+    @Environment(\.homePageInView) private var pageInView
 
     func body(content: Content) -> some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 15, paused: !active)) { timeline in
+        TimelineView(.animation(minimumInterval: 1.0 / 15, paused: !active || !pageInView)) { timeline in
             let phase = active ? (sin(timeline.date.timeIntervalSinceReferenceDate * 5) + 1) / 2 : 1
             content.opacity(active ? 0.45 + 0.55 * phase : 1)
         }

@@ -9,6 +9,7 @@ struct CameraLiveView: View {
 
     @StateObject private var live = CameraLivePlayer()
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.windowInView) private var windowInView
     /// The last still picture, shown until the stream has its first frame
     /// (and instead of a stream in demo mode).
     @State private var poster: CGImage?
@@ -54,7 +55,9 @@ struct CameraLiveView: View {
         .transition(.opacity)
         .task(id: camera.id) { await loadPoster() }
         // The stream runs only while the app is in front. Behind another
-        // app on a phone it would keep the gateway relaying for nobody.
+        // app on a phone, or in a Mac window that is in the Dock or wholly
+        // covered, it would keep the gateway relaying for nobody. It starts
+        // again when the window is back in view.
         .task(id: StreamKey(camera: camera.id, showing: appShowing)) {
             guard appShowing, !demo else {
                 live.stop()
@@ -71,11 +74,7 @@ struct CameraLiveView: View {
     }
 
     private var appShowing: Bool {
-        #if os(macOS)
-        return scenePhase != .background
-        #else
-        return scenePhase == .active
-        #endif
+        AppShowing.now(windowInView: windowInView, scenePhase: scenePhase)
     }
 
     @ViewBuilder
@@ -157,7 +156,11 @@ struct CameraLiveView: View {
     private func loadPoster() async {
         repeat {
             if case .success(let data) = await model.cameraSnapshot(camera.id),
-               let image = ImagePrep.decode(data, maxSide: 1920) {
+               // Decoded away from the main thread: a full camera frame
+               // would hold up the interface while it is read.
+               let image = await Task.detached(priority: .userInitiated, operation: {
+                   ImagePrep.decode(data, maxSide: 1920)
+               }).value {
                 poster = image
             }
             guard demo else { return }

@@ -8,7 +8,14 @@ import SwiftUI
 
 /// What a device's controls can do. Nil where there is no model to send
 /// through: the device then draws as unavailable.
-struct EntityActions {
+///
+/// Everything here is made from a model and a node's spec, and two sets
+/// made from the same pair do the same things, so that pair is what is
+/// compared: a face can then tell whether it changed.
+struct EntityActions: Equatable {
+    private let model: ObjectIdentifier
+    private let spec: EntityNodeSpec
+
     let toggle: () -> Void
     let send: (EntityCommand) -> Void
     /// A slider let go (a quick second release is sent, not dropped).
@@ -19,9 +26,26 @@ struct EntityActions {
     let setTarget: (Double) -> Void
     /// Open the card with the device's full controls.
     let detail: () -> Void
+
+    @MainActor
+    init(model: AppModel, spec: EntityNodeSpec) {
+        let id = spec.entity
+        self.model = ObjectIdentifier(model)
+        self.spec = spec
+        toggle = { model.toggleEntity(id) }
+        send = { command in model.sendEntityCommand(entity: id, action: command.action, value: command.value) }
+        setLevel = { command in model.setEntityLevel(id, command) }
+        step = { up in model.stepThermostat(id, up: up) }
+        setTarget = { target in model.setThermostatTarget(id, to: target) }
+        detail = { model.showEntityDetail(spec) }
+    }
+
+    static func == (lhs: EntityActions, rhs: EntityActions) -> Bool {
+        lhs.model == rhs.model && lhs.spec == rhs.spec
+    }
 }
 
-struct EntityFace {
+struct EntityFace: Equatable {
     let spec: EntityNodeSpec
     let tone: Tone?
     /// What is drawn: the reported state with any guesses laid over it.

@@ -126,6 +126,12 @@ struct ChatView: View {
     /// When the row in `confirming` was first tapped.
     @State private var armedAt: Date?
 
+    /// Whether a swipe on the conversation changes the thread.
+    private var swipes: Bool {
+        !readOnly && !model.showSettings && model.statusSheet == nil && !model.householdOpen
+            && !model.savedViewPickerOpen
+    }
+
     init(model: AppModel, readOnly: Bool = false) {
         self.model = model
         self.voice = model.voice
@@ -133,6 +139,7 @@ struct ChatView: View {
     }
 
     var body: some View {
+        let _ = Perf.count(.viewBodies, label: .chat)
         VStack(spacing: 10) {
             if !readOnly {
                 ThreadBar(
@@ -162,14 +169,23 @@ struct ChatView: View {
                     onRefresh: { model.refreshSubAgent() },
                     onClose: { model.closeSubAgent() }
                 ) {
-                    ForEach(open.items) { item in ChatRow(item: item) }
+                    ForEach(open.items) { item in ChatRow(item: item).equatable() }
                 }
             } else if let text = selecting {
                 TranscriptSelectView(text: text) { selecting = nil }
                     // Another thread's text is another selection.
                     .onChange(of: model.activeThreadID) { selecting = nil }
             } else {
-                transcript
+                TranscriptColumn(model: model, voice: voice, transcript: model.activeTranscript) { composing = false }
+                    // A swipe sideways shows the thread beside this one.
+                    // Not in kiosk mode, which has no threads to pick.
+                    // Nor under something laid over the conversation.
+                    .modifier(ThreadSwipeArea(
+                        previous: swipes ? model.threadNeighbors.previous : nil,
+                        next: swipes ? model.threadNeighbors.next : nil,
+                        entered: model.swipeEntry(),
+                        onSettle: { model.swipeThread(forward: $0) },
+                        onEntered: { model.threadSwipeEntry = nil }))
             }
             if !model.activity.isEmpty, model.openSubAgent == nil { activityStrip }
             if voice.isListening { listeningReadout }
@@ -260,9 +276,34 @@ struct ChatView: View {
         .onChange(of: model.composerRestore) {
             if let restored = model.composerRestore { draft = restored.text }
         }
+        #if os(iOS)
+        // Config lies over the conversation, which stays where it is: the
+        // keyboard would stay up over Config with it.
+        .onChange(of: model.showSettings) {
+            if model.showSettings { composing = false }
+        }
+        #endif
     }
 
-    private var transcript: some View {
+}
+
+/// The conversation's rows. The only view that watches the thread's
+/// `Transcript`: text streaming into a reply redraws this and nothing
+/// around it. `model.items` here is that transcript's rows (the thread on
+/// screen).
+private struct NewestRow: Equatable {
+    var id: ChatItem.ID?
+    var length: Int?
+}
+
+private struct TranscriptColumn: View {
+    @ObservedObject var model: AppModel
+    @ObservedObject var voice: VoiceController
+    @ObservedObject var transcript: Transcript
+    /// Puts the keyboard away (iOS).
+    let hideKeyboard: () -> Void
+
+    var body: some View {
         ScrollViewReader { proxy in
             ScrollView(.vertical, showsIndicators: false) {
                 // Not lazy: the transcript is capped at a few hundred rows, and
@@ -280,7 +321,7 @@ struct ChatView: View {
                             .padding(.top, 8)
                     }
                     ForEach(model.items) { item in
-                        ChatRow(item: item) { model.loadFullMessage($0) }.id(item.id)
+                        ChatRow(item: item) { model.loadFullMessage($0) }.equatable().id(item.id)
                     }
                     if model.newestMissing {
                         // Reading back dropped the newest lines.
@@ -311,7 +352,7 @@ struct ChatView: View {
             // is room to read; so does dragging the conversation down
             // into it. Beside the rows' own gestures, never instead of
             // them: text is still selected and chips still pressed.
-            .simultaneousGesture(TapGesture().onEnded { composing = false })
+            .simultaneousGesture(TapGesture().onEnded { hideKeyboard() })
             .scrollDismissesKeyboard(.interactively)
             #endif
             .onAppear {
@@ -319,7 +360,11 @@ struct ChatView: View {
                 // needs one explicit jump once layout has settled.
                 DispatchQueue.main.async { proxy.scrollTo("end", anchor: .bottom) }
             }
-            .onChange(of: model.items.last?.text) {
+            // The newest row grew (a reply streaming in), or is another
+            // row (at the row cap the count does not move). Its length is
+            // watched, not its text: comparing the whole reply each time it
+            // is drawn costs more the longer it gets.
+            .onChange(of: NewestRow(id: transcript.items.last?.id, length: transcript.items.last?.text.utf8.count)) {
                 proxy.scrollTo("end", anchor: .bottom)
             }
             .onChange(of: voice.partialTranscript) {
@@ -333,7 +378,9 @@ struct ChatView: View {
             }
         }
     }
+}
 
+extension ChatView {
     // MARK: Commands and models
 
     /// Commands matching what is being typed after a slash.
@@ -575,10 +622,22 @@ struct ChatView: View {
     }
 }
 
-struct ChatRow: View {
+struct ChatRow: View, Equatable {
     let item: ChatItem
     /// "Show full message" for a message the gateway sent cut.
     var onShowFull: ((String) -> Void)?
+    /// The text size the row was made at. Fonts read it when the row is
+    /// drawn, so a row made at another size is another row; the menu bar
+    /// conversation is not rebuilt when the size changes, as the window is.
+    private let textScale = Theme.textScale
+
+    /// A row is the same while its item is. The closure is made anew each
+    /// time the transcript is drawn and always does the same thing, so
+    /// only whether there is one counts; with `.equatable()` a reply
+    /// streaming into the last row leaves the rows above it alone.
+    static func == (lhs: ChatRow, rhs: ChatRow) -> Bool {
+        lhs.item == rhs.item && (lhs.onShowFull == nil) == (rhs.onShowFull == nil) && lhs.textScale == rhs.textScale
+    }
 
     var body: some View {
         switch item.role {
@@ -680,19 +739,62 @@ private struct Thumbnail: View {
     var mediaID: String?
 
     @Environment(\.mediaFetch) private var fetch
+    @Environment(\.displayScale) private var displayScale
     @State private var fetched: Data?
+    /// The preview's pixels, decoded once for the size it is drawn at (not
+    /// in `body`, which runs again whenever the conversation changes).
+    @State private var image: CGImage?
+    /// The bytes in hand have been tried: without pixels now, there is no
+    /// preview to show.
+    @State private var settled = false
+
+    /// What the pixels shown were decoded from and for.
+    private struct Source: Equatable {
+        var data: Data?
+        var mediaID: String?
+        var pixels: Int
+
+        /// Names the decoded pixels: the media id when there is one, else
+        /// the preview's own bytes.
+        var key: NSString {
+            // All of the bytes: previews from one camera start alike.
+            let name = mediaID ?? data.map { bytes -> String in
+                var hasher = Hasher()
+                bytes.withUnsafeBytes { hasher.combine(bytes: $0) }
+                return "\(bytes.count):\(hasher.finalize())"
+            } ?? "-"
+            return "\(name)@\(pixels)" as NSString
+        }
+    }
+
+    private final class Pixels {
+        let image: CGImage
+        init(_ image: CGImage) { self.image = image }
+    }
+
+    /// Decoded previews, a few hundred small pictures at most.
+    private static let decoded: NSCache<NSString, Pixels> = {
+        let cache = NSCache<NSString, Pixels>()
+        cache.countLimit = 300
+        cache.totalCostLimit = 24 << 20
+        return cache
+    }()
 
     var body: some View {
         let size = Theme.scaled(side)
+        let source = Source(data: data, mediaID: mediaID, pixels: Int((size * displayScale).rounded(.up)))
         Group {
-            if let data = data ?? fetched, let image = ImagePrep.decode(data, maxSide: 256) {
+            // The pixels a row made earlier decoded are shown at once, so
+            // a thread opened again does not blink through empty tiles.
+            if let image = image ?? Self.decoded.object(forKey: source.key)?.image {
                 Image(decorative: image, scale: 1)
                     .resizable()
                     .aspectRatio(contentMode: .fill)
             } else {
                 ZStack {
                     Theme.void.opacity(0.6)
-                    HUDLabel(text: "SVG", color: Theme.dim, size: 9)
+                    // Not for the moment a preview in hand is being decoded.
+                    if settled || data == nil { HUDLabel(text: "SVG", color: Theme.dim, size: 9) }
                 }
             }
         }
@@ -701,9 +803,37 @@ private struct Thumbnail: View {
         .overlay(ChamferedRect(cut: 6).strokeBorder(Theme.line, lineWidth: 1))
         .accessibilityElement()
         .accessibilityAddTraits(.isImage)
-        .task(id: mediaID) {
-            guard data == nil, fetched == nil, let mediaID, let fetch else { return }
-            fetched = try? await fetch(mediaID).data
+        .task(id: source) {
+            if let kept = Self.decoded.object(forKey: source.key) {
+                image = kept.image
+                settled = true
+                return
+            }
+            var bytes = data ?? fetched
+            if bytes == nil, let mediaID, let fetch {
+                // Asked again while the row is there: for a moment around
+                // a reconnect nothing can be fetched.
+                var waits = MediaRetry.waits[...]
+                while bytes == nil, !Task.isCancelled {
+                    do {
+                        fetched = try await fetch(mediaID).data
+                        bytes = fetched
+                    } catch {
+                        guard MediaRetry.worthwhile(after: error), let wait = waits.popFirst() else { break }
+                        try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))
+                    }
+                }
+            }
+            guard let bytes, !Task.isCancelled else { return }
+            let place = DisplayDecode.Place(
+                width: Double(size), height: Double(size), cover: true, scale: Double(displayScale), cap: 256)
+            let decoded = await DisplayDecode.decode(bytes, for: place)
+            guard !Task.isCancelled else { return }
+            image = decoded?.image
+            settled = true
+            if let pixels = decoded?.image {
+                Self.decoded.setObject(Pixels(pixels), forKey: source.key, cost: pixels.bytesPerRow * pixels.height)
+            }
         }
     }
 }
