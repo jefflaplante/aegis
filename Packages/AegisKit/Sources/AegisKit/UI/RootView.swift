@@ -81,6 +81,10 @@ public struct RootView: View {
                 SettingsView(model: model)
                     .id(RootView.buildIdentity(model))
             }
+            if model.showDiagnostics, !model.showSettings {
+                DiagnosticsView(model: model)
+                    .id(RootView.buildIdentity(model))
+            }
             textSizeKeys
             #if !os(macOS)
             // The Mac has it in the View menu (AegisMacApp).

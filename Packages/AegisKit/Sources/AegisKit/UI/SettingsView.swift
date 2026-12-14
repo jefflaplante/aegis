@@ -174,6 +174,17 @@ struct SettingsView: View {
                             .fixedSize(horizontal: false, vertical: true)
                     }
 
+                    HUDPanel(title: "Diagnostics") {
+                        Text("How long the app's own work takes: connecting, reading frames, streaming a reply, drawing it, loading pictures. Kept in memory since launch, on this device only.")
+                            .font(Theme.body(11)).foregroundStyle(Theme.dim)
+                            .fixedSize(horizontal: false, vertical: true)
+                        HUDButton(title: "Open diagnostics", tint: Theme.dim) {
+                            model.showSettings = false
+                            model.showDiagnostics = true
+                        }
+                        .accessibilityHint("Closes Config without saving and shows the app's performance measurements")
+                    }
+
                     HStack {
                         HUDLabel(text: "Aegis \(AppModel.versionDescription)", color: Theme.faint, size: 9)
                         Spacer()
