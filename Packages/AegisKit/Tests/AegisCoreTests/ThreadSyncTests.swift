@@ -286,8 +286,11 @@ final class ThreadBoardTests: XCTestCase {
         board.apply(ThreadOpIn(op: "thread.busy", id: "t-a", busy: false, messageCount: 4))
         XCTAssertEqual(board.thread("t-a")?.messageCount, 4)
         XCTAssertNil(board.thread("t-a")?.lastMessageID)
+        // An id without a count is not taken: it came with no count to
+        // belong to.
         board.apply(ThreadOpIn(op: "thread.busy", id: "t-a", lastMessageID: "m-4"))
-        XCTAssertEqual(board.thread("t-a")?.lastMessageID, "m-4")
+        XCTAssertEqual(board.thread("t-a")?.messageCount, 4)
+        XCTAssertNil(board.thread("t-a")?.lastMessageID)
         XCTAssertNil(board.thread("main")?.lastMessageID)
     }
 
