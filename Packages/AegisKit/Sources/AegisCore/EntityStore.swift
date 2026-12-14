@@ -84,9 +84,19 @@ public struct EntityStore: Equatable, Sendable {
     public private(set) var predictions: [EntityPrediction] = []
     /// Values `spark` nodes bound to an entity draw (contract v1.3).
     public private(set) var series = EntitySeries()
+    /// Goes up each time a function here changes anything, and only then.
+    /// A copy that was handed to some functions differs from its original
+    /// exactly when its revision does, which is how the app decides whether
+    /// to publish it without comparing every state and line. It says
+    /// nothing about two stores that were built apart, so `==` leaves it out.
+    public private(set) var revision = 0
 
     public init(states: [EntityState] = []) {
         for state in states { self.states[state.id] = state }
+    }
+
+    public static func == (lhs: EntityStore, rhs: EntityStore) -> Bool {
+        lhs.states == rhs.states && lhs.predictions == rhs.predictions && lhs.series == rhs.series
     }
 
     public var isEmpty: Bool { states.isEmpty }
@@ -111,17 +121,24 @@ public struct EntityStore: Equatable, Sendable {
     /// earlier one for the same entity; later guesses stay on top.
     /// Lines for the readings `track` follows are updated (EntitySeries).
     public mutating func apply(_ frame: EntityStateIn) {
-        series.apply(frame)
+        var changed = series.apply(frame)
         let before = states
+        // Guesses are only ever removed here.
+        let guesses = predictions.count
         if frame.snapshot {
             var next: [String: EntityState] = [:]
             for entity in frame.entities { next[entity.id] = entity }
             states = next
             predictions.removeAll { next[$0.entityID] == nil }
+            if next != before { changed = true }
         } else {
-            for entity in frame.entities { states[entity.id] = entity }
+            for entity in frame.entities {
+                if before[entity.id] != entity { changed = true }
+                states[entity.id] = entity
+            }
         }
         for entity in frame.entities { settle(with: entity, previousState: before[entity.id]?.state) }
+        if changed || predictions.count != guesses { revision += 1 }
     }
 
     private mutating func settle(with reported: EntityState, previousState: String?) {
@@ -181,6 +198,7 @@ public struct EntityStore: Equatable, Sendable {
         if predictions.count > Self.maxPredictions {
             predictions.removeFirst(predictions.count - Self.maxPredictions)
         }
+        revision += 1
         return true
     }
 
@@ -188,15 +206,17 @@ public struct EntityStore: Equatable, Sendable {
     /// Success leaves it for the confirming `entity_state` (or the
     /// timeout), unless what is reported already satisfies it.
     public mutating func resolve(requestID: String, ok: Bool) {
-        guard ok else {
+        let guesses = predictions.count
+        if ok {
+            let reported = states
+            predictions.removeAll { prediction in
+                guard prediction.requestID == requestID, let state = reported[prediction.entityID] else { return false }
+                return prediction.isConfirmed(by: state)
+            }
+        } else {
             predictions.removeAll { $0.requestID == requestID }
-            return
         }
-        let reported = states
-        predictions.removeAll { prediction in
-            guard prediction.requestID == requestID, let state = reported[prediction.entityID] else { return false }
-            return prediction.isConfirmed(by: state)
-        }
+        if predictions.count != guesses { revision += 1 }
     }
 
     /// Drops guesses older than `predictionLifetime` and returns the ids of
@@ -209,6 +229,7 @@ public struct EntityStore: Equatable, Sendable {
             dropped.insert(prediction.entityID)
             return true
         }
+        if !dropped.isEmpty { revision += 1 }
         return Array(dropped)
     }
 
@@ -217,18 +238,27 @@ public struct EntityStore: Equatable, Sendable {
     /// The connection dropped: everything shows as unavailable with its
     /// last values, and no guess survives. The next snapshot replaces it.
     public mutating func markAllUnavailable() {
-        for id in states.keys { states[id]?.available = false }
+        var changed = !predictions.isEmpty
+        for (id, state) in states where state.available {
+            states[id]?.available = false
+            changed = true
+        }
         predictions.removeAll()
+        if changed { revision += 1 }
     }
 
-    public mutating func reset() { self = EntityStore() }
+    public mutating func reset() {
+        let next = revision + 1
+        self = EntityStore()
+        revision = next
+    }
 
     // MARK: Spark series
 
     /// The scenes changed: keep series for `sparks`, the readings `spark`
     /// nodes on them are bound to, and only those.
     public mutating func track(_ sparks: Set<EntitySeriesKey>) {
-        series.track(sparks, states: states)
+        if series.track(sparks, states: states) { revision += 1 }
     }
 }
 
