@@ -462,6 +462,9 @@ thread queue behind each other (or steer the running turn).
 - With more threads than the bar has room for, the chips show numbers
   instead of titles, as the home pages do; the thread on screen keeps its
   title. Past that the bar scrolls.
+- **On an iPhone or iPad**, a tap on the conversation puts the keyboard
+  away to leave more room for reading, as does dragging the conversation
+  down into the keyboard. A tap in the message box brings it back.
 - **Copying across messages**: text in the conversation selects inside
   one paragraph at a time. To select from one message into another, open
   the **/** menu and choose **select text**: the conversation is shown as

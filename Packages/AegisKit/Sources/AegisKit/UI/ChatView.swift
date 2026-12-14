@@ -306,6 +306,14 @@ struct ChatView: View {
             }
             // Open at the newest message, not the oldest.
             .defaultScrollAnchor(.bottom)
+            #if os(iOS)
+            // A tap on the conversation puts the keyboard away, so there
+            // is room to read; so does dragging the conversation down
+            // into it. Beside the rows' own gestures, never instead of
+            // them: text is still selected and chips still pressed.
+            .simultaneousGesture(TapGesture().onEnded { composing = false })
+            .scrollDismissesKeyboard(.interactively)
+            #endif
             .onAppear {
                 // A transcript that already has content when it appears
                 // needs one explicit jump once layout has settled.
