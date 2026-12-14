@@ -37,15 +37,29 @@ struct SceneImageView: View {
     let node: SceneNode
 
     @Environment(\.mediaFetch) private var fetch
+    @Environment(\.displayScale) private var displayScale
 
     private enum Phase {
         case loading
-        case pixels(CGImage)
+        /// The picture `media`, decoded for the place it is drawn in.
+        case pixels(DisplayImage, media: String)
         case document(Data, String)
         case failed(String)
     }
 
+    /// What starts the load again: another picture, or a place that needs
+    /// more or fewer pixels than the picture shown was decoded with.
+    private struct LoadKey: Equatable {
+        var media: String
+        var side: Int?
+    }
+
+    /// The most pixels a side a picture is decoded at, whatever its place.
+    private static let maxSide = 4096
+
     @State private var phase: Phase = .loading
+    /// The widest the view has been: the width on offer for the picture.
+    @State private var offered: CGFloat = 0
 
     private var mediaID: String { node.string("media") ?? "" }
     private var cover: Bool { node.string("fit") == "cover" }
@@ -53,6 +67,20 @@ struct SceneImageView: View {
     /// takes the width it is given and the height its shape calls for.
     private var fixedHeight: CGFloat? { node.number("height").map { CGFloat($0) } }
     private var ratio: CGFloat { CGFloat(ImageSizing.aspectRatio(width: node.number("w"), height: node.number("h"))) }
+
+    /// Where the picture is drawn, for choosing how many pixels to decode.
+    private var place: DisplayDecode.Place {
+        DisplayDecode.Place(
+            width: Double(offered), height: fixedHeight.map { Double($0) }, cover: cover,
+            scale: Double(displayScale), cap: Self.maxSide)
+    }
+
+    /// The long side the picture shown should be decoded at for its place
+    /// now; nil while none is shown.
+    private var wantedSide: Int? {
+        guard case .pixels(let shown, let media) = phase, media == mediaID else { return nil }
+        return place.side(naturalWidth: shown.naturalWidth, naturalHeight: shown.naturalHeight)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -67,15 +95,23 @@ struct SceneImageView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .task(id: mediaID) { await load() }
+        .background(GeometryReader { proxy in
+            Color.clear
+                .onAppear { offered = max(offered, proxy.size.width) }
+                .onChange(of: proxy.size.width) { _, width in offered = max(offered, width) }
+        })
+        .task(id: LoadKey(media: mediaID, side: wantedSide)) { await load() }
     }
 
     @ViewBuilder
     private var picture: some View {
         switch phase {
-        case .pixels(let image):
-            let natural = CGFloat(image.width)
-            let shape = CGFloat(image.width) / CGFloat(max(1, image.height))
+        case .pixels(let shown, _):
+            // Laid out by the picture's own size; what is drawn may have
+            // fewer pixels (it was decoded for this place).
+            let image = shown.image
+            let natural = CGFloat(shown.naturalWidth)
+            let shape = shown.shape
             if let fixedHeight {
                 Image(decorative: image, scale: 1)
                     .resizable()
@@ -140,7 +176,15 @@ struct SceneImageView: View {
             phase = .failed("Not connected to a gateway.")
             return
         }
-        phase = .loading
+        var showing = false
+        if case .pixels(let shown, let media) = phase, media == id {
+            // The picture is shown: it stays while it is decoded again for
+            // a place that changed, and nothing happens when it fits.
+            if shown.side == wantedSide { return }
+            showing = true
+        } else {
+            phase = .loading
+        }
         // Asked again while it is on screen: a tile kept from the last run
         // is drawn before the connection is up.
         var waits = MediaRetry.waits[...]
@@ -151,14 +195,17 @@ struct SceneImageView: View {
                 let kind = ImageKind.sniff(data) ?? ImageKind(mediaType: mediaType)
                 if let kind, !kind.isRaster {
                     phase = .document(data, kind.mediaType)
-                } else if let image = ImagePrep.decode(data) {
-                    phase = .pixels(image)
-                } else {
+                } else if let decoded = await DisplayDecode.decode(data, for: place) {
+                    if Task.isCancelled { return }
+                    phase = .pixels(decoded, media: id)
+                } else if !showing {
                     phase = .failed("The image could not be decoded.")
                 }
                 return
             } catch {
-                if Task.isCancelled { return }
+                // A picture already shown stays as it is when its bytes
+                // cannot be had again now.
+                if Task.isCancelled || showing { return }
                 guard MediaRetry.worthwhile(after: error) else {
                     phase = .failed(error.localizedDescription)
                     return

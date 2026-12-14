@@ -680,19 +680,35 @@ private struct Thumbnail: View {
     var mediaID: String?
 
     @Environment(\.mediaFetch) private var fetch
+    @Environment(\.displayScale) private var displayScale
     @State private var fetched: Data?
+    /// The preview's pixels, decoded once for the size it is drawn at (not
+    /// in `body`, which runs again whenever the conversation changes).
+    @State private var image: CGImage?
+    /// The bytes in hand have been tried: without pixels now, there is no
+    /// preview to show.
+    @State private var settled = false
+
+    /// What the pixels shown were decoded from and for.
+    private struct Source: Equatable {
+        var data: Data?
+        var mediaID: String?
+        var pixels: Int
+    }
 
     var body: some View {
         let size = Theme.scaled(side)
+        let source = Source(data: data, mediaID: mediaID, pixels: Int((size * displayScale).rounded(.up)))
         Group {
-            if let data = data ?? fetched, let image = ImagePrep.decode(data, maxSide: 256) {
+            if let image {
                 Image(decorative: image, scale: 1)
                     .resizable()
                     .aspectRatio(contentMode: .fill)
             } else {
                 ZStack {
                     Theme.void.opacity(0.6)
-                    HUDLabel(text: "SVG", color: Theme.dim, size: 9)
+                    // Not for the moment a preview in hand is being decoded.
+                    if settled || data == nil { HUDLabel(text: "SVG", color: Theme.dim, size: 9) }
                 }
             }
         }
@@ -701,9 +717,19 @@ private struct Thumbnail: View {
         .overlay(ChamferedRect(cut: 6).strokeBorder(Theme.line, lineWidth: 1))
         .accessibilityElement()
         .accessibilityAddTraits(.isImage)
-        .task(id: mediaID) {
-            guard data == nil, fetched == nil, let mediaID, let fetch else { return }
-            fetched = try? await fetch(mediaID).data
+        .task(id: source) {
+            var bytes = data ?? fetched
+            if bytes == nil, let mediaID, let fetch {
+                fetched = try? await fetch(mediaID).data
+                bytes = fetched
+            }
+            guard let bytes, !Task.isCancelled else { return }
+            let place = DisplayDecode.Place(
+                width: Double(size), height: Double(size), cover: true, scale: Double(displayScale), cap: 256)
+            let decoded = await DisplayDecode.decode(bytes, for: place)
+            guard !Task.isCancelled else { return }
+            image = decoded?.image
+            settled = true
         }
     }
 }
