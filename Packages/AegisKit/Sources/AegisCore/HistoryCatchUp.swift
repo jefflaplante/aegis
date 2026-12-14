@@ -31,6 +31,22 @@ public struct HistoryMark: Equatable, Sendable {
             lastMessageID: thread.lastMessageID)
     }
 
+    /// Whether this entry holds the very messages `base` holds: it is
+    /// `base`, or both name the same newest message at the same count in
+    /// the same epoch and only the time differs. The time is the session's
+    /// last activity, which moves without a message being stored: a turn
+    /// starting moves it, so the entry a turn of this device ends at is
+    /// never the one the transcript was read at by its time. Nothing was
+    /// inserted in between: a message would be one more in the count, and
+    /// a user's or an assistant's would be the newest. An entry that names
+    /// no newest message is the same only when it is equal, time included,
+    /// as it was before the list named any.
+    public func sameMessages(as base: HistoryMark) -> Bool {
+        if self == base { return true }
+        guard let newest = lastMessageID, newest == base.lastMessageID else { return false }
+        return epoch == base.epoch && messageCount == base.messageCount
+    }
+
     /// Whether this entry, reached from `base`, says the thread's newest
     /// message is `id`. An entry that names none says nothing either way
     /// and passes, as long as `base` named none either (a gateway without

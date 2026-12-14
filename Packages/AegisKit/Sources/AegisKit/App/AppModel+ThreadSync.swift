@@ -437,6 +437,10 @@ extension AppModel {
     func threadActivityEnded(_ id: String) {
         guard let thread = threads.first(where: { $0.id == id }), !thread.busy, thread.sessionKey != nil,
               !thread.items.isEmpty || thread.id == activeThreadID else { return }
+        // A turn that waits for the list to count it is settled by this
+        // op however late it comes (the gateway's runner may let go long
+        // after the stream ended): it is this op the wait is for.
+        if thread.history.ownTurn != nil { return ownTurnListed(id) }
         if let end = thread.lastStreamEnd, Date().timeIntervalSince(end) < 5 {
             ownTurnListed(id)
             return

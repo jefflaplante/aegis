@@ -418,18 +418,24 @@ public final class AppModel: ObservableObject {
     static let homeCacheKey = "aegis.home.cache.v1"
     private static let maxItems = 400
 
-    public init(store: SettingsStore = .shared) {
+    public convenience init(store: SettingsStore = .shared) {
+        self.init(store: store, token: Keychain.read(.gatewayToken))
+    }
+
+    /// `token`: the gateway token as the Keychain holds it now. Handed in
+    /// so a test makes a model without reading the Keychain.
+    init(store: SettingsStore, token: String?) {
         self.store = store
         self.settings = store.load()
         MainThreadWatch.shared.start()
-        self.hasToken = !(Keychain.read(.gatewayToken) ?? "").isEmpty
+        self.hasToken = !(token ?? "").isEmpty
         self.sessionBox = SessionBox(nil)
         let storedScale = UserDefaults.standard.double(forKey: TextScale.defaultsKey)
         self.textScale = storedScale > 0 ? TextScale.nearest(storedScale) : TextScale.standard
         Theme.textScale = CGFloat(self.textScale)
         // Threads, the cached home screen and the last known access of
         // this gateway and token (AppModel+Identity).
-        identity = Self.identityDigest(endpoint: settings.endpoint.normalizedBase, token: Keychain.read(.gatewayToken))
+        identity = Self.identityDigest(endpoint: settings.endpoint.normalizedBase, token: token)
         IdentityScope.migrateOnce(UserDefaults.standard, bases: Self.identityBases, identity: identity)
         loadIdentityState()
         self.kiosk = settings.kiosk || ProcessInfo.processInfo.arguments.contains("--kiosk")

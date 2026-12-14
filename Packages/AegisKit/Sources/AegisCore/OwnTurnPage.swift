@@ -60,7 +60,16 @@ import Foundation
 /// room for nothing else. What still rests on the order is the base
 /// itself, the entry taken at the first turn's end as counting none of it.
 /// An entry that names another newest message reads the page from the old
-/// cursor, unless it is the base unchanged, which still waits. An entry
+/// cursor, unless it is the base unchanged, which still waits.
+///
+/// The base is compared by what it holds, not by its time, when the list
+/// names its newest message (`HistoryMark.sameMessages`). The gateway's op
+/// at a turn's start carries the session's last activity, which the start
+/// itself moves, so the entry at a turn's end always has another time
+/// than the one the transcript was read at; taken as another entry, every
+/// turn read its page. The same count with the same newest message in the
+/// same epoch has nothing new in it. Without a named newest message the
+/// time still counts, as before. An entry
 /// that names none is judged by the count alone, as before; one that names
 /// none after the base named one reads.
 public enum OwnTurnPage {
@@ -154,7 +163,7 @@ public enum OwnTurnPage {
                   listed.newest(is: waiting.replyID, since: mark) else { return .read }
             return .wait(HistoryPager.OwnTurn(base: mark, replyID: replyID, turns: waiting.turns + 1))
         }
-        guard listed == mark, pager.readTurns?.base != mark else { return .read }
+        guard listed.sameMessages(as: mark), pager.readTurns?.base != mark else { return .read }
         return .wait(HistoryPager.OwnTurn(base: mark, replyID: replyID))
     }
 
@@ -220,10 +229,11 @@ public enum OwnTurnPage {
     /// How many of `turns` turns of this device, each of two lines, the
     /// entry `listed` counts beyond `base`: 0 when it has not moved. Nil
     /// when the move is not whole turns of those: another epoch, the same
-    /// count at another time or with another newest message, fewer
+    /// count with another newest message, or at another time when no
+    /// newest message is named (`HistoryMark.sameMessages`), fewer
     /// messages, an odd number more, or more than the turns wrote.
     static func counted(from base: HistoryMark, to listed: HistoryMark, of turns: Int) -> Int? {
-        if listed == base { return 0 }
+        if listed.sameMessages(as: base) { return 0 }
         guard listed.epoch == base.epoch else { return nil }
         let more = listed.messageCount - base.messageCount
         guard more > 0, more % written == 0, more / written <= turns else { return nil }

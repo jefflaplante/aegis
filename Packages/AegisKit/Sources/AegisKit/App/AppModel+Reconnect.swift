@@ -116,8 +116,9 @@ extension AppModel {
     /// last page was asked at is someone else's writing in the moments
     /// after a turn here (a message outside a turn, another device's
     /// turn): it is read now, not at the next connection. The gateway's
-    /// second op for the same end (its runner letting go) leaves the entry
-    /// as it is and costs nothing.
+    /// second op for the same end (its runner letting go) leaves the
+    /// entry's messages as they are, whatever its time says, and costs
+    /// nothing (`HistoryMark.sameMessages`).
     func ownTurnListed(_ id: String) {
         guard let index = threads.firstIndex(where: { $0.id == id }), pagedHistory(index) else { return }
         let listed = threadBoard.thread(id).map(HistoryMark.init)
@@ -135,7 +136,11 @@ extension AppModel {
             missed = threads[index].history.readTurnsListed(
                 as: listed, newest: threads[index].items.last { $0.messageID != nil }?.messageID)
         } else {
-            missed = listed != threads[index].history.asked
+            // The same messages at another time are the same entry (the
+            // runner letting go moves the session's time, not its
+            // messages).
+            let asked = threads[index].history.asked
+            if let listed, let asked { missed = !listed.sameMessages(as: asked) } else { missed = listed != asked }
         }
         if missed { fetchMissed(thread: id) }
     }
