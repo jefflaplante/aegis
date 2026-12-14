@@ -137,6 +137,8 @@ public struct RootView: View {
         .modifier(DecisionHost())
         // A device command the gateway wants confirmed, or a code for:
         // above everything, the canvas and notifications included.
+        // Under the confirmation, which a command sent from the card may raise.
+        .overlay { EntityDetailHost(hub: model.entityHub, model: model) }
         .overlay {
             EntityPromptHost(
                 hub: model.entityHub,

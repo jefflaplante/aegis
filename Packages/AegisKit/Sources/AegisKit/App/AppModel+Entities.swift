@@ -18,6 +18,9 @@ public final class EntityHub: ObservableObject {
     /// A short message on a control, by entity id: why its command failed,
     /// or a brief acknowledgement that a scene or script run was accepted.
     @Published public internal(set) var notices: [String: EntityNotice] = [:]
+    /// The device whose card of full controls is open (a tile or a pill
+    /// held down), if any.
+    @Published public internal(set) var detail: EntityNodeSpec?
     /// Demo mode only: changes the invented power reading now and then.
     var demoTicker: Task<Void, Never>?
     /// The readings `spark` nodes on the home screen and every thread's
@@ -134,6 +137,25 @@ extension AppModel {
         guard drafts.press(shown, up: up, now: Date()) else { return }
         entityHub.drafts = drafts
         ensureEntityTicker()
+    }
+
+    /// The thermostat's scale let go at `target`: shown at once and sent
+    /// once, with any − or + that follows (ThermostatDrafts).
+    func setThermostatTarget(_ id: String, to target: Double) {
+        guard let shown = entityHub.store.shown(id), shown.available, shown.controllable else { return }
+        var drafts = entityHub.drafts
+        guard drafts.set(shown, target: target, now: Date()) else { return }
+        entityHub.drafts = drafts
+        ensureEntityTicker()
+    }
+
+    /// Opens the card with a device's full controls (a tile or pill held).
+    func showEntityDetail(_ spec: EntityNodeSpec) {
+        entityHub.detail = spec
+    }
+
+    func closeEntityDetail() {
+        if entityHub.detail != nil { entityHub.detail = nil }
     }
 
     /// `reportRefusal`: say on the row when the value could not be sent

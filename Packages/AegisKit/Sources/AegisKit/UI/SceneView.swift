@@ -66,7 +66,13 @@ func sceneNumber(_ value: Double) -> String { SceneFormat.number(value) }
 struct SceneNodeView: View {
     /// Nodes that are small by nature and keep their own size in a row.
     static func hugs(_ node: SceneNode) -> Bool {
-        (node.type == "icon" || node.type == "badge") && node.number("grow") == nil && node.number("width") == nil
+        (node.type == "icon" || node.type == "badge" || isPill(node))
+            && node.number("grow") == nil && node.number("width") == nil
+    }
+
+    /// A home device its scene asks to draw as a pill.
+    static func isPill(_ node: SceneNode) -> Bool {
+        node.type == EntityNodeSpec.nodeType && node.string("style") == EntityStyle.pill.rawValue
     }
 
     let node: SceneNode
@@ -87,11 +93,14 @@ struct SceneNodeView: View {
             // device row or a camera, or anything holding one, takes taps
             // itself, so an address on it is ignored: a link there would
             // swallow or double up a tap on a switch.
-            content.modifier(NodeLayoutModifier(node: node))
+            content
+                .modifier(EntityCrowdModifier(node: node))
+                .modifier(NodeLayoutModifier(node: node))
         } else {
             // Any node may carry an address: the whole node opens it.
             content
                 .sceneLink(node.string("href"), marked: true)
+                .modifier(EntityCrowdModifier(node: node))
                 .modifier(NodeLayoutModifier(node: node))
         }
     }
@@ -171,7 +180,12 @@ struct SceneNodeView: View {
         let align = node.string("align") ?? "start"
         switch node.string("axis") ?? "v" {
         case "h":
-            if node.children.contains(where: { $0.number("grow") != nil }) {
+            if !node.children.isEmpty, node.children.allSatisfy({ SceneNodeView.isPill($0) }) {
+                // A strip of device pills: they keep their size and wrap
+                // onto another line when the row is full.
+                FlowLayout(spacing: gap) { children }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            } else if node.children.contains(where: { $0.number("grow") != nil }) {
                 // The agent weighted the children: share the width as asked.
                 WeightedRowLayout(spacing: gap, weights: node.children.map { $0.number("grow") ?? 0 }) {
                     children

@@ -89,6 +89,50 @@ struct ListRowGestures: ViewModifier {
     #endif
 }
 
+/// A sideways drag on a view that sits in scrolling pages, with nothing
+/// else: an entity row whose level is set by dragging along it. Built on
+/// the same recognizers as a list row's swipe, so a drag up or down still
+/// scrolls the page. On the Mac it is a press-and-drag with the pointer.
+struct SidewaysDrag: ViewModifier {
+    let enabled: Bool
+    /// The drag's sideways travel so far.
+    let onDrag: (CGFloat) -> Void
+    /// The drag ended at this travel.
+    let onDrop: (CGFloat) -> Void
+
+    #if os(iOS)
+    @State private var mine: Bool?
+    #endif
+
+    private func claims(_ dx: CGFloat, _ dy: CGFloat) -> Bool {
+        enabled && abs(dx) > abs(dy) * 1.5
+    }
+
+    func body(content: Content) -> some View {
+        #if os(iOS)
+        if #available(iOS 18.0, *), ListGestureMode.current == .pan {
+            content.gesture(RowPanGesture(claims: claims, onDrag: onDrag, onDrop: { travel, _ in onDrop(travel) }))
+        } else {
+            content.gesture(
+                DragGesture(minimumDistance: 12)
+                    .onChanged { value in
+                        if mine == nil { mine = claims(value.translation.width, value.translation.height) }
+                        if mine == true { onDrag(value.translation.width) }
+                    }
+                    .onEnded { value in
+                        if mine == true { onDrop(value.translation.width) }
+                        mine = nil
+                    })
+        }
+        #else
+        content.gesture(
+            DragGesture(minimumDistance: 4)
+                .onChanged { value in if enabled { onDrag(value.translation.width) } }
+                .onEnded { value in if enabled { onDrop(value.translation.width) } })
+        #endif
+    }
+}
+
 #if os(iOS)
 /// A pan that belongs to the row: it begins only when the row claims the
 /// drag, and scroll views wait for its answer.

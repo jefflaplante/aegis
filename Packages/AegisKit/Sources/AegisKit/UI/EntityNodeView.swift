@@ -20,14 +20,52 @@ extension EnvironmentValues {
     }
 }
 
-/// What a row can do. Nil: nothing (no model to send through).
-struct EntityActions {
-    let toggle: () -> Void
-    let send: (EntityCommand) -> Void
-    /// A slider let go (a quick second release is sent, not dropped).
-    let setLevel: (EntityCommand) -> Void
-    /// − (false) or + (true) on a thermostat.
-    let step: (Bool) -> Void
+/// The entity nodes around a node, as its container knows them: how many
+/// share it, in how many columns, and the height the container is held to.
+/// `style: "auto"` picks from it and from the width the node is offered.
+struct EntityCrowd: Equatable {
+    var count = 1
+    var columns = 1
+    var height: CGFloat?
+
+    /// What a container node gives its children. Nil for a node that is
+    /// not a container.
+    init?(container node: SceneNode) {
+        guard ["stack", "grid", "panel"].contains(node.type) else { return nil }
+        count = max(1, node.children.filter { $0.type == EntityNodeSpec.nodeType }.count)
+        if node.type == "grid" {
+            columns = max(1, Int(node.number("columns") ?? 1))
+        } else if node.type == "stack", node.string("axis") == "h" {
+            columns = count
+        }
+        height = node.number("height").map { CGFloat($0) }
+    }
+
+    init() {}
+}
+
+private struct EntityCrowdKey: EnvironmentKey {
+    static let defaultValue = EntityCrowd()
+}
+
+extension EnvironmentValues {
+    var entityCrowd: EntityCrowd {
+        get { self[EntityCrowdKey.self] }
+        set { self[EntityCrowdKey.self] = newValue }
+    }
+}
+
+/// A container tells the entity nodes in it how crowded it is.
+struct EntityCrowdModifier: ViewModifier {
+    let node: SceneNode
+
+    func body(content: Content) -> some View {
+        if let crowd = EntityCrowd(container: node) {
+            content.environment(\.entityCrowd, crowd)
+        } else {
+            content
+        }
+    }
 }
 
 struct EntityNodeView: View {
@@ -38,9 +76,9 @@ struct EntityNodeView: View {
     var body: some View {
         if let spec = EntityNodeSpec(node) {
             if let model {
-                LiveEntityRow(spec: spec, tone: node.tone, model: model, hub: model.entityHub)
+                LiveEntity(spec: spec, tone: node.tone, model: model, hub: model.entityHub)
             } else {
-                EntityRow(spec: spec, tone: node.tone, state: nil, reported: nil, pending: false, busy: false, notice: nil, actions: nil)
+                EntityStyled(face: .idle(spec, tone: node.tone))
             }
         } else {
             EntityPlaceholder()
@@ -50,17 +88,23 @@ struct EntityNodeView: View {
 
 /// Watches the entity store only, so a reply streaming in does not redraw
 /// every device on screen.
-private struct LiveEntityRow: View {
+struct LiveEntity: View {
     let spec: EntityNodeSpec
     let tone: Tone?
     let model: AppModel
     @ObservedObject var hub: EntityHub
+    /// Drawn as the card of full controls instead of in the node's style.
+    var card = false
 
     var body: some View {
+        if card { EntityDetailCard(face: face) { model.closeEntityDetail() } } else { EntityStyled(face: face) }
+    }
+
+    private var face: EntityFace {
         let id = spec.entity
-        // A thermostat target being set with − and + shows before it is sent.
+        // A thermostat target being set shows before it is sent.
         let shown = hub.store.shown(id).map { hub.drafts.applied(to: $0) }
-        EntityRow(
+        return EntityFace(
             spec: spec, tone: tone, state: shown, reported: hub.store.states[id],
             pending: hub.store.isPending(id), busy: hub.queue.isBusy(id), notice: hub.notices[id],
             awaitingAnswer: hub.queue.isAwaitingAnswer(id),
@@ -68,7 +112,51 @@ private struct LiveEntityRow: View {
                 toggle: { model.toggleEntity(id) },
                 send: { command in model.sendEntityCommand(entity: id, action: command.action, value: command.value) },
                 setLevel: { command in model.setEntityLevel(id, command) },
-                step: { up in model.stepThermostat(id, up: up) }))
+                step: { up in model.stepThermostat(id, up: up) },
+                setTarget: { target in model.setThermostatTarget(id, to: target) },
+                detail: { model.showEntityDetail(spec) }))
+    }
+}
+
+/// One device in the style its node asks for. `auto` is settled here from
+/// the room the node gets (EntityStyle.resolved): the container's crowd
+/// and the width offered, measured by a probe that takes no height, so the
+/// answer does not depend on the style it leads to.
+struct EntityStyled: View {
+    let face: EntityFace
+
+    @Environment(\.entityCrowd) private var crowd
+    @State private var width: CGFloat?
+
+    var body: some View {
+        if face.spec.style == .auto {
+            VStack(alignment: .leading, spacing: 0) {
+                Color.clear
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 0)
+                    .background(GeometryReader { geometry in
+                        Color.clear
+                            .onAppear { width = geometry.size.width }
+                            .onChange(of: geometry.size.width) { width = $0 }
+                    })
+                    .accessibilityHidden(true)
+                styled(face.spec.style.resolved(in: EntitySpace(
+                    width: width.map { Double($0) }, height: crowd.height.map { Double($0) },
+                    count: crowd.count, columns: crowd.columns)))
+            }
+        } else {
+            styled(face.spec.style)
+        }
+    }
+
+    @ViewBuilder
+    private func styled(_ style: EntityStyle) -> some View {
+        switch style {
+        case .dense: EntityDenseRow(face: face)
+        case .tile: EntityTile(face: face)
+        case .pill: EntityPill(face: face)
+        case .rows, .auto: EntityRow(face: face)
+        }
     }
 }
 
@@ -89,91 +177,50 @@ private struct EntityPlaceholder: View {
     }
 }
 
+/// The `rows` style: symbol, name, state and the device's controls. With
+/// the default control set a light's or fan's row is its own level slider,
+/// a thermostat has a drag scale and a cover its up, stop and down; the
+/// classic set draws the bar, the stepper and the word chips instead.
 struct EntityRow: View {
-    let spec: EntityNodeSpec
-    let tone: Tone?
-    /// What is drawn: the reported state with any guesses laid over it.
-    let state: EntityState?
-    /// What the gateway last reported. Security commands (lock, alarm) are
-    /// worked out from this, never from a guess.
-    let reported: EntityState?
-    let pending: Bool
-    /// A command is in flight or a confirmation is open for this device.
-    let busy: Bool
-    /// A failure, or a brief "Activated"/"Started" after a scene or script run.
-    let notice: EntityNotice?
-    /// A command to this device is out and not answered yet.
-    var awaitingAnswer = false
-    let actions: EntityActions?
+    let face: EntityFace
 
-    private var name: String { EntityControl.displayName(label: spec.label, state: state, id: spec.entity) }
-    /// The gateway's name when the label differs from it (contract v1.1).
-    private var gatewayName: String? { EntityControl.secondaryName(label: spec.label, state: state) }
-    /// Buttons of a lock, alarm or cover wait while a command to it is out.
-    private var guardedEnabled: Bool {
-        live && !(busy && EntityControl.guardedDomains.contains(state?.domain ?? ""))
-    }
-    private var live: Bool { state?.available == true && actions != nil }
+    /// The thermostat's modes are open under the row (default controls).
+    @State private var choosingMode = false
 
-    /// What to draw. An entity that went unavailable keeps its control,
-    /// dimmed and disabled, so the row does not change shape.
-    private var kind: EntityControlKind {
-        guard var shown = state, actions != nil else { return .unavailable }
-        if !shown.available, shown.state != "unknown" { shown.available = true }
-        return EntityControl.kind(for: shown, show: spec.show)
+    private var spec: EntityNodeSpec { face.spec }
+    private var state: EntityState? { face.state }
+    private var reported: EntityState? { face.reported }
+    private var actions: EntityActions? { face.actions }
+    private var name: String { face.name }
+    private var live: Bool { face.live }
+    private var kind: EntityControlKind { face.kind }
+    private var tint: Color { face.tint }
+    private var classic: Bool { spec.control == .classic }
+
+    /// The row itself is the slider: default controls and a device with a level.
+    private var rowLevel: Double? { classic ? nil : face.level?.value }
+
+    /// The scale a thermostat is dragged on, when it has one and the
+    /// controls are the default set.
+    private var scale: ThermostatScale? {
+        guard !classic, kind == .thermostat, let state else { return nil }
+        return EntityControl.thermostatScale(state)
     }
 
-    private var alert: Bool { state.map(EntityControl.isAlert) ?? false }
-
-    private var tint: Color {
-        if alert { return Theme.crit }
-        if let tone { return Theme.mark(tone) }
-        guard let state, state.available else { return Theme.faint }
-        // An alarm's state is read only through AlarmPhase, so a state this
-        // build does not know never takes a colour meant for another domain.
-        if state.domain == "alarm_control_panel" {
-            switch EntityControl.alarmPhase(state) {
-            case .triggered: return Theme.crit
-            case .armed, .transitional: return Theme.warn
-            case .disarmed, .unknown: return Theme.dim
-            }
-        }
-        if state.domain == "script", state.state == "running" { return Theme.accent }
-        switch state.state {
-        case "on", "open", "opening", "unlocked", "heat", "cool", "heat_cool", "auto": return Theme.accent
-        case "jammed", "triggered": return Theme.crit
-        default: return Theme.dim
-        }
-    }
-
-    private var readout: String {
-        guard let state else { return "unavailable" }
-        // A scene, or an idle script, has no state word (contract v1.5).
-        let words = EntityControl.readout(state, sigDigits: spec.sigDigits)
-        if state.available { return words }
-        return state.state == "unknown" || words.isEmpty ? "unavailable" : "unavailable · \(words)"
-    }
-
-    /// A scene or script `run` is out and not answered yet: "sending…".
-    private var runSending: Bool { kind == .run && awaitingAnswer && notice == nil }
-
-    /// A scene's or script's "ran 5 min ago" moves on by itself, so its
-    /// text is redrawn every half minute; other rows are not.
-    private var showsLastRun: Bool {
-        guard let state else { return false }
-        return EntityControl.runDomains.contains(state.domain) && state.text("last_run") != nil
-    }
+    /// A confirm-tier thermostat waits for its open command or card
+    /// before taking another.
+    private var thermostatEnabled: Bool { live && !(face.busy && state?.tier != .direct) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .center, spacing: 10) {
-                Image(systemName: EntityIcon.symbol(state: state, id: spec.entity))
+                Image(systemName: face.symbol)
                     .font(.system(size: Theme.scaled(15)))
                     .foregroundStyle(tint)
                     .shadow(color: tint.opacity(live && tint != Theme.dim ? 0.5 : 0), radius: 5)
                     .frame(width: Theme.scaled(22))
                     .accessibilityHidden(true)
-                if showsLastRun {
+                if face.showsLastRun {
                     TimelineView(.periodic(from: Date(), by: 30)) { context in details(now: context.date) }
                 } else {
                     details(now: Date())
@@ -183,7 +230,8 @@ struct EntityRow: View {
             }
             below
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, minHeight: rowLevel == nil ? nil : max(Theme.minTarget, Theme.scaled(44)), alignment: .leading)
+        .modifier(LevelRow(level: rowLevel, enabled: live, tint: tint == Theme.dim ? Theme.accent : tint, commit: face.commitLevel))
         .opacity(live ? 1 : 0.45)
         .animation(.easeOut(duration: 0.15), value: state)
         .accessibilityElement(children: .contain)
@@ -206,33 +254,22 @@ struct EntityRow: View {
             statusLine
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(EntityControl.spoken(
-            name: name, secondary: gatewayName, area: state?.area, state: state, id: spec.entity, now: now,
-            sigDigits: spec.sigDigits))
-        .accessibilityValue(notice?.text ?? (runSending ? EntityControl.runSendingText : ""))
-    }
-
-    private var statusText: String {
-        if let notice { return notice.text }
-        return runSending ? EntityControl.runSendingText : readout
-    }
-
-    private var noticeColor: Color {
-        guard let notice else { return alert ? Theme.crit : Theme.dim }
-        return notice.isAcknowledgement ? Theme.accent : Theme.warn
+        .accessibilityLabel(face.spoken(now: now))
+        .accessibilityValue(face.spokenValue)
+        .modifier(LevelAdjustable(face: face, active: rowLevel != nil))
     }
 
     private var statusLine: some View {
         HStack(spacing: 4) {
-            if let state, !state.controllable, state.tier == .locked {
+            if face.readOnlyByPolicy {
                 Image(systemName: "lock.fill")
                     .font(.system(size: Theme.scaled(8)))
                     .foregroundStyle(Theme.faint)
                     .help("Read-only: the gateway does not take commands for this device")
             }
-            if !statusText.isEmpty {
-                HUDLabel(text: statusText, color: noticeColor, size: 9)
-                    .modifier(PendingPulse(active: (pending || runSending) && notice == nil))
+            if !face.statusText.isEmpty {
+                HUDLabel(text: face.statusText, color: face.statusColor, size: 9)
+                    .modifier(PendingPulse(active: face.pulsing))
             }
         }
     }
@@ -255,6 +292,11 @@ struct EntityRow: View {
                     .frame(width: 8, height: 8)
                     .shadow(color: tint.opacity(state.isOn ? 0.8 : 0), radius: 4)
                     .accessibilityHidden(true)
+            case .buttons where !classic && state.domain == "cover":
+                CoverIconButtons(
+                    buttons: EntityControl.buttons(for: state), name: name, enabled: face.guardedEnabled, send: actions.send)
+            case .thermostat where scale != nil:
+                ThermostatModeChip(state: state, name: name, choosing: $choosingMode, enabled: thermostatEnabled)
             default:
                 EmptyView()
             }
@@ -265,24 +307,33 @@ struct EntityRow: View {
     private var below: some View {
         if let state, let actions {
             switch kind {
-            case .slider(let slider, _):
+            case .slider(let slider, _) where classic:
                 EntityLevelSlider(
                     level: EntityControl.level(slider, of: state), label: "\(name) \(slider.rawValue)", enabled: live
                 ) { level in actions.setLevel(EntityControl.setLevel(slider, to: level)) }
-            case .buttons:
-                EntityChipRow(buttons: EntityControl.buttons(for: state), name: name, enabled: guardedEnabled, send: actions.send)
+            case .buttons where classic || state.domain != "cover":
+                EntityChipRow(buttons: EntityControl.buttons(for: state), name: name, enabled: face.guardedEnabled, send: actions.send)
             case .thermostat:
-                // A confirm-tier thermostat waits for its open command or
-                // card before taking another.
-                ThermostatControls(
-                    state: state, name: name, enabled: live && !(busy && state.tier != .direct),
-                    send: actions.send, step: actions.step)
+                if let scale {
+                    ThermostatScaleBar(
+                        state: state, scale: scale, name: name, enabled: thermostatEnabled,
+                        commit: actions.setTarget, step: actions.step)
+                    if choosingMode, thermostatEnabled {
+                        ThermostatModeChoices(state: state, name: name) { mode in
+                            choosingMode = false
+                            if mode != state.state { actions.send(EntityControl.setHVACMode(mode)) }
+                        }
+                    }
+                } else {
+                    ThermostatControls(
+                        state: state, name: name, enabled: thermostatEnabled, send: actions.send, step: actions.step)
+                }
             case .alarm:
                 // From what the panel last reported, never a guess; the
                 // buttons wait only while it is disarming.
                 if let controls = EntityControl.alarmControls(reported ?? state) {
                     EntityChipRow(
-                        buttons: controls.buttons, name: name, enabled: guardedEnabled && controls.enabled,
+                        buttons: controls.buttons, name: name, enabled: face.guardedEnabled && controls.enabled,
                         send: actions.send)
                 }
             default:
@@ -295,85 +346,72 @@ struct EntityRow: View {
     /// Waits while the command is out or its card is open, and while a
     /// script runs; nothing here can stop one.
     private func runChip(_ state: EntityState, actions: EntityActions) -> some View {
-        let title = EntityControl.runVerb(domain: state.domain)
-        return EntityChip(
-            title: title, accessibility: EntityControl.actionLabel(verb: title, name: name, secondary: gatewayName),
-            enabled: live && EntityControl.canRun(state, busy: busy)
-        ) { actions.send(EntityControl.run) }
+        EntityRunChip(face: face, state: state, actions: actions)
     }
 
     private func lockChip(_ state: EntityState, actions: EntityActions) -> some View {
+        EntityLockChip(face: face, state: state, actions: actions)
+    }
+}
+
+/// "Activate" (scene) or "Run" (script): sends `run`, nothing else.
+struct EntityRunChip: View {
+    let face: EntityFace
+    /// What the gateway last reported.
+    let state: EntityState
+    let actions: EntityActions
+    var compact = false
+
+    var body: some View {
+        let title = EntityControl.runVerb(domain: state.domain)
+        EntityChip(
+            title: title, accessibility: EntityControl.actionLabel(verb: title, name: face.name, secondary: face.gatewayName),
+            enabled: face.live && EntityControl.canRun(state, busy: face.busy), compact: compact
+        ) { actions.send(EntityControl.run) }
+    }
+}
+
+/// "Lock" or "Unlock", from what the gateway last reported.
+struct EntityLockChip: View {
+    let face: EntityFace
+    let state: EntityState
+    let actions: EntityActions
+    var compact = false
+
+    var body: some View {
         let command = EntityControl.lockCommand(state)
         let title = EntityControl.verb(command.action)
-        return EntityChip(
-            title: title, accessibility: EntityControl.actionLabel(verb: title, name: name, secondary: gatewayName), tint: command.action == "unlock" ? Theme.warn : Theme.accent,
-            enabled: guardedEnabled
+        EntityChip(
+            title: title, accessibility: EntityControl.actionLabel(verb: title, name: face.name, secondary: face.gatewayName),
+            tint: command.action == "unlock" ? Theme.warn : Theme.accent, enabled: face.guardedEnabled, compact: compact
         ) { actions.send(command) }
+    }
+}
+
+/// VoiceOver's swipe up and down sets the level of a device drawn without
+/// a slider of its own (the row, line or tile is the slider).
+struct LevelAdjustable: ViewModifier {
+    let face: EntityFace
+    let active: Bool
+
+    func body(content: Content) -> some View {
+        if active {
+            content.accessibilityAdjustableAction { direction in face.adjustLevel(direction) }
+        } else {
+            content
+        }
     }
 }
 
 /// A command on its way: the state line breathes until the device
 /// confirms it.
-private struct PendingPulse: ViewModifier {
+struct PendingPulse: ViewModifier {
     let active: Bool
 
     func body(content: Content) -> some View {
         TimelineView(.animation(minimumInterval: 1.0 / 15, paused: !active)) { timeline in
             let phase = active ? (sin(timeline.date.timeIntervalSinceReferenceDate * 5) + 1) / 2 : 1
             content.opacity(active ? 0.45 + 0.55 * phase : 1)
-        }
-    }
-}
-
-/// SF Symbols for a device, by domain and device class.
-enum EntityIcon {
-    static func symbol(state: EntityState?, id: String) -> String {
-        let domain = state?.domain ?? EntityID.domain(of: id)
-        let on = state?.isOn ?? false
-        let value = state?.state ?? ""
-        switch domain {
-        case "light": return on ? "lightbulb.fill" : "lightbulb"
-        case "switch", "input_boolean": return on ? "powerplug.fill" : "powerplug"
-        case "fan": return on ? "fan.fill" : "fan"
-        case "cover":
-            let open = value == "open" || value == "opening"
-            if state?.deviceClass == "garage" || id.contains("garage") {
-                return open ? "door.garage.open" : "door.garage.closed"
-            }
-            return open ? "blinds.vertical.open" : "blinds.vertical.closed"
-        case "lock":
-            if value == "jammed" { return "exclamationmark.lock.fill" }
-            return ["locked", "locking"].contains(value) ? "lock.fill" : "lock.open.fill"
-        case "climate": return "thermometer.medium"
-        // SF Symbols 1.0 (macOS 11, iOS 13), well under this package's minimums.
-        case "scene": return "sparkles"
-        case "script": return value == "running" ? "play.circle.fill" : "play.circle"
-        case "alarm_control_panel":
-            switch AlarmPhase(state: value) {
-            case .triggered: return "exclamationmark.shield.fill"
-            case .disarmed: return "shield"
-            // On its way (still armed, or about to be): the armed symbol.
-            case .armed, .transitional: return "shield.fill"
-            // A state this build does not know: never the disarmed symbol.
-            case .unknown: return "questionmark.square.dashed"
-            }
-        case "binary_sensor":
-            switch state?.deviceClass {
-            case "moisture": return on ? "drop.fill" : "drop"
-            case "smoke", "gas", "carbon_monoxide": return on ? "smoke.fill" : "smoke"
-            case "door", "window", "opening", "garage_door": return on ? "door.left.hand.open" : "door.left.hand.closed"
-            case "motion", "occupancy", "presence": return on ? "figure.walk" : "figure.stand"
-            default: return on ? "circle.fill" : "circle"
-            }
-        case "sensor":
-            switch state?.deviceClass {
-            case "temperature": return "thermometer.medium"
-            case "humidity": return "humidity"
-            case "battery": return "battery.75percent"
-            case "power", "energy": return "bolt"
-            default: return "gauge.medium"
-            }
-        default: return "square.dashed"
         }
     }
 }
