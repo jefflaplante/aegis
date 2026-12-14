@@ -19,7 +19,15 @@ struct Conversation: Identifiable {
     var id: String
     var title: String
     var sessionKey: String?
-    var items: [ChatItem] = []
+    /// The conversation's rows, in an object of their own so that a reply
+    /// streaming in redraws the chat column and nothing else
+    /// (Transcript.swift). `items` reads and writes them; writing does not
+    /// change the thread itself.
+    let transcript = Transcript()
+    @MainActor var items: [ChatItem] {
+        get { transcript.items }
+        nonmutating set { transcript.items = newValue }
+    }
     var activity: [ToolActivity] = []
     var trace: [TraceEntry] = []
     var surface = SurfaceState()

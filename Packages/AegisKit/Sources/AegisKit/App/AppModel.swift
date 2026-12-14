@@ -87,7 +87,9 @@ public final class AppModel: ObservableObject {
     /// `surface`, `session` and `busy` below are the state of one of them:
     /// the thread on screen, except while a frame for another thread is
     /// being handled.
-    @Published var threads: [Conversation] = [Conversation(id: Threads.mainID, title: Threads.mainTitle)]
+    @Published var threads: [Conversation] = [Conversation(id: Threads.mainID, title: Threads.mainTitle)] {
+        didSet { threadsDidChange() }
+    }
     /// The thread on screen.
     @Published public internal(set) var activeThreadID = Threads.mainID
     /// The sub-agent whose transcript is open in place of the conversation.
@@ -103,9 +105,31 @@ public final class AppModel: ObservableObject {
     /// True while the conversation properties address the thread on screen.
     var scopeIsActive: Bool { scopeThreadID == activeThreadID }
 
+    /// The rows of the thread being addressed. They live in the thread's
+    /// `Transcript`, not in `threads`: writing them publishes the
+    /// transcript, and tells the model through `onRowsChange`.
     public internal(set) var items: [ChatItem] {
         get { threads[scopeIndex].items }
         set { threads[scopeIndex].items = newValue }
+    }
+    /// The transcript of the thread on screen: what the chat column watches.
+    var activeTranscript: Transcript {
+        (threads.first { $0.id == activeThreadID } ?? threads[scopeIndex]).transcript
+    }
+
+    /// The list of threads changed, or something in one of them other
+    /// than its rows.
+    private func threadsDidChange() {
+        watchTranscripts()
+    }
+
+    /// Every thread's transcript tells the model when its rows change, so
+    /// views that watch the model still hear of a message arriving. A new
+    /// thread's transcript is taken up here.
+    private func watchTranscripts() {
+        for thread in threads where thread.transcript.onRowsChange == nil {
+            thread.transcript.onRowsChange = { [weak self] in self?.objectWillChange.send() }
+        }
     }
     public internal(set) var activity: [ToolActivity] {
         get { threads[scopeIndex].activity }
@@ -368,6 +392,7 @@ public final class AppModel: ObservableObject {
         // Observers do not run in the initializer: the cached home screen
         // may already bind sparks.
         scenesChanged()
+        watchTranscripts()
     }
 
     // MARK: Wake word and kiosk
