@@ -134,6 +134,12 @@ public struct LiveFields: Decodable, Equatable, Sendable {
         guard let fields = try? JSONDecoder().decode(LiveFields.self, from: data), fields != LiveFields() else { return nil }
         return fields
     }
+
+    /// The same, from the decoder the frame itself is being read from.
+    static func read(from decoder: Decoder) -> LiveFields? {
+        guard let fields = try? LiveFields(from: decoder), fields != LiveFields() else { return nil }
+        return fields
+    }
 }
 
 /// `thread_message`: a user message another device folded into the
