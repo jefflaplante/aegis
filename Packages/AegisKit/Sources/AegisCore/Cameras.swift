@@ -183,7 +183,8 @@ public enum CameraRefresh {
     ///     a tile that is not on a page of several). The pager lays every
     ///     page out side by side, so a tile on a page scrolled away has
     ///     appeared all the same.
-    ///   - appShowing: the app is in front of the user.
+    ///   - appShowing: the app is in front of the user and its window can
+    ///     be seen (not in the Dock, on another Space or wholly covered).
     ///   - liveOpen: a camera's live view covers the window.
     ///   - hasPicture: the tile shows a picture already. One without
     ///     fetches its first wherever its page is, so a page arrived at
@@ -192,5 +193,52 @@ public enum CameraRefresh {
         onScreen: Bool, pageInView: Bool, appShowing: Bool, liveOpen: Bool, hasPicture: Bool = true
     ) -> Bool {
         onScreen && appShowing && !liveOpen && (pageInView || !hasPicture)
+    }
+}
+
+/// What a camera tile says beside the camera's name about the picture it
+/// shows. It goes by when that picture was fetched and by nothing else: a
+/// tile back in view after a while away shows its old picture until the
+/// next one arrives, and says how old it is until then.
+public enum CameraCaption: Equatable, Sendable {
+    /// The picture is as new as the tile's interval allows.
+    case live
+    /// The picture is older than that: "3 min ago".
+    case aged(String)
+
+    /// Seconds a picture counts as current: the tile's interval and time
+    /// for the next fetch to arrive. A tile that fetches less often than
+    /// once a minute says how old its picture is after the first minute.
+    public static func currentFor(interval: Double) -> Double {
+        min(max(interval, 0), 60) + 15
+    }
+
+    /// The caption at `now` for a picture fetched at `fetchedAt`; nil for
+    /// a tile with no picture.
+    public static func showing(fetchedAt: Date?, now: Date, interval: Double) -> CameraCaption? {
+        guard let fetchedAt else { return nil }
+        let age = now.timeIntervalSince(fetchedAt)
+        // A clock set back between the two is no reason to call it old.
+        guard age > currentFor(interval: interval) else { return .live }
+        if age < 60 { return .aged("\(Int(age)) s ago") }
+        if age < 3600 { return .aged("\(Int(age / 60)) min ago") }
+        if age < 86_400 { return .aged("\(Int(age / 3600)) h ago") }
+        return .aged("\(Int(age / 86_400)) d ago")
+    }
+
+    /// The words on the tile. The arrow says a tap opens the live view.
+    public var text: String {
+        switch self {
+        case .live: return "Live ▸"
+        case .aged(let age): return "\(age) ▸"
+        }
+    }
+
+    /// What VoiceOver reads as the tile's value.
+    public var spoken: String {
+        switch self {
+        case .live: return "Showing the current picture"
+        case .aged(let age): return "Showing a picture from \(age)"
+        }
     }
 }

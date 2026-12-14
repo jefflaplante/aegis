@@ -99,6 +99,9 @@ public struct RootView: View {
         #endif
         // The avatar is not drawn while nobody can see the window.
         .modifier(AvatarPause())
+        // Whether the window can be seen at all: the avatar, camera tiles
+        // and a camera's live view stop while it cannot.
+        .modifier(WindowInViewWatch())
         // Image nodes on the canvas and in tiles fetch their bytes here.
         .environment(\.mediaFetch, MediaFetch(load: model.mediaFetcher))
         // Links open the browser; not on a wall display.

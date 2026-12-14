@@ -4,7 +4,8 @@ import SwiftUI
 // The `camera` node: one camera's current picture, fetched from the gateway
 // again every few seconds while it is on screen, and its live view on a
 // tap (CameraLiveView.swift). Nothing is fetched for a tile that is
-// scrolled away, on another home page, or behind a backgrounded app.
+// scrolled away, on another home page, behind a backgrounded app, or in a
+// Mac window nobody can see.
 
 struct CameraNodeView: View {
     let node: SceneNode
@@ -39,7 +40,11 @@ private struct CameraTile: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.displayScale) private var displayScale
     @Environment(\.homePageInView) private var pageInView
+    @Environment(\.windowInView) private var windowInView
     @State private var image: CGImage?
+    /// When the picture shown came from the gateway. The caption goes by
+    /// this, so an old picture is never called live.
+    @State private var fetchedAt: Date?
     /// Width over height of the camera's picture (what is drawn may have
     /// fewer pixels: it is decoded for the tile's size).
     @State private var shape: CGFloat?
@@ -60,12 +65,7 @@ private struct CameraTile: View {
     }
 
     private var appShowing: Bool {
-        #if os(macOS)
-        // A Mac window that is not in front is still on a display.
-        return scenePhase != .background
-        #else
-        return scenePhase == .active
-        #endif
+        AppShowing.now(windowInView: windowInView, scenePhase: scenePhase)
     }
 
     /// The live view covers the window: no pictures are fetched behind it.
@@ -125,7 +125,7 @@ private struct CameraTile: View {
         .disabled(problem.map { !$0.retries } ?? false)
         .accessibilityElement()
         .accessibilityLabel("\(name) camera")
-        .accessibilityValue(problem?.title ?? (image == nil ? "Loading" : "Showing the current picture"))
+        .accessibilityValue(problem?.title ?? pictureCaption(at: Date())?.spoken ?? "Loading")
         .accessibilityHint("Opens the live view")
         .accessibilityAddTraits(.isButton)
         .onAppear { onScreen = true }
@@ -142,13 +142,24 @@ private struct CameraTile: View {
                 HUDLabel(text: name, color: Theme.text, size: 10)
                 Spacer(minLength: 4)
                 if problem == nil, image != nil {
-                    HUDLabel(text: "Live ▸", color: Theme.accent, size: 9)
+                    // Looked at again every few seconds: a picture gets
+                    // old by itself when the next one is late.
+                    TimelineView(.periodic(from: .now, by: 5)) { context in
+                        if let caption = pictureCaption(at: context.date) {
+                            HUDLabel(text: caption.text, color: caption == .live ? Theme.accent : Theme.dim, size: 9)
+                        }
+                    }
                 }
             }
             .padding(.horizontal, 8)
             .padding(.vertical, 5)
             .background(Theme.void.opacity(0.62))
         }
+    }
+
+    private func pictureCaption(at now: Date) -> CameraCaption? {
+        guard image != nil else { return nil }
+        return CameraCaption.showing(fetchedAt: fetchedAt, now: now, interval: spec.refresh)
     }
 
     /// Fetches the picture now and then again every `refresh` seconds,
@@ -161,6 +172,7 @@ private struct CameraTile: View {
             if Task.isCancelled { return }
             switch result {
             case .success(let data):
+                let arrived = Date()
                 // Decoded away from the main thread and no larger than the
                 // tile shows: this runs every few seconds for every camera
                 // on screen.
@@ -172,6 +184,7 @@ private struct CameraTile: View {
                 if let decoded {
                     image = decoded.image
                     shape = decoded.shape
+                    fetchedAt = arrived
                     failure = nil
                     failures = 0
                 } else {
