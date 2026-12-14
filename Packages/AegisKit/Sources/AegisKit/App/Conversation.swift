@@ -41,6 +41,10 @@ struct Conversation: Identifiable {
     /// Whether the canvas window was open when the thread was last on
     /// screen, or the agent drew on it since.
     var canvasOpen = false
+    /// The agent drew on the canvas and the drawing could not be taken (a
+    /// frame was lost before it): the snapshot that brings the canvas up
+    /// to date opens the window, as the drawing would have.
+    var canvasDrawPending = false
     /// What was typed but not sent.
     var draft = ""
     var subagents: [SessionSubAgent] = []

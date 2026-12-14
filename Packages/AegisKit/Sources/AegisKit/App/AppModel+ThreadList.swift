@@ -283,6 +283,7 @@ extension AppModel {
         thread.busy = false
         thread.reattached = false
         thread.canvasOpen = false
+        thread.canvasDrawPending = false
         thread.historyRequested = false
         thread.mergeNextHistory = false
         thread.adoptBusyFromInfo = false
