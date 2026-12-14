@@ -5,14 +5,27 @@ import SwiftUI
 import AppKit
 #endif
 
-/// Stops the avatar drawing while nobody can see it: on the iPhone and iPad
-/// while the app is in the background, on the Mac while its window is in
-/// the Dock, on another Space, wholly covered, or the app is hidden. The
-/// avatar goes on from where it stopped (see `CoreClock`).
+/// Stops the avatar drawing while nobody can see its window (see
+/// `WindowInViewWatch`, which must be applied outside this). The avatar goes
+/// on from where it stopped (see `CoreClock`).
+struct AvatarPause: ViewModifier {
+    @Environment(\.windowInView) private var windowInView
+
+    func body(content: Content) -> some View {
+        content.environment(\.coreViewPaused, !windowInView)
+    }
+}
+
+/// Sets `windowInView` for everything in a window: false on the iPhone and
+/// iPad while the app is in the background, on the Mac while the window is
+/// in the Dock, on another Space, wholly covered, or the app is hidden.
+/// The one signal for work nobody would see: the avatar's drawing, camera
+/// pictures, a camera's live stream.
 ///
 /// The state is kept here and not in the view this is applied to, so a
-/// window coming back into view redraws the avatar and nothing else.
-struct AvatarPause: ViewModifier {
+/// window coming back into view redraws what reads the value and nothing
+/// else.
+struct WindowInViewWatch: ViewModifier {
     #if os(macOS)
     @State private var windowInView = true
     #else
@@ -22,12 +35,40 @@ struct AvatarPause: ViewModifier {
     func body(content: Content) -> some View {
         #if os(macOS)
         content
-            .environment(\.coreViewPaused, !windowInView)
+            .environment(\.windowInView, windowInView)
             .background(WindowInView { windowInView = $0 })
         #else
         // Inactive is still on the display (the app switcher, a sheet of
-        // the system's over the app): only the background stops it.
-        content.environment(\.coreViewPaused, scenePhase == .background)
+        // the system's over the app): only the background counts.
+        content.environment(\.windowInView, scenePhase != .background)
+        #endif
+    }
+}
+
+private struct WindowInViewKey: EnvironmentKey {
+    static let defaultValue = true
+}
+
+extension EnvironmentValues {
+    /// Whether the user can see the window a view is in (see
+    /// `WindowInViewWatch`). True where nothing set it: the conversation
+    /// under the menu bar item, a view with no window.
+    var windowInView: Bool {
+        get { self[WindowInViewKey.self] }
+        set { self[WindowInViewKey.self] = newValue }
+    }
+}
+
+/// Whether the app is showing a view to the user, for work that should
+/// stop when it is not (camera pictures, a live stream).
+enum AppShowing {
+    static func now(windowInView: Bool, scenePhase: ScenePhase) -> Bool {
+        #if os(macOS)
+        // A Mac window that is not in front is still on a display; one in
+        // the Dock, on another Space or wholly covered is not.
+        return windowInView && scenePhase != .background
+        #else
+        return windowInView && scenePhase == .active
         #endif
     }
 }

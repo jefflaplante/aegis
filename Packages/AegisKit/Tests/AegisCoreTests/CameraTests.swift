@@ -112,4 +112,38 @@ final class CameraTests: XCTestCase {
         XCTAssertFalse(
             CameraRefresh.fetches(onScreen: true, pageInView: false, appShowing: false, liveOpen: false, hasPicture: false))
     }
+
+    func testTheCaptionGoesByTheAgeOfThePictureShown() {
+        let fetched = Date(timeIntervalSinceReferenceDate: 1_000_000)
+        func caption(after seconds: Double, interval: Double = 10) -> CameraCaption? {
+            CameraCaption.showing(fetchedAt: fetched, now: fetched.addingTimeInterval(seconds), interval: interval)
+        }
+        XCTAssertNil(CameraCaption.showing(fetchedAt: nil, now: fetched, interval: 10), "no picture, no caption")
+        XCTAssertEqual(caption(after: 0), .live)
+        XCTAssertEqual(caption(after: 12), .live, "the next picture is on its way")
+        XCTAssertEqual(caption(after: 25), .live)
+        // Back on its page after three minutes away: the old picture is
+        // still the one shown, and the caption says so.
+        XCTAssertEqual(caption(after: 180), .aged("3 min ago"))
+        XCTAssertEqual(caption(after: 26), .aged("26 s ago"), "late by more than a fetch takes")
+        XCTAssertEqual(caption(after: 60), .aged("1 min ago"))
+        XCTAssertEqual(caption(after: 2 * 3600 + 5), .aged("2 h ago"))
+        XCTAssertEqual(caption(after: 3 * 86_400), .aged("3 d ago"))
+        // A clock set back is no reason to call the picture old.
+        XCTAssertEqual(caption(after: -30), .live)
+
+        // A tile that fetches every half minute is live between fetches;
+        // one that fetches every ten minutes says its picture's age after
+        // the first minute and a quarter.
+        XCTAssertEqual(caption(after: 40, interval: 30), .live)
+        XCTAssertEqual(caption(after: 70, interval: 600), .live)
+        XCTAssertEqual(caption(after: 300, interval: 600), .aged("5 min ago"))
+        XCTAssertEqual(CameraCaption.currentFor(interval: 2), 17)
+        XCTAssertEqual(CameraCaption.currentFor(interval: 3600), 75)
+
+        XCTAssertEqual(CameraCaption.live.text, "Live ▸")
+        XCTAssertEqual(CameraCaption.aged("3 min ago").text, "3 min ago ▸")
+        XCTAssertEqual(CameraCaption.live.spoken, "Showing the current picture")
+        XCTAssertEqual(CameraCaption.aged("3 min ago").spoken, "Showing a picture from 3 min ago")
+    }
 }
