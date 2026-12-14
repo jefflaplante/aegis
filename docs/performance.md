@@ -176,4 +176,5 @@ in arrays allocated at launch; nothing is formatted or allocated, and no
 string is looked up. `StreamTimelineTests.testTheCostPerDeltaIsNegligible`
 times the whole per-delta path (find the turn, count the delta, work out
 and record its jitter) and prints the result: about half a microsecond per
-delta in a debug build.
+delta in a debug build and about 70 ns in a release build on an Apple
+silicon Mac.
