@@ -816,6 +816,45 @@ device" and takes no input. An address (`href`) on a device row, or on
 anything that contains one, is ignored, so a tap on a control never also
 opens a link.
 
+### Icon, style and controls
+
+Three more properties, all optional (home contract v1.8). A value this
+build does not know reads as absent.
+
+```json
+{"type": "entity", "entity": "light.reading_lamp", "icon": "sofa", "style": "tile", "control": "default"}
+```
+
+- **`icon`** replaces the automatic symbol with one of: bulb, pendant, plug,
+  cup, tv, speaker, sofa, bed, car, garage, door, lock, shield, thermo, fan,
+  blinds, drop, bolt, washer, tree, gauge, sparkles, play. The colour still
+  follows the device's state.
+- **`style`** is how much room the device takes:
+  - `rows`: the full row described above.
+  - `dense`: one line with the name, the state and a small control. A light
+    or fan with a level is its own slider: drag along the line.
+  - `tile`: a square with the symbol, the state and the name, lit while the
+    device is on, with a level bar. A tap does the device's main action;
+    press and hold opens a card with all its controls. Put tiles in a grid.
+  - `pill`: a chip with the symbol, a short name and the value. A tap does
+    the main action; press and hold opens the card when the device has more
+    than one thing to set. A sensor does nothing. Pills in a horizontal
+    stack wrap onto more lines.
+  - `auto` (the default): Aegis picks `rows`, `dense` or `pill` from the
+    room the node gets (its width, its container's height when the scene
+    fixes one, and how many devices share the container). Never a tile.
+- **`control`** picks the controls of a full row. `default`: a light or fan
+  row is its own level slider, a thermostat is a scale from its lowest to
+  its highest setting with a tick at the room's temperature and a handle at
+  the target, and a cover has up, stop and down buttons. `classic`: a bar
+  under the row, − and + with a mode chip, and OPEN, STOP and CLOSE.
+
+A tap on a tile or pill sends what the row's own control would send, so
+confirmations and codes apply the same way. A thermostat or alarm panel has
+no single action, so a tap opens its card. A drag on a level row or the
+thermostat scale sends once, on release; a thermostat without a reported
+range keeps − and +.
+
 ### What each device does
 
 The last column is what Conduit does with its default settings. The owner
@@ -1105,6 +1144,9 @@ without a gateway:
   whose power reading changes every three seconds. Two more metrics show
   an invented attic sensor that reports four decimals: one rounded to
   three significant digits with `sig_digits`, one as reported.
+- A fourth page, Styles: the same devices as tiles, pills, dense lines,
+  full rows with the default and the classic controls, and three `auto`
+  panels that come out as rows, dense lines and pills.
 
 The lock, the garage door and the scene ask for a confirmation. The alarm
 asks for a code to disarm and to arm away (any code works); arming goes
@@ -1116,7 +1158,8 @@ on a tap and is "running" for four seconds.
 Needs a current Conduit main with home devices set up (see
 [Gateway setup](#gateway-setup)). Live values, spark history and areas
 need contract v1.3, scenes and scripts v1.5. `sig_digits` needs a Conduit
-that accepts it (contract v1.7); the rounding itself is done here. Against a gateway without home
+that accepts it (contract v1.7); the rounding itself is done here. `icon`, `style` and
+`control` need v1.8; an older Conduit rejects them, and an older Aegis ignores them and draws a full row. Against a gateway without home
 devices the app works as before: a device row shows as unavailable, and a
 bound node its own value, dimmed. An Aegis build from before home devices
 draws nothing for an `entity` node, so a tile of devices appears as an
@@ -1761,8 +1804,8 @@ are saved) fills the app with invented content, makes no network
 connection and lasts until the app is quit. It is there on the Mac, iPhone
 and iPad. The `--demo` launch argument does the same from the start. Add `--demo-home` for the home screen alone,
 `--demo-canvas` to open the canvas window, or `--demo-chat` for the
-conversation on a narrow layout. The demo home screen has three pages
-(Home, House, Desk); `--demo-page=2` opens on the second. Moving a tile to
+conversation on a narrow layout. The demo home screen has four pages
+(Home, House, Desk, Styles); `--demo-page=2` opens on the second. Moving a tile to
 another page works in the demo without a gateway. The demo also lists
 three saved canvas views (capacity, on-call, service-alpha) under Views and
 Control-Command-1 to 3; opening one replaces the demo canvas.
