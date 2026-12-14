@@ -76,16 +76,8 @@ actor MediaDiskCache {
     /// Where `id` is kept for `scope`. Nil unless both have the shape
     /// expected: they become a file name and a folder name.
     private func fileURL(_ id: String, scope: String) -> URL? {
-        guard MediaID.isValid(id), Self.isFolderName(scope) else { return nil }
+        guard MediaID.isValid(id), IdentityScope.isFileName(scope) else { return nil }
         return root.appendingPathComponent(scope, isDirectory: true).appendingPathComponent(id, isDirectory: false)
-    }
-
-    /// An identity as a folder name: letters and digits only (it is a hex
-    /// digest, or `none`).
-    static func isFolderName(_ scope: String) -> Bool {
-        !scope.isEmpty && scope.utf8.count <= 64 && scope.utf8.allSatisfy {
-            ($0 >= 48 && $0 <= 57) || ($0 >= 65 && $0 <= 90) || ($0 >= 97 && $0 <= 122)
-        }
     }
 
     /// Every cached file, named by its path under the cache's folder.

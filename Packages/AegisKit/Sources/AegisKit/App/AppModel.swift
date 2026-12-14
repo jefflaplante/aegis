@@ -339,6 +339,8 @@ public final class AppModel: ObservableObject {
     var spokenRequests: Set<String> = []
     var lastSyncRequest = Date.distantPast
     private var lastHomeSyncRequest = Date.distantPast
+    /// The cached home screen's file (AppModel+HomeCache).
+    let homeCache = HomeCacheWriter()
     private var canvasAutoClose: Task<Void, Never>?
     var demoMode = false
 
@@ -1006,10 +1008,8 @@ public final class AppModel: ObservableObject {
         homePagesChanged(by: op)
         listStatesChanged(by: op)
         sharedTilesChanged()
-        if let data = try? JSONEncoder().encode(next.widgets) {
-            UserDefaults.standard.set(data, forKey: scoped(Self.homeCacheKey))
-        }
-        cacheHomePages(next.pages)
+        // Kept for the next launch; written once the ops pause.
+        homeCacheChanged(next)
     }
 
     func apply(_ op: SurfaceOp) {

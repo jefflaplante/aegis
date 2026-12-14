@@ -77,6 +77,8 @@ extension AppModel {
         guard let last, OwnerCarryOver.shouldAdopt(
             lastOwner: last, identity: identity, isMember: isMember, hasOwnState: hasOwn) else { return false }
         OwnerCarryOver.copy(defaults, bases: Self.ownerCarriedBases, from: last, to: identity)
+        // The cached home screen is a file of its own (AppModel+HomeCache).
+        homeCache.carry(from: last, to: identity)
         loadIdentityState()
         // Sessions of another gateway install are refused (`forbidden`
         // with the key) and the thread starts a new one, as for any
@@ -149,16 +151,7 @@ extension AppModel {
 
         // The last home screen this identity saw, until the gateway sends
         // the current one; each tile says how old it is.
-        var cached = SurfaceState()
-        if memberAccess.homeScreen, let data = defaults.data(forKey: scoped(Self.homeCacheKey)),
-           let widgets = try? JSONDecoder().decode([SurfaceWidget].self, from: data), !widgets.isEmpty {
-            let pages = defaults.data(forKey: scoped(Self.homePagesCacheKey))
-                .flatMap { try? JSONDecoder().decode([HomePage].self, from: $0) }
-            cached.apply(SurfaceOp(
-                scope: HomeBoard.slot, op: "snapshot", rev: 0, widgets: widgets,
-                pages: (pages ?? []).isEmpty ? nil : pages))
-        }
-        home = cached
+        home = cachedHome(showing: memberAccess.homeScreen)
 
         savedViews.reset()
         household.reset()
@@ -188,6 +181,7 @@ extension AppModel {
         home.reset()
         homeMoves = HomeMoves()
         homePageResync = HomePageResync()
+        clearHomeCache()
         UserDefaults.standard.removeObject(forKey: scoped(Self.homeCacheKey))
         UserDefaults.standard.removeObject(forKey: scoped(Self.homePagesCacheKey))
     }

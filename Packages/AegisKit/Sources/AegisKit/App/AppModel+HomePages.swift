@@ -114,13 +114,4 @@ extension AppModel {
         guard homePageResync.needsSync(widgets: home.widgets, pages: home.pages) else { return }
         Task { [gateway] in try? await gateway?.send(SurfaceSyncOut(sessionKey: nil, scope: HomeBoard.slot)) }
     }
-
-    /// Kept with the cached tiles so a launch shows the pages at once.
-    func cacheHomePages(_ pages: [HomePage]?) {
-        if let pages, let data = try? JSONEncoder().encode(pages) {
-            UserDefaults.standard.set(data, forKey: scoped(Self.homePagesCacheKey))
-        } else {
-            UserDefaults.standard.removeObject(forKey: scoped(Self.homePagesCacheKey))
-        }
-    }
 }
