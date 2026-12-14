@@ -418,14 +418,12 @@ struct StatusPill: View {
 
     var body: some View {
         HStack(spacing: 7) {
-            TimelineView(.animation(minimumInterval: 1.0 / 20, paused: !pulsing)) { timeline in
-                let phase = pulsing ? (sin(timeline.date.timeIntervalSinceReferenceDate * 4) + 1) / 2 : 1
-                Circle()
-                    .fill(color)
-                    .frame(width: 6, height: 6)
-                    .opacity(0.45 + 0.55 * phase)
-                    .shadow(color: color.opacity(0.8), radius: 4)
-            }
+            // Not drawn again for every step of the pulse: see Breathing.
+            let dot = Circle()
+                .fill(color)
+                .frame(width: 6, height: 6)
+                .shadow(color: color.opacity(0.8), radius: 4)
+            if pulsing { Breathing(period: .pi / 2) { dot } } else { dot }
             HUDLabel(text: label, color: color.opacity(0.9), size: 9)
         }
         .padding(.horizontal, 9)

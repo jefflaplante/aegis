@@ -289,7 +289,11 @@ extension AppModel {
             handleThreadSettings(settings)
         case .threadHistory(let page):
             requestAnswered(page.requestID, timed: true)
+            // The merge by itself: the apply time below also holds the
+            // wait for the main thread, which a busy one makes long.
+            let merge = Perf.registry.now()
             handleHistory(page)
+            Perf.registry.record(.historyPageMerge, since: merge)
             perfHistoryApplied(page)
         case .threadMessageGet(let answer):
             requestAnswered(answer.requestID)

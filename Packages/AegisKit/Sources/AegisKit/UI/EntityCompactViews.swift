@@ -170,8 +170,8 @@ private struct SpokenLabel: ViewModifier {
     func body(content: Content) -> some View {
         // One shape for both cases, so a device that gains a last run is
         // not built again (a press under way, VoiceOver's place on it).
-        TimelineView(.periodic(from: Date(), by: face.showsLastRun ? 30 : 86_400)) { context in
-            content.accessibilityLabel(face.spoken(now: context.date))
+        Ticking(every: face.showsLastRun ? 30 : nil) { now in
+            content.accessibilityLabel(face.spoken(now: now))
         }
     }
 }

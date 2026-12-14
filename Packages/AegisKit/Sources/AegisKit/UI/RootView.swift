@@ -6,13 +6,17 @@ import SwiftUI
 import AppKit
 #endif
 
-/// The whole interface. The home screen is the default view; the canvas
-/// opens over it as a window when the agent draws. Wide windows keep the
-/// presence and conversation beside the home screen; narrow ones switch
+/// The whole interface but the backdrop and the avatar, which the window
+/// draws under it (see `RootView`). The home screen is the default view; the
+/// canvas opens over it as a window when the agent draws. Wide windows keep
+/// the presence and conversation beside the home screen; narrow ones switch
 /// between home and conversation under a compact header.
-public struct RootView: View {
+struct InterfaceView: View {
     @ObservedObject private var model: AppModel
     @ObservedObject private var voice: VoiceController
+    /// Where the avatar goes: this view leaves the room and says where it
+    /// is, and the window draws the avatar there.
+    private let slot: AvatarSlot
 
     private enum Pane: Hashable { case home, chat, activity }
     @State private var pane: Pane = .home
@@ -23,9 +27,10 @@ public struct RootView: View {
     @State private var dragOffset: CGFloat = 0
     @State private var hoveringHandle = false
 
-    public init(model: AppModel) {
+    init(model: AppModel, slot: AvatarSlot) {
         self.model = model
         self.voice = model.voice
+        self.slot = slot
     }
 
     private var phase: CorePhase {
@@ -37,20 +42,16 @@ public struct RootView: View {
         return model.presenceStatus(listening: voice.isListening, speaking: voice.isSpeaking)
     }
 
-    private func avatar() -> CoreView {
-        CoreView(
-            phase: phase, level: voice.level,
-            satellites: model.presenceSatellites(listening: voice.isListening, speaking: voice.isSpeaking),
-            pulse: model.corePulse)
+    private func avatar() -> AvatarSlotView {
+        AvatarSlotView(slot: slot, status: phase.statusText)
     }
 
     private var showsCanvas: Bool {
         model.canvasPresented && model.surface.canvas != nil
     }
 
-    public var body: some View {
+    var body: some View {
         ZStack {
-            Backdrop()
             // Fonts are sized when a view is built, so a new text size
             // rebuilds the interface (the identity changes with the scale).
             GeometryReader { geometry in
@@ -85,27 +86,12 @@ public struct RootView: View {
                 DiagnosticsView(model: model)
                     .id(RootView.buildIdentity(model))
             }
-            textSizeKeys
-            #if !os(macOS)
-            // The Mac has it in the View menu (AegisMacApp).
-            HouseholdKey(model: model)
-            #endif
-            #if !os(macOS)
-            // The Mac has these in the View menu (AegisMacApp).
-            HomePageKeys(model: model)
-            SavedViewKeys(model: model)
-            #endif
         }
         #if os(macOS)
         // Tab shows or hides the canvas. Not while Config is open, where
         // Tab moves between its fields.
         .modifier(CanvasTabKey(active: !model.showSettings) { model.toggleCanvasFromKey() })
         #endif
-        // The avatar is not drawn while nobody can see the window.
-        .modifier(AvatarPause())
-        // Whether the window can be seen at all: the avatar, camera tiles
-        // and a camera's live view stop while it cannot.
-        .modifier(WindowInViewWatch())
         // Image nodes on the canvas and in tiles fetch their bytes here.
         .environment(\.mediaFetch, MediaFetch(load: model.mediaFetcher))
         // Links open the browser; not on a wall display.
@@ -155,11 +141,6 @@ public struct RootView: View {
                 cancel: { id in model.cancelEntityPrompt(id: id) })
         }
         .preferredColorScheme(.dark)
-        #if os(macOS)
-        // The menu bar item outlives this window and can open a new one.
-        .background(MenuBarInstaller(model: model))
-        #endif
-        .modifier(KioskChrome(active: model.kiosk))
         .onAppear {
             // Back from the background, a dead connection is rebuilt.
             model.observeAppLifecycle()
@@ -223,29 +204,6 @@ public struct RootView: View {
         }
     }
 
-    /// Keyboard shortcuts for text size that have no menu item. On the Mac
-    /// the View menu owns Command-plus, Command-minus and Command-0, and
-    /// this adds Command-= (plus without Shift). Elsewhere there is no menu,
-    /// so all of them live here for a hardware keyboard. Never visible.
-    private var textSizeKeys: some View {
-        ZStack {
-            Button("Make Text Bigger") { model.makeTextLarger() }
-                .keyboardShortcut("=", modifiers: .command)
-            #if !os(macOS)
-            Button("Make Text Bigger") { model.makeTextLarger() }
-                .keyboardShortcut("+", modifiers: .command)
-            Button("Make Text Smaller") { model.makeTextSmaller() }
-                .keyboardShortcut("-", modifiers: .command)
-            Button("Actual Size") { model.resetTextSize() }
-                .keyboardShortcut("0", modifiers: .command)
-            #endif
-        }
-        .buttonStyle(.plain)
-        .frame(width: 0, height: 0)
-        .opacity(0)
-        .accessibilityHidden(true)
-    }
-
     // MARK: Layouts
 
     /// Width limits for the conversation column. The home screen always
@@ -266,12 +224,6 @@ public struct RootView: View {
 
     /// The activity pane is never part of a wall display.
     private var activityShown: Bool { model.showActivity && !model.kiosk }
-
-    /// The interface is rebuilt when this changes: fonts are sized when a
-    /// view is built, and View > Refresh Display asks for a clean redraw.
-    static func buildIdentity(_ model: AppModel) -> String {
-        "\(model.textScale)-\(model.displayGeneration)"
-    }
 
     private func sidebarWidth(total: CGFloat) -> CGFloat {
         let pane = activityShown ? activityWidth(total: total) + 16 : 0
@@ -543,7 +495,7 @@ public struct RootView: View {
 /// Installs the menu bar item once a window exists, handing it the action
 /// that opens another main window after this one is closed. The window
 /// group must have the id "main" (AegisMacApp).
-private struct MenuBarInstaller: View {
+struct MenuBarInstaller: View {
     @ObservedObject var model: AppModel
     @Environment(\.openWindow) private var openWindow
 

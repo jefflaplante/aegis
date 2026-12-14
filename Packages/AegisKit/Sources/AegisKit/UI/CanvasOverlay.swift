@@ -145,8 +145,11 @@ struct CanvasOverlay: View {
         guard !closing else { return }
         closing = true
         withAnimation(.easeIn(duration: reduceMotion ? 0.15 : 0.24)) { unfolded = false }
+        // The canvas of the thread it was closed on, also when another
+        // thread has come on screen meanwhile (which keeps its own).
+        let thread = model.activeThreadID
         DispatchQueue.main.asyncAfter(deadline: .now() + (reduceMotion ? 0.15 : 0.26)) {
-            model.canvasPresented = false
+            model.closeCanvas(of: thread)
         }
     }
 }

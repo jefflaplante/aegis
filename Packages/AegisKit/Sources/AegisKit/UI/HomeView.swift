@@ -21,16 +21,16 @@ struct HomeView: View {
     private var pinned: [SurfaceWidget] { HomeBoard.pinned(widgets: model.surface.widgets) }
 
     var body: some View {
-        // The clock is this device's own: the view is re-evaluated by the
-        // system at the top of every minute, with or without a gateway, so
-        // the time changes exactly when the minute does. Tile ages are
-        // recomputed on the same tick.
-        TimelineView(.everyMinute) { context in
+        // The clock is this device's own: the view is built again at the
+        // top of every minute, with or without a gateway, so the time
+        // changes exactly when the minute does. Tile ages are recomputed on
+        // the same tick. Not a TimelineView: see Ticking.
+        Ticking(every: 60) { now in
             let board = model.homeBoard
             // The time and date stay put; only the tiles scroll under them,
             // and with pages, only the tiles move sideways.
             VStack(alignment: .leading, spacing: widthClass == .compact ? 10 : 16) {
-                header(now: context.date)
+                header(now: now)
                 homeUndoBar
                 if !model.memberAccess.homeScreen {
                     // A household member the owner gave no home screen.
@@ -45,10 +45,10 @@ struct HomeView: View {
                     HomePageStrip(pages: board, current: model.homePageInView.id) { id in
                         model.showHomePage(id)
                     }
-                    pager(board, now: context.date)
+                    pager(board, now: now)
                 } else {
                     // One page: exactly the home screen from before pages.
-                    page(board.first?.tiles ?? [], targets: [], showsPinned: true, now: context.date)
+                    page(board.first?.tiles ?? [], targets: [], showsPinned: true, now: now)
                 }
             }
         }

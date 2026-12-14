@@ -193,6 +193,9 @@ final class MainThreadWatch {
         let now = Perf.registry.now()
         if mark != 0 {
             let busy = MetricsRegistry.milliseconds(from: mark, to: now)
+            // The ceiling as for a hitch: not a suspension, nor a run loop
+            // run inside this one.
+            if busy < Self.ceiling { Perf.registry.record(.mainPass, busy) }
             if busy >= Self.threshold, busy < Self.ceiling {
                 Perf.registry.record(.mainHitch, busy)
                 onHitch?(busy, mark)

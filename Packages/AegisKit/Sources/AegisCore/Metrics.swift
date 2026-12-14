@@ -117,6 +117,7 @@ public enum Metric: Int, Sendable, CaseIterable {
     case historyPageQueue
     case historyPageRoundTrip
     case historyPageApply
+    case historyPageMerge
     case historyPageRows
     case historyCatchUpThreads
     case historyOwnTurnPage
@@ -135,6 +136,8 @@ public enum Metric: Int, Sendable, CaseIterable {
     case threadSwitch
     case mainHitch
     case mainHitchStreaming
+    case mainPass
+    case modelPublishes
 
     public struct Descriptor: Sendable {
         public let name: String
@@ -259,6 +262,10 @@ public enum Metric: Int, Sendable, CaseIterable {
             return Descriptor(
                 "history_page_apply_ms", .history, .milliseconds,
                 "A history page read from the socket to its rows being in the transcript: decoding, waiting for the main thread, the merge.")
+        case .historyPageMerge:
+            return Descriptor(
+                "history_page_merge_ms", .history, .milliseconds,
+                "The work of putting one history page's rows in the transcript, once the main thread took it up: no waiting in it.")
         case .historyPageRows:
             return Descriptor("history_page_rows", .history, .items, "Messages on one history page.")
         case .historyCatchUpThreads:
@@ -316,6 +323,14 @@ public enum Metric: Int, Sendable, CaseIterable {
             return Descriptor(
                 "main_hitch_streaming_ms", .ui, .milliseconds,
                 "Those of main_hitch_ms whose pass overlaps a reply streaming: between a stream_start and its stream_end.")
+        case .mainPass:
+            return Descriptor(
+                "main_pass_ms", .ui, .milliseconds,
+                "Every pass of the main run loop that did work. Its sum against the time measured is how much of the time the main thread was busy.")
+        case .modelPublishes:
+            return Descriptor(
+                "model_publishes_total", .ui, .count,
+                "Times the app's model said it changed. Each one has the interface looked over for what to draw again.")
         }
     }
 }

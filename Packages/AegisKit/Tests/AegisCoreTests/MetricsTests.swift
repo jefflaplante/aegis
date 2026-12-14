@@ -206,12 +206,13 @@ final class MetricsTests: XCTestCase {
         "stream_flush_wait_ms", "stream_flush_late_ms", "stream_flush_apply_ms", "stream_flush_bytes", "stream_flush_deltas",
         "stream_jitter_ms", "stream_jitter_worst_ms", "stream_clock_resets_total", "render_markdown_blocks_ms",
         "render_markdown_blocks_bytes", "render_markdown_inline_ms", "render_markdown_inline_bytes",
-        "history_page_ms", "history_page_queue_ms", "history_page_round_trip_ms", "history_page_apply_ms",
+        "history_page_ms", "history_page_queue_ms", "history_page_round_trip_ms", "history_page_apply_ms", "history_page_merge_ms",
         "history_page_rows", "history_catch_up_threads_total", "history_own_turn_page_total",
         "media_loads_total", "media_load_ms", "media_load_bytes", "media_image_decode_ms",
         "media_image_decode_bytes", "camera_snapshot_ms", "camera_snapshot_bytes",
         "camera_snapshot_failures_total", "entity_state_ms", "entity_state_entities", "home_cache_write_ms",
         "home_cache_bytes", "thread_switch_ms", "main_hitch_ms", "main_hitch_streaming_ms",
+        "main_pass_ms", "model_publishes_total",
     ]
     private static let declaredLabels: Set<String> = [
         "none", "stream_start", "stream_delta", "stream_end", "tool_event", "entity_state", "surface_op",

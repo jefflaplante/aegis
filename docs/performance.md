@@ -63,6 +63,7 @@ Durations are milliseconds on this device's monotonic clock.
 | `history_page_queue_ms` | Asked for to the request written to the socket: time on this device before it left (the send starting on the main thread, encoding, the socket taking it) |
 | `history_page_round_trip_ms` | The request written to the socket to the answer read from it: the network both ways and the gateway, with whatever the gateway did first on that connection |
 | `history_page_apply_ms` | The answer read from the socket to its rows being in the transcript: decoding, waiting for the main thread, the merge |
+| `history_page_merge_ms` | The work of putting the page's rows in the transcript once the main thread took it up. It is inside `history_page_apply_ms`; what is left of that is waiting for the main thread |
 | `history_catch_up_threads_total` (`read`, `skipped`) | After a reconnect, threads read again against threads left alone |
 | `history_own_turn_page_total` (`read`, `skipped`, `read_after_list`) | Whether the page after this device's own turn was read, skipped, or read once the thread list disagreed |
 | `media_loads_total` (`memory`, `disk`, `network`, `joined`, `failed`) | Where pictures come from. `joined` waited for a load already under way |
@@ -74,14 +75,38 @@ Durations are milliseconds on this device's monotonic clock.
 | `thread_switch_ms` (`select`, `swipe`) | A thread chosen to the end of the run loop pass that commits its first frame |
 | `main_hitch_ms` | Stretches of 50 ms or more in which the main thread did not return to its run loop |
 | `main_hitch_streaming_ms` | Those of `main_hitch_ms` whose stretch overlaps a reply streaming: a turn was between its `stream_start` and its `stream_end`, or its `stream_end` was handled in the stretch |
+| `main_pass_ms` | Every stretch of work on the main run loop (a pass can be two), up to 5 s. Its `sum` against the time measured is the share of the time the main thread was busy: an idle app is a few percent, and one near 100% has something drawing it again all the time |
+| `model_publishes_total` | Times the app's model said it changed; each has the interface looked over for what to draw again. Against the time measured it is how often that happens |
 
-`thread_switch_ms`, `main_hitch_ms` and `main_hitch_streaming_ms` come from an observer on the main
+`thread_switch_ms`, `main_hitch_ms`, `main_hitch_streaming_ms` and `main_pass_ms` come from an observer on the main
 run loop. They see time on the main thread; they do not see the render
 server or whether a frame made its deadline. Use Instruments' Hitches for
 that. A stretch longer than 5 s is not counted as a hitch: it is the app
 having been suspended, or a run loop run inside the main one (a menu, a
 system panel), not one blocked pass. A real block that long is missing
 from `main_hitch_ms`; Time Profiler shows it.
+
+### A main thread that is busy all the time
+
+`main_pass_ms` with a `sum` near the whole time measured, and hitches
+whether or not anything is happening, is the interface being drawn again
+for every frame. Anything animated by a `TimelineView` has the system look
+over its whole view tree for each frame, and the cost grows with what is in
+the tree (tiles, a canvas of tables), not with what moves. So nothing
+that lasts is driven by the frame clock in the interface (a press's spark
+and a tile waiting for its device are, for the moment they show):
+
+- The avatar is drawn in the window's own small tree, under the interface,
+  which is a view tree of its own (`RootView`, `OwnTree`).
+- A dot or an edge that pulses is a layer animation (`Breathing`).
+- A clock or "3 min ago" around a lot of views (the home screen, a tile)
+  is a timer that sets the view's own date (`Ticking`), not a
+  `TimelineView` with a periodic schedule. One around a line of text can
+  stay a `TimelineView`: it asks for no frames by itself.
+
+A `TimelineView(.animation)` that stays on screen inside the interface
+brings the cost back. Check with Time Profiler: the main thread under
+`ViewGraphRootValueUpdater.render` for most of its samples is this.
 
 ### Reading the stream's waits
 

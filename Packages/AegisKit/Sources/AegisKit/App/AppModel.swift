@@ -1,6 +1,7 @@
 import AegisCore
 import AegisDesign
 import AVFoundation
+import Combine
 import Foundation
 import SwiftUI
 
@@ -369,6 +370,8 @@ public final class AppModel: ObservableObject {
     var faultClear: Task<Void, Never>?
 
     public let voice = VoiceController()
+    /// Counts this model's own change notices (`model_publishes_total`).
+    private var publishWatch: AnyCancellable?
 
     /// Observers for a companion surface (the watch relay). `onReplyProgress`
     /// receives the request id, the reply text so far and whether it is
@@ -443,6 +446,7 @@ public final class AppModel: ObservableObject {
         MainThreadWatch.shared.onHitch = { [weak self] ms, start in
             MainActor.assumeIsolated { self?.perfHitch(ms, passFrom: start) }
         }
+        publishWatch = objectWillChange.sink { Perf.count(.modelPublishes) }
         #if os(iOS)
         WatchRelay.shared.attach(self)
         #endif
@@ -1194,6 +1198,15 @@ public final class AppModel: ObservableObject {
             break
         }
         if op.op.hasPrefix("canvas.") || op.op == "snapshot" { scheduleCanvasAutoClose() }
+    }
+
+    /// Closes one thread's canvas window, on screen or not.
+    func closeCanvas(of threadID: String) {
+        if threadID == activeThreadID {
+            canvasPresented = false
+        } else if let index = threads.firstIndex(where: { $0.id == threadID }) {
+            threads[index].canvasOpen = false
+        }
     }
 
     /// Whether the agent has drawn a canvas that can be shown.

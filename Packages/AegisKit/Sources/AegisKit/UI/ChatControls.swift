@@ -687,12 +687,9 @@ private struct ThreadChip: View {
                         active ? Theme.accent : (waits ? Theme.warn.opacity(0.18) : Theme.accent.opacity(0.06))))
             }
             if let marker {
-                TimelineView(.animation(minimumInterval: 1.0 / 20, paused: !thread.busy)) { timeline in
-                    let phase = thread.busy ? (sin(timeline.date.timeIntervalSinceReferenceDate * 4) + 1) / 2 : 1
-                    Circle().fill(marker).frame(width: 6, height: 6)
-                        .opacity(0.45 + 0.55 * phase)
-                        .shadow(color: marker.opacity(0.8), radius: 3)
-                }
+                let dot = Circle().fill(marker).frame(width: 6, height: 6)
+                    .shadow(color: marker.opacity(0.8), radius: 3)
+                if thread.busy { Breathing(period: .pi / 2) { dot } } else { dot }
             }
             if !compact || active {
                 Text(thread.title)
@@ -733,18 +730,19 @@ private struct ThreadChip: View {
         // breathing (steady with Reduce Motion).
         .overlay {
             if waits {
-                TimelineView(.animation(minimumInterval: 1.0 / 20, paused: reduceMotion)) { timeline in
-                    let phase = reduceMotion ? 1 : (sin(timeline.date.timeIntervalSinceReferenceDate * 3) + 1) / 2
+                // The light at its brightest, faded down and back as a
+                // whole (see Breathing).
+                Breathing(active: !reduceMotion, low: 0.55, period: 2 * .pi / 3, fills: true) {
                     ZStack {
                         // The light also falls inward: the row's scroll view
                         // cuts off most of what falls outside the chip.
                         ChamferedRect(cut: 5)
-                            .strokeBorder(Theme.warn.opacity(0.3 + 0.4 * phase), lineWidth: 6)
+                            .strokeBorder(Theme.warn.opacity(0.7), lineWidth: 6)
                             .blur(radius: 4)
                             .clipShape(ChamferedRect(cut: 5))
                         ChamferedRect(cut: 5)
-                            .strokeBorder(Theme.warn.opacity(0.65 + 0.35 * phase), lineWidth: 1.5)
-                            .shadow(color: Theme.warn.opacity(0.5 + 0.5 * phase), radius: 6)
+                            .strokeBorder(Theme.warn, lineWidth: 1.5)
+                            .shadow(color: Theme.warn, radius: 6)
                     }
                 }
                 .allowsHitTesting(false)

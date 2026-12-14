@@ -76,6 +76,11 @@ extension AppModel {
             // The list says which cameras are offline; ask again soon.
             if failure == .offline || failure == .unknownCamera { refreshCameraList() }
             return .failure(failure)
+        } catch is CancellationError {
+            // The tile left the screen while its picture was on the way:
+            // nothing failed, and nobody reads the result.
+            Perf.end(fetching, measured: false)
+            return .failure(.other("Cancelled."))
         } catch {
             Perf.count(.cameraSnapshotFailures)
             Perf.end(fetching, measured: false)

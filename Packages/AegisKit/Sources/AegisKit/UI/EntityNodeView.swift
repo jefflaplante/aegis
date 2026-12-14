@@ -224,7 +224,7 @@ struct EntityRow: View {
                     .frame(width: Theme.scaled(22))
                     .accessibilityHidden(true)
                 if face.showsLastRun {
-                    TimelineView(.periodic(from: Date(), by: 30)) { context in details(now: context.date) }
+                    Ticking(every: 30) { now in details(now: now) }
                 } else {
                     details(now: Date())
                 }
