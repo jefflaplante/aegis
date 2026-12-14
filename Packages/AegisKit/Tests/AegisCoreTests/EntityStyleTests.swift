@@ -115,6 +115,25 @@ final class EntityStyleTests: XCTestCase {
         XCTAssertEqual(EntityStyle.auto.resolved(in: EntitySpace(width: 320, height: 120, count: 4, columns: 2)), .rows)
     }
 
+    /// A touch screen keeps 44 point controls, so each style needs more
+    /// room there than with a pointer.
+    func testAutoNeedsMoreRoomOnATouchScreen() {
+        func touch(_ width: Double, height: Double? = nil, count: Int = 1) -> EntityStyle {
+            EntityStyle.auto.resolved(in: EntitySpace(width: width, height: height, count: count, touch: true))
+        }
+        XCTAssertEqual(touch(350), .rows, "a phone's full width")
+        XCTAssertEqual(touch(260), .rows, "at the threshold")
+        XCTAssertEqual(touch(259), .dense)
+        XCTAssertEqual(touch(180), .dense, "at the pill threshold")
+        XCTAssertEqual(touch(165), .pill, "half a phone: a pill, where a pointer gets a dense line")
+        XCTAssertEqual(EntityStyle.auto.resolved(in: EntitySpace(width: 165)), .dense)
+        XCTAssertEqual(touch(350, height: 150, count: 3), .pill, "50 each: under a touch line")
+        XCTAssertEqual(EntityStyle.auto.resolved(in: EntitySpace(width: 350, height: 150, count: 3)), .dense)
+        XCTAssertEqual(touch(350, height: 160, count: 3), .dense, "53 each")
+        XCTAssertEqual(touch(350, height: 216, count: 3), .rows, "72 each")
+        XCTAssertEqual(touch(350, count: 8), .dense, "a crowd is a crowd on any screen")
+    }
+
     func testAutoNeverPicksATile() {
         for width in stride(from: 20.0, through: 900, by: 20) {
             for height in [nil, 20.0, 72, 80, 200, 600] as [Double?] {

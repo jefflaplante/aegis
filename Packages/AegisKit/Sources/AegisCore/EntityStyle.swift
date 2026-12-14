@@ -79,11 +79,16 @@ public struct EntitySpace: Equatable, Sendable {
     /// Columns the container lays them out in.
     public var columns: Int
 
-    public init(width: Double? = nil, height: Double? = nil, count: Int = 1, columns: Int = 1) {
+    /// A touch screen: controls keep a full touch target, so every style
+    /// needs more room than with a pointer.
+    public var touch: Bool
+
+    public init(width: Double? = nil, height: Double? = nil, count: Int = 1, columns: Int = 1, touch: Bool = false) {
         self.width = width
         self.height = height
         self.count = count
         self.columns = columns
+        self.touch = touch
     }
 
     /// Lines of devices: the count spread over the columns.
@@ -99,10 +104,15 @@ extension EntityStyle {
     public static let pillWidth: Double = 132
     /// Narrower than this (and not a pill) a device is one dense line.
     public static let denseWidth: Double = 220
-    /// The height a full row needs.
+    /// The height a full row needs, with its share of the gaps around it.
     public static let rowHeight: Double = 56
-    /// The height a dense line needs.
+    /// The height a dense line needs, with its share of the gaps.
     public static let denseHeight: Double = 34
+    /// The same four on a touch screen, where a control is 44 points high.
+    public static let touchPillWidth: Double = 180
+    public static let touchDenseWidth: Double = 260
+    public static let touchRowHeight: Double = 72
+    public static let touchDenseHeight: Double = 52
     /// This many lines of devices in one container is a crowd: dense.
     public static let crowdLines = 8
 
@@ -114,13 +124,17 @@ extension EntityStyle {
     /// only when the scene asked for one.
     public func resolved(in space: EntitySpace) -> EntityStyle {
         guard self == .auto else { return self }
-        if let width = space.width, width < Self.pillWidth { return .pill }
+        let pillWidth = space.touch ? Self.touchPillWidth : Self.pillWidth
+        let denseWidth = space.touch ? Self.touchDenseWidth : Self.denseWidth
+        let rowHeight = space.touch ? Self.touchRowHeight : Self.rowHeight
+        let denseHeight = space.touch ? Self.touchDenseHeight : Self.denseHeight
+        if let width = space.width, width < pillWidth { return .pill }
         if let height = space.height, height > 0 {
             let each = height / Double(space.lines)
-            if each < Self.denseHeight { return .pill }
-            if each < Self.rowHeight { return .dense }
+            if each < denseHeight { return .pill }
+            if each < rowHeight { return .dense }
         }
-        if let width = space.width, width < Self.denseWidth { return .dense }
+        if let width = space.width, width < denseWidth { return .dense }
         if space.lines >= Self.crowdLines { return .dense }
         return .rows
     }

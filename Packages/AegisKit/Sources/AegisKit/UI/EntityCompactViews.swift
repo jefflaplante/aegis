@@ -20,24 +20,10 @@ struct EntityDenseRow: View {
                 .foregroundStyle(face.tint)
                 .frame(width: Theme.scaled(18))
                 .accessibilityHidden(true)
-            HStack(spacing: 8) {
-                Text(face.name)
-                    .font(Theme.body(12))
-                    .foregroundStyle(Theme.text)
-                    .lineLimit(1)
-                    .layoutPriority(1)
-                if face.readOnlyByPolicy {
-                    Image(systemName: "lock.fill")
-                        .font(.system(size: Theme.scaled(8)))
-                        .foregroundStyle(Theme.faint)
-                        .help("Read-only: the gateway does not take commands for this device")
-                }
-                Spacer(minLength: 4)
-                if !stateWords.isEmpty {
-                    HUDLabel(text: stateWords, color: face.statusColor, size: 9)
-                        .lineLimit(1)
-                        .modifier(PendingPulse(active: face.pulsing))
-                }
+            // The state goes first when the line is too short for both.
+            ViewThatFits(in: .horizontal) {
+                words(state: true)
+                words(state: false)
             }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(face.spoken(now: Date()))
@@ -53,6 +39,29 @@ struct EntityDenseRow: View {
         .opacity(face.live ? 1 : 0.45)
         .animation(.easeOut(duration: 0.15), value: face.state)
         .accessibilityElement(children: .contain)
+    }
+
+    private func words(state: Bool) -> some View {
+        HStack(spacing: 8) {
+            Text(face.name)
+                .font(Theme.body(12))
+                .foregroundStyle(Theme.text)
+                .lineLimit(1)
+                .layoutPriority(1)
+            if face.readOnlyByPolicy {
+                Image(systemName: "lock.fill")
+                    .font(.system(size: Theme.scaled(8)))
+                    .foregroundStyle(Theme.faint)
+                    .help("Read-only: the gateway does not take commands for this device")
+            }
+            Spacer(minLength: 4)
+            if state, !stateWords.isEmpty {
+                HUDLabel(text: stateWords, color: face.statusColor, size: 9)
+                    .lineLimit(1)
+                    .fixedSize()
+                    .modifier(PendingPulse(active: face.pulsing))
+            }
+        }
     }
 
     /// The state beside the name. A thermostat's line shows its mode only:
@@ -139,9 +148,9 @@ private struct TapAndHold: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .modifier(PressAction(
-                pressed: $pressed, enabled: enabled, onLongPress: holds ? { face.actions?.detail() } : nil,
-                action: face.performTap))
+            .modifier(TapOrHold(
+                enabled: enabled, onTap: face.performTap, onHold: holds ? { face.actions?.detail() } : nil,
+                pressed: $pressed))
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(face.spoken(now: Date()))
             .accessibilityValue(face.spokenValue)

@@ -137,12 +137,12 @@ struct EntityStyled: View {
                     .background(GeometryReader { geometry in
                         Color.clear
                             .onAppear { width = geometry.size.width }
-                            .onChange(of: geometry.size.width) { width = $0 }
+                            .onChange(of: geometry.size.width) { _, new in width = new }
                     })
                     .accessibilityHidden(true)
                 styled(face.spec.style.resolved(in: EntitySpace(
                     width: width.map { Double($0) }, height: crowd.height.map { Double($0) },
-                    count: crowd.count, columns: crowd.columns)))
+                    count: crowd.count, columns: crowd.columns, touch: Theme.minTarget > 30)))
             }
         } else {
             styled(face.spec.style)

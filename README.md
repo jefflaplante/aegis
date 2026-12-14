@@ -842,7 +842,9 @@ build does not know reads as absent.
     stack wrap onto more lines.
   - `auto` (the default): Aegis picks `rows`, `dense` or `pill` from the
     room the node gets (its width, its container's height when the scene
-    fixes one, and how many devices share the container). Never a tile.
+    fixes one, and how many devices share the container). A touch screen
+    keeps full-size controls, so the same room gives a shorter style there
+    than with a pointer. Never a tile.
 - **`control`** picks the controls of a full row. `default`: a light or fan
   row is its own level slider, a thermostat is a scale from its lowest to
   its highest setting with a tick at the room's temperature and a handle at

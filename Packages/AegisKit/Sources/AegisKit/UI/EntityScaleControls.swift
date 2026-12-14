@@ -31,7 +31,7 @@ struct LevelRow: ViewModifier {
                 .background(GeometryReader { geometry in
                     Color.clear
                         .onAppear { width = max(1, geometry.size.width) }
-                        .onChange(of: geometry.size.width) { width = max(1, $0) }
+                        .onChange(of: geometry.size.width) { _, new in width = max(1, new) }
                 })
                 .contentShape(Rectangle())
                 .modifier(SidewaysDrag(
@@ -93,9 +93,9 @@ struct LevelRow: ViewModifier {
 }
 
 /// A thermostat's range drawn left to right: a tick where the room is
-/// now and a handle at the target, which is dragged. The target follows
-/// the finger or pointer on the device's own steps and is handed over
-/// once, on release. VoiceOver steps it like − and +.
+/// now and a handle at the target, which is dragged along the scale. The
+/// target moves on the device's own steps and is handed over once, on
+/// release. VoiceOver steps it like − and +.
 struct ThermostatScaleBar: View {
     let state: EntityState
     let scale: ThermostatScale
@@ -107,6 +107,8 @@ struct ThermostatScaleBar: View {
     let step: (Bool) -> Void
 
     @State private var dragging: Double?
+    /// Where on the scale the drag started, 0 to 1.
+    @State private var origin: Double?
 
     var body: some View {
         let target = dragging ?? state.targetTemperature ?? scale.low
@@ -136,17 +138,22 @@ struct ThermostatScaleBar: View {
                 }
                 .frame(maxHeight: .infinity)
                 .contentShape(Rectangle())
-                .gesture(
-                    DragGesture(minimumDistance: 0)
-                        .onChanged { value in
-                            guard enabled else { return }
-                            dragging = scale.value(at: Double(value.location.x / width))
-                        }
-                        .onEnded { value in
-                            dragging = nil
-                            guard enabled else { return }
-                            commit(scale.value(at: Double(value.location.x / width)))
-                        })
+                // Relative, like a level row: the handle moves by as much
+                // of the scale as the finger travels, so a drag up or down
+                // that starts here still scrolls the page.
+                .modifier(SidewaysDrag(
+                    enabled: enabled,
+                    onDrag: { travel in
+                        let start = origin ?? scale.fraction(of: target)
+                        origin = start
+                        dragging = scale.value(at: start + Double(travel / width))
+                    },
+                    onDrop: { travel in
+                        let start = origin ?? scale.fraction(of: target)
+                        origin = nil
+                        dragging = nil
+                        commit(scale.value(at: start + Double(travel / width)))
+                    }))
             }
             .frame(height: max(Theme.minTarget, Theme.scaled(22)))
             HStack(spacing: 6) {
