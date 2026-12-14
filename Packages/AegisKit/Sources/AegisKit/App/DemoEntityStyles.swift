@@ -74,8 +74,8 @@ enum DemoEntityStyles {
           {"type": "text", "value": "Room for rows", "style": "label"},
             {"type": "entity", "entity": "light.reading_lamp"},
             {"type": "entity", "entity": "switch.tv", "icon": "tv"},
-          {"type": "text", "value": "A panel 150 points high", "style": "label"},
-          {"type": "panel", "height": 150, "children": [
+          {"type": "text", "value": "A panel 170 points high", "style": "label"},
+          {"type": "panel", "height": 170, "children": [
             {"type": "entity", "entity": "light.kitchen_ceiling", "label": "Ceiling", "icon": "pendant"},
             {"type": "entity", "entity": "fan.bedroom"},
             {"type": "entity", "entity": "lock.front_door", "label": "Front door"}

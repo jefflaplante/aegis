@@ -142,7 +142,8 @@ struct EntityStyled: View {
                     .accessibilityHidden(true)
                 styled(face.spec.style.resolved(in: EntitySpace(
                     width: width.map { Double($0) }, height: crowd.height.map { Double($0) },
-                    count: crowd.count, columns: crowd.columns, touch: Theme.minTarget > 30)))
+                    count: crowd.count, columns: crowd.columns, touch: Theme.minTarget > 30,
+                    scale: Double(Theme.scaled(1)))))
             }
         } else {
             styled(face.spec.style)

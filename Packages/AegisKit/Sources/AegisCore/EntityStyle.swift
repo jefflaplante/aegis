@@ -82,13 +82,20 @@ public struct EntitySpace: Equatable, Sendable {
     /// A touch screen: controls keep a full touch target, so every style
     /// needs more room than with a pointer.
     public var touch: Bool
+    /// The text size setting, 1 for the standard size: everything a device
+    /// is drawn with grows with it, and so does the room each style needs.
+    public var scale: Double
 
-    public init(width: Double? = nil, height: Double? = nil, count: Int = 1, columns: Int = 1, touch: Bool = false) {
+    public init(
+        width: Double? = nil, height: Double? = nil, count: Int = 1, columns: Int = 1, touch: Bool = false,
+        scale: Double = 1
+    ) {
         self.width = width
         self.height = height
         self.count = count
         self.columns = columns
         self.touch = touch
+        self.scale = scale
     }
 
     /// Lines of devices: the count spread over the columns.
@@ -104,15 +111,16 @@ extension EntityStyle {
     public static let pillWidth: Double = 132
     /// Narrower than this (and not a pill) a device is one dense line.
     public static let denseWidth: Double = 220
-    /// The height a full row needs, with its share of the gaps around it.
-    public static let rowHeight: Double = 56
-    /// The height a dense line needs, with its share of the gaps.
-    public static let denseHeight: Double = 40
+    /// The height a full row needs, with its share of the gaps between
+    /// rows and of the container's padding.
+    public static let rowHeight: Double = 64
+    /// The height a dense line needs, with the same share.
+    public static let denseHeight: Double = 52
     /// The same four on a touch screen, where a control is 44 points high.
     public static let touchPillWidth: Double = 180
     public static let touchDenseWidth: Double = 260
-    public static let touchRowHeight: Double = 72
-    public static let touchDenseHeight: Double = 52
+    public static let touchRowHeight: Double = 78
+    public static let touchDenseHeight: Double = 62
     /// This many lines of devices in one container is a crowd: dense.
     public static let crowdLines = 8
 
@@ -124,10 +132,11 @@ extension EntityStyle {
     /// only when the scene asked for one.
     public func resolved(in space: EntitySpace) -> EntityStyle {
         guard self == .auto else { return self }
-        let pillWidth = space.touch ? Self.touchPillWidth : Self.pillWidth
-        let denseWidth = space.touch ? Self.touchDenseWidth : Self.denseWidth
-        let rowHeight = space.touch ? Self.touchRowHeight : Self.rowHeight
-        let denseHeight = space.touch ? Self.touchDenseHeight : Self.denseHeight
+        let scale = space.scale.isFinite && space.scale > 0 ? space.scale : 1
+        let pillWidth = (space.touch ? Self.touchPillWidth : Self.pillWidth) * scale
+        let denseWidth = (space.touch ? Self.touchDenseWidth : Self.denseWidth) * scale
+        let rowHeight = (space.touch ? Self.touchRowHeight : Self.rowHeight) * scale
+        let denseHeight = (space.touch ? Self.touchDenseHeight : Self.denseHeight) * scale
         if let width = space.width, width < pillWidth { return .pill }
         if let height = space.height, height > 0 {
             let each = height / Double(space.lines)
