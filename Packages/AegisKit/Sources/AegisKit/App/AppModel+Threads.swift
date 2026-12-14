@@ -7,17 +7,22 @@ extension AppModel {
 
     // MARK: What the interface shows
 
-    /// The open threads, in order.
+    /// The open threads, in order. The chat column asks each time it is
+    /// drawn, so the list is kept until the threads or the approval cards
+    /// change.
     public var threadList: [ThreadInfo] {
+        if let threadListCache { return threadListCache }
         // Sessions with an approval still waiting for an answer.
         let waiting = Set(approvals.cards.filter(\.isOpen).map(\.sessionKey))
-        return threads.map {
+        let list = threads.map {
             ThreadInfo(
                 id: $0.id, title: $0.title, busy: $0.busy || $0.remoteBusy, unread: $0.unread, isMain: $0.id == Threads.mainID,
                 runningSubAgents: $0.subagents.filter(\.isRunning).count, keep: $0.keep, localOnly: $0.localOnly,
                 needsAttention: ThreadInfo.needsAttention(
                     unread: $0.unread, asked: $0.asked, approvalWaiting: $0.sessionKey.map(waiting.contains) ?? false))
         }
+        threadListCache = list
+        return list
     }
 
     public var canAddThread: Bool {
@@ -83,9 +88,8 @@ extension AppModel {
         // The household space, relay notices and a member's read-only
         // tiles are gateway-wide too, and never lines in a transcript.
         if householdTake(frame) { return }
-        let summaries = threads.map { ThreadSummary(id: $0.id, title: $0.title, sessionKey: $0.sessionKey) }
         guard let target = Threads.route(
-            sessionKey: frame.sessionKey, requestID: frame.requestID, threads: summaries,
+            sessionKey: frame.sessionKey, requestID: frame.requestID, sessions: threadSessions,
             requestOwners: requestOwners, active: activeThreadID)
         else {
             // A session no thread here has. A refusal of a message this

@@ -132,8 +132,25 @@ public final class AppModel: ObservableObject {
     /// The list of threads changed, or something in one of them other
     /// than its rows.
     private func threadsDidChange() {
+        sessionLookup = nil
+        threadListCache = nil
         watchTranscripts()
     }
+
+    /// `threadList` as last worked out, until the threads or the approval
+    /// cards change (AppModel+Threads).
+    var threadListCache: [ThreadInfo]?
+
+    /// Which thread has which session, for routing frames. Made when first
+    /// asked for after the threads changed: text streaming into a reply
+    /// does not change them, so a reply's frames share one lookup.
+    var threadSessions: ThreadSessions {
+        if let sessionLookup { return sessionLookup }
+        let made = ThreadSessions(threads.map { ($0.id, $0.sessionKey) })
+        sessionLookup = made
+        return made
+    }
+    private var sessionLookup: ThreadSessions?
 
     /// Every thread's transcript tells the model when its rows change, so
     /// views that watch the model still hear of a message arriving. A new
@@ -265,7 +282,9 @@ public final class AppModel: ObservableObject {
     /// Phase 3 (AppModel+ThreadsLive, AppModel+LiveState): its state,
     /// approval cards, and a stop of another device's turn being confirmed.
     var liveState = LiveClient()
-    @Published public internal(set) var approvals = ApprovalCards()
+    @Published public internal(set) var approvals = ApprovalCards() {
+        didSet { threadListCache = nil } // a waiting approval marks its thread
+    }
     @Published public internal(set) var stopConfirmation: StopConfirmation?
     /// Memos (AppModel+ThreadMemos), behind the archived threads.
     @Published public internal(set) var memoList = MemoList()

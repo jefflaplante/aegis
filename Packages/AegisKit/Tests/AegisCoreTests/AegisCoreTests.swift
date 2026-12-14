@@ -1231,6 +1231,27 @@ final class ThreadTests: XCTestCase {
         XCTAssertEqual(Threads.route(sessionKey: "s-two", requestID: nil, threads: fresh, requestOwners: [:], active: "main"), "t2")
     }
 
+    /// The lookup a list of threads is routed by.
+    func testTheSessionLookupAnswersAsTheListDoes() {
+        let sessions = ThreadSessions(threads.map { ($0.id, $0.sessionKey) })
+        XCTAssertEqual(sessions.ids, [Threads.mainID, "t2", "t3"])
+        XCTAssertEqual(sessions.owners, ["s-main": Threads.mainID, "s-two": "t2"])
+        XCTAssertFalse(sessions.mainAwaitsSession)
+        XCTAssertEqual(Threads.route(sessionKey: "s-two", requestID: nil, sessions: sessions, requestOwners: [:], active: "main"), "t2")
+        XCTAssertEqual(Threads.route(sessionKey: "s-new", requestID: "req-9", sessions: sessions, requestOwners: ["req-9": "t3"], active: "main"), "t3")
+        XCTAssertNil(Threads.route(sessionKey: "s-other", requestID: "req-gone", sessions: sessions, requestOwners: ["req-gone": "closed"], active: "main"))
+
+        // Two threads with one session: the first in the list has it.
+        let twice: [(id: String, sessionKey: String?)] = [("t2", "s"), ("t3", "s")]
+        let shared = ThreadSessions(twice)
+        XCTAssertEqual(shared.owners, ["s": "t2"])
+        // No main thread: an unknown session is nobody's.
+        XCTAssertFalse(shared.mainAwaitsSession)
+        XCTAssertNil(Threads.route(sessionKey: "s-first", requestID: nil, sessions: shared, requestOwners: [:], active: "t2"))
+        let fresh: [(id: String, sessionKey: String?)] = [(Threads.mainID, nil)]
+        XCTAssertTrue(ThreadSessions(fresh).mainAwaitsSession)
+    }
+
     func testTitles() {
         XCTAssertEqual(Threads.nextTitle(existing: ["Main"]), "Thread 2")
         XCTAssertEqual(Threads.nextTitle(existing: ["Main", "Thread 2", "Thread 4"]), "Thread 3")

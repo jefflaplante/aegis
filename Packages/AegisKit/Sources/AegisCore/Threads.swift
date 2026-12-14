@@ -114,15 +114,26 @@ public enum Threads {
         sessionKey: String?, requestID: String?, threads: [ThreadSummary],
         requestOwners: [String: String], active: String
     ) -> String? {
-        if let requestID, !requestID.isEmpty, let owner = requestOwners[requestID],
-           threads.contains(where: { $0.id == owner }) {
+        route(
+            sessionKey: sessionKey, requestID: requestID,
+            sessions: ThreadSessions(threads.map { ($0.id, $0.sessionKey) }),
+            requestOwners: requestOwners, active: active)
+    }
+
+    /// The same, against a lookup made once for a list of threads: every
+    /// frame is routed, and the list changes far less often.
+    public static func route(
+        sessionKey: String?, requestID: String?, sessions: ThreadSessions,
+        requestOwners: [String: String], active: String
+    ) -> String? {
+        if let requestID, !requestID.isEmpty, let owner = requestOwners[requestID], sessions.ids.contains(owner) {
             return owner
         }
         guard let sessionKey, !sessionKey.isEmpty else { return active }
-        if let match = threads.first(where: { $0.sessionKey == sessionKey }) { return match.id }
+        if let match = sessions.owners[sessionKey] { return match }
         // The main thread learns its session from the gateway's first
         // answer; until then a session nobody has is taken to be its.
-        if let main = threads.first(where: { $0.id == mainID }), main.sessionKey == nil { return mainID }
+        if sessions.mainAwaitsSession { return mainID }
         return nil
     }
 
@@ -131,6 +142,37 @@ public enum Threads {
         guard ids.count > 1, let index = ids.firstIndex(of: active) else { return nil }
         let next = (index + (forward ? 1 : ids.count - 1)) % ids.count
         return ids[next]
+    }
+}
+
+/// Which thread has which session, for routing frames (`Threads.route`):
+/// made once from the list of threads and used until the list changes.
+public struct ThreadSessions: Equatable, Sendable {
+    /// Every thread's id.
+    public let ids: Set<String>
+    /// The thread of each session. Of two threads with one session, the
+    /// first in the list.
+    public let owners: [String: String]
+    /// The main thread is there and has no session yet.
+    public let mainAwaitsSession: Bool
+
+    public init(_ threads: some Sequence<(id: String, sessionKey: String?)>) {
+        var ids: Set<String> = []
+        var owners: [String: String] = [:]
+        var mainKnown = false
+        var mainAwaits = false
+        for thread in threads {
+            ids.insert(thread.id)
+            if let key = thread.sessionKey, owners[key] == nil { owners[key] = thread.id }
+            // Of two entries for Main, the first counts.
+            if thread.id == Threads.mainID, !mainKnown {
+                mainKnown = true
+                mainAwaits = thread.sessionKey == nil
+            }
+        }
+        self.ids = ids
+        self.owners = owners
+        self.mainAwaitsSession = mainAwaits
     }
 }
 
