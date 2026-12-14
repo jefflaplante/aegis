@@ -126,14 +126,16 @@ struct ChatView: View {
     /// When the row in `confirming` was first tapped.
     @State private var armedAt: Date?
 
-    /// This thread was brought on screen by a swipe, and which way.
-    private let swipedIn: Bool?
+    /// Whether a swipe on the conversation changes the thread.
+    private var swipes: Bool {
+        !readOnly && !model.showSettings && model.statusSheet == nil && !model.householdOpen
+            && !model.savedViewPickerOpen
+    }
 
     init(model: AppModel, readOnly: Bool = false) {
         self.model = model
         self.voice = model.voice
         self.readOnly = readOnly
-        self.swipedIn = model.swipeEntry()
     }
 
     var body: some View {
@@ -176,11 +178,13 @@ struct ChatView: View {
                 TranscriptColumn(model: model, voice: voice, transcript: model.activeTranscript) { composing = false }
                     // A swipe sideways shows the thread beside this one.
                     // Not in kiosk mode, which has no threads to pick.
+                    // Nor under something laid over the conversation.
                     .modifier(ThreadSwipeArea(
-                        previous: readOnly ? nil : model.threadNeighbors.previous,
-                        next: readOnly ? nil : model.threadNeighbors.next,
-                        entered: swipedIn
-                    ) { model.swipeThread(forward: $0) })
+                        previous: swipes ? model.threadNeighbors.previous : nil,
+                        next: swipes ? model.threadNeighbors.next : nil,
+                        entered: model.swipeEntry(),
+                        onSettle: { model.swipeThread(forward: $0) },
+                        onEntered: { model.threadSwipeEntry = nil }))
             }
             if !model.activity.isEmpty, model.openSubAgent == nil { activityStrip }
             if voice.isListening { listeningReadout }

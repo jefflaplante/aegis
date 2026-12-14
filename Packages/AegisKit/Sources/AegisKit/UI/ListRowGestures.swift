@@ -202,6 +202,9 @@ struct RowPanGesture: UIGestureRecognizerRepresentable {
     var allows: (UIPanGestureRecognizer) -> Bool = { _ in true }
     let onDrag: (CGFloat) -> Void
     let onDrop: (CGFloat, CGFloat) -> Void
+    /// The drag was taken away (a sheet came up, the app left). Nil: it
+    /// is dropped where it is.
+    var onCancel: (() -> Void)?
 
     func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator {
         Coordinator(claims: claims, allows: allows)
@@ -228,7 +231,7 @@ struct RowPanGesture: UIGestureRecognizerRepresentable {
             onDrop(travel, recognizer.velocity(in: recognizer.view).x)
         case .cancelled, .failed:
             // Taken away (a sheet came up, the app left): settle where it is.
-            onDrop(travel, 0)
+            if let onCancel { onCancel() } else { onDrop(travel, 0) }
         default:
             break
         }
@@ -309,8 +312,11 @@ final class ListTrackpad {
     private var active: String?
     private var decided = false
     private var total: CGFloat = 0
-    /// The glide after a swipe that was the row's is dropped too.
-    private var swallowGlide = false
+    /// The travel before the gesture is decided (`yields` only).
+    private var early = CGSize.zero
+    /// The glide after a swipe that was the row's is dropped too. Shared:
+    /// the view that took the swipe may be gone by the time it glides.
+    private static var swallowGlide = false
 
     func install() {
         guard monitor == nil else { return }
@@ -352,9 +358,9 @@ final class ListTrackpad {
     private func take(_ event: Scroll) -> Bool {
         // The glide after the fingers lift.
         if !event.glide.isEmpty {
-            let swallow = swallowGlide
-            if event.glide.contains(.ended) || event.glide.contains(.cancelled) { swallowGlide = false }
-            return swallow
+            // Asked of every watcher for the same event: the flag is put
+            // down when the next gesture begins, not here.
+            return Self.swallowGlide
         }
         // A wheel that clicks has no phases: never a swipe.
         guard !event.phase.isEmpty else { return false }
@@ -362,19 +368,32 @@ final class ListTrackpad {
             active = nil
             decided = false
             total = 0
-            swallowGlide = false
+            early = .zero
+            Self.swallowGlide = false
         }
         if !decided, event.dx != 0 || event.dy != 0 {
-            decided = true
-            let others = yields && Self.installed.allObjects.contains { $0 !== self && $0.wouldClaim(event.dx, event.dy) }
-            if !others, let hovered, claims(hovered, event.dx, event.dy) { active = hovered }
+            early.width += event.dx
+            early.height += event.dy
+            // A row decides on the first movement. What is around rows
+            // (the conversation) waits for a few points of travel, so a
+            // scroll up or down that starts a hair sideways stays a scroll.
+            if !yields || abs(early.width) + abs(early.height) >= 5 {
+                decided = true
+                let others = yields && Self.installed.allObjects.contains {
+                    $0 !== self && !$0.yields && $0.wouldClaim(early.width, early.height)
+                }
+                if !others, let hovered, claims(hovered, early.width, early.height) {
+                    active = hovered
+                    total = early.width - event.dx
+                }
+            }
         }
         guard let active else { return false }
         total += event.dx
         if event.phase.contains(.ended) || event.phase.contains(.cancelled) {
             onEnded(active, total)
             self.active = nil
-            swallowGlide = true
+            Self.swallowGlide = true
         } else {
             onChanged(active, total)
         }

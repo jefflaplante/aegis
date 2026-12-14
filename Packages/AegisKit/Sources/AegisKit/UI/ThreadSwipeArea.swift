@@ -26,6 +26,8 @@ struct ThreadSwipeArea: ViewModifier {
     let next: String?
     /// A swipe settled: show the next thread (true) or the one before.
     let onSettle: (Bool) -> Void
+    /// This thread, brought by a swipe, is on screen: it slides in once.
+    let onEntered: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// The drag's sideways travel; negative heads for the next thread.
@@ -38,14 +40,20 @@ struct ThreadSwipeArea: ViewModifier {
     @State private var mine: Bool?
     #elseif os(macOS)
     @State private var trackpad = ListTrackpad()
+    /// Where the conversation is in its window, for the pointer.
+    @State private var probe = PointerProbe.Box()
     #endif
 
     /// `entered`: this thread was brought by a swipe, forwards (true) or
     /// backwards; it slides in from that side.
-    init(previous: String?, next: String?, entered: Bool?, onSettle: @escaping (Bool) -> Void) {
+    init(
+        previous: String?, next: String?, entered: Bool?,
+        onSettle: @escaping (Bool) -> Void, onEntered: @escaping () -> Void = {}
+    ) {
         self.previous = previous
         self.next = next
         self.onSettle = onSettle
+        self.onEntered = onEntered
         _entering = State(initialValue: entered.map { $0 ? Self.entryTravel : -Self.entryTravel } ?? 0)
     }
 
@@ -63,13 +71,14 @@ struct ThreadSwipeArea: ViewModifier {
         return gestures(
             content
                 .offset(x: moved)
-                .opacity(entering == 0 ? 1 : 0.4)
+                .opacity(entering == 0 || reduceMotion ? 1 : 0.4)
                 .overlay(alignment: travel < 0 ? .trailing : .leading) { heading }
                 .clipped()
                 .contentShape(Rectangle())
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
                 .onAppear {
                     guard entering != 0 else { return }
+                    onEntered()
                     withAnimation(reduceMotion ? nil : .easeOut(duration: 0.22)) { entering = 0 }
                 })
     }
@@ -100,6 +109,11 @@ struct ThreadSwipeArea: ViewModifier {
         travel = total
     }
 
+    /// The drag was taken away by the system: nothing changes.
+    private func cancelled() {
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { travel = 0 }
+    }
+
     private func dropped(_ total: CGFloat, velocity: CGFloat) {
         let forward = ThreadSwipe.direction(travel: Double(total), velocity: Double(velocity), width: Double(width))
         if let forward, (forward ? next : previous) != nil {
@@ -121,7 +135,7 @@ struct ThreadSwipeArea: ViewModifier {
                     allows: { pan in
                         SidewaysScroll.free(at: pan.location(in: nil), in: pan.view?.window)
                     },
-                    onDrag: dragged, onDrop: dropped))
+                    onDrag: dragged, onDrop: dropped, onCancel: cancelled))
         } else {
             // Recognized along with the scrolling, which a drag that is
             // not a swipe is left to.
@@ -142,7 +156,7 @@ struct ThreadSwipeArea: ViewModifier {
         }
         #elseif os(macOS)
         view
-            .onHover { over in trackpad.hovered = over ? Self.area : nil }
+            .background(PointerProbe(box: probe))
             .onAppear { bindTrackpad() }
             .onChange(of: [previous, next]) { bindTrackpad() }
             .onDisappear { trackpad.remove() }
@@ -156,11 +170,16 @@ struct ThreadSwipeArea: ViewModifier {
 
     /// Two fingers sideways on a trackpad over the conversation. A list
     /// row under the pointer that takes the swipe keeps it, and so does
-    /// anything under the pointer that scrolls sideways.
+    /// anything under the pointer that scrolls sideways. Where the pointer
+    /// is is asked when the swipe starts, not followed: a thread that has
+    /// just come under a pointer that did not move is swiped like any.
     private func bindTrackpad() {
         guard enabled else { return trackpad.remove() }
         trackpad.yields = true
-        trackpad.claims = { _, dx, dy in claims(dx, dy) && SidewaysScroll.freeUnderPointer() }
+        trackpad.hovered = Self.area
+        trackpad.claims = { [probe] _, dx, dy in
+            claims(dx, dy) && probe.underPointer() && SidewaysScroll.freeUnderPointer()
+        }
         trackpad.onChanged = { _, total in dragged(total) }
         trackpad.onEnded = { _, total in dropped(total, velocity: 0) }
         trackpad.install()
@@ -194,8 +213,11 @@ enum SidewaysScroll {
 
     private static func scrollsSideways(under point: CGPoint, in window: UIWindow, from view: UIView) -> Bool {
         guard !view.isHidden, view.convert(view.bounds, to: window).contains(point) else { return false }
+        // One that scrolls up and down as well is a page, not a strip:
+        // the conversation itself, should a row ever be too wide for it.
         if let scroll = view as? UIScrollView, scroll.isScrollEnabled,
-           scroll.contentSize.width > scroll.bounds.width + 1 {
+           scroll.contentSize.width > scroll.bounds.width + 1,
+           scroll.contentSize.height <= scroll.bounds.height + 1 {
             return true
         }
         return view.subviews.contains { scrollsSideways(under: point, in: window, from: $0) }
@@ -209,7 +231,8 @@ enum SidewaysScroll {
         var view = content.hitTest(point)
         while let current = view {
             if let scroll = current as? NSScrollView, let document = scroll.documentView,
-               document.frame.width > scroll.contentSize.width + 1 {
+               document.frame.width > scroll.contentSize.width + 1,
+               document.frame.height <= scroll.contentSize.height + 1 {
                 return false
             }
             view = current.superview
@@ -218,3 +241,33 @@ enum SidewaysScroll {
     }
     #endif
 }
+
+#if os(macOS)
+/// An empty view behind the conversation that says whether the pointer is
+/// over it, in its own window and with no sheet in front.
+struct PointerProbe: NSViewRepresentable {
+    @MainActor
+    final class Box {
+        weak var view: NSView?
+
+        /// Asked while a scroll event is being handled.
+        func underPointer() -> Bool {
+            guard let view, let window = view.window, let event = NSApp.currentEvent,
+                  event.window === window, window.attachedSheet == nil else { return false }
+            return view.bounds.contains(view.convert(event.locationInWindow, from: nil))
+        }
+    }
+
+    let box: Box
+
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView()
+        box.view = view
+        return view
+    }
+
+    func updateNSView(_ view: NSView, context: Context) {
+        box.view = view
+    }
+}
+#endif

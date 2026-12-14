@@ -144,6 +144,8 @@ final class CameraTests: XCTestCase {
         XCTAssertEqual(CameraCaption.live.text, "Live ▸")
         XCTAssertEqual(CameraCaption.aged("3 min ago").text, "3 min ago ▸")
         XCTAssertEqual(CameraCaption.live.spoken, "Showing the current picture")
-        XCTAssertEqual(CameraCaption.aged("3 min ago").spoken, "Showing a picture from 3 min ago")
+        XCTAssertEqual(CameraCaption.aged("3 min ago").spoken, "Showing a picture from 3 minutes ago")
+        XCTAssertEqual(CameraCaption.aged("1 h ago").spoken, "Showing a picture from 1 hour ago")
+        XCTAssertEqual(CameraCaption.aged("26 s ago").spoken, "Showing a picture from 26 seconds ago")
     }
 }

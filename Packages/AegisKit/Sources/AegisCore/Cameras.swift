@@ -238,7 +238,16 @@ public enum CameraCaption: Equatable, Sendable {
     public var spoken: String {
         switch self {
         case .live: return "Showing the current picture"
-        case .aged(let age): return "Showing a picture from \(age)"
+        case .aged(let age): return "Showing a picture from \(Self.inWords(age))"
         }
+    }
+
+    /// "3 min ago" as VoiceOver should say it: "3 minutes ago".
+    static func inWords(_ age: String) -> String {
+        let parts = age.split(separator: " ")
+        guard parts.count == 3, let count = Int(parts[0]) else { return age }
+        let units = ["s": "second", "min": "minute", "h": "hour", "d": "day"]
+        guard let unit = units[String(parts[1])] else { return age }
+        return "\(count) \(unit)\(count == 1 ? "" : "s") ago"
     }
 }

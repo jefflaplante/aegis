@@ -94,7 +94,13 @@ struct HomeView: View {
             if scrolledPage == nil { scrolledPage = model.homePageInView.id }
         }
         .onChange(of: scrolledPage) { _, shown in
-            if let shown { model.showHomePage(shown) }
+            if let shown { return model.showHomePage(shown) }
+            // Naming no page for any other reason: put back once the
+            // pager has finished what it was doing, so that every page
+            // does not go on counting as in view.
+            DispatchQueue.main.async {
+                if scrolledPage == nil { scrolledPage = model.homePageInView.id }
+            }
         }
         .onChange(of: model.homePageInView.id) { _, wanted in
             if let entry = board.first(where: { $0.id == wanted }) { HomePageStrip.announce(entry) }

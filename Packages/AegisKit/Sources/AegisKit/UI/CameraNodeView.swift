@@ -143,8 +143,10 @@ private struct CameraTile: View {
                 Spacer(minLength: 4)
                 if problem == nil, image != nil {
                     // Looked at again every few seconds: a picture gets
-                    // old by itself when the next one is late.
-                    TimelineView(.periodic(from: .now, by: 5)) { context in
+                    // old by itself when the next one is late. Not on a
+                    // tile nobody can see, which is drawn again when it
+                    // comes back.
+                    TimelineView(.periodic(from: .now, by: fetching ? 5 : 3600)) { context in
                         if let caption = pictureCaption(at: context.date) {
                             HUDLabel(text: caption.text, color: caption == .live ? Theme.accent : Theme.dim, size: 9)
                         }
