@@ -111,15 +111,16 @@ extension EntityStyle {
     public static let pillWidth: Double = 132
     /// Narrower than this (and not a pill) a device is one dense line.
     public static let denseWidth: Double = 220
-    /// The height a full row needs, with its share of the gaps between
-    /// rows and of the container's padding.
-    public static let rowHeight: Double = 64
+    /// The height a full row needs (a light's, with its slider line under
+    /// it), with its share of the gaps between rows and of the container's
+    /// padding.
+    public static let rowHeight: Double = 76
     /// The height a dense line needs, with the same share.
     public static let denseHeight: Double = 52
     /// The same four on a touch screen, where a control is 44 points high.
     public static let touchPillWidth: Double = 180
     public static let touchDenseWidth: Double = 260
-    public static let touchRowHeight: Double = 78
+    public static let touchRowHeight: Double = 90
     public static let touchDenseHeight: Double = 62
     /// This many lines of devices in one container is a crowd: dense.
     public static let crowdLines = 8

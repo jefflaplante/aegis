@@ -35,7 +35,7 @@ struct EntityDenseRow: View {
         .frame(maxWidth: .infinity, minHeight: max(Theme.minTarget, Theme.scaled(34)), alignment: .leading)
         .modifier(LevelRow(
             level: face.level?.value, enabled: face.live, tint: face.tint == Theme.dim ? Theme.accent : face.tint,
-            commit: face.commitLevel))
+            compact: true, commit: face.commitLevel))
         .opacity(face.live ? 1 : 0.45)
         .animation(.easeOut(duration: 0.15), value: face.state)
         .accessibilityElement(children: .contain)

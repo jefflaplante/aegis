@@ -91,7 +91,7 @@ final class EntityStyleTests: XCTestCase {
         XCTAssertEqual(EntityStyle.auto.resolved(in: EntitySpace()), .rows, "nothing known yet")
         XCTAssertEqual(EntityStyle.auto.resolved(in: EntitySpace(width: 320, count: 4)), .rows)
         XCTAssertEqual(EntityStyle.auto.resolved(in: EntitySpace(width: 220, count: 1)), .rows, "at the threshold")
-        XCTAssertEqual(EntityStyle.auto.resolved(in: EntitySpace(width: 300, height: 320, count: 5)), .rows, "64 each")
+        XCTAssertEqual(EntityStyle.auto.resolved(in: EntitySpace(width: 300, height: 380, count: 5)), .rows, "76 each")
         // Eleven devices in two columns are six lines: not a crowd.
         XCTAssertEqual(EntityStyle.auto.resolved(in: EntitySpace(width: 260, count: 11, columns: 2)), .rows)
     }
@@ -113,7 +113,7 @@ final class EntityStyleTests: XCTestCase {
         XCTAssertEqual(EntityStyle.auto.resolved(in: EntitySpace(width: 320, height: 120, count: 4)), .pill, "30 each")
         XCTAssertEqual(EntityStyle.auto.resolved(in: EntitySpace(width: 320, height: 255, count: 5)), .pill, "51 each")
         // Columns give each line more height.
-        XCTAssertEqual(EntityStyle.auto.resolved(in: EntitySpace(width: 320, height: 128, count: 4, columns: 2)), .rows)
+        XCTAssertEqual(EntityStyle.auto.resolved(in: EntitySpace(width: 320, height: 152, count: 4, columns: 2)), .rows)
     }
 
     /// A touch screen keeps 44 point controls, so each style needs more
@@ -131,7 +131,7 @@ final class EntityStyleTests: XCTestCase {
         XCTAssertEqual(touch(350, height: 170, count: 3), .pill, "57 each: under a touch line")
         XCTAssertEqual(EntityStyle.auto.resolved(in: EntitySpace(width: 350, height: 170, count: 3)), .dense)
         XCTAssertEqual(touch(350, height: 186, count: 3), .dense, "62 each")
-        XCTAssertEqual(touch(350, height: 234, count: 3), .rows, "78 each")
+        XCTAssertEqual(touch(350, height: 270, count: 3), .rows, "90 each")
         XCTAssertEqual(touch(350, count: 8), .dense, "a crowd is a crowd on any screen")
     }
 

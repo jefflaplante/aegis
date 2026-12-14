@@ -832,7 +832,8 @@ build does not know reads as absent.
 - **`style`** is how much room the device takes:
   - `rows`: the full row described above.
   - `dense`: one line with the name, the state and a small control. A light
-    or fan with a level is its own slider: drag along the line.
+    or fan with a level is its own slider: drag along the line, and the
+    handle on its bottom edge follows.
   - `tile`: a square with the symbol, the state and the name, lit while the
     device is on, with a level bar. A tap does the device's main action;
     press and hold opens a card with all its controls. Put tiles in a grid.
@@ -846,10 +847,11 @@ build does not know reads as absent.
     keeps full-size controls, so the same room gives a shorter style there
     than with a pointer. Never a tile.
 - **`control`** picks the controls of a full row. `default`: a light or fan
-  row is its own level slider, a thermostat is a scale from its lowest to
+  row is its own level slider (drag anywhere along the row; the line and
+  handle under it show the level), a thermostat is a scale from its lowest to
   its highest setting with a tick at the room's temperature and a handle at
-  the target, and a cover has up, stop and down buttons. `classic`: a bar
-  under the row, − and + with a mode chip, and OPEN, STOP and CLOSE.
+  the target, and a cover has up, stop and down buttons. `classic`: a slider
+  with its percentage under the row, − and + with a mode chip, and OPEN, STOP and CLOSE.
 
 A tap on a tile or pill sends what the row's own control would send, so
 confirmations and codes apply the same way. A thermostat or alarm panel has
@@ -880,8 +882,10 @@ each one there.
 
 Per device:
 
-- **Sliders** send their value once, when you let go. VoiceOver steps them
-  by ten.
+- **Sliders** are all drawn the same way: a thin line, bright up to the
+  value, with a handle on it. The handle moves by as far as you drag, so
+  touching a slider never jumps its value. They send their value once, when
+  you let go. VoiceOver steps them by ten.
 - **Thermostats** step the target by half a degree Celsius or one degree
   Fahrenheit, within the device's limits. The row shows the new target
   while you press; quick presses add up and go out as one target 0.6 s

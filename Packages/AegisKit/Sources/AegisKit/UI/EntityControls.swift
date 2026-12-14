@@ -107,8 +107,8 @@ struct EntityChipRow: View {
     }
 }
 
-/// A level from 0 to 100. The value follows the finger or pointer and is
-/// sent once, on release; VoiceOver steps it by ten.
+/// A level from 0 to 100 on the line every slider uses, with its number
+/// beside it. The value is sent once, on release; VoiceOver steps it by ten.
 struct EntityLevelSlider: View {
     let level: Double
     let label: String
@@ -120,39 +120,14 @@ struct EntityLevelSlider: View {
     var body: some View {
         let shown = dragging ?? level
         HStack(spacing: 10) {
-            GeometryReader { geometry in
-                let width = max(1, geometry.size.width)
-                ZStack(alignment: .leading) {
-                    ChamferedRect(cut: 3)
-                        .fill(Theme.deep)
-                        .overlay(ChamferedRect(cut: 3).strokeBorder(Theme.line, lineWidth: 1))
-                    ChamferedRect(cut: 3)
-                        .fill(Theme.accent.opacity(0.5))
-                        .frame(width: width * shown / 100)
-                    Rectangle()
-                        .fill(Theme.accent)
-                        .frame(width: 2)
-                        .shadow(color: Theme.accent.opacity(0.8), radius: 4)
-                        .offset(x: max(0, width * shown / 100 - 2))
-                }
-                .frame(height: Theme.scaled(10))
-                .frame(maxHeight: .infinity)
-                .contentShape(Rectangle())
-                .gesture(
-                    DragGesture(minimumDistance: 0)
-                        .onChanged { value in
-                            guard enabled else { return }
-                            dragging = Self.clamp(value.location.x / width * 100)
-                        }
-                        .onEnded { value in
-                            dragging = nil
-                            guard enabled else { return }
-                            let next = Self.clamp(value.location.x / width * 100).rounded()
-                            if next != level.rounded() { commit(next) }
-                        }
-                )
-            }
-            .frame(height: max(Theme.minTarget, Theme.scaled(24)))
+            ScaleSlider(
+                fraction: shown / 100, enabled: enabled,
+                onDrag: { dragging = $0 * 100 },
+                onDrop: { fraction in
+                    dragging = nil
+                    let next = (fraction * 100).rounded()
+                    if next != level.rounded() { commit(next) }
+                })
             Text("\(Int(shown.rounded()))%")
                 .font(Theme.mono(11))
                 .monospacedDigit()
@@ -176,10 +151,6 @@ struct EntityLevelSlider: View {
         }
     }
 
-    private static func clamp(_ value: CGFloat) -> Double {
-        guard value.isFinite else { return 0 }
-        return Double(min(100, max(0, value)))
-    }
 }
 
 /// Target temperature with − and + (half a degree Celsius, one Fahrenheit,
