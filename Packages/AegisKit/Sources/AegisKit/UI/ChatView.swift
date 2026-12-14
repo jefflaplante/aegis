@@ -275,6 +275,13 @@ struct ChatView: View {
         .onChange(of: model.composerRestore) {
             if let restored = model.composerRestore { draft = restored.text }
         }
+        #if os(iOS)
+        // Config lies over the conversation, which stays where it is: the
+        // keyboard would stay up over Config with it.
+        .onChange(of: model.showSettings) {
+            if model.showSettings { composing = false }
+        }
+        #endif
     }
 
 }
