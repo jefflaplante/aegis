@@ -36,6 +36,10 @@ public struct CoreView: View {
 
     /// Set by the view that hosts the avatar when nobody can see it.
     @Environment(\.coreViewPaused) private var paused
+    /// Config's switch back to the canvas avatar. The key is
+    /// `CoreMetalAvatar.canvasKey`, spelled out for the watch, which has
+    /// no such type.
+    @AppStorage("aegis.avatar.canvas") private var canvasChosen = false
     @State private var motion = CoreMotion()
 
     public init(
@@ -83,11 +87,12 @@ public struct CoreView: View {
         .accessibilityValue(phase.statusText)
     }
 
-    /// The avatar drawn by the GPU, where that was asked for at launch
-    /// (`--metal-avatar`) and the device can. Nil draws the canvas.
+    /// The avatar drawn by the GPU, where the device can and nobody asked
+    /// for the canvas (`CoreMetalAvatar.available`, Config's switch). Nil
+    /// draws the canvas.
     private var metalAvatar: AnyView? {
         #if canImport(Metal) && !os(watchOS)
-        guard CoreMetalAvatar.enabled else { return nil }
+        guard !canvasChosen, CoreMetalAvatar.available else { return nil }
         return AnyView(CoreMetalAvatar(phase: phase, level: level, satellites: satellites, pulse: pulse, paused: paused))
         #else
         return nil

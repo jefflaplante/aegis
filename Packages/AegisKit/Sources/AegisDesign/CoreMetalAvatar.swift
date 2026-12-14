@@ -9,9 +9,10 @@ import AppKit
 import UIKit
 #endif
 
-/// The avatar drawn by the GPU: a trial, asked for at launch with
-/// `--metal-avatar`. The canvas avatar (`CoreView`) is what the app shows
-/// without it, and what the watch, stills and tests always show.
+/// The avatar drawn by the GPU: what the Mac, the iPhone and the iPad show.
+/// The canvas avatar (`CoreView`) is what the watch, stills and tests
+/// show, what is shown where Metal cannot be set up, and what anyone can
+/// go back to: `--canvas-avatar` at launch, or the switch in Config.
 ///
 /// Why. The canvas avatar builds several hundred curves again for every
 /// frame, on the main thread, and the system flattens them into lines there
@@ -27,10 +28,24 @@ import UIKit
 /// or dashed ring, the motes for work elsewhere and an event's ring. What
 /// glows is drawn once more into a picture of its own, which is blurred
 /// and laid under the sharp drawing.
-struct CoreMetalAvatar: View {
-    /// Asked for at launch, and there is a GPU to ask.
-    static let enabled = ProcessInfo.processInfo.arguments.contains("--metal-avatar")
-        && MTLCreateSystemDefaultDevice() != nil
+public struct CoreMetalAvatar: View {
+    /// The launch argument that asks for the canvas avatar.
+    public static let canvasFlag = "--canvas-avatar"
+    /// The stored choice of the canvas avatar (Config's switch).
+    public static let canvasKey = "aegis.avatar.canvas"
+
+    /// Whether the GPU draws the avatar in this run, the stored choice
+    /// aside: not asked otherwise at launch, not under test (a test's
+    /// pictures are the canvas's), and everything it needs could be made.
+    public static let available: Bool = available(
+        arguments: ProcessInfo.processInfo.arguments,
+        underTest: NSClassFromString("XCTestCase") != nil,
+        works: { CoreMetalRenderer(layer: nil) != nil })
+
+    static func available(arguments: [String], underTest: Bool, works: () -> Bool) -> Bool {
+        if arguments.contains(canvasFlag) || underTest { return false }
+        return works()
+    }
 
     let phase: CorePhase
     let level: Double
@@ -38,7 +53,7 @@ struct CoreMetalAvatar: View {
     var pulse: CorePulse?
     let paused: Bool
 
-    var body: some View {
+    public var body: some View {
         CoreMetalHost(
             shown: CoreMetalRenderer.Shown(phase: phase, level: level, satellites: satellites, pulse: pulse),
             paused: paused)

@@ -7,7 +7,7 @@ import AppKit
 #endif
 @testable import AegisDesign
 
-/// The avatar drawn by the GPU (`--metal-avatar`).
+/// The avatar drawn by the GPU.
 final class CoreMetalAvatarTests: XCTestCase {
     /// The shaders are compiled from their source when the avatar is first
     /// shown, so a mistake in them shows nowhere at build time but here.
@@ -32,6 +32,19 @@ final class CoreMetalAvatarTests: XCTestCase {
         let cells = UInt32(NeuralGeometry.cells.count)
         XCTAssertTrue(curves.allSatisfy { $0.cells.x < cells && $0.cells.y < cells })
         XCTAssertEqual(curves.filter { $0.cells.z == 0 }.count, NeuralGeometry.fibres.count)
+    }
+
+    /// The GPU draws the avatar unless the canvas was asked for at launch,
+    /// a test is running, or what Metal needs could not be made.
+    func testTheCanvasIsShownWhenAskedForUnderTestOrWithoutMetal() {
+        XCTAssertTrue(CoreMetalAvatar.available(arguments: ["Aegis"], underTest: false, works: { true }))
+        XCTAssertTrue(CoreMetalAvatar.available(arguments: ["Aegis", "--demo"], underTest: false, works: { true }))
+        XCTAssertFalse(CoreMetalAvatar.available(arguments: ["Aegis", "--canvas-avatar"], underTest: false, works: { true }))
+        XCTAssertFalse(CoreMetalAvatar.available(arguments: ["Aegis"], underTest: true, works: { true }))
+        XCTAssertFalse(CoreMetalAvatar.available(arguments: ["Aegis"], underTest: false, works: { false }))
+        // Here a test is running.
+        XCTAssertFalse(CoreMetalAvatar.available)
+        XCTAssertEqual(CoreMetalAvatar.canvasKey, "aegis.avatar.canvas")
     }
 
     /// What the shaders read must be laid out as they declare it.

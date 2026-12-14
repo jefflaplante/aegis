@@ -205,14 +205,16 @@ was busy 21 to 24% of the time before and 18% after, with the process's
 whole CPU use about the same (24 to 26% before, 26 to 29% after). On a
 larger avatar at work the pixel part was 14% of the main thread.
 
-### The avatar drawn by the GPU (a trial)
+### The avatar drawn by the GPU
 
-`Aegis --metal-avatar` draws the avatar with Metal instead of the canvas
+On the Mac, the iPhone and the iPad the avatar is drawn with Metal
 (`CoreMetalAvatar`): the tangle's shape is given to the GPU once, a frame
 costs the app the cells' positions and a handful of numbers, and those are
 worked out on a thread of the avatar's own when the display asks for a
-frame. Without the flag nothing changes; the watch, stills and tests draw
-the canvas avatar whatever the flag.
+frame. The canvas avatar is still what the watch, stills and tests draw,
+and what is drawn where Metal cannot be set up or its shaders do not
+compile. To go back to it: `Aegis --canvas-avatar` at launch, or Config >
+Avatar, which applies at once.
 
 It draws everything the canvas avatar draws, by the same numbers: halo and
 inner glow, fibres, dendrites, cells and flares, the fibres a firing cell
