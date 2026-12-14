@@ -87,7 +87,9 @@ public final class AppModel: ObservableObject {
     /// `surface`, `session` and `busy` below are the state of one of them:
     /// the thread on screen, except while a frame for another thread is
     /// being handled.
-    @Published var threads: [Conversation] = [Conversation(id: Threads.mainID, title: Threads.mainTitle)]
+    @Published var threads: [Conversation] = [Conversation(id: Threads.mainID, title: Threads.mainTitle)] {
+        didSet { threadsDidChange() }
+    }
     /// The thread on screen.
     @Published public internal(set) var activeThreadID = Threads.mainID
     /// The sub-agent whose transcript is open in place of the conversation.
@@ -99,13 +101,64 @@ public final class AppModel: ObservableObject {
     var requestOwners: [String: String] = [:]
     var requestOrder: [String] = []
 
-    var scopeIndex: Int { threads.firstIndex { $0.id == scopeThreadID } ?? 0 }
+    /// Where the thread being addressed is in `threads`. Asked for with
+    /// nearly every frame, so the last answer is tried before searching.
+    var scopeIndex: Int {
+        let all = threads
+        if scopeIndexHint < all.count, all[scopeIndexHint].id == scopeThreadID { return scopeIndexHint }
+        scopeIndexHint = all.firstIndex { $0.id == scopeThreadID } ?? 0
+        return scopeIndexHint
+    }
+    private var scopeIndexHint = 0
+    /// Streamed reply text not yet in its row, and the timer that puts it
+    /// there (`streamed`, `flushStreamedText`).
+    private var streamText = StreamCoalescer<Transcript>()
+    private var streamFlush: Task<Void, Never>?
     /// True while the conversation properties address the thread on screen.
     var scopeIsActive: Bool { scopeThreadID == activeThreadID }
 
+    /// The rows of the thread being addressed. They live in the thread's
+    /// `Transcript`, not in `threads`: writing them publishes the
+    /// transcript, and tells the model through `onRowsChange`.
     public internal(set) var items: [ChatItem] {
         get { threads[scopeIndex].items }
         set { threads[scopeIndex].items = newValue }
+    }
+    /// The transcript of the thread on screen: what the chat column watches.
+    var activeTranscript: Transcript {
+        (threads.first { $0.id == activeThreadID } ?? threads[scopeIndex]).transcript
+    }
+
+    /// The list of threads changed, or something in one of them other
+    /// than its rows.
+    private func threadsDidChange() {
+        sessionLookup = nil
+        threadListCache = nil
+        watchTranscripts()
+    }
+
+    /// `threadList` as last worked out, until the threads or the approval
+    /// cards change (AppModel+Threads).
+    var threadListCache: [ThreadInfo]?
+
+    /// Which thread has which session, for routing frames. Made when first
+    /// asked for after the threads changed: text streaming into a reply
+    /// does not change them, so a reply's frames share one lookup.
+    var threadSessions: ThreadSessions {
+        if let sessionLookup { return sessionLookup }
+        let made = ThreadSessions(threads.map { ($0.id, $0.sessionKey) })
+        sessionLookup = made
+        return made
+    }
+    private var sessionLookup: ThreadSessions?
+
+    /// Every thread's transcript tells the model when its rows change, so
+    /// views that watch the model still hear of a message arriving. A new
+    /// thread's transcript is taken up here.
+    private func watchTranscripts() {
+        for thread in threads where thread.transcript.onRowsChange == nil {
+            thread.transcript.onRowsChange = { [weak self] in self?.objectWillChange.send() }
+        }
     }
     public internal(set) var activity: [ToolActivity] {
         get { threads[scopeIndex].activity }
@@ -229,7 +282,9 @@ public final class AppModel: ObservableObject {
     /// Phase 3 (AppModel+ThreadsLive, AppModel+LiveState): its state,
     /// approval cards, and a stop of another device's turn being confirmed.
     var liveState = LiveClient()
-    @Published public internal(set) var approvals = ApprovalCards()
+    @Published public internal(set) var approvals = ApprovalCards() {
+        didSet { threadListCache = nil } // a waiting approval marks its thread
+    }
     @Published public internal(set) var stopConfirmation: StopConfirmation?
     /// Memos (AppModel+ThreadMemos), behind the archived threads.
     @Published public internal(set) var memoList = MemoList()
@@ -368,6 +423,7 @@ public final class AppModel: ObservableObject {
         // Observers do not run in the initializer: the cached home screen
         // may already bind sparks.
         scenesChanged()
+        watchTranscripts()
     }
 
     // MARK: Wake word and kiosk
@@ -655,6 +711,7 @@ public final class AppModel: ObservableObject {
         connectTask = nil
         gateway?.stop()
         gateway = nil
+        flushStreamedText()
         busy = false
         connection = .idle
         entitiesWentOffline()
@@ -686,6 +743,9 @@ public final class AppModel: ObservableObject {
             // connection (as a mirror; AppModel+ThreadsLive), so the turn
             // is not over for the watch when the connection drops.
             let wasLive = liveNegotiated
+            // What streamed before the change is in its row before any
+            // reply is closed below.
+            flushStreamedText()
             connection = state
             noteConnectionState(state)
             if state == .online {
@@ -745,9 +805,7 @@ public final class AppModel: ObservableObject {
             append(ChatItem(id: start.requestID, role: .assistant, text: "", streaming: true, local: true))
 
         case .streamDelta(let delta):
-            guard let index = items.lastIndex(where: { $0.id == delta.requestID }) else { return }
-            items[index].text += delta.delta
-            replyProgress(delta.requestID, items[index].text, final: false)
+            streamed(delta.delta, into: delta.requestID)
 
         case .streamEnd(let end):
             busy = false
@@ -910,6 +968,50 @@ public final class AppModel: ObservableObject {
             // Older messages can be read again from the gateway.
             threads[scopeIndex].history.trimmed(oldestID: items.first { $0.messageID != nil }?.messageID)
         }
+    }
+
+    /// Text of a reply as it streams, this device's turn or a mirrored
+    /// one, added to its row in the thread being addressed. Text for a
+    /// row that is not there is dropped. Tokens arrive far faster than
+    /// they need drawing, so the text is gathered (AegisCore
+    /// `StreamCoalescer`) and shown a few dozen times a second.
+    func streamed(_ text: String, into requestID: String) {
+        let step = streamText.add(text, requestID: requestID, owner: threads[scopeIndex].transcript, now: Date())
+        switch step {
+        case .flushNow:
+            flushStreamedText()
+        case .flush(let delay):
+            streamFlush = Task { [weak self] in
+                try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+                guard !Task.isCancelled else { return }
+                self?.flushStreamedText()
+            }
+        case .wait:
+            break
+        }
+    }
+
+    /// Puts the streamed text that is waiting into its rows. Called when
+    /// its time is up, and before anything else that reads or changes a
+    /// reply: every frame that is not streamed text (`route`), a dropped
+    /// connection, another thread coming on screen. So a `stream_end`, an
+    /// error or a stop finds the row as far as the stream got, and the
+    /// watch is sent the text so far before it is sent the last of it.
+    func flushStreamedText() {
+        streamFlush?.cancel()
+        streamFlush = nil
+        for chunk in streamText.drain(now: Date()) {
+            apply(streamed: chunk.text, into: chunk.requestID, of: chunk.owner)
+        }
+    }
+
+    /// Only the transcript is published: the chat column redraws, the rest
+    /// of the interface does not. The model says so once, when the reply's
+    /// first words arrive (the avatar goes from thinking to writing).
+    private func apply(streamed text: String, into requestID: String, of transcript: Transcript) {
+        guard let reply = transcript.appendStreamed(text, to: requestID) else { return }
+        if reply.started { objectWillChange.send() }
+        replyProgress(requestID, reply.text, final: false)
     }
 
     /// How a stream that did not reach its `stream_end` stopped.

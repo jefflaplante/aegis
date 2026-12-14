@@ -169,7 +169,7 @@ struct ChatView: View {
                     // Another thread's text is another selection.
                     .onChange(of: model.activeThreadID) { selecting = nil }
             } else {
-                transcript
+                TranscriptColumn(model: model, voice: voice, transcript: model.activeTranscript) { composing = false }
             }
             if !model.activity.isEmpty, model.openSubAgent == nil { activityStrip }
             if voice.isListening { listeningReadout }
@@ -262,7 +262,20 @@ struct ChatView: View {
         }
     }
 
-    private var transcript: some View {
+}
+
+/// The conversation's rows. The only view that watches the thread's
+/// `Transcript`: text streaming into a reply redraws this and nothing
+/// around it. `model.items` here is that transcript's rows (the thread on
+/// screen).
+private struct TranscriptColumn: View {
+    @ObservedObject var model: AppModel
+    @ObservedObject var voice: VoiceController
+    @ObservedObject var transcript: Transcript
+    /// Puts the keyboard away (iOS).
+    let hideKeyboard: () -> Void
+
+    var body: some View {
         ScrollViewReader { proxy in
             ScrollView(.vertical, showsIndicators: false) {
                 // Not lazy: the transcript is capped at a few hundred rows, and
@@ -311,7 +324,7 @@ struct ChatView: View {
             // is room to read; so does dragging the conversation down
             // into it. Beside the rows' own gestures, never instead of
             // them: text is still selected and chips still pressed.
-            .simultaneousGesture(TapGesture().onEnded { composing = false })
+            .simultaneousGesture(TapGesture().onEnded { hideKeyboard() })
             .scrollDismissesKeyboard(.interactively)
             #endif
             .onAppear {
@@ -319,7 +332,10 @@ struct ChatView: View {
                 // needs one explicit jump once layout has settled.
                 DispatchQueue.main.async { proxy.scrollTo("end", anchor: .bottom) }
             }
-            .onChange(of: model.items.last?.text) {
+            // The newest row grew (a reply streaming in). Its length is
+            // watched, not its text: comparing the whole reply each time it
+            // is drawn costs more the longer it gets.
+            .onChange(of: transcript.items.last?.text.utf8.count) {
                 proxy.scrollTo("end", anchor: .bottom)
             }
             .onChange(of: voice.partialTranscript) {
@@ -333,7 +349,9 @@ struct ChatView: View {
             }
         }
     }
+}
 
+extension ChatView {
     // MARK: Commands and models
 
     /// Commands matching what is being typed after a slash.
