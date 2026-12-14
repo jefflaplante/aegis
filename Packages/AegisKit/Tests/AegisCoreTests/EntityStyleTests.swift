@@ -99,8 +99,8 @@ final class EntityStyleTests: XCTestCase {
     func testAutoIsDenseWhenNarrowShortOrCrowded() {
         XCTAssertEqual(EntityStyle.auto.resolved(in: EntitySpace(width: 219, count: 1)), .dense, "narrow")
         XCTAssertEqual(EntityStyle.auto.resolved(in: EntitySpace(width: 132, count: 1)), .dense, "at the pill threshold")
+        XCTAssertEqual(EntityStyle.auto.resolved(in: EntitySpace(width: 320, height: 250, count: 5)), .dense, "50 each")
         XCTAssertEqual(EntityStyle.auto.resolved(in: EntitySpace(width: 320, height: 200, count: 5)), .dense, "40 each")
-        XCTAssertEqual(EntityStyle.auto.resolved(in: EntitySpace(width: 320, height: 170, count: 5)), .dense, "34 each")
         XCTAssertEqual(EntityStyle.auto.resolved(in: EntitySpace(width: 320, count: 8)), .dense, "eight lines")
         XCTAssertEqual(EntityStyle.auto.resolved(in: EntitySpace(width: 320, count: 7)), .rows, "seven are not")
         XCTAssertEqual(EntityStyle.auto.resolved(in: EntitySpace(width: 260, count: 16, columns: 2)), .dense)
@@ -111,6 +111,7 @@ final class EntityStyleTests: XCTestCase {
         XCTAssertEqual(EntityStyle.auto.resolved(in: EntitySpace(width: 131, count: 1)), .pill)
         XCTAssertEqual(EntityStyle.auto.resolved(in: EntitySpace(width: 320, height: 28, count: 1)), .pill)
         XCTAssertEqual(EntityStyle.auto.resolved(in: EntitySpace(width: 320, height: 120, count: 4)), .pill, "30 each")
+        XCTAssertEqual(EntityStyle.auto.resolved(in: EntitySpace(width: 320, height: 195, count: 5)), .pill, "39 each")
         // Columns give each line more height.
         XCTAssertEqual(EntityStyle.auto.resolved(in: EntitySpace(width: 320, height: 120, count: 4, columns: 2)), .rows)
     }

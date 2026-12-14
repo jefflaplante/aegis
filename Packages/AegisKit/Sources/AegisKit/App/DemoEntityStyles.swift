@@ -78,7 +78,6 @@ enum DemoEntityStyles {
           {"type": "panel", "height": 150, "children": [
             {"type": "entity", "entity": "light.kitchen_ceiling", "label": "Ceiling", "icon": "pendant"},
             {"type": "entity", "entity": "fan.bedroom"},
-            {"type": "entity", "entity": "climate.hallway"},
             {"type": "entity", "entity": "lock.front_door", "label": "Front door"}
           ]},
           {"type": "text", "value": "Four columns", "style": "label"},

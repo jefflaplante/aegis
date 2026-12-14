@@ -107,7 +107,7 @@ extension EntityStyle {
     /// The height a full row needs, with its share of the gaps around it.
     public static let rowHeight: Double = 56
     /// The height a dense line needs, with its share of the gaps.
-    public static let denseHeight: Double = 34
+    public static let denseHeight: Double = 40
     /// The same four on a touch screen, where a control is 44 points high.
     public static let touchPillWidth: Double = 180
     public static let touchDenseWidth: Double = 260

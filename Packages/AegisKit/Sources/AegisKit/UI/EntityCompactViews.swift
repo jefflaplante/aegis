@@ -261,23 +261,12 @@ struct EntityPill: View {
     var body: some View {
         let tint = face.tint
         let lit = face.lit || face.alert
-        HStack(spacing: 5) {
-            Image(systemName: face.symbol)
-                .font(.system(size: Theme.scaled(11)))
-                .foregroundStyle(tint)
-            Text(face.name)
-                .font(Theme.body(11))
-                .foregroundStyle(Theme.text)
-                .lineLimit(1)
-            if !face.shortValue.isEmpty {
-                Text(face.notice == nil ? face.shortValue : "!")
-                    .font(Theme.mono(10))
-                    .monospacedDigit()
-                    .foregroundStyle(face.notice == nil ? (lit ? tint : Theme.dim) : Theme.warn)
-                    .lineLimit(1)
-                    .layoutPriority(1)
-                    .modifier(PendingPulse(active: face.pulsing))
-            }
+        // Too narrow for all of it: the name is cut short first, then left
+        // out, so the value is never the part that is lost.
+        ViewThatFits(in: .horizontal) {
+            words(name: .full)
+            words(name: .short)
+            words(name: .none)
         }
         .padding(.horizontal, 9)
         .frame(height: Theme.scaled(28))
@@ -291,6 +280,33 @@ struct EntityPill: View {
         .onHover { hovering = face.live && $0 }
         .help(face.notice?.text ?? face.statusText)
         .modifier(TapAndHold(face: face, holds: face.hasDetail, pressed: $pressed))
+    }
+
+    private enum NameRoom { case full, short, none }
+
+    private func words(name: NameRoom) -> some View {
+        let lit = face.lit || face.alert
+        return HStack(spacing: 5) {
+            Image(systemName: face.symbol)
+                .font(.system(size: Theme.scaled(11)))
+                .foregroundStyle(face.tint)
+            if name != .none {
+                Text(face.name)
+                    .font(Theme.body(11))
+                    .foregroundStyle(Theme.text)
+                    .lineLimit(1)
+                    .frame(width: name == .short ? Theme.scaled(30) : nil, alignment: .leading)
+            }
+            if !face.shortValue.isEmpty {
+                Text(face.notice == nil ? face.shortValue : "!")
+                    .font(Theme.mono(10))
+                    .monospacedDigit()
+                    .foregroundStyle(face.notice == nil ? (lit ? face.tint : Theme.dim) : Theme.warn)
+                    .lineLimit(1)
+                    .fixedSize()
+                    .modifier(PendingPulse(active: face.pulsing))
+            }
+        }
     }
 }
 
