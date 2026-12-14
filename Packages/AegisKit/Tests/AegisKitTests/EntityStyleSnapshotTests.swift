@@ -67,7 +67,7 @@ final class EntityStyleSnapshotTests: XCTestCase {
             let size = CGSize(width: wide ? 760 : 380, height: wide ? 420 : 640)
             let tile = VStack(alignment: .leading, spacing: 10) {
                 HUDLabel(text: widget.title ?? widget.id, color: Theme.dim, size: 10)
-                SceneNodeView(node: root, onAction: { _ in })
+                SceneNodeView(node: root)
                 Spacer(minLength: 0)
             }
             .padding(16)

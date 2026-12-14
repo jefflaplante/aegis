@@ -77,10 +77,10 @@ struct CanvasOverlay: View {
                 GeometryReader { geometry in
                     ScrollViewReader { proxy in
                         ScrollView(.vertical, showsIndicators: false) {
-                            SceneNodeView(node: root) { actionID in
-                                model.activate(actionID: actionID, widgetID: nil)
-                            }
-                            .padding(.bottom, 8)
+                            SceneNodeView(node: root)
+                                .equatable()
+                                .environment(\.sceneAction, SceneAction(model: model, widgetID: nil))
+                                .padding(.bottom, 8)
                             .environment(\.sceneMaxColumns, Self.columns(forWidth: geometry.size.width))
                             .id(Self.topID)
                         }
