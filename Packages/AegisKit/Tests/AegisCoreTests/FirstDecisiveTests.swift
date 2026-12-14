@@ -9,7 +9,7 @@ final class FirstDecisiveTests: XCTestCase {
 
     /// True when online, false when it will not retry, nil while it may
     /// still come up: what a caller waiting for the gateway asks.
-    private static func reached(_ link: Link) -> Bool? {
+    @Sendable private static func reached(_ link: Link) -> Bool? {
         switch link {
         case .online: return true
         case .failed: return false

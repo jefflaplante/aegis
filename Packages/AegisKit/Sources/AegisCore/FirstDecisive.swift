@@ -9,11 +9,15 @@ public enum FirstDecisive {
     /// usually by looking at the latest value once more.
     ///
     /// `decide` returns nil for a value that settles nothing (still
-    /// connecting, say) and the wait goes on. It may run off the caller's
-    /// actor, so it should only look at the value it is given.
-    public static func outcome<Values: AsyncSequence, Outcome>(
-        in values: Values, timeout: TimeInterval,
-        decide: @escaping (Values.Element) -> Outcome?
+    /// connecting, say) and the wait goes on. It runs off the caller's
+    /// actor, in the task that reads the sequence: hence `@Sendable`, and
+    /// an answer that can be handed back. The sequence is handed over to
+    /// that task for good (`sending`), so one that is not `Sendable` (a
+    /// publisher's `values`) can be waited on; the caller makes it for this
+    /// call and does not touch it again.
+    public static func outcome<Values: AsyncSequence, Outcome: Sendable>(
+        in values: sending Values, timeout: TimeInterval,
+        decide: @escaping @Sendable (Values.Element) -> Outcome?
     ) async -> Outcome? {
         let reading = Task<Outcome?, Never> {
             do {

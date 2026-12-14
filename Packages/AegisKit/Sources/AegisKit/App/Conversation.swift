@@ -92,9 +92,6 @@ struct Conversation: Identifiable {
     var origin: String?
     /// When this device last finished receiving a reply in the thread.
     var lastStreamEnd: Date?
-    /// A turn this device streamed ended and the gateway's list has not
-    /// counted it yet (`ownTurnListed`).
-    var ownTurnUnlisted = false
     /// The transcript was read to its end while a turn of this device ran
     /// (`historyReadToEnd`); cleared at the turn's end.
     var readMidTurn = false
