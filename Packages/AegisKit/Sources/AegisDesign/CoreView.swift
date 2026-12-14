@@ -88,7 +88,7 @@ public struct CoreView: View {
     private var metalAvatar: AnyView? {
         #if canImport(Metal) && !os(watchOS)
         guard CoreMetalAvatar.enabled else { return nil }
-        return AnyView(CoreMetalAvatar(phase: phase, level: level, paused: paused))
+        return AnyView(CoreMetalAvatar(phase: phase, level: level, satellites: satellites, pulse: pulse, paused: paused))
         #else
         return nil
         #endif

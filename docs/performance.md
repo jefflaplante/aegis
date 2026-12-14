@@ -214,21 +214,31 @@ worked out on a thread of the avatar's own when the display asks for a
 frame. Without the flag nothing changes; the watch, stills and tests draw
 the canvas avatar whatever the flag.
 
+It draws everything the canvas avatar draws, by the same numbers: halo and
+inner glow, fibres, dendrites, cells and flares, the fibres a firing cell
+lights and the signals along them, a phase's arcs, ripples or dashed ring,
+the motes for work elsewhere and an event's ring, with round line ends.
+What glows is drawn a second time into a picture of its own, blurred
+across and down, and laid under the sharp drawing.
+
 Plain demo sitting still, 10 seconds sampled, one Mac:
 
 | | Canvas | Metal |
 |---|---|---|
-| main thread busy | 16% | 2% |
-| the process's CPU | 27 to 28% | 13% |
+| main thread busy | 16% | 1 to 2% |
+| the process's CPU | 26 to 28% | 13% |
 
-Under the load demo the main thread was busy 15.2 s of 30 with the canvas
-and 14.2 s with Metal, with no hitch either way: there the conversation is
-most of the work.
+Under the load demo the main thread is about as busy either way (some 15 s
+of 30): there the conversation is most of the work.
 
-It draws the halo and inner glow, fibres, dendrites, cells and flares. It
-does not yet draw fibres lit by a firing cell and the signals along them,
-a phase's rings, arcs and ripples, the motes for work elsewhere, or an
-event's ring.
+To compare the two by eye, `AEGIS_SNAPSHOT_DIR=<folder> swift test --filter
+testRenderBothAvatarsSideBySide` writes every phase at one instant, canvas
+on the left and Metal on the right, at 280 and at 44 points. What still
+differs: one blur width serves every glow (the canvas uses a width per
+kind of thing, 2.5 to 4 hairlines), so an event's ring glows a little
+tighter and a cell's a little wider; a firing cell's flare is a soft disc
+worked out in the shader, not a blurred one; and the halo's gradient is
+not dithered.
 
 ### Reading the stream's waits
 
