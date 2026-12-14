@@ -18,12 +18,26 @@ public struct EntityNodeSpec: Equatable, Sendable {
     /// `sig_digits`: a sensor's numeric state is rounded to this many
     /// significant digits in the readout (home contract v1.7).
     public var sigDigits: Int?
+    /// `icon`: replaces the picture picked from the device's kind (home
+    /// contract v1.8). Nil, also for a name this build does not know: the
+    /// automatic picture.
+    public var icon: EntityIconName?
+    /// `style`: how much room the device takes. Unknown reads as `auto`.
+    public var style: EntityStyle
+    /// `control`: the controls of a full row. Unknown reads as the default.
+    public var control: EntityControlSet
 
-    public init(entity: String, label: String? = nil, show: EntityShow = .auto, sigDigits: Int? = nil) {
+    public init(
+        entity: String, label: String? = nil, show: EntityShow = .auto, sigDigits: Int? = nil,
+        icon: EntityIconName? = nil, style: EntityStyle = .auto, control: EntityControlSet = .standard
+    ) {
         self.entity = entity
         self.label = label
         self.show = show
         self.sigDigits = sigDigits
+        self.icon = icon
+        self.style = style
+        self.control = control
     }
 
     public init?(_ node: SceneNode) {
@@ -33,6 +47,9 @@ public struct EntityNodeSpec: Equatable, Sendable {
         self.label = label.isEmpty ? nil : label
         show = node.string("show").flatMap(EntityShow.init(rawValue:)) ?? .auto
         sigDigits = SceneFormat.sigDigits(node)
+        icon = node.string("icon").flatMap(EntityIconName.init(rawValue:))
+        style = node.string("style").flatMap(EntityStyle.init(rawValue:)) ?? .auto
+        control = node.string("control").flatMap(EntityControlSet.init(rawValue:)) ?? .standard
     }
 }
 

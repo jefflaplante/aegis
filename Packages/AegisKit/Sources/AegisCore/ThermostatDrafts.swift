@@ -43,6 +43,23 @@ public struct ThermostatDrafts: Equatable, Sendable {
         return true
     }
 
+    /// The target scale let go at `target`: shown at once and sent like a
+    /// run of presses, `delay` later, so a drag followed by a − or + is
+    /// still one command. The value is put on the device's step grid and
+    /// within its limits. False when it changes nothing (no single target,
+    /// or the target shown already).
+    @discardableResult
+    public mutating func set(_ state: EntityState, target: Double, now: Date) -> Bool {
+        guard target.isFinite, let shown = applied(to: state).targetTemperature else { return false }
+        let step = EntityControl.temperatureStep(unit: state.unit)
+        var next = (target / step).rounded() * step
+        if let low = state.minValue { next = max(low, next) }
+        if let high = state.maxValue { next = min(high, next) }
+        guard abs(next - shown) > 1e-9 else { return false }
+        drafts[state.id] = Draft(target: next, lastPress: now)
+        return true
+    }
+
     /// The targets whose presses have settled, as the commands to send;
     /// they leave the drafts (the sent command's guess shows from then on).
     /// A target that ended where the device already is sends nothing.

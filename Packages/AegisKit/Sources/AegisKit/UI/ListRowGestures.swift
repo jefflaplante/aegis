@@ -89,6 +89,108 @@ struct ListRowGestures: ViewModifier {
     #endif
 }
 
+/// A sideways drag on a view that sits in scrolling pages, with nothing
+/// else: an entity row whose level is set by dragging along it. Built on
+/// the same recognizers as a list row's swipe, so a drag up or down still
+/// scrolls the page. On the Mac it is a press-and-drag with the pointer.
+struct SidewaysDrag: ViewModifier {
+    let enabled: Bool
+    /// The drag's sideways travel so far.
+    let onDrag: (CGFloat) -> Void
+    /// The drag ended at this travel.
+    let onDrop: (CGFloat) -> Void
+
+    #if os(iOS)
+    @State private var mine: Bool?
+    #endif
+
+    private func claims(_ dx: CGFloat, _ dy: CGFloat) -> Bool {
+        enabled && abs(dx) > abs(dy) * 1.5
+    }
+
+    func body(content: Content) -> some View {
+        #if os(iOS)
+        if #available(iOS 18.0, *), ListGestureMode.current == .pan {
+            content.gesture(RowPanGesture(claims: claims, onDrag: onDrag, onDrop: { travel, _ in onDrop(travel) }))
+        } else {
+            content.gesture(
+                DragGesture(minimumDistance: 12)
+                    .onChanged { value in
+                        if mine == nil { mine = claims(value.translation.width, value.translation.height) }
+                        if mine == true { onDrag(value.translation.width) }
+                    }
+                    .onEnded { value in
+                        if mine == true { onDrop(value.translation.width) }
+                        mine = nil
+                    })
+        }
+        #else
+        content.gesture(
+            DragGesture(minimumDistance: 4)
+                .onChanged { value in if enabled { onDrag(value.translation.width) } }
+                .onEnded { value in if enabled { onDrop(value.translation.width) } })
+        #endif
+    }
+}
+
+/// A tap and a hold on a view that sits in scrolling pages, taking no drag
+/// at all: a device tile or pill. On a touch screen a drag that starts on
+/// it scrolls the page as if it were not there, which a press tracked with
+/// a DragGesture (PressAction) would stop. The Mac has no such conflict and
+/// keeps PressAction.
+struct TapOrHold: ViewModifier {
+    let enabled: Bool
+    let onTap: () -> Void
+    /// Nil: holding does nothing.
+    let onHold: (() -> Void)?
+    /// Lit for a moment after a tap, as a press would light it.
+    @Binding var pressed: Bool
+
+    /// When a hold last fired or was let go: the tap that the same touch
+    /// may still deliver is dropped.
+    @State private var heldAt: Date?
+
+    func body(content: Content) -> some View {
+        #if os(iOS)
+        if #available(iOS 18.0, *) {
+            tappable(content)
+                .gesture(RowHoldGesture(onHold: hold, onRelease: { heldAt = Date() }))
+        } else if onHold != nil {
+            tappable(content)
+                .onLongPressGesture(minimumDuration: ListGestureMode.holdSeconds, perform: hold)
+        } else {
+            tappable(content)
+        }
+        #else
+        content.modifier(PressAction(pressed: $pressed, enabled: enabled, onLongPress: onHold, action: onTap))
+        #endif
+    }
+
+    #if os(iOS)
+    private func tappable(_ content: Content) -> some View {
+        content
+            .contentShape(Rectangle())
+            .onTapGesture {
+                guard enabled else { return }
+                if let heldAt, Date().timeIntervalSince(heldAt) < 0.5 { return }
+                pressed = true
+                onTap()
+                Task { @MainActor in
+                    try? await Task.sleep(nanoseconds: 120_000_000)
+                    pressed = false
+                }
+            }
+    }
+
+    private func hold() {
+        guard enabled, let onHold else { return }
+        heldAt = Date()
+        Haptics.thump()
+        onHold()
+    }
+    #endif
+}
+
 #if os(iOS)
 /// A pan that belongs to the row: it begins only when the row claims the
 /// drag, and scroll views wait for its answer.
@@ -154,6 +256,8 @@ private struct RowPanGesture: UIGestureRecognizerRepresentable {
 @available(iOS 18.0, *)
 private struct RowHoldGesture: UIGestureRecognizerRepresentable {
     let onHold: () -> Void
+    /// The finger left after a hold.
+    var onRelease: () -> Void = {}
 
     func makeUIGestureRecognizer(context: Context) -> UILongPressGestureRecognizer {
         let hold = UILongPressGestureRecognizer()
@@ -162,7 +266,11 @@ private struct RowHoldGesture: UIGestureRecognizerRepresentable {
     }
 
     func handleUIGestureRecognizerAction(_ recognizer: UILongPressGestureRecognizer, context: Context) {
-        if recognizer.state == .began { onHold() }
+        switch recognizer.state {
+        case .began: onHold()
+        case .ended, .cancelled: onRelease()
+        default: break
+        }
     }
 }
 #endif

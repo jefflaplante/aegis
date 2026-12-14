@@ -137,6 +137,8 @@ public struct RootView: View {
         .modifier(DecisionHost())
         // A device command the gateway wants confirmed, or a code for:
         // above everything, the canvas and notifications included.
+        // Under the confirmation, which a command sent from the card may raise.
+        .overlay { EntityDetailHost(hub: model.entityHub, model: model) }
         .overlay {
             EntityPromptHost(
                 hub: model.entityHub,
@@ -171,6 +173,12 @@ public struct RootView: View {
                 if let flag = arguments.first(where: { $0.hasPrefix("--demo-page=") }),
                    let number = Int(flag.dropFirst("--demo-page=".count)) {
                     model.showHomePage(number: number)
+                }
+                // --demo-threads=12: that many open threads, one waiting
+                // on the user.
+                if let flag = arguments.first(where: { $0.hasPrefix("--demo-threads=") }),
+                   let count = Int(flag.dropFirst("--demo-threads=".count)) {
+                    model.loadDemoThreadCrowd(count)
                 }
                 if arguments.contains("--demo-wake") { voice.previewWake() }
                 // --demo-member: as a household member sees it.

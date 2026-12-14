@@ -455,6 +455,21 @@ thread queue behind each other (or steer the running turn).
   the **×** on the thread you are in closes it (the main thread stays). A
   pulsing dot means a thread is working, a solid one that it has a reply
   you have not seen.
+- A thread that waits on you (an approval to answer, or an unread reply
+  that ends with a question) has its chip's edge lit in amber, and the bar
+  scrolls to bring that chip into view. Opening the thread, or answering
+  the approval, clears it.
+- With more threads than the bar has room for, the chips show numbers
+  instead of titles, as the home pages do; the thread on screen keeps its
+  title. Past that the bar scrolls.
+- **On an iPhone or iPad**, a tap on the conversation puts the keyboard
+  away to leave more room for reading, as does dragging the conversation
+  down into the keyboard. A tap in the message box brings it back.
+- **Copying across messages**: text in the conversation selects inside
+  one paragraph at a time. To select from one message into another, open
+  the **/** menu and choose **select text**: the conversation is shown as
+  one text, where a selection can run across any number of messages
+  (**Copy all** takes the lot). **Done** goes back.
 - A thread that is not on screen keeps receiving: its transcript, canvas,
   model and context meter are current when you come back. Its replies are
   not spoken.
@@ -816,6 +831,49 @@ device" and takes no input. An address (`href`) on a device row, or on
 anything that contains one, is ignored, so a tap on a control never also
 opens a link.
 
+### Icon, style and controls
+
+Three more properties, all optional (home contract v1.8). A value this
+build does not know reads as absent.
+
+```json
+{"type": "entity", "entity": "light.reading_lamp", "icon": "sofa", "style": "tile", "control": "default"}
+```
+
+- **`icon`** replaces the automatic symbol with one of: bulb, pendant, plug,
+  cup, tv, speaker, sofa, bed, car, garage, door, lock, shield, thermo, fan,
+  blinds, drop, bolt, washer, tree, gauge, sparkles, play. The colour still
+  follows the device's state.
+- **`style`** is how much room the device takes:
+  - `rows`: the full row described above.
+  - `dense`: one line with the name, the state and a small control. A light
+    or fan with a level is its own slider: drag along the line, and the
+    handle on its bottom edge follows.
+  - `tile`: a square with the symbol, the state and the name, lit while the
+    device is on, with a level bar. A tap does the device's main action;
+    press and hold opens a card with all its controls. Put tiles in a grid.
+  - `pill`: a chip with the symbol, a short name and the value. A tap does
+    the main action; press and hold opens the card when the device has more
+    than one thing to set. A sensor does nothing. Pills in a horizontal
+    stack wrap onto more lines.
+  - `auto` (the default): Aegis picks `rows`, `dense` or `pill` from the
+    room the node gets (its width, its container's height when the scene
+    fixes one, and how many devices share the container). A touch screen
+    keeps full-size controls, so the same room gives a shorter style there
+    than with a pointer. Never a tile.
+- **`control`** picks the controls of a full row. `default`: a light or fan
+  row is its own level slider (drag anywhere along the row; the line and
+  handle under it show the level), a thermostat is a scale from its lowest to
+  its highest setting with a tick at the room's temperature and a handle at
+  the target, and a cover has up, stop and down buttons. `classic`: a slider
+  with its percentage under the row, − and + with a mode chip, and OPEN, STOP and CLOSE.
+
+A tap on a tile or pill sends what the row's own control would send, so
+confirmations and codes apply the same way. A thermostat or alarm panel has
+no single action, so a tap opens its card. A drag on a level row or the
+thermostat scale sends once, on release; a thermostat without a reported
+range keeps − and +.
+
 ### What each device does
 
 The last column is what Conduit does with its default settings. The owner
@@ -839,8 +897,10 @@ each one there.
 
 Per device:
 
-- **Sliders** send their value once, when you let go. VoiceOver steps them
-  by ten.
+- **Sliders** are all drawn the same way: a thin line, bright up to the
+  value, with a handle on it. The handle moves by as far as you drag, so
+  touching a slider never jumps its value. They send their value once, when
+  you let go. VoiceOver steps them by ten.
 - **Thermostats** step the target by half a degree Celsius or one degree
   Fahrenheit, within the device's limits. The row shows the new target
   while you press; quick presses add up and go out as one target 0.6 s
@@ -1105,6 +1165,9 @@ without a gateway:
   whose power reading changes every three seconds. Two more metrics show
   an invented attic sensor that reports four decimals: one rounded to
   three significant digits with `sig_digits`, one as reported.
+- A fourth page, Styles: the same devices as tiles, pills, dense lines,
+  full rows with the default and the classic controls, and three `auto`
+  panels that come out as rows, dense lines and pills.
 
 The lock, the garage door and the scene ask for a confirmation. The alarm
 asks for a code to disarm and to arm away (any code works); arming goes
@@ -1116,7 +1179,8 @@ on a tap and is "running" for four seconds.
 Needs a current Conduit main with home devices set up (see
 [Gateway setup](#gateway-setup)). Live values, spark history and areas
 need contract v1.3, scenes and scripts v1.5. `sig_digits` needs a Conduit
-that accepts it (contract v1.7); the rounding itself is done here. Against a gateway without home
+that accepts it (contract v1.7); the rounding itself is done here. `icon`, `style` and
+`control` need v1.8; an older Conduit rejects them, and an older Aegis ignores them and draws a full row. Against a gateway without home
 devices the app works as before: a device row shows as unavailable, and a
 bound node its own value, dimmed. An Aegis build from before home devices
 draws nothing for an `entity` node, so a tile of devices appears as an
@@ -1761,8 +1825,8 @@ are saved) fills the app with invented content, makes no network
 connection and lasts until the app is quit. It is there on the Mac, iPhone
 and iPad. The `--demo` launch argument does the same from the start. Add `--demo-home` for the home screen alone,
 `--demo-canvas` to open the canvas window, or `--demo-chat` for the
-conversation on a narrow layout. The demo home screen has three pages
-(Home, House, Desk); `--demo-page=2` opens on the second. Moving a tile to
+conversation on a narrow layout. The demo home screen has four pages
+(Home, House, Desk, Styles); `--demo-page=2` opens on the second. Moving a tile to
 another page works in the demo without a gateway. The demo also lists
 three saved canvas views (capacity, on-call, service-alpha) under Views and
 Control-Command-1 to 3; opening one replaces the demo canvas.

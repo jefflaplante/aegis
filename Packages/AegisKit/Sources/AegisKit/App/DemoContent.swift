@@ -4,7 +4,7 @@ import Foundation
 import ImageIO
 
 /// Invented content for `--demo`: a conversation, some tool activity, a
-/// canvas, home tiles on three pages (one of home devices, see DemoEntities; a mail-like list on the first) and three pinned widgets. Nothing here comes from a real system.
+/// canvas, home tiles on four pages (one of home devices, see DemoEntities, and one of their styles, see DemoEntityStyles; a mail-like list on the first) and three pinned widgets. Nothing here comes from a real system.
 enum DemoContent {
     static let conversation: [ChatItem] = [
         ChatItem(role: .user, text: "How is service alpha doing?"),
@@ -35,7 +35,9 @@ enum DemoContent {
     /// The saved home screen, with update times set relative to `now` so the
     /// tiles show plausible ages.
     static func home(now: Date) -> SurfaceOp {
-        let widgets = (try? JSONDecoder().decode([SurfaceWidget].self, from: Data(homeJSON.utf8))) ?? []
+        var widgets = (try? JSONDecoder().decode([SurfaceWidget].self, from: Data(homeJSON.utf8))) ?? []
+        // The Styles page: every style of the entity node (DemoEntityStyles).
+        widgets += (try? JSONDecoder().decode([SurfaceWidget].self, from: Data("[\(DemoEntityStyles.widgets)]".utf8))) ?? []
         let ages: [String: TimeInterval] = ["weather": 12 * 60, "inbox": 90, "calendar": 40, "markets": 4 * 60, "news": 3 * 3600]
         let formatter = ISO8601DateFormatter()
         let stamped = widgets.map { widget -> SurfaceWidget in
@@ -46,12 +48,13 @@ enum DemoContent {
         return SurfaceOp(scope: HomeBoard.slot, op: "snapshot", rev: 12, widgets: stamped, pages: homePages)
     }
 
-    /// Three home pages, so paging can be seen without a gateway. The
+    /// Four home pages, so paging can be seen without a gateway. The
     /// built-in System tile is on none and so on the first page.
     static let homePages = [
         HomePage(id: "main", name: "Home"),
         HomePage(id: "house", name: "House"),
         HomePage(id: "desk", name: "Desk"),
+        DemoEntityStyles.page,
     ]
 
     private static let homeJSON = #"""

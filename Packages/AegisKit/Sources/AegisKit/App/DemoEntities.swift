@@ -10,6 +10,9 @@ import Foundation
 /// reading changes every few seconds, for the live values on the Home tile,
 /// and an invented attic sensor reports more decimals than anyone reads,
 /// for the tile that rounds them (`sig_digits`).
+/// A fan, a blind, a reading lamp, a coffee machine and a TV are there for
+/// the Styles page, which draws the same devices in every `style` and with
+/// both sets of controls (DemoEntityStyles).
 /// The scene asks for a confirmation (tier `confirm`); the script runs on a
 /// tap (tier `direct`), is `running` for a few seconds, then `idle`.
 enum DemoEntities {
@@ -84,6 +87,19 @@ enum DemoEntities {
       {"id": "light.kitchen_ceiling", "domain": "light", "name": "Kitchen ceiling", "state": "on",
        "attributes": {"brightness": 62, "color_temp_k": 3000}, "capabilities": ["on_off", "brightness", "color_temp"],
        "available": true, "controllable": true, "tier": "direct", "area": "Kitchen"},
+      {"id": "light.reading_lamp", "domain": "light", "name": "Reading lamp", "state": "on",
+       "attributes": {"brightness": 30}, "capabilities": ["on_off", "brightness"],
+       "available": true, "controllable": true, "tier": "direct", "area": "Living room"},
+      {"id": "fan.bedroom", "domain": "fan", "name": "Bedroom fan", "state": "on",
+       "attributes": {"percentage": 45}, "capabilities": ["on_off", "percentage"],
+       "available": true, "controllable": true, "tier": "direct", "area": "Bedroom"},
+      {"id": "switch.coffee_machine", "domain": "switch", "name": "Coffee machine", "state": "off",
+       "capabilities": ["on_off"], "available": true, "controllable": true, "tier": "direct", "area": "Kitchen"},
+      {"id": "switch.tv", "domain": "switch", "name": "TV", "state": "on",
+       "capabilities": ["on_off"], "available": true, "controllable": true, "tier": "direct", "area": "Living room"},
+      {"id": "cover.office_blind", "domain": "cover", "name": "Office blind", "state": "open",
+       "attributes": {"position": 40}, "capabilities": ["position", "stop"],
+       "available": true, "controllable": true, "tier": "direct", "area": "Office"},
       {"id": "light.hall", "domain": "light", "name": "Hall", "state": "off",
        "capabilities": ["on_off"], "available": true, "controllable": true, "tier": "direct"},
       {"id": "switch.desk_lamp", "domain": "switch", "name": "Desk lamp", "state": "on",
@@ -119,7 +135,10 @@ enum DemoEntities {
         if command.action == "disarm" { return .code }
         // A panel that wants a code to arm away (contract v1.2).
         if command.action == "arm", command.value?["mode"]?.stringValue == "away" { return .code }
-        if state.domain == "lock" || (state.domain == "cover" && command.action != "stop") { return .confirm }
+        // The blind is direct-tier: only confirm-tier covers ask.
+        if state.domain == "lock" || (state.domain == "cover" && command.action != "stop" && state.tier != .direct) {
+            return .confirm
+        }
         return nil
     }
 

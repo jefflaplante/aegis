@@ -111,7 +111,11 @@ struct ChatView: View {
     /// Which list is open above the message box.
     private enum Menu { case commands, models, attach }
     private static let disconnectRow = "aegis:on-disconnect"
+    private static let selectRow = "aegis:select-text"
     @State private var menu: Menu?
+    /// The conversation as one text to select from, in place of the
+    /// transcript: what it held when this was opened.
+    @State private var selecting: String?
     /// Pickers for images to attach, and whether a drag is over the chat.
     @State private var pickingFiles = false
     @State private var pickingPhotos = false
@@ -160,6 +164,10 @@ struct ChatView: View {
                 ) {
                     ForEach(open.items) { item in ChatRow(item: item) }
                 }
+            } else if let text = selecting {
+                TranscriptSelectView(text: text) { selecting = nil }
+                    // Another thread's text is another selection.
+                    .onChange(of: model.activeThreadID) { selecting = nil }
             } else {
                 transcript
             }
@@ -241,6 +249,10 @@ struct ChatView: View {
             let arguments = ProcessInfo.processInfo.arguments
             if arguments.contains("--demo-menu=commands") { menu = .commands }
             if arguments.contains("--demo-menu=models") { menu = .models }
+            // --demo-select: the conversation open as text to select.
+            if arguments.contains("--demo-select") {
+                selecting = TranscriptText.plain(model.items, assistant: model.assistantName)
+            }
         }
         .onChange(of: draft) { model.unsentDraft = draft }
         // Text put back by the model (a refused send, a thread that left
@@ -294,6 +306,14 @@ struct ChatView: View {
             }
             // Open at the newest message, not the oldest.
             .defaultScrollAnchor(.bottom)
+            #if os(iOS)
+            // A tap on the conversation puts the keyboard away, so there
+            // is room to read; so does dragging the conversation down
+            // into it. Beside the rows' own gestures, never instead of
+            // them: text is still selected and chips still pressed.
+            .simultaneousGesture(TapGesture().onEnded { composing = false })
+            .scrollDismissesKeyboard(.interactively)
+            #endif
             .onAppear {
                 // A transcript that already has content when it appears
                 // needs one explicit jump once layout has settled.
@@ -385,11 +405,21 @@ struct ChatView: View {
                     ? "Work stops after \(Threads.disconnectGraceSeconds) s without Aegis. Tap to keep it running."
                     : "Work keeps running without Aegis. Tap to stop it after \(Threads.disconnectGraceSeconds) s.",
                 note: stops ? "stops" : "keeps running", selected: stops))
+            // Not a gateway command either: the transcript selects inside
+            // one paragraph at a time, this across messages.
+            rows.append(ChatMenuRow(
+                id: Self.selectRow, title: "select text",
+                detail: "Select and copy across messages in this thread"))
         }
         return ChatMenu(heading: "Commands", rows: rows, confirming: confirming) { row in
             if row.id == Self.disconnectRow {
                 menu = nil
                 model.setStopsOnDisconnect(!model.stopsOnDisconnect)
+                return
+            }
+            if row.id == Self.selectRow {
+                menu = nil
+                selecting = TranscriptText.plain(model.items, assistant: model.assistantName)
                 return
             }
             guard let command = commands.first(where: { $0.name == row.id }) else { return }

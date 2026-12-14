@@ -73,6 +73,36 @@ final class ControlSnapshotTests: XCTestCase {
         .background(Backdrop())
         try write(menu, to: out.appendingPathComponent("thread-menu.png"))
 
+        // The thread bar: titles while they fit, numbers when they do
+        // not, and a chip that waits on the user lit at its edge. Hosted:
+        // the numbered row is in a scroll view.
+        let titles = [
+            "Main", "Survey the alpha logs", "Draft the release note", "Porch lights schedule", "Compare error rates",
+            "Plan the Acme migration", "Rollout notes for job A", "Weekly summary", "Garage door routine",
+        ]
+        func bar(_ count: Int, waiting: Set<Int>, width: CGFloat) -> some View {
+            let threads = (0..<count).map { index in
+                ThreadInfo(
+                    id: "t\(index)", title: titles[index % titles.count], busy: index == 1, unread: index == 2,
+                    isMain: index == 0, runningSubAgents: 0, needsAttention: waiting.contains(index))
+            }
+            return ThreadBar(
+                threads: threads, active: "t0", canAdd: true, onSelect: { _ in }, onClose: { _ in }, onAdd: {},
+                actions: ThreadChipActions(
+                    synced: true, rename: { _ in }, keep: { _, _ in }, move: { _, _ in }, openArchived: {}))
+                .padding(12)
+                .frame(width: width, alignment: .leading)
+        }
+        let bars = VStack(alignment: .leading, spacing: 0) {
+            bar(4, waiting: [3], width: 900)
+            bar(9, waiting: [5], width: 900)
+            bar(4, waiting: [3], width: 393)
+            bar(12, waiting: [2, 7], width: 393)
+        }
+        .frame(width: 900, alignment: .leading)
+        .background(Backdrop())
+        try writeHosted(bars, size: CGSize(width: 900, height: 240), to: out.appendingPathComponent("thread-bar.png"))
+
         // Notifications: one panel sized to its rows in a wide window,
         // on a phone, and with more than fit (which scroll).
         let notes = [
@@ -150,6 +180,20 @@ final class ControlSnapshotTests: XCTestCase {
         }
         try writeHosted(decisions(width: 520), size: CGSize(width: 520, height: 900), to: out.appendingPathComponent("decisions.png"))
         try writeHosted(decisions(width: 340), size: CGSize(width: 340, height: 1100), to: out.appendingPathComponent("decisions-phone.png"))
+
+        // The conversation as one text to select from, in place of the
+        // transcript. Hosted: the text is in the system's own text view.
+        let said = TranscriptText.plain(
+            [
+                ChatItem(role: .user, text: "Compare the error rates for job A before and after the rollout."),
+                ChatItem(role: .assistant, text: "Before the rollout job A failed 2.1% of its runs. After it, 0.4%.\n\nThe drop is in timeouts."),
+                ChatItem(role: .user, text: "And the alpha logs?"),
+                ChatItem(role: .assistant, text: "Nothing new in projects.alpha since Tuesday."),
+            ], assistant: "Aegis")
+        let selecting = TranscriptSelectView(text: said, done: {})
+            .padding(16)
+            .background(Backdrop())
+        try writeHosted(selecting, size: CGSize(width: 520, height: 420), to: out.appendingPathComponent("transcript-select.png"))
     }
 
     @MainActor

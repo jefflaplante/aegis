@@ -11,6 +11,8 @@ struct EntitySwitch: View {
     let isOn: Bool
     let label: String
     var enabled = true
+    /// The small switch of a dense row.
+    var compact = false
     let action: () -> Void
 
     @State private var pressed = false
@@ -22,11 +24,11 @@ struct EntitySwitch: View {
                 .overlay(ChamferedRect(cut: 4).strokeBorder(isOn ? Theme.accent.opacity(0.7) : Theme.line, lineWidth: 1))
             ChamferedRect(cut: 3)
                 .fill(isOn ? Theme.accent : Theme.ghost)
-                .frame(width: 18, height: 12)
+                .frame(width: compact ? 13 : 18, height: compact ? 8 : 12)
                 .padding(3)
                 .shadow(color: Theme.accent.opacity(isOn ? 0.6 : 0), radius: 5)
         }
-        .frame(width: 44, height: 18)
+        .frame(width: compact ? 32 : 44, height: compact ? 14 : 18)
         .animation(.spring(response: 0.25, dampingFraction: 0.8), value: isOn)
         .frame(minWidth: Theme.minTarget, minHeight: Theme.minTarget)
         .scaleEffect(pressed ? 0.95 : 1)
@@ -47,6 +49,8 @@ struct EntityChip: View {
     var tint: Color = Theme.accent
     var selected = false
     var enabled = true
+    /// The small chip of a dense row. Its touch target stays full height.
+    var compact = false
     let action: () -> Void
 
     @State private var pressed = false
@@ -55,14 +59,14 @@ struct EntityChip: View {
     var body: some View {
         let lit = pressed || hovering || selected
         Text(title.uppercased())
-            .font(Theme.label(9))
-            .tracking(1.2)
+            .font(Theme.label(compact ? 8 : 9))
+            .tracking(compact ? 1 : 1.2)
             .lineLimit(1)
             .fixedSize()
             .foregroundStyle(selected ? Theme.void : tint.opacity(enabled ? 1 : 0.35))
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
-            .frame(minWidth: Theme.minTarget, minHeight: Theme.minTarget)
+            .padding(.horizontal, compact ? 7 : 10)
+            .padding(.vertical, compact ? 4 : 6)
+            .frame(minWidth: compact ? 0 : Theme.minTarget, minHeight: compact ? 0 : Theme.minTarget)
             .background(
                 ChamferedRect(cut: 5)
                     .fill(selected ? tint : tint.opacity(enabled ? (pressed ? 0.5 : (lit ? 0.18 : 0.06)) : 0.06)))
@@ -70,6 +74,7 @@ struct EntityChip: View {
             .shadow(color: tint.opacity(pressed && enabled ? 0.85 : 0), radius: 12)
             .scaleEffect(pressed ? 0.96 : 1)
             .animation(.pressGlow(pressed), value: pressed)
+            .frame(minHeight: compact ? Theme.minTarget : 0)
             .onHover { hovering = enabled && $0 }
             .modifier(PressAction(pressed: $pressed, enabled: enabled, action: action))
             .accessibilityElement()
@@ -102,8 +107,8 @@ struct EntityChipRow: View {
     }
 }
 
-/// A level from 0 to 100. The value follows the finger or pointer and is
-/// sent once, on release; VoiceOver steps it by ten.
+/// A level from 0 to 100 on the line every slider uses, with its number
+/// beside it. The value is sent once, on release; VoiceOver steps it by ten.
 struct EntityLevelSlider: View {
     let level: Double
     let label: String
@@ -115,39 +120,14 @@ struct EntityLevelSlider: View {
     var body: some View {
         let shown = dragging ?? level
         HStack(spacing: 10) {
-            GeometryReader { geometry in
-                let width = max(1, geometry.size.width)
-                ZStack(alignment: .leading) {
-                    ChamferedRect(cut: 3)
-                        .fill(Theme.deep)
-                        .overlay(ChamferedRect(cut: 3).strokeBorder(Theme.line, lineWidth: 1))
-                    ChamferedRect(cut: 3)
-                        .fill(Theme.accent.opacity(0.5))
-                        .frame(width: width * shown / 100)
-                    Rectangle()
-                        .fill(Theme.accent)
-                        .frame(width: 2)
-                        .shadow(color: Theme.accent.opacity(0.8), radius: 4)
-                        .offset(x: max(0, width * shown / 100 - 2))
-                }
-                .frame(height: Theme.scaled(10))
-                .frame(maxHeight: .infinity)
-                .contentShape(Rectangle())
-                .gesture(
-                    DragGesture(minimumDistance: 0)
-                        .onChanged { value in
-                            guard enabled else { return }
-                            dragging = Self.clamp(value.location.x / width * 100)
-                        }
-                        .onEnded { value in
-                            dragging = nil
-                            guard enabled else { return }
-                            let next = Self.clamp(value.location.x / width * 100).rounded()
-                            if next != level.rounded() { commit(next) }
-                        }
-                )
-            }
-            .frame(height: max(Theme.minTarget, Theme.scaled(24)))
+            ScaleSlider(
+                fraction: shown / 100, enabled: enabled,
+                onDrag: { dragging = $0 * 100 },
+                onDrop: { fraction in
+                    dragging = nil
+                    let next = (fraction * 100).rounded()
+                    if next != level.rounded() { commit(next) }
+                })
             Text("\(Int(shown.rounded()))%")
                 .font(Theme.mono(11))
                 .monospacedDigit()
@@ -171,10 +151,6 @@ struct EntityLevelSlider: View {
         }
     }
 
-    private static func clamp(_ value: CGFloat) -> Double {
-        guard value.isFinite else { return 0 }
-        return Double(min(100, max(0, value)))
-    }
 }
 
 /// Target temperature with − and + (half a degree Celsius, one Fahrenheit,
@@ -215,37 +191,73 @@ struct ThermostatControls: View {
                         .foregroundStyle(Theme.text)
                 }
                 Spacer(minLength: 6)
-                if state.has(.hvacMode) {
-                    // The current mode may be one that cannot be set (`dry`,
-                    // `fan_only`): shown here as text, never among the chips.
-                    // A device that lists no settable mode offers none.
-                    EntityChip(
-                        title: Self.modeTitle(state.state), accessibility: "\(name) mode, \(Self.modeTitle(state.state))",
-                        selected: choosingMode, enabled: enabled && !EntityControl.modes(for: state).isEmpty
-                    ) { choosingMode.toggle() }
-                }
+                ThermostatModeChip(state: state, name: name, choosing: $choosingMode, enabled: enabled)
             }
-            if choosingMode, enabled, state.has(.hvacMode) {
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 6) { modes }
-                    VStack(alignment: .leading, spacing: 6) { modes }
+            if choosingMode, enabled {
+                ThermostatModeChoices(state: state, name: name) { mode in
+                    choosingMode = false
+                    if mode != state.state { send(EntityControl.setHVACMode(mode)) }
                 }
-            }
-        }
-    }
-
-    private var modes: some View {
-        ForEach(EntityControl.modes(for: state), id: \.self) { mode in
-            EntityChip(title: Self.modeTitle(mode), accessibility: "Set \(name) to \(Self.modeTitle(mode))",
-                       tint: mode == state.state ? Theme.accent : Theme.dim) {
-                choosingMode = false
-                if mode != state.state { send(EntityControl.setHVACMode(mode)) }
             }
         }
     }
 
     static func modeTitle(_ mode: String) -> String {
         mode == "heat_cool" ? "heat/cool" : mode.replacingOccurrences(of: "_", with: " ")
+    }
+}
+
+/// The chip that shows a thermostat's mode and opens the modes to pick
+/// from. Nothing for a device without modes.
+struct ThermostatModeChip: View {
+    let state: EntityState
+    let name: String
+    @Binding var choosing: Bool
+    var enabled = true
+    var compact = false
+
+    var body: some View {
+        if state.has(.hvacMode) {
+            // The current mode may be one that cannot be set (`dry`,
+            // `fan_only`): shown here as text, never among the chips.
+            // A device that lists no settable mode offers none.
+            let title = ThermostatControls.modeTitle(state.state)
+            EntityChip(
+                title: title, accessibility: "\(name) mode, \(title)", selected: choosing,
+                enabled: enabled && !EntityControl.modes(for: state).isEmpty, compact: compact
+            ) { choosing.toggle() }
+        }
+    }
+}
+
+/// The modes a thermostat can be set to, as chips. `pick` gets a mode
+/// other than the current one; the current one only closes the choice.
+struct ThermostatModeChoices: View {
+    let state: EntityState
+    let name: String
+    /// Always shown (the card), so picking the current mode does nothing.
+    var pinned = false
+    let pick: (String) -> Void
+
+    var body: some View {
+        if state.has(.hvacMode) {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 6) { modes }
+                VStack(alignment: .leading, spacing: 6) { modes }
+            }
+        }
+    }
+
+    private var modes: some View {
+        ForEach(EntityControl.modes(for: state), id: \.self) { mode in
+            let title = ThermostatControls.modeTitle(mode)
+            EntityChip(
+                title: title, accessibility: "Set \(name) to \(title)",
+                tint: mode == state.state ? Theme.accent : Theme.dim, selected: pinned && mode == state.state
+            ) {
+                if mode != state.state || !pinned { pick(mode) }
+            }
+        }
     }
 }
 
