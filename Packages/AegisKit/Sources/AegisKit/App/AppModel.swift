@@ -312,7 +312,11 @@ public final class AppModel: ObservableObject {
         set { threads[scopeIndex].session = newValue }
     }
     @Published public private(set) var hasToken: Bool
-    @Published public var showSettings = false
+    @Published public var showSettings = false {
+        // Config opened over Diagnostics closes it: it does not come back
+        // when Config is closed.
+        didSet { if showSettings, showDiagnostics { showDiagnostics = false } }
+    }
     /// The app's own measurements (DiagnosticsView), opened from Config.
     @Published public var showDiagnostics = false
     /// The connection details opened from a status badge, if any.

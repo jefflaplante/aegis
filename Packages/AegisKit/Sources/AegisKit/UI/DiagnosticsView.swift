@@ -14,16 +14,23 @@ struct DiagnosticsView: View {
     /// Not observed: the model publishing something redraws nothing here.
     let model: AppModel
 
-    @State private var snapshot = Perf.registry.snapshot()
+    /// Nil until the first reading (the task below): the view is made
+    /// again whenever the window is drawn, and must not read the registry
+    /// each time.
+    @State private var snapshot: MetricsSnapshot?
     @State private var turns: [TurnRecord] = []
     @State private var copied = false
+    /// Metrics nothing was recorded in are left out until asked for.
+    @State private var showEmpty = false
 
     /// Seconds between readings while open.
     private static let refresh: UInt64 = 1_000_000_000
 
     var body: some View {
         ZStack {
-            Theme.void.opacity(0.82).ignoresSafeArea()
+            // Rows of small figures, not panels of controls: nothing of
+            // the conversation shows through behind them.
+            Theme.void.ignoresSafeArea()
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 14) {
                     HStack {
@@ -31,14 +38,22 @@ struct DiagnosticsView: View {
                         Spacer()
                         HUDButton(title: "Close", tint: Theme.dim) { close() }
                     }
-                    Text("Measured on this device since \(Self.window(snapshot.window)) ago. Durations are in milliseconds. Only sizes, counts and durations are kept: no text, names or addresses.")
+                    Text("Measured on this device since \(Self.window(snapshot?.window ?? 0)) ago. Durations are in milliseconds. Only sizes, counts and durations are kept: no text, names or addresses.")
                         .font(Theme.body(11)).foregroundStyle(Theme.dim)
                         .fixedSize(horizontal: false, vertical: true)
                     actions
+                    HUDSwitch(title: "Show metrics with nothing recorded", isOn: $showEmpty)
                     ForEach(MetricArea.allCases, id: \.self) { area in
-                        HUDPanel(title: area.rawValue, trailing: "n · p50 · p95 · max") {
-                            ForEach(rows(in: area)) { row in MetricRow(row: row) }
+                        let shown = rows(in: area)
+                        if !shown.isEmpty {
+                            HUDPanel(title: area.rawValue, trailing: "n · p50 · p95 · max") {
+                                ForEach(shown) { row in MetricRow(row: row) }
+                            }
                         }
+                    }
+                    if snapshot != nil, !showEmpty, MetricArea.allCases.allSatisfy({ rows(in: $0).isEmpty }) {
+                        Text("Nothing has been recorded yet.")
+                            .font(Theme.body(11)).foregroundStyle(Theme.dim)
                     }
                     turnsPanel
                     HUDButton(title: "Open Config", tint: Theme.dim) {
@@ -135,21 +150,22 @@ struct DiagnosticsView: View {
     private func close() { model.showDiagnostics = false }
 
     /// What Copy and Share give: as read last, so it matches the screen.
-    private var text: String { AppModel.diagnosticsText(snapshot, turns: turns) }
+    private var text: String { snapshot.map { AppModel.diagnosticsText($0, turns: turns) } ?? "" }
 
     struct Row: Identifiable {
         let series: MetricSeries
         var id: String { "\(series.metric.rawValue)/\(series.label.rawValue)" }
     }
 
-    /// A metric without labels always; a labelled one's series that have
-    /// something in them, or its first when none has.
+    /// The series that have something in them. With "show empty", also a
+    /// metric nothing was recorded in (once, whatever its labels).
     private func rows(in area: MetricArea) -> [Row] {
+        guard let snapshot else { return [] }
         var rows: [Row] = []
         for metric in Metric.allCases where metric.descriptor.area == area {
             let own = snapshot.series.filter { $0.metric == metric }
             let used = own.filter { $0.count > 0 }
-            rows += (used.isEmpty ? Array(own.prefix(1)) : used).map(Row.init)
+            rows += (used.isEmpty && showEmpty ? Array(own.prefix(1)) : used).map(Row.init)
         }
         return rows
     }
@@ -194,18 +210,27 @@ private struct MetricRow: View {
         let descriptor = series.metric.descriptor
         let empty = series.count == 0
         let labelled = series.label != MetricLabel.none && !empty
-        VStack(alignment: .leading, spacing: 2) {
-            Text(labelled ? "\(descriptor.name) · \(series.label.name)" : descriptor.name)
-                .font(Theme.mono(11))
-                .foregroundStyle(empty ? Theme.faint : Theme.text)
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-            Text(numbers)
-                .font(Theme.mono(11))
-                .foregroundStyle(empty ? Theme.faint : Theme.accent)
-                .frame(maxWidth: .infinity, alignment: .trailing)
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
+        let name = Text(labelled ? "\(descriptor.name) · \(series.label.name)" : descriptor.name)
+            .font(Theme.mono(11))
+            .foregroundStyle(empty ? Theme.faint : Theme.text)
+            .lineLimit(1)
+        let figures = Text(numbers)
+            .font(Theme.mono(11).monospacedDigit())
+            .foregroundStyle(empty ? Theme.faint : Theme.accent)
+            .lineLimit(1)
+        // One line where the name and the figures fit side by side; the
+        // figures under the name on a narrow screen or at a large text
+        // size.
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                name
+                Spacer(minLength: 12)
+                figures
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                name.minimumScaleFactor(0.7)
+                figures.minimumScaleFactor(0.7).frame(maxWidth: .infinity, alignment: .trailing)
+            }
         }
         .help(descriptor.help)
         .accessibilityElement(children: .ignore)
