@@ -166,6 +166,9 @@ extension AppModel {
     /// The last few finished turns, newest first.
     var diagnosticTurns: [TurnRecord] { perf.timeline.recent.reversed() }
 
+    /// The replies streaming now, in any thread.
+    var diagnosticTurnsUnderWay: [TurnRecord] { perf.timeline.underWay }
+
     /// Forgets every measurement.
     func resetDiagnostics() {
         Perf.registry.reset()
@@ -175,8 +178,14 @@ extension AppModel {
     /// The metrics as text, then the last turns. The turns' ids are the
     /// gateway's trace ids, said to be correlation ids where they appear;
     /// nothing else here names anything.
-    nonisolated static func diagnosticsText(_ snapshot: MetricsSnapshot, turns: [TurnRecord]) -> String {
+    nonisolated static func diagnosticsText(
+        _ snapshot: MetricsSnapshot, turns: [TurnRecord], underWay: [TurnRecord] = []
+    ) -> String {
         var text = snapshot.text
+        if !underWay.isEmpty {
+            text += "# replies streaming now, in any thread; their hitches so far are in main_hitch_streaming_ms too\n"
+            text += underWay.map { "turn_under_way \($0.line)" }.joined(separator: "\n") + "\n"
+        }
         if !turns.isEmpty {
             text += "# last turns, newest first; correlation_id is the gateway's trace_id, to find the turn in its logs\n"
             text += turns.map { "turn \($0.line)" }.joined(separator: "\n") + "\n"

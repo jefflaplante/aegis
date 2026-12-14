@@ -370,8 +370,12 @@ public final class AppModel: ObservableObject {
     var faultClear: Task<Void, Never>?
 
     public let voice = VoiceController()
-    /// Counts this model's own change notices (`model_publishes_total`).
-    private var publishWatch: AnyCancellable?
+    /// Counts the change notices of this model and of what it keeps
+    /// (`publishes_total`).
+    private var publishWatch: Set<AnyCancellable> = []
+    /// The demo under load (`loadDemoLoad`).
+    var demoLoadTask: Task<Void, Never>?
+    var demoLoadReport: Task<Void, Never>?
 
     /// Observers for a companion surface (the watch relay). `onReplyProgress`
     /// receives the request id, the reply text so far and whether it is
@@ -446,7 +450,10 @@ public final class AppModel: ObservableObject {
         MainThreadWatch.shared.onHitch = { [weak self] ms, start in
             MainActor.assumeIsolated { self?.perfHitch(ms, passFrom: start) }
         }
-        publishWatch = objectWillChange.sink { Perf.count(.modelPublishes) }
+        objectWillChange.sink { Perf.count(.publishes, label: .model) }.store(in: &publishWatch)
+        entityHub.objectWillChange.sink { Perf.count(.publishes, label: .entities) }.store(in: &publishWatch)
+        cameraHub.objectWillChange.sink { Perf.count(.publishes, label: .cameras) }.store(in: &publishWatch)
+        voice.objectWillChange.sink { Perf.count(.publishes, label: .voice) }.store(in: &publishWatch)
         #if os(iOS)
         WatchRelay.shared.attach(self)
         #endif

@@ -299,7 +299,7 @@ private struct MenuBarTalkView: View {
         .modifier(ThreadSyncChrome(model: model, host: .menuBar))
         .background(Theme.void)
         .modifier(DecisionHost())
-        .environment(\.mediaFetch, MediaFetch(load: model.mediaFetcher))
+        .environment(\.mediaFetch, MediaFetch(owner: model, load: model.mediaFetcher))
         .environment(\.sceneLinksEnabled, true)
         .preferredColorScheme(.dark)
     }

@@ -114,6 +114,33 @@ final class RequestPhasesTests: XCTestCase {
         XCTAssertEqual(streaming().count, 0)
     }
 
+    /// The metric counts a hitch while any reply streams; a turn's line
+    /// counts its own. The replies still going make up the difference.
+    func testHitchesOnRepliesStillStreamingAreListedSoTheCountsAddUp() {
+        var timeline = StreamTimeline()
+        // A reply in another thread streams the whole time.
+        timeline.started("other", timing: nil, replay: false, now: ms(0), into: registry)
+        XCTAssertTrue(timeline.hitch(80, passFrom: ms(100), into: registry))
+        XCTAssertTrue(timeline.hitch(120, passFrom: ms(300), into: registry))
+        timeline.started("r1", timing: nil, replay: false, now: ms(1000), into: registry)
+        timeline.delta("r1", gatewayMS: nil, replay: false, now: ms(1010), into: registry)
+        XCTAssertTrue(timeline.hitch(90, passFrom: ms(1020), into: registry))
+        let record = timeline.ended("r1", gatewayMS: nil, now: ms(2000), into: registry)
+        XCTAssertEqual(record?.hitches, 1)
+        XCTAssertEqual(streaming().count, 3)
+        // A message sent and not yet answered is not listed.
+        timeline.sent("waiting", now: ms(2100))
+        let going = timeline.underWay
+        XCTAssertEqual(going.count, 1)
+        XCTAssertEqual(going.first?.hitches, 3)
+        XCTAssertEqual(going.first?.worstHitchMS, 120)
+        XCTAssertNil(going.first?.clientMS)
+        // Every hitch of the metric is on a finished turn or on one still
+        // going; one in a pass that two replies share is on both.
+        let onTurns = (record?.hitches ?? 0) + (going.first?.hitches ?? 0)
+        XCTAssertGreaterThanOrEqual(onTurns, Int(streaming().count))
+    }
+
     func testAHitchBetweenStreamStartAndStreamEndIsCountedOnItsTurn() {
         var timeline = StreamTimeline()
         timeline.started("r1", timing: nil, replay: false, now: ms(1000), into: registry)

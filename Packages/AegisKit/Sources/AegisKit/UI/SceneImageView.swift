@@ -10,8 +10,23 @@ import WebKit
 /// A struct, not a bare function type: passed through the environment and
 /// on into a view, a function value loses its `@Sendable` in the compiler's
 /// eyes, and the web view's scheme handler calls this from a task.
-struct MediaFetch: Sendable {
+///
+/// Equal to another of the same owner. A function cannot be compared, and
+/// an environment value that cannot be is taken to have changed each time
+/// it is set: set where the interface is built, it had every view of the
+/// window that reads the environment looked at again whenever the model
+/// said anything changed.
+struct MediaFetch: Sendable, Equatable {
+    let owner: ObjectIdentifier
     let load: @Sendable (String) async throws -> (data: Data, mediaType: String)
+
+    /// `owner` is whose function `load` is: the model.
+    init(owner: AnyObject, load: @escaping @Sendable (String) async throws -> (data: Data, mediaType: String)) {
+        self.owner = ObjectIdentifier(owner)
+        self.load = load
+    }
+
+    static func == (lhs: MediaFetch, rhs: MediaFetch) -> Bool { lhs.owner == rhs.owner }
 
     func callAsFunction(_ id: String) async throws -> (data: Data, mediaType: String) {
         try await load(id)

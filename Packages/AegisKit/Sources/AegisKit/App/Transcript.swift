@@ -22,6 +22,7 @@ final class Transcript: ObservableObject {
         get { rows }
         set {
             onRowsChange?()
+            Perf.count(.publishes, label: .transcript)
             objectWillChange.send()
             rows = newValue
         }
@@ -41,6 +42,7 @@ final class Transcript: ObservableObject {
             streamedAt = index
         }
         let started = rows[streamedAt].text.isEmpty && !text.isEmpty
+        Perf.count(.publishes, label: .transcript)
         objectWillChange.send()
         rows[streamedAt].text.append(text)
         return (rows[streamedAt].text, started)

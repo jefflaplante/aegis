@@ -303,6 +303,18 @@ public struct StreamTimeline: Sendable {
     /// has not.
     public var streaming: Bool { turns.contains { $0.startedAt != nil } }
 
+    /// The turns streaming now, as far as they have come, oldest first. A
+    /// hitch counted in `main_hitch_streaming_ms` is on one of these or on
+    /// a turn of `recent`: with them the two counts can be added up. A
+    /// reply in a thread that is not on screen is one of them too.
+    public var underWay: [TurnRecord] {
+        turns.filter { $0.startedAt != nil }.map {
+            TurnRecord(
+                traceID: $0.traceID, deltas: $0.deltas, firstTextMS: $0.firstTextMS, worstJitterMS: $0.worstJitter,
+                clockReset: $0.clockReset, hitches: $0.hitches, worstHitchMS: $0.worstHitch)
+        }
+    }
+
     /// The main thread was kept for `ms` by one pass of its run loop,
     /// which began at `start` (on the clock the frames are timed by) and
     /// is ending now. True when the pass overlaps a streamed reply: a turn

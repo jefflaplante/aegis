@@ -5,8 +5,30 @@ import SwiftUI
 /// agent has pinned. The app ships the tiles; the agent fills, redesigns,
 /// reorders, adds and hides them (see `HomeBoard`), so the screen is
 /// customized by asking.
-struct HomeView: View {
-    @ObservedObject var model: AppModel
+///
+/// It does not watch the model. The model says it changed for every tool
+/// call, every thread's state and every notice, and a home screen of many
+/// tiles built and laid out again for each of those kept the main thread
+/// from anything else while a reply streamed. It is built again when what
+/// it shows changes (`HomeInputs`), when its own state does, and every
+/// minute. Tiles that follow something by themselves (a device, a camera)
+/// watch that themselves.
+struct HomeView: View, Equatable {
+    /// Read when the view is built, and asked to do things. Not watched.
+    let model: AppModel
+    /// What of the model this view shows, as it was when the view was
+    /// made: the view is built again when it differs.
+    private let inputs: HomeInputs
+
+    init(model: AppModel) {
+        self.model = model
+        inputs = HomeInputs(model)
+    }
+
+    nonisolated static func == (lhs: HomeView, rhs: HomeView) -> Bool {
+        lhs.model === rhs.model && lhs.inputs == rhs.inputs
+    }
+
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Compact on a phone (and a narrow iPad split): the header is drawn
     /// small there, to leave the height to the tiles.
@@ -26,6 +48,7 @@ struct HomeView: View {
         // changes exactly when the minute does. Tile ages are recomputed on
         // the same tick. Not a TimelineView: see Ticking.
         Ticking(every: 60) { now in
+            let _ = Perf.count(.viewBodies, label: .home)
             let board = model.homeBoard
             // The time and date stay put; only the tiles scroll under them,
             // and with pages, only the tiles move sideways.
@@ -314,6 +337,7 @@ struct HomeView: View {
 
     @ViewBuilder
     private func tileView(_ tile: HomeTile, now: Date, menu: PanelMenu?) -> some View {
+        let _ = Perf.count(.viewBodies, label: .tile)
         let folded = model.homeCollapsed.contains(tile.id)
         // Click the title to fold a tile, drag it to move the tile. Kiosk
         // mode has no controls.
@@ -440,5 +464,49 @@ extension EnvironmentValues {
     var homePageInView: Bool {
         get { self[HomePageInViewKey.self] }
         set { self[HomePageInViewKey.self] = newValue }
+    }
+}
+
+/// Everything of the model that the home screen shows. A view of the home
+/// screen that reads something else of the model's must add it here, or it
+/// will show the old value until something listed changes.
+struct HomeInputs: Equatable {
+    let home: SurfaceState
+    let board: [HomePageTiles]
+    let pageInView: HomePage
+    let pinned: [SurfaceWidget]
+    let order: [String]
+    let collapsed: Set<String>
+    let dismissed: Set<String>
+    let undo: HomeUndo?
+    let notices: [String: String]
+    let lists: ListOutbox
+    let listActions: Bool
+    let canMove: Bool
+    let access: MemberAccess
+    let household: Bool
+    let assistant: String
+    let kiosk: Bool
+    let demo: Bool
+
+    @MainActor
+    init(_ model: AppModel) {
+        home = model.home
+        board = model.homeBoard
+        pageInView = model.homePageInView
+        pinned = HomeBoard.pinned(widgets: model.surface.widgets)
+        order = model.homeOrder
+        collapsed = model.homeCollapsed
+        dismissed = model.homeDismissedBuiltIns
+        undo = model.homeUndo
+        notices = model.tileNotices
+        lists = model.listOutbox
+        listActions = model.listActionsOffered
+        canMove = model.canMoveHomeTiles
+        access = model.memberAccess
+        household = model.householdAvailable
+        assistant = model.assistantName
+        kiosk = model.kiosk
+        demo = model.demoActive
     }
 }

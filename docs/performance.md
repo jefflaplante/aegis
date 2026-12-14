@@ -76,7 +76,8 @@ Durations are milliseconds on this device's monotonic clock.
 | `main_hitch_ms` | Stretches of 50 ms or more in which the main thread did not return to its run loop |
 | `main_hitch_streaming_ms` | Those of `main_hitch_ms` whose stretch overlaps a reply streaming: a turn was between its `stream_start` and its `stream_end`, or its `stream_end` was handled in the stretch |
 | `main_pass_ms` | Every stretch of work on the main run loop (a pass can be two), up to 5 s. Its `sum` against the time measured is the share of the time the main thread was busy: an idle app is a few percent, and one near 100% has something drawing it again all the time |
-| `model_publishes_total` | Times the app's model said it changed; each has the interface looked over for what to draw again. Against the time measured it is how often that happens |
+| `publishes_total` (`model`, `transcript`, `entities`, `cameras`, `voice`) | Times an observed object said it changed, by which. Every view that watches it is run again; `model` is watched by nearly all of the interface |
+| `view_bodies_total` (`interface`, `home`, `tile`, `canvas`, `chat`) | Times a view's body was run: the whole interface, the home screen, one home tile, the canvas, the conversation column. Against `publishes_total` it says who redraws what |
 
 `thread_switch_ms`, `main_hitch_ms`, `main_hitch_streaming_ms` and `main_pass_ms` come from an observer on the main
 run loop. They see time on the main thread; they do not see the render
@@ -107,6 +108,52 @@ and a tile waiting for its device are, for the moment they show):
 A `TimelineView(.animation)` that stays on screen inside the interface
 brings the cost back. Check with Time Profiler: the main thread under
 `ViewGraphRootValueUpdater.render` for most of its samples is this.
+
+### A hitch for every tool call
+
+Hitches of a tenth of a second and more, a few a second while a reply
+streams and none while only text arrives, are the model's change notices.
+`publishes_total` (`model`) against `main_hitch_ms` says so: about one
+hitch for each. The model says it changed for every tool call, every
+thread's state, every notice, and whatever watches the model is built
+again each time. Three things made each of those cost the whole window,
+and none of them may come back:
+
+- **The scene watches nothing.** The app's scene (`AegisMacApp`,
+  `AegisIOSApp`) holds the model and does not watch it. A scene built
+  again hands the window its surroundings anew, and a view tree of its own
+  inside the window (`OwnTree`) then takes them as changed and goes over
+  every text and redraws every panel in it. The window's root (`RootView`)
+  does not watch the model either. Menus that follow the model watch it
+  in views of their own.
+- **An environment value can be compared.** One that cannot (a function)
+  is taken to have changed each time it is set, and every view that reads
+  the environment is looked at again. `MediaFetch` is equal to another of
+  the same owner for that reason.
+- **The home screen and the canvas do not watch the model.** They are
+  built again when what they show changes (`HomeInputs`, `CanvasInputs`),
+  and in the wide layout they are a tree of their own (`Stage`), so the
+  conversation's changes go over the conversation only. A view of theirs
+  that reads something new of the model's must add it to those inputs, and
+  one that reads something new of the environment must have it handed on
+  in `StageTree`.
+
+`view_bodies_total` names what was built again: `home` and `tile` that
+rise with `publishes_total` while the home screen shows the same are this
+problem. `Aegis --demo --demo-load` reproduces it without a gateway: a
+canvas and a home screen six times the demo's, and a reply of 1,080 frames
+with a tool call every half second, over and over. It prints the metrics
+to standard output every 30 seconds. On the machine this was fixed on, in
+30 seconds of that: 54 hitches (median 198 ms, longest 452 ms), the main
+thread busy all of the time and 254 flushes of text before; no hitch, the
+longest pass 47 ms, the main thread busy 55% of the time and 704 flushes
+after. A change of a home tile is still one pass of about a quarter of a
+second at that size: all of it is built and laid out.
+
+A hitch of `main_hitch_streaming_ms` is counted while any reply streams,
+in any thread; a turn's line under Last turns counts its own. Diagnostics
+lists the replies still streaming with their hitches so far, and the two
+add up with those.
 
 ### Reading the stream's waits
 

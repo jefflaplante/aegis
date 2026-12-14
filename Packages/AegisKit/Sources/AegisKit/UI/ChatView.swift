@@ -139,6 +139,7 @@ struct ChatView: View {
     }
 
     var body: some View {
+        let _ = Perf.count(.viewBodies, label: .chat)
         VStack(spacing: 10) {
             if !readOnly {
                 ThreadBar(

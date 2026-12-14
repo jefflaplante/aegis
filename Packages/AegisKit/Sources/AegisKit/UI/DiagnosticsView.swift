@@ -19,6 +19,7 @@ struct DiagnosticsView: View {
     /// each time.
     @State private var snapshot: MetricsSnapshot?
     @State private var turns: [TurnRecord] = []
+    @State private var underWay: [TurnRecord] = []
     @State private var copied = false
     /// Metrics nothing was recorded in are left out until asked for.
     @State private var showEmpty = false
@@ -117,14 +118,26 @@ struct DiagnosticsView: View {
     @ViewBuilder
     private var turnsPanel: some View {
         HUDPanel(title: "Last turns", trailing: "newest first") {
-            if turns.isEmpty {
+            if turns.isEmpty, underWay.isEmpty {
                 Text("No reply has streamed since launch or the last reset.")
                     .font(Theme.body(11)).foregroundStyle(Theme.dim)
                     .fixedSize(horizontal: false, vertical: true)
-            } else {
+            } else if !turns.isEmpty {
                 Text("The trace id is the gateway's own id for the turn: search its logs for it. It is kept here for the last \(StreamTimeline.recentLimit) turns only.")
                     .font(Theme.body(11)).foregroundStyle(Theme.dim)
                     .fixedSize(horizontal: false, vertical: true)
+            }
+            // A hitch while any reply streams is counted on that reply: one
+            // in another thread, or one still going, has its share here.
+            ForEach(Array(underWay.enumerated()), id: \.offset) { _, turn in
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("streaming now")
+                        .font(Theme.mono(11)).foregroundStyle(Theme.info)
+                    Text(Self.summary(turn))
+                        .font(Theme.mono(10)).foregroundStyle(Theme.dim)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .accessibilityElement(children: .combine)
             }
             ForEach(Array(turns.enumerated()), id: \.offset) { _, turn in
                 VStack(alignment: .leading, spacing: 3) {
@@ -146,13 +159,14 @@ struct DiagnosticsView: View {
     private func read() {
         snapshot = Perf.registry.snapshot()
         turns = model.diagnosticTurns
+        underWay = model.diagnosticTurnsUnderWay
         copied = false
     }
 
     private func close() { model.showDiagnostics = false }
 
     /// What Copy and Share give: as read last, so it matches the screen.
-    private var text: String { snapshot.map { AppModel.diagnosticsText($0, turns: turns) } ?? "" }
+    private var text: String { snapshot.map { AppModel.diagnosticsText($0, turns: turns, underWay: underWay) } ?? "" }
 
     struct Row: Identifiable {
         let series: MetricSeries

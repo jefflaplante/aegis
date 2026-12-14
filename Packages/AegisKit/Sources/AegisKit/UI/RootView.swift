@@ -51,6 +51,7 @@ struct InterfaceView: View {
     }
 
     var body: some View {
+        let _ = Perf.count(.viewBodies, label: .interface)
         ZStack {
             // Fonts are sized when a view is built, so a new text size
             // rebuilds the interface (the identity changes with the scale).
@@ -93,7 +94,7 @@ struct InterfaceView: View {
         .modifier(CanvasTabKey(active: !model.showSettings) { model.toggleCanvasFromKey() })
         #endif
         // Image nodes on the canvas and in tiles fetch their bytes here.
-        .environment(\.mediaFetch, MediaFetch(load: model.mediaFetcher))
+        .environment(\.mediaFetch, MediaFetch(owner: model, load: model.mediaFetcher))
         // Links open the browser; not on a wall display.
         .environment(\.sceneLinksEnabled, !model.kiosk)
         // Device rows on tiles and the canvas send commands through the
@@ -170,6 +171,9 @@ struct InterfaceView: View {
                    let count = Int(flag.dropFirst("--demo-threads=".count)) {
                     model.loadDemoThreadCrowd(count)
                 }
+                // --demo-load: a full window and replies streaming, for
+                // measuring (AppModel+DemoLoad).
+                if arguments.contains("--demo-load") { model.loadDemoLoad() }
                 if arguments.contains("--demo-wake") { voice.previewWake() }
                 // --demo-member: as a household member sees it.
                 if arguments.contains("--demo-member") { model.loadDemoMember() }
@@ -257,13 +261,7 @@ struct InterfaceView: View {
                     // The canvas covers the home screen, not the conversation, so
                     // the user can keep talking about what is on it. Both follow the
                     // divider: the canvas re-lays itself out for the width it gets.
-                    ZStack {
-                        HomeView(model: model)
-                        if showsCanvas {
-                            CanvasOverlay(model: model)
-                                .transition(.opacity)
-                        }
-                    }
+                    Stage(model: model, showsCanvas: showsCanvas)
 
                     if activityShown {
                         // A column of its own: the home screen and canvas give up
@@ -347,7 +345,7 @@ struct InterfaceView: View {
                 if let notice = wakeNotice { notice }
                 if model.kiosk {
                     // A wall display shows the home screen; requests are spoken.
-                    HomeView(model: model)
+                    HomeView(model: model).equatable()
                 } else {
                     HUDSegments(
                         options: [
@@ -358,7 +356,7 @@ struct InterfaceView: View {
                         selection: $pane)
                     switch pane {
                     case .home:
-                        HomeView(model: model)
+                        HomeView(model: model).equatable()
                     case .chat:
                         ChatView(model: model).id(model.activeThreadID)
                     case .activity:
@@ -370,6 +368,7 @@ struct InterfaceView: View {
 
             if showsCanvas {
                 CanvasOverlay(model: model, inset: 10)
+                    .equatable()
                     .transition(.opacity)
             }
         }
@@ -496,7 +495,7 @@ struct InterfaceView: View {
 /// that opens another main window after this one is closed. The window
 /// group must have the id "main" (AegisMacApp).
 struct MenuBarInstaller: View {
-    @ObservedObject var model: AppModel
+    let model: AppModel
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
@@ -543,3 +542,77 @@ private struct CanvasTabKey: ViewModifier {
     }
 }
 #endif
+
+/// The home screen with the canvas over it, drawn as a view tree of its own
+/// (the wide layout).
+///
+/// Why. A reply streaming in changes the conversation many times a second,
+/// and each change makes the system go over the tree the conversation is
+/// in: what depends on what moved is found by walking, and the walk grows
+/// with everything in the tree, whether or not it moved. With a home screen
+/// of many tiles and a canvas of tables in the same tree, every flush of
+/// streamed text cost a tenth of a second and more. Here the conversation's
+/// changes walk the conversation, and this tree is looked at when the home
+/// screen or the canvas changes.
+///
+/// This view watches the model and does nothing but compare: the tree is
+/// handed a new root only when what it shows differs (`StageTree`). Handing
+/// one over is not cheap (the tree takes its surroundings anew and goes
+/// over everything in it), so it must not happen for a tool call.
+private struct Stage: View {
+    @ObservedObject var model: AppModel
+    let showsCanvas: Bool
+
+    var body: some View {
+        StageTree(
+            model: model, home: HomeInputs(model), canvas: showsCanvas ? CanvasInputs(model) : nil)
+            .equatable()
+    }
+}
+
+private struct StageTree: View, Equatable {
+    let model: AppModel
+    /// What the two show, as when this was made: compared, not read.
+    let home: HomeInputs
+    /// Nil with the canvas closed.
+    let canvas: CanvasInputs?
+
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.windowInView) private var windowInView
+    @Environment(\.decisionCenter) private var decisionCenter
+    @Environment(\.mediaFetch) private var mediaFetch
+    @Environment(\.sceneLinksEnabled) private var sceneLinksEnabled
+
+    nonisolated static func == (lhs: StageTree, rhs: StageTree) -> Bool {
+        lhs.model === rhs.model && lhs.home == rhs.home && lhs.canvas == rhs.canvas
+    }
+
+    var body: some View {
+        // Laid out inside the interface, which keeps clear of the screen's
+        // edges and the keyboard: the tree must not do so again.
+        OwnTree(keepsClear: false) {
+            ZStack {
+                HomeView(model: model).equatable()
+                if canvas != nil {
+                    CanvasOverlay(model: model)
+                        .equatable()
+                        .transition(.opacity)
+                }
+            }
+            // The model animates a change of either surface; an animation
+            // does not reach into a tree of its own.
+            .animation(.easeInOut(duration: 0.25), value: home.home)
+            .animation(.easeInOut(duration: 0.25), value: canvas?.surface)
+            // A tree of its own is not told the surrounding environment:
+            // what the home screen and the canvas read of it is handed on.
+            // Something new they read must be added here.
+            .environment(\.scenePhase, scenePhase)
+            .environment(\.windowInView, windowInView)
+            .environment(\.decisionCenter, decisionCenter)
+            .environment(\.mediaFetch, mediaFetch)
+            .environment(\.sceneLinksEnabled, sceneLinksEnabled)
+            .environment(\.entityModel, model)
+            .preferredColorScheme(.dark)
+        }
+    }
+}

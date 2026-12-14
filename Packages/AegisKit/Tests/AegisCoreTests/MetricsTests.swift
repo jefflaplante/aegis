@@ -212,12 +212,13 @@ final class MetricsTests: XCTestCase {
         "media_image_decode_bytes", "camera_snapshot_ms", "camera_snapshot_bytes",
         "camera_snapshot_failures_total", "entity_state_ms", "entity_state_entities", "home_cache_write_ms",
         "home_cache_bytes", "thread_switch_ms", "main_hitch_ms", "main_hitch_streaming_ms",
-        "main_pass_ms", "model_publishes_total",
+        "main_pass_ms", "publishes_total", "view_bodies_total",
     ]
     private static let declaredLabels: Set<String> = [
         "none", "stream_start", "stream_delta", "stream_end", "tool_event", "entity_state", "surface_op",
         "thread_history", "thread_op", "session_info", "other", "invalid", "memory", "disk", "network", "joined",
         "failed", "read", "skipped", "read_after_list", "applied", "select", "swipe", "growing", "settled",
+        "model", "transcript", "entities", "cameras", "voice", "interface", "home", "tile", "canvas", "chat",
     ]
 
     func testTheDeclaredSetIsTheFixedSet() {

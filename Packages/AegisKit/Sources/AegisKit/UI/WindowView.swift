@@ -25,8 +25,13 @@ import UIKit
 /// where it is (`AvatarSlot`); the avatar is drawn there, under the
 /// interface, so everything the interface lays over it (Config, a sheet, a
 /// dialog) covers it as before.
+///
+/// This view does not watch the model either: what is built here is the
+/// same whatever the model says, and building it again for each thing the
+/// model says had the interface's tree told its surroundings anew, which
+/// it then went over from the top (every text, every panel).
 public struct RootView: View {
-    @ObservedObject private var model: AppModel
+    private let model: AppModel
     @StateObject private var slot = AvatarSlot()
 
     public init(model: AppModel) {
@@ -55,13 +60,22 @@ public struct RootView: View {
         // The menu bar item outlives this window and can open a new one.
         .background(MenuBarInstaller(model: model))
         #endif
-        .modifier(KioskChrome(active: model.kiosk))
+        .modifier(KioskWatch(model: model))
     }
 
     /// The interface is rebuilt when this changes: fonts are sized when a
     /// view is built, and View > Refresh Display asks for a clean redraw.
     static func buildIdentity(_ model: AppModel) -> String {
         "\(model.textScale)-\(model.displayGeneration)"
+    }
+}
+
+/// The window as a wall display or not, following the model's setting.
+private struct KioskWatch: ViewModifier {
+    @ObservedObject var model: AppModel
+
+    func body(content: Content) -> some View {
+        content.modifier(KioskChrome(active: model.kiosk))
     }
 }
 
@@ -225,16 +239,22 @@ private struct AvatarLayer: View {
 /// The content is not part of the surrounding environment: hand it what it
 /// needs.
 struct OwnTree<Content: View>: View {
+    /// False for a tree laid out inside one that already keeps clear of
+    /// the screen's edges and the keyboard (iOS): it takes its room as
+    /// given.
+    var keepsClear = true
     @ViewBuilder let content: () -> Content
 
     var body: some View {
-        Hosted(content: content())
+        Hosted(content: content(), keepsClear: keepsClear)
     }
 }
 
 #if os(macOS)
 private struct Hosted<Content: View>: NSViewControllerRepresentable {
     let content: Content
+    /// Nothing to keep clear of on the Mac.
+    let keepsClear: Bool
 
     func makeNSViewController(context: Context) -> NSHostingController<Content> {
         let controller = NSHostingController(rootView: content)
@@ -257,10 +277,12 @@ private struct Hosted<Content: View>: NSViewControllerRepresentable {
 #else
 private struct Hosted<Content: View>: UIViewControllerRepresentable {
     let content: Content
+    let keepsClear: Bool
 
     func makeUIViewController(context: Context) -> UIHostingController<Content> {
         let controller = UIHostingController(rootView: content)
         controller.sizingOptions = []
+        if !keepsClear { controller.safeAreaRegions = [] }
         controller.view.backgroundColor = .clear
         return controller
     }

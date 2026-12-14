@@ -50,6 +50,9 @@ public enum MetricLabel: Int, Sendable, CaseIterable {
     case select, swipe
     // A Markdown block still streaming in, or one that is whole.
     case growing, settled
+    // Who said it changed; whose body was run.
+    case model, transcript, entities, cameras, voice
+    case interface, home, tile, canvas, chat
 
     /// The label as the export writes it.
     public var name: String {
@@ -79,6 +82,16 @@ public enum MetricLabel: Int, Sendable, CaseIterable {
         case .swipe: return "swipe"
         case .growing: return "growing"
         case .settled: return "settled"
+        case .model: return "model"
+        case .transcript: return "transcript"
+        case .entities: return "entities"
+        case .cameras: return "cameras"
+        case .voice: return "voice"
+        case .interface: return "interface"
+        case .home: return "home"
+        case .tile: return "tile"
+        case .canvas: return "canvas"
+        case .chat: return "chat"
         }
     }
 
@@ -137,7 +150,8 @@ public enum Metric: Int, Sendable, CaseIterable {
     case mainHitch
     case mainHitchStreaming
     case mainPass
-    case modelPublishes
+    case publishes
+    case viewBodies
 
     public struct Descriptor: Sendable {
         public let name: String
@@ -327,10 +341,16 @@ public enum Metric: Int, Sendable, CaseIterable {
             return Descriptor(
                 "main_pass_ms", .ui, .milliseconds,
                 "Every pass of the main run loop that did work. Its sum against the time measured is how much of the time the main thread was busy.")
-        case .modelPublishes:
+        case .publishes:
             return Descriptor(
-                "model_publishes_total", .ui, .count,
-                "Times the app's model said it changed. Each one has the interface looked over for what to draw again.")
+                "publishes_total", .ui, .count,
+                "Times one of the app's observed objects said it changed, by which. Every view that watches it is run again.",
+                labels: [.model, .transcript, .entities, .cameras, .voice])
+        case .viewBodies:
+            return Descriptor(
+                "view_bodies_total", .ui, .count,
+                "Times a view's body was run, by which: the whole interface, the home screen, one home tile, the canvas, the conversation.",
+                labels: [.interface, .home, .tile, .canvas, .chat])
         }
     }
 }
