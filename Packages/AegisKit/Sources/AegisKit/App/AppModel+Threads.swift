@@ -381,6 +381,31 @@ extension AppModel {
         if let id = Threads.neighbor(of: activeThreadID, in: threads.map(\.id), forward: forward) { selectThread(id) }
     }
 
+    /// Shows the thread beside the one on screen, for a swipe on the
+    /// conversation: the chips' order, with no way round at the ends. It
+    /// is the same change as a tap on that thread's chip, made once for
+    /// the swipe.
+    public func swipeThread(forward: Bool) {
+        guard let id = ThreadSwipe.neighbor(of: activeThreadID, in: threads.map(\.id), forward: forward) else { return }
+        threadSwipeEntry = ThreadSwipeEntry(id: id, forward: forward, at: Date())
+        selectThread(id)
+    }
+
+    /// Whether the thread on screen was just brought by a swipe, and which
+    /// way: it slides in from that side. Asked as its view is made; a view
+    /// made later for another reason (the text size) does not slide.
+    func swipeEntry(now: Date = Date()) -> Bool? {
+        guard let entry = threadSwipeEntry, entry.id == activeThreadID,
+              now.timeIntervalSince(entry.at) < 0.5 else { return nil }
+        return entry.forward
+    }
+
+    /// The names of the threads before and after the one on screen.
+    var threadNeighbors: (previous: String?, next: String?) {
+        guard let index = threads.firstIndex(where: { $0.id == activeThreadID }) else { return (nil, nil) }
+        return (index > 0 ? threads[index - 1].title : nil, index + 1 < threads.count ? threads[index + 1].title : nil)
+    }
+
     /// Shows the thread at a position in the list (1 is the first).
     public func selectThread(number: Int) {
         guard number >= 1, number <= threads.count else { return }
@@ -504,4 +529,12 @@ extension AppModel {
             ChatItem(role: .assistant, text: "Revisions so far:\n\n1. `41` at 19:12, image `v2.4.1`\n2. `40` at 09:03, image `v2.4.0`\n\nStill reading the events for revision 39."),
         ], loading: false)
     }
+}
+
+/// A thread brought on screen by a swipe on the conversation.
+struct ThreadSwipeEntry {
+    var id: String
+    /// Towards the next thread (true) or the one before.
+    var forward: Bool
+    var at: Date
 }

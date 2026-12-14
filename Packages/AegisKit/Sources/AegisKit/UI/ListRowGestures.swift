@@ -195,12 +195,17 @@ struct TapOrHold: ViewModifier {
 /// A pan that belongs to the row: it begins only when the row claims the
 /// drag, and scroll views wait for its answer.
 @available(iOS 18.0, *)
-private struct RowPanGesture: UIGestureRecognizerRepresentable {
+struct RowPanGesture: UIGestureRecognizerRepresentable {
     let claims: (CGFloat, CGFloat) -> Bool
+    /// A second say on a drag the row claims, with the recognizer to ask
+    /// where the touch is.
+    var allows: (UIPanGestureRecognizer) -> Bool = { _ in true }
     let onDrag: (CGFloat) -> Void
     let onDrop: (CGFloat, CGFloat) -> Void
 
-    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator(claims: claims) }
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator {
+        Coordinator(claims: claims, allows: allows)
+    }
 
     func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
         let pan = UIPanGestureRecognizer()
@@ -211,6 +216,7 @@ private struct RowPanGesture: UIGestureRecognizerRepresentable {
 
     func updateUIGestureRecognizer(_ recognizer: UIPanGestureRecognizer, context: Context) {
         context.coordinator.claims = claims
+        context.coordinator.allows = allows
     }
 
     func handleUIGestureRecognizerAction(_ recognizer: UIPanGestureRecognizer, context: Context) {
@@ -230,15 +236,19 @@ private struct RowPanGesture: UIGestureRecognizerRepresentable {
 
     final class Coordinator: NSObject, UIGestureRecognizerDelegate {
         var claims: (CGFloat, CGFloat) -> Bool
+        var allows: (UIPanGestureRecognizer) -> Bool
 
-        init(claims: @escaping (CGFloat, CGFloat) -> Bool) { self.claims = claims }
+        init(claims: @escaping (CGFloat, CGFloat) -> Bool, allows: @escaping (UIPanGestureRecognizer) -> Bool) {
+            self.claims = claims
+            self.allows = allows
+        }
 
         func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
             guard let pan = recognizer as? UIPanGestureRecognizer else { return false }
             // The travel so far is a few points; the velocity says the
             // same thing with less noise.
             let speed = pan.velocity(in: pan.view)
-            return claims(speed.x, speed.y)
+            return claims(speed.x, speed.y) && allows(pan)
         }
 
         /// Every scroll view's pan waits until this one has begun or
@@ -288,6 +298,12 @@ final class ListTrackpad {
     var onChanged: (String, CGFloat) -> Void = { _, _ in }
     var onEnded: (String, CGFloat) -> Void = { _, _ in }
 
+    /// Set on a watcher for something around lists (the conversation): a
+    /// swipe that a row of another watcher claims is left to that row.
+    var yields = false
+    /// Every watcher installed, for `yields`.
+    private static let installed = NSHashTable<ListTrackpad>.weakObjects()
+
     private var monitor: Any?
     /// The row the gesture under way belongs to.
     private var active: String?
@@ -298,6 +314,7 @@ final class ListTrackpad {
 
     func install() {
         guard monitor == nil else { return }
+        Self.installed.add(self)
         monitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
             // Sign: follow the fingers, whichever way the user has
             // scrolling set.
@@ -322,6 +339,13 @@ final class ListTrackpad {
         if let monitor { NSEvent.removeMonitor(monitor) }
         monitor = nil
         active = nil
+        Self.installed.remove(self)
+    }
+
+    /// Whether the row under the pointer here claims a swipe starting out
+    /// by (dx, dy).
+    private func wouldClaim(_ dx: CGFloat, _ dy: CGFloat) -> Bool {
+        hovered.map { claims($0, dx, dy) } ?? false
     }
 
     /// Whether the event was the row's, and so goes no further.
@@ -342,7 +366,8 @@ final class ListTrackpad {
         }
         if !decided, event.dx != 0 || event.dy != 0 {
             decided = true
-            if let hovered, claims(hovered, event.dx, event.dy) { active = hovered }
+            let others = yields && Self.installed.allObjects.contains { $0 !== self && $0.wouldClaim(event.dx, event.dy) }
+            if !others, let hovered, claims(hovered, event.dx, event.dy) { active = hovered }
         }
         guard let active else { return false }
         total += event.dx

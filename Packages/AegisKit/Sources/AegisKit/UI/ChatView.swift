@@ -126,10 +126,14 @@ struct ChatView: View {
     /// When the row in `confirming` was first tapped.
     @State private var armedAt: Date?
 
+    /// This thread was brought on screen by a swipe, and which way.
+    private let swipedIn: Bool?
+
     init(model: AppModel, readOnly: Bool = false) {
         self.model = model
         self.voice = model.voice
         self.readOnly = readOnly
+        self.swipedIn = model.swipeEntry()
     }
 
     var body: some View {
@@ -170,6 +174,13 @@ struct ChatView: View {
                     .onChange(of: model.activeThreadID) { selecting = nil }
             } else {
                 TranscriptColumn(model: model, voice: voice, transcript: model.activeTranscript) { composing = false }
+                    // A swipe sideways shows the thread beside this one.
+                    // Not in kiosk mode, which has no threads to pick.
+                    .modifier(ThreadSwipeArea(
+                        previous: readOnly ? nil : model.threadNeighbors.previous,
+                        next: readOnly ? nil : model.threadNeighbors.next,
+                        entered: swipedIn
+                    ) { model.swipeThread(forward: $0) })
             }
             if !model.activity.isEmpty, model.openSubAgent == nil { activityStrip }
             if voice.isListening { listeningReadout }

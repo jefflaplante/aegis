@@ -141,6 +141,9 @@ public final class AppModel: ObservableObject {
     /// cards change (AppModel+Threads).
     var threadListCache: [ThreadInfo]?
 
+    /// The thread a swipe on the conversation last brought on screen.
+    var threadSwipeEntry: ThreadSwipeEntry?
+
     /// Which thread has which session, for routing frames. Made when first
     /// asked for after the threads changed: text streaming into a reply
     /// does not change them, so a reply's frames share one lookup.
