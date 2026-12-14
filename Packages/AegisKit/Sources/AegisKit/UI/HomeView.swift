@@ -74,7 +74,11 @@ struct HomeView: View {
                         .containerRelativeFrame(.horizontal)
                         // Every page is laid out and has "appeared": this
                         // is how a tile knows it is not the one shown.
-                        .environment(\.homePageInView, entry.id == model.homePageInView.id)
+                        // The pager's own position decides, so a page
+                        // it landed on by itself is not taken for hidden.
+                        .environment(\.homePageInView, HomePages.shows(
+                            entry.id, scrolled: scrolledPage, wanted: model.homePageInView.id,
+                            pages: board.map(\.id)))
                         .accessibilityElement(children: .contain)
                         .accessibilityLabel(entry.spokenName)
                 }
@@ -84,6 +88,11 @@ struct HomeView: View {
         .scrollTargetBehavior(.paging)
         .scrollPosition(id: $scrolledPage)
         .onAppear { scrolledPage = model.homePageInView.id }
+        // A window or display that changed size can leave the pager naming
+        // no page: it goes back to the one this device means to show.
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { _ in
+            if scrolledPage == nil { scrolledPage = model.homePageInView.id }
+        }
         .onChange(of: scrolledPage) { _, shown in
             if let shown { model.showHomePage(shown) }
         }
@@ -415,7 +424,8 @@ private struct HomePageInViewKey: EnvironmentKey {
 }
 
 extension EnvironmentValues {
-    /// Whether the home page a view is on is the one the pager shows. The
+    /// Whether the home page a view is on is the one the pager shows (see
+    /// `HomePages.shows`). The
     /// pager keeps every page laid out side by side, so the tiles of a
     /// page scrolled away have appeared like any other: work that repeats
     /// (a camera's pictures, an animation) asks this as well. True for the

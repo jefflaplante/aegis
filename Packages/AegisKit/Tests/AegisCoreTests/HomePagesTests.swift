@@ -430,4 +430,26 @@ final class HomePagesTests: XCTestCase {
         XCTAssertEqual(home.widgets.first { $0.id == "solar" }?.root, divider)
         XCTAssertEqual(home.widgets.first { $0.id == "solar" }?.page, "energy")
     }
+
+    func testThePagerDecidesWhichPageIsInView() {
+        let pages = ["home", "energy", "house"]
+        func shows(_ page: String, scrolled: String?, wanted: String) -> Bool {
+            HomePages.shows(page, scrolled: scrolled, wanted: wanted, pages: pages)
+        }
+        // Settled: the one page, and no other.
+        XCTAssertTrue(shows("energy", scrolled: "energy", wanted: "energy"))
+        XCTAssertFalse(shows("home", scrolled: "energy", wanted: "energy"))
+        XCTAssertFalse(shows("house", scrolled: "energy", wanted: "energy"))
+        // The pager landed on another page than the one this device means
+        // to show (a window resized, an iPad turned): the page really
+        // shown counts, and so does the other until the two agree.
+        XCTAssertTrue(shows("house", scrolled: "house", wanted: "energy"))
+        XCTAssertTrue(shows("energy", scrolled: "house", wanted: "energy"))
+        XCTAssertFalse(shows("home", scrolled: "house", wanted: "energy"))
+        // The pager names no page, or one that is gone: every page counts.
+        for page in pages {
+            XCTAssertTrue(shows(page, scrolled: nil, wanted: "energy"), page)
+            XCTAssertTrue(shows(page, scrolled: "removed", wanted: "energy"), page)
+        }
+    }
 }
