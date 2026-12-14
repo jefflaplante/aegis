@@ -147,8 +147,14 @@ to standard output every 30 seconds. On the machine this was fixed on, in
 30 seconds of that: 54 hitches (median 198 ms, longest 452 ms), the main
 thread busy all of the time and 254 flushes of text before; no hitch, the
 longest pass 47 ms, the main thread busy 55% of the time and 704 flushes
-after. A change of a home tile is still one pass of about a quarter of a
-second at that size: all of it is built and laid out.
+after.
+
+A tile is a view of its own as well (`HomeTileView`), compared by what it
+shows (`HomeTileInputs`): a tile that reads something new of the model's
+must have it added there. Before that, one tile's change built all 91
+tiles of that home screen again in one pass of 250 to 310 ms; now it
+builds the tiles that differ (two to four) and the longest pass in a
+minute of the same demo is 56 ms.
 
 A hitch of `main_hitch_streaming_ms` is counted while any reply streams,
 in any thread; a turn's line under Last turns counts its own. Diagnostics

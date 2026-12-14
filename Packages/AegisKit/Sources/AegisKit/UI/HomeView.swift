@@ -147,7 +147,8 @@ struct HomeView: View, Equatable {
                     spans: tiles.map { Optional($0.span) }
                 ) {
                     ForEach(tiles) { tile in
-                        tileView(tile, now: now, menu: pageMenu(for: tile, targets: targets))
+                        HomeTileView(model: model, inputs: tileInputs(tile, now: now, targets: targets))
+                            .equatable()
                             // Scenes inside a tile get two columns per
                             // column of the board the tile covers.
                             .environment(\.sceneMaxColumns, 2 * tile.span)
@@ -192,7 +193,10 @@ struct HomeView: View, Equatable {
                     SpanGridLayout(wanted: nil, minCell: 250, cap: 6, spacing: 14, spans: []) {
                         ForEach(pinned) { widget in
                             HUDPanel(title: widget.title ?? widget.id, padding: 12, fillHeight: true) {
-                                scene(widget)
+                                HomeTileScene(
+                                    model: model, widget: widget, shared: false, demo: model.demoActive,
+                                    onGateway: model.home.widgets.contains { $0.id == widget.id },
+                                    listsOffered: model.listActionsOffered)
                             }
                             .transition(.opacity.combined(with: .scale(scale: 0.96)))
                         }
@@ -335,70 +339,23 @@ struct HomeView: View, Equatable {
         return [age, cadence].compactMap { $0 }.joined(separator: " ")
     }
 
-    @ViewBuilder
-    private func tileView(_ tile: HomeTile, now: Date, menu: PanelMenu?) -> some View {
-        let _ = Perf.count(.viewBodies, label: .tile)
-        let folded = model.homeCollapsed.contains(tile.id)
-        // Click the title to fold a tile, drag it to move the tile. Kiosk
-        // mode has no controls.
-        let toggle: (() -> Void)? = model.kiosk ? nil : { model.toggleHomeTile(tile.id) }
-        let drag: String? = model.kiosk ? nil : tile.id
-        if tile.id == "system" {
-            HUDPanel(
-                title: tile.title, padding: 12, fillHeight: true, collapsed: folded, onToggle: toggle, dragID: drag,
-                menu: menu
-            ) {
-                // Connection details are behind the status badges by the
-                // assistant's name; this tile is the agent's to fill.
-                if let widget = tile.widget {
-                    scene(widget)
-                } else {
-                    Text("Ask \(model.assistantName) to show the gateway host here: version, uptime, load, memory, disk. Connection details are behind the status badges.")
-                        .font(Theme.body(12))
-                        .foregroundStyle(Theme.faint)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: .infinity, minHeight: 54, alignment: .topLeading)
-                }
-            }
-        } else if let widget = tile.widget, model.isSharedHomeTile(tile) {
-            // The owner's tile, shared with this member: read-only, marked
-            // as shared. Closing it hides it on this device only.
-            HUDPanel(
-                title: tile.title, trailing: ["shared", freshness(widget, now: now)].compactMap { $0 }.joined(separator: " "),
-                tint: Theme.info, padding: 12, fillHeight: true,
-                onClose: closer(tile), collapsed: folded, onToggle: toggle, dragID: drag, menu: nil
-            ) {
-                VStack(alignment: .leading, spacing: 8) {
-                    // The gateway refused a change to this tile.
-                    if let notice = model.tileNotices[tile.id] {
-                        Text(verbatim: notice)
-                            .font(Theme.body(11))
-                            .foregroundStyle(Theme.warn)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .transition(.opacity)
-                    }
-                    scene(widget, shared: true)
-                }
-            }
-            .accessibilityElement(children: .contain)
-            .accessibilityLabel("\(tile.title), shared by the owner, read-only")
-        } else if let widget = tile.widget {
-            HUDPanel(
-                title: tile.title, trailing: freshness(widget, now: now), padding: 12, fillHeight: true,
-                onClose: closer(tile), collapsed: folded, onToggle: toggle, dragID: drag, menu: menu
-            ) { scene(widget) }
-        } else {
-            HUDPanel(
-                title: tile.title, trailing: "empty", tint: Theme.dim, padding: 12, fillHeight: true,
-                onClose: closer(tile), collapsed: folded, onToggle: toggle, dragID: drag, menu: menu
-            ) {
-                Text("Nothing here yet. Ask \(model.assistantName) to fill this tile and keep it up to date, or to replace it.")
-                    .font(Theme.body(12))
-                    .foregroundStyle(Theme.faint)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, minHeight: 54, alignment: .topLeading)
-            }
-        }
+    /// What one tile shows, for `HomeTileView` to compare.
+    private func tileInputs(_ tile: HomeTile, now: Date, targets: [HomePageTiles]) -> HomeTileInputs {
+        let shared = tile.widget != nil && model.isSharedHomeTile(tile)
+        return HomeTileInputs(
+            tile: tile,
+            freshness: tile.widget.flatMap { freshness($0, now: now) },
+            folded: model.homeCollapsed.contains(tile.id),
+            kiosk: model.kiosk,
+            shared: shared,
+            notice: shared ? model.tileNotices[tile.id] : nil,
+            targets: targets.map { HomeTileInputs.Target(id: $0.id, label: "\($0.number)  \($0.page.name)") },
+            assistant: model.assistantName,
+            demo: model.demoActive,
+            onGateway: tile.widget.map { widget in model.home.widgets.contains { $0.id == widget.id } } ?? false,
+            listsOffered: model.listActionsOffered,
+            lists: model.listOutbox,
+            itemStates: model.home.itemStates)
     }
 
     /// The pages a tile on `here` can be moved to: the others, and only
@@ -408,45 +365,6 @@ struct HomeView: View, Equatable {
         return board.filter { $0.id != here.id }
     }
 
-    /// A tile's "Move to page" menu. Built-in tiles too: the gateway
-    /// records where they go.
-    private func pageMenu(for tile: HomeTile, targets: [HomePageTiles]) -> PanelMenu? {
-        guard !targets.isEmpty else { return nil }
-        let items = targets.map { target in
-            PanelMenu.Item(id: target.id, label: "\(target.number)  \(target.page.name)") {
-                model.moveHomeTile(tile.id, toPage: target.id)
-            }
-        }
-        return PanelMenu(title: "Move to page", items: items)
-    }
-
-    /// The x on a tile. None in kiosk mode, which has no controls, and
-    /// none on the tile that always stays.
-    private func closer(_ tile: HomeTile) -> (() -> Void)? {
-        guard !model.kiosk, HomeBoard.canDismiss(tile) else { return nil }
-        return { model.closeHomeTile(tile) }
-    }
-
-    /// A tile's scene. On a shared tile (`shared`) checklists cannot be
-    /// ticked and actions are disabled: the gateway refuses both. A list's
-    /// actions run on the owner's tiles when the gateway takes them
-    /// (`sceneListLive`), and on this device only in the demo.
-    @ViewBuilder
-    private func scene(_ widget: SurfaceWidget, shared: Bool = false) -> some View {
-        if let root = SceneNode(widget.root) {
-            SceneNodeView(node: root)
-                .equatable()
-                .environment(\.sceneAction, shared ? nil : SceneAction(model: model, widgetID: widget.id))
-            // Checklists can be ticked on the gateway's home tiles.
-            .environment(\.sceneCheck, !shared && model.home.widgets.contains { $0.id == widget.id }
-                ? { itemID, done in model.checkHomeItem(widgetID: widget.id, itemID: itemID, done: done) }
-                : nil)
-            .environment(\.sceneActionsEnabled, !shared)
-            .environment(\.sceneListActions, model.demoActive && !shared)
-            .environment(\.sceneListLive, !shared && model.listActionsOffered
-                && model.home.widgets.contains { $0.id == widget.id } ? model.listLive(widgetID: widget.id) : nil)
-        }
-    }
 }
 
 private struct HomePageInViewKey: EnvironmentKey {
@@ -508,5 +426,168 @@ struct HomeInputs: Equatable {
         assistant = model.assistantName
         kiosk = model.kiosk
         demo = model.demoActive
+    }
+}
+
+/// Everything one home tile shows. A tile that reads something else of
+/// the model's must have it added here, or it will show the old value until
+/// something listed changes.
+struct HomeTileInputs: Equatable {
+    /// A page the tile can be moved to.
+    struct Target: Equatable {
+        let id: String
+        let label: String
+    }
+
+    let tile: HomeTile
+    /// "3 min ago / 5m", as the home screen's clock has it now.
+    let freshness: String?
+    let folded: Bool
+    let kiosk: Bool
+    /// The owner's tile, shared with this member: read-only.
+    let shared: Bool
+    /// The gateway refused a change to this (shared) tile.
+    let notice: String?
+    let targets: [Target]
+    let assistant: String
+    let demo: Bool
+    /// The tile is one of the gateway's home tiles (not a built-in one
+    /// the agent has not filled).
+    let onGateway: Bool
+    let listsOffered: Bool
+    /// What lists in the tile show before the gateway has answered.
+    let lists: ListOutbox
+    let itemStates: [ListRowKey: ListItemState]
+}
+
+/// One tile of the home screen. A view of its own, compared by what it
+/// shows: a change to one tile, a notice or the minute's tick builds the
+/// tiles whose inputs differ, not all of them.
+struct HomeTileView: View, Equatable {
+    let model: AppModel
+    let inputs: HomeTileInputs
+
+    nonisolated static func == (lhs: HomeTileView, rhs: HomeTileView) -> Bool {
+        lhs.model === rhs.model && lhs.inputs == rhs.inputs
+    }
+
+    var body: some View {
+        let _ = Perf.count(.viewBodies, label: .tile)
+        let tile = inputs.tile
+        let folded = inputs.folded
+        // Click the title to fold a tile, drag it to move the tile. Kiosk
+        // mode has no controls.
+        let toggle: (() -> Void)? = inputs.kiosk ? nil : { model.toggleHomeTile(tile.id) }
+        let drag: String? = inputs.kiosk ? nil : tile.id
+        if tile.id == "system" {
+            HUDPanel(
+                title: tile.title, padding: 12, fillHeight: true, collapsed: folded, onToggle: toggle, dragID: drag,
+                menu: menu
+            ) {
+                // Connection details are behind the status badges by the
+                // assistant's name; this tile is the agent's to fill.
+                if let widget = tile.widget {
+                    scene(widget)
+                } else {
+                    Text("Ask \(inputs.assistant) to show the gateway host here: version, uptime, load, memory, disk. Connection details are behind the status badges.")
+                        .font(Theme.body(12))
+                        .foregroundStyle(Theme.faint)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, minHeight: 54, alignment: .topLeading)
+                }
+            }
+        } else if let widget = tile.widget, inputs.shared {
+            // The owner's tile, shared with this member: read-only, marked
+            // as shared. Closing it hides it on this device only.
+            HUDPanel(
+                title: tile.title, trailing: ["shared", inputs.freshness].compactMap { $0 }.joined(separator: " "),
+                tint: Theme.info, padding: 12, fillHeight: true,
+                onClose: closer, collapsed: folded, onToggle: toggle, dragID: drag, menu: nil
+            ) {
+                VStack(alignment: .leading, spacing: 8) {
+                    // The gateway refused a change to this tile.
+                    if let notice = inputs.notice {
+                        Text(verbatim: notice)
+                            .font(Theme.body(11))
+                            .foregroundStyle(Theme.warn)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .transition(.opacity)
+                    }
+                    scene(widget, shared: true)
+                }
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("\(tile.title), shared by the owner, read-only")
+        } else if let widget = tile.widget {
+            HUDPanel(
+                title: tile.title, trailing: inputs.freshness, padding: 12, fillHeight: true,
+                onClose: closer, collapsed: folded, onToggle: toggle, dragID: drag, menu: menu
+            ) { scene(widget) }
+        } else {
+            HUDPanel(
+                title: tile.title, trailing: "empty", tint: Theme.dim, padding: 12, fillHeight: true,
+                onClose: closer, collapsed: folded, onToggle: toggle, dragID: drag, menu: menu
+            ) {
+                Text("Nothing here yet. Ask \(inputs.assistant) to fill this tile and keep it up to date, or to replace it.")
+                    .font(Theme.body(12))
+                    .foregroundStyle(Theme.faint)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, minHeight: 54, alignment: .topLeading)
+            }
+        }
+    }
+
+    /// The tile's "Move to page" menu. Built-in tiles too: the gateway
+    /// records where they go.
+    private var menu: PanelMenu? {
+        guard !inputs.targets.isEmpty else { return nil }
+        let id = inputs.tile.id
+        let items = inputs.targets.map { target in
+            PanelMenu.Item(id: target.id, label: target.label) { model.moveHomeTile(id, toPage: target.id) }
+        }
+        return PanelMenu(title: "Move to page", items: items)
+    }
+
+    /// The x on the tile. None in kiosk mode, which has no controls, and
+    /// none on the tile that always stays.
+    private var closer: (() -> Void)? {
+        let tile = inputs.tile
+        guard !inputs.kiosk, HomeBoard.canDismiss(tile) else { return nil }
+        return { model.closeHomeTile(tile) }
+    }
+
+    private func scene(_ widget: SurfaceWidget, shared: Bool = false) -> some View {
+        HomeTileScene(
+            model: model, widget: widget, shared: shared, demo: inputs.demo, onGateway: inputs.onGateway,
+            listsOffered: inputs.listsOffered)
+    }
+}
+
+/// A tile's scene. On a shared tile (`shared`) checklists cannot be ticked
+/// and actions are disabled: the gateway refuses both. A list's actions run
+/// on the owner's tiles when the gateway takes them (`sceneListLive`), and
+/// on this device only in the demo.
+struct HomeTileScene: View {
+    let model: AppModel
+    let widget: SurfaceWidget
+    let shared: Bool
+    let demo: Bool
+    let onGateway: Bool
+    let listsOffered: Bool
+
+    var body: some View {
+        if let root = SceneNode(widget.root) {
+            let id = widget.id
+            SceneNodeView(node: root)
+                .equatable()
+                .environment(\.sceneAction, shared ? nil : SceneAction(model: model, widgetID: id))
+                // Checklists can be ticked on the gateway's home tiles.
+                .environment(\.sceneCheck, !shared && onGateway
+                    ? { itemID, done in model.checkHomeItem(widgetID: id, itemID: itemID, done: done) }
+                    : nil)
+                .environment(\.sceneActionsEnabled, !shared)
+                .environment(\.sceneListActions, demo && !shared)
+                .environment(\.sceneListLive, !shared && listsOffered && onGateway ? model.listLive(widgetID: id) : nil)
+        }
     }
 }
