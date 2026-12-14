@@ -16,9 +16,10 @@ to the list in the test.
 
 ## In the app
 
-Config > Diagnostics > Open diagnostics lists every metric with its count,
-median (p50), 95th percentile and largest value since launch or since
-**Reset**. **Copy as text** and **Share** give the same numbers as plain
+Config > Diagnostics > Open diagnostics lists every metric something was
+recorded in (the rest behind "Show metrics with nothing recorded") with
+its count, median (p50), 95th percentile and largest value since launch or
+since **Reset**. **Copy as text** and **Share** give the same numbers as plain
 text. The view reads the registry once a second while it is open and does
 nothing while it is closed.
 
@@ -27,7 +28,8 @@ inside its bucket and kept within the smallest and largest value seen), so
 read them as "about". The largest value and the count are exact.
 
 **Last turns** lists the last 8 streamed replies with the gateway's
-`trace_id` when it sends one. That id is the gateway's own random id for
+`trace_id` when it sends one (1 to 128 letters, digits, `_` or `-`;
+anything else is not kept). That id is the gateway's own random id for
 the turn: search the gateway's logs for it to see the same turn from the
 other side. It is kept in memory only, is not a metric, and appears in the
 copied text on lines that start with `turn correlation_id=`.
@@ -69,7 +71,10 @@ Durations are milliseconds on this device's monotonic clock.
 `thread_switch_ms` and `main_hitch_ms` come from an observer on the main
 run loop. They see time on the main thread; they do not see the render
 server or whether a frame made its deadline. Use Instruments' Hitches for
-that.
+that. A stretch longer than 5 s is not counted as a hitch: it is the app
+having been suspended, or a run loop run inside the main one (a menu, a
+system panel), not one blocked pass. A real block that long is missing
+from `main_hitch_ms`; Time Profiler shows it.
 
 ### The gateway's clock
 
@@ -176,5 +181,13 @@ in arrays allocated at launch; nothing is formatted or allocated, and no
 string is looked up. `StreamTimelineTests.testTheCostPerDeltaIsNegligible`
 times the whole per-delta path (find the turn, count the delta, work out
 and record its jitter) and prints the result: about half a microsecond per
-delta in a debug build and about 70 ns in a release build on an Apple
+delta in a debug build and 70 to 100 ns in a release build on an Apple
 silicon Mac.
+
+On the decode side, a stamped frame costs one more look into the frame's
+keys for `trace_id` and `t_ms`; a key that is absent is asked for, not
+decoded, so nothing is thrown for the deltas that carry `t_ms` alone.
+`StreamTimelineTests.testTheCostOfReadingTheStampIsPrinted` decodes the
+same `stream_delta` with and without `t_ms`: 5 to 7 microseconds either
+way in a release build, the two within each other's run-to-run spread (no
+more than about 1.5 microseconds apart in any run).

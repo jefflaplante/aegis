@@ -154,8 +154,10 @@ final class MainThreadWatch {
 
     /// A pass this long is a hitch: three frames at 60 a second.
     static let threshold = 50.0
-    /// Longer than this is the app having been suspended, not a hitch.
-    static let ceiling = 60_000.0
+    /// Longer than this is not counted: the app was suspended, or a run
+    /// loop was run inside this one (a menu, a system panel) and its
+    /// whole stay would read as one stretch.
+    static let ceiling = 5000.0
 
     private var observer: CFRunLoopObserver?
     /// When the stretch of work under way began; 0 while the loop sleeps.

@@ -39,6 +39,7 @@ extension AppModel {
             return
         }
         requestClock.sent(requestID, at: Date())
+        perfRequestSent(requestID)
         armRequestClock()
         Task { [weak self] in
             do {
@@ -62,6 +63,7 @@ extension AppModel {
 
     /// Whatever waits on the request stops waiting.
     func requestFailed(_ requestID: String, code: String, message: String) {
+        perfRequestsOver(requestID)
         if historyFailed(requestID, code: code, message: message) { return }
         if fullReadFailed(requestID, message: message) { return }
         memoList.failed(requestID: requestID, message: message)
@@ -88,6 +90,7 @@ extension AppModel {
     /// and lists forget their requests themselves).
     func requestsLost() {
         requestClock.removeAll()
+        perfRequestsOver(nil)
         requestClockTask?.cancel()
         requestClockTask = nil
     }

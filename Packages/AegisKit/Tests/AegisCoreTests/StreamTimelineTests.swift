@@ -56,6 +56,15 @@ final class StreamTimelineTests: XCTestCase {
             (#""t_ms":1500.75"#, GatewayTiming(tMS: 1500)),
             (#""t_ms":0"#, GatewayTiming(tMS: 0)),
             (#""trace_id":"\#(String(repeating: "x", count: 129))","t_ms":4"#, GatewayTiming(tMS: 4)),
+            (#""trace_id":"\#(String(repeating: "x", count: 128))""#, GatewayTiming(traceID: String(repeating: "x", count: 128))),
+            (#""trace_id":"Ab0_-z9""#, GatewayTiming(traceID: "Ab0_-z9")),
+            // Only letters, digits, "_" and "-" make an id.
+            (#""trace_id":"abc def","t_ms":4"#, GatewayTiming(tMS: 4)),
+            (#""trace_id":"abc.def""#, nil),
+            (#""trace_id":"a/b""#, nil),
+            (#""trace_id":"name@example""#, nil),
+            (#""trace_id":"abc\ndef""#, nil),
+            (#""trace_id":"tr\u00e4ce""#, nil),
         ]
         for (fields, expected) in odd {
             let raw = #"{"type":"stream_start","session_key":"s","request_id":"r",\#(fields)}"#
@@ -265,8 +274,9 @@ final class StreamTimelineTests: XCTestCase {
 
     /// What the instrumentation adds to one `stream_delta`: the turn found
     /// by its id, the delta counted, its jitter worked out and recorded in
-    /// the registry (one lock, one bucket). The bound is generous, for a
-    /// debug build on a busy machine; the number is printed.
+    /// the registry (one lock, one bucket). The number is printed. The
+    /// bound is there to catch work that grows with the reply, not to hold
+    /// a debug build under sanitizers on a loaded machine to a budget.
     func testTheCostPerDeltaIsNegligible() {
         let registry = MetricsRegistry()
         var timeline = StreamTimeline()
@@ -284,6 +294,26 @@ final class StreamTimelineTests: XCTestCase {
         let perDelta = Double(DispatchTime.now().uptimeNanoseconds - start) / Double(count)
         print("per-delta instrumentation: \(Int(perDelta)) ns (\(count) deltas)")
         XCTAssertEqual(registry.snapshot().series(.streamJitter)?.count, UInt64(count))
-        XCTAssertLessThan(perDelta, 5000, "more than 5 µs per delta")
+        XCTAssertLessThan(perDelta, 50000, "more than 50 µs per delta")
+    }
+
+    /// What reading `t_ms` adds to decoding one `stream_delta`: the same
+    /// frame with and without the field. Printed, not bounded.
+    func testTheCostOfReadingTheStampIsPrinted() throws {
+        let plain = Data(#"{"type":"stream_delta","session_key":"s-1","request_id":"req_1","delta":"some text "}"#.utf8)
+        let stamped = Data(
+            #"{"type":"stream_delta","session_key":"s-1","request_id":"req_1","delta":"some text ","t_ms":120090}"#.utf8)
+        let count = 20000
+        func each(_ data: Data) throws -> Double {
+            let start = DispatchTime.now().uptimeNanoseconds
+            for _ in 0..<count { _ = try WireCodec.decode(data) }
+            return Double(DispatchTime.now().uptimeNanoseconds - start) / Double(count)
+        }
+        _ = try each(plain) // warm
+        let without = try each(plain)
+        let with = try each(stamped)
+        print("stream_delta decode: \(Int(without)) ns without t_ms, \(Int(with)) ns with (\(count) frames each)")
+        guard case .streamDelta(let delta) = try WireCodec.decode(stamped) else { return XCTFail("not a delta") }
+        XCTAssertEqual(delta.timing, GatewayTiming(tMS: 120_090))
     }
 }

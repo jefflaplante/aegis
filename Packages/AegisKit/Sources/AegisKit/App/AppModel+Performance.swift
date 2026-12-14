@@ -16,8 +16,12 @@ final class PerfState {
     /// and how many deltas wait with it.
     var waitingSince: UInt64 = 0
     var waitingDeltas = 0
+    /// When each request still waiting for its answer was sent, on the
+    /// registry's clock (beside `RequestClock`, which keeps the time of
+    /// day for its timeouts).
+    var requestSent: [String: UInt64] = [:]
     /// The request an answer just arrived for, and when it was sent.
-    var answered: (requestID: String, sent: Date)?
+    var answered: (requestID: String, sent: UInt64)?
 }
 
 extension AppModel {
@@ -94,10 +98,21 @@ extension AppModel {
 
     // MARK: History
 
+    /// A request that waits for an answer is being sent.
+    func perfRequestSent(_ requestID: String) {
+        perf.requestSent[requestID] = Perf.registry.now()
+    }
+
     /// An answer arrived for a tracked request: when it was sent is kept
     /// for whoever applies the answer next (`perfHistoryApplied`).
     func perfRequestAnswered(_ requestID: String) {
-        perf.answered = requestClock.waiting[requestID].map { (requestID, $0) }
+        perf.answered = perf.requestSent.removeValue(forKey: requestID).map { (requestID, $0) }
+    }
+
+    /// A request failed or ran out of time, or (nil) the connection went
+    /// and none is waited for.
+    func perfRequestsOver(_ requestID: String?) {
+        if let requestID { perf.requestSent[requestID] = nil } else { perf.requestSent.removeAll() }
     }
 
     /// A history page's rows are in the transcript.
@@ -105,8 +120,7 @@ extension AppModel {
         defer { perf.answered = nil }
         Perf.registry.record(.historyPageRows, Double(page.messages.count))
         guard let answered = perf.answered, answered.requestID == page.requestID else { return }
-        let elapsed = max(0, Date().timeIntervalSince(answered.sent) * 1000)
-        Perf.registry.record(.historyPage, elapsed)
+        let elapsed = Perf.registry.record(.historyPage, since: answered.sent)
         Perf.event(Perf.history, "HistoryPage", ms: elapsed, count: page.messages.count)
     }
 

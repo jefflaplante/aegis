@@ -24,25 +24,45 @@ public struct GatewayTiming: Equatable, Sendable {
     /// Ids longer than this are not ids.
     static let traceIDLimit = 128
 
+    /// An id is 1 to 128 of the characters A-Z, a-z, 0-9, "_" and "-".
+    /// Anything else is not kept: an id is shown and copied as it came.
+    static func isTraceID(_ text: String) -> Bool {
+        let bytes = text.utf8
+        guard !bytes.isEmpty, bytes.count <= traceIDLimit else { return false }
+        return bytes.allSatisfy { byte in
+            (byte >= 0x30 && byte <= 0x39) || (byte >= 0x41 && byte <= 0x5A) || (byte >= 0x61 && byte <= 0x7A)
+                || byte == 0x5F || byte == 0x2D
+        }
+    }
+
     enum CodingKeys: String, CodingKey {
         case traceID = "trace_id"
         case tMS = "t_ms"
     }
 
     /// Reads the fields from a frame. Anything of the wrong shape (a
-    /// number for the id, text or a negative number for the time) reads as
-    /// absent and never fails the frame. Nil when the frame has neither.
+    /// number for the id or one with other characters, text or a negative
+    /// number for the time) reads as absent and never fails the frame. Nil
+    /// when the frame has neither.
+    ///
+    /// A key is asked for before it is decoded: a delta carries `t_ms` and
+    /// no `trace_id`, and decoding a key that is not there makes and
+    /// throws an error for every one of them.
     public static func read(from decoder: Decoder) -> GatewayTiming? {
-        guard let c = try? decoder.container(keyedBy: CodingKeys.self),
-              c.contains(.traceID) || c.contains(.tMS) else { return nil }
+        guard let c = try? decoder.container(keyedBy: CodingKeys.self) else { return nil }
+        let hasID = c.contains(.traceID)
+        let hasTime = c.contains(.tMS)
+        guard hasID || hasTime else { return nil }
         var timing = GatewayTiming()
-        if let id = try? c.decode(String.self, forKey: .traceID), !id.isEmpty, id.utf8.count <= traceIDLimit {
+        if hasID, let id = try? c.decode(String.self, forKey: .traceID), isTraceID(id) {
             timing.traceID = id
         }
-        if let whole = try? c.decode(Int.self, forKey: .tMS) {
-            timing.tMS = whole >= 0 ? whole : nil
-        } else if let fraction = try? c.decode(Double.self, forKey: .tMS), fraction >= 0, fraction < 1e15 {
-            timing.tMS = Int(fraction)
+        if hasTime {
+            if let whole = try? c.decode(Int.self, forKey: .tMS) {
+                timing.tMS = whole >= 0 ? whole : nil
+            } else if let fraction = try? c.decode(Double.self, forKey: .tMS), fraction >= 0, fraction < 1e15 {
+                timing.tMS = Int(fraction)
+            }
         }
         return timing.traceID == nil && timing.tMS == nil ? nil : timing
     }
