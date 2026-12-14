@@ -230,6 +230,37 @@ final class OwnTurnFramesTests: XCTestCase {
         XCTAssertEqual(ownTurnPages(.skipped), skipped)
     }
 
+    // MARK: What is measured on the way
+
+    func testAHistoryPageIsTimedInItsThreeParts() async throws {
+        func counts() -> [UInt64] {
+            let snapshot = Perf.registry.snapshot()
+            return [.historyPage, .historyPageQueue, .historyPageRoundTrip, .historyPageApply].map {
+                snapshot.series($0)?.count ?? 0
+            }
+        }
+        let before = counts()
+        try await open(count: 12)
+        XCTAssertEqual(counts(), before.map { $0 + 1 }, "the newest page: the whole and each part once")
+        XCTAssertEqual(Perf.requests.count, 0, "nothing is kept once the page is applied")
+    }
+
+    func testAStreamedReplyIsCountedByItsFramesAndItsHitchesAreItsOwn() async throws {
+        try await open(count: 12)
+        try await turn(1, from: 12, deltas: 40)
+        let record = try XCTUnwrap(model.diagnosticTurns.first)
+        XCTAssertEqual(record.deltas, 40)
+        // A hitch in a pass that began after the turn ended is not its.
+        let streaming = Perf.registry.snapshot().series(.mainHitchStreaming)?.count ?? 0
+        model.perfHitch(80, passFrom: Perf.registry.now())
+        XCTAssertEqual(Perf.registry.snapshot().series(.mainHitchStreaming)?.count, streaming)
+        XCTAssertEqual(model.diagnosticTurns.first?.hitches, record.hitches)
+        // One in a pass that began before it ended is.
+        model.perfHitch(80, passFrom: 0)
+        XCTAssertEqual(Perf.registry.snapshot().series(.mainHitchStreaming)?.count, streaming + 1)
+        XCTAssertEqual(model.diagnosticTurns.first?.hitches, record.hitches + 1)
+    }
+
     // MARK: A reply in several rounds
 
     /// A turn with a tool call streams the text of each round, joined by a

@@ -203,14 +203,15 @@ final class MetricsTests: XCTestCase {
         "connection_attempts_total", "connection_reconnects_total", "connection_handshake_ms",
         "connection_first_frame_ms", "frame_decode_ms", "frame_bytes", "stream_send_to_start_ms",
         "stream_first_text_ms", "stream_duration_ms", "stream_gateway_duration_ms", "stream_deltas_per_turn",
-        "stream_flush_wait_ms", "stream_flush_apply_ms", "stream_flush_bytes", "stream_flush_deltas",
+        "stream_flush_wait_ms", "stream_flush_late_ms", "stream_flush_apply_ms", "stream_flush_bytes", "stream_flush_deltas",
         "stream_jitter_ms", "stream_jitter_worst_ms", "stream_clock_resets_total", "render_markdown_blocks_ms",
         "render_markdown_blocks_bytes", "render_markdown_inline_ms", "render_markdown_inline_bytes",
-        "history_page_ms", "history_page_rows", "history_catch_up_threads_total", "history_own_turn_page_total",
+        "history_page_ms", "history_page_queue_ms", "history_page_round_trip_ms", "history_page_apply_ms",
+        "history_page_rows", "history_catch_up_threads_total", "history_own_turn_page_total",
         "media_loads_total", "media_load_ms", "media_load_bytes", "media_image_decode_ms",
         "media_image_decode_bytes", "camera_snapshot_ms", "camera_snapshot_bytes",
         "camera_snapshot_failures_total", "entity_state_ms", "entity_state_entities", "home_cache_write_ms",
-        "home_cache_bytes", "thread_switch_ms", "main_hitch_ms",
+        "home_cache_bytes", "thread_switch_ms", "main_hitch_ms", "main_hitch_streaming_ms",
     ]
     private static let declaredLabels: Set<String> = [
         "none", "stream_start", "stream_delta", "stream_end", "tool_event", "entity_state", "surface_op",

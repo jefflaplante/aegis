@@ -85,15 +85,19 @@ public final class GatewayConnection: @unchecked Sendable {
         continuation.finish()
     }
 
-    public func send<T: Encodable>(_ message: T) async throws {
+    /// `sent` is called once the socket has taken the frame, from the
+    /// task that wrote it (not from the caller's actor).
+    public func send<T: Encodable>(_ message: T, sent: (@Sendable () -> Void)? = nil) async throws {
         let data = try WireCodec.encode(message)
         if let outbox {
             outbox(data)
+            sent?()
             return
         }
         guard let text = String(data: data, encoding: .utf8) else { return }
         guard let current = currentTask() else { throw URLError(.notConnectedToInternet) }
         try await current.send(.string(text))
+        sent?()
     }
 
     private var isStopped: Bool {
@@ -188,6 +192,9 @@ public final class GatewayConnection: @unchecked Sendable {
                 let decoding = Perf.begin(.frameDecode)
                 let frame = try? WireCodec.decode(data)
                 Perf.end(decoding, label: frame?.metricLabel ?? .invalidFrame, size: data.count)
+                // When a page was read from the socket, before it waits for
+                // the main actor (`RequestPhases`).
+                if case .threadHistory(let page)? = frame { Perf.requests.received(page.requestID, now: decoding.start) }
                 if !online {
                     online = true
                     ConnectTiming.firstFrame(socket)

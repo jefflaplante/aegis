@@ -440,6 +440,9 @@ public final class AppModel: ObservableObject {
         loadIdentityState()
         self.kiosk = settings.kiosk || ProcessInfo.processInfo.arguments.contains("--kiosk")
         voice.onWakeCommand = { [weak self] text in self?.heardWakeRequest(text) }
+        MainThreadWatch.shared.onHitch = { [weak self] ms, start in
+            MainActor.assumeIsolated { self?.perfHitch(ms, passFrom: start) }
+        }
         #if os(iOS)
         WatchRelay.shared.attach(self)
         #endif
@@ -1003,13 +1006,15 @@ public final class AppModel: ObservableObject {
     /// `StreamCoalescer`) and shown a few dozen times a second.
     func streamed(_ text: String, into requestID: String) {
         let step = streamText.add(text, requestID: requestID, owner: threads[scopeIndex].transcript, now: Date())
-        if !text.isEmpty { perfDeltaWaits() }
+        if !text.isEmpty { perfDeltaWaits(step) }
         switch step {
         case .flushNow:
             flushStreamedText()
         case .flush(let delay):
             streamFlush = Task { [weak self] in
-                try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+                // No leeway: the default lets a timer this short run
+                // several milliseconds late.
+                try? await Task.sleep(for: .seconds(delay), tolerance: .zero)
                 guard !Task.isCancelled else { return }
                 self?.flushStreamedText()
             }

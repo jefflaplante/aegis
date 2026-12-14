@@ -55,7 +55,7 @@ final class PerfTests: XCTestCase {
         XCTAssertTrue(text.hasPrefix("# aegis client metrics v1\n"))
         XCTAssertTrue(text.contains("# last turns, newest first; correlation_id is the gateway's trace_id"))
         XCTAssertTrue(text.hasSuffix(
-            "turn correlation_id=0af7651916cd43dd deltas=12 client_ms=900.000 gateway_ms=880.000 first_text_ms=310.000 worst_jitter_ms=14.000\n"))
+            "turn correlation_id=0af7651916cd43dd deltas=12 client_ms=900.000 gateway_ms=880.000 first_text_ms=310.000 worst_jitter_ms=14.000 hitches=0\n"))
         // Without turns, the metrics alone.
         XCTAssertEqual(AppModel.diagnosticsText(registry.snapshot(), turns: []), registry.export())
     }

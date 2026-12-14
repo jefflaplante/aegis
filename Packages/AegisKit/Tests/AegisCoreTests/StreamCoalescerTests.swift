@@ -118,4 +118,104 @@ final class StreamCoalescerTests: XCTestCase {
         // The clock went back: text is not held for longer than usual.
         XCTAssertEqual(stream.add("b", requestID: "r1", owner: "main", now: at(50)), .flushNow)
     }
+
+    // MARK: A drain that is late
+
+    func testTextArrivingAfterADrainWasDueAsksForItAtOnce() {
+        var stream = StreamCoalescer<String>(interval: 0.04)
+        _ = stream.add("a", requestID: "r1", owner: "main", now: at(0))
+        _ = stream.drain(now: at(0))
+        // Due at 40 ms; the timer has not run (a burst keeps its thread).
+        guard case .flush = stream.add("b", requestID: "r1", owner: "main", now: at(10)) else {
+            return XCTFail("expected a delayed drain")
+        }
+        XCTAssertEqual(stream.add("c", requestID: "r1", owner: "main", now: at(39)), .wait)
+        XCTAssertEqual(stream.add("d", requestID: "r1", owner: "main", now: at(41)), .flushNow)
+        XCTAssertEqual(stream.drain(now: at(41)).map(\.text), ["bcd"])
+        // The next batch has a time of its own.
+        guard case .flush = stream.add("e", requestID: "r1", owner: "main", now: at(50)) else {
+            return XCTFail("expected a delayed drain")
+        }
+        XCTAssertEqual(stream.add("f", requestID: "r1", owner: "main", now: at(60)), .wait)
+        XCTAssertEqual(stream.add("g", requestID: "r1", owner: "main", now: at(95)), .flushNow)
+    }
+
+    func testABurstIsDrainedOnTimeWithoutItsTimer() {
+        // 300 deltas 1 ms apart and no timer ever running: the text is
+        // never held more than one interval and one delta.
+        var stream = StreamCoalescer<String>(interval: 0.04)
+        var oldest: Double?
+        var worst = 0.0
+        var drains = 0
+        for tick in 0..<300 {
+            let now = Double(tick)
+            if oldest == nil { oldest = now }
+            if stream.add("x", requestID: "r1", owner: "main", now: at(now)) == .flushNow {
+                worst = max(worst, now - (oldest ?? now))
+                oldest = nil
+                drains += 1
+                XCTAssertFalse(stream.drain(now: at(now)).isEmpty)
+            }
+        }
+        XCTAssertLessThanOrEqual(worst, 41)
+        XCTAssertLessThanOrEqual(drains, 9)
+        XCTAssertGreaterThanOrEqual(drains, 7)
+    }
+
+    // MARK: The flush clock
+
+    private func nanos(_ milliseconds: Double) -> UInt64 { 5_000_000_000 + UInt64(milliseconds * 1_000_000) }
+
+    func testAFlushOnTimeWaitedWhatWasLeftOfTheIntervalAndIsNotLate() {
+        var clock = StreamFlushClock()
+        XCTAssertFalse(clock.waiting)
+        clock.began(now: nanos(0), dueIn: 0.03)
+        clock.counted()
+        XCTAssertTrue(clock.waiting)
+        // More text does not move the start or the time it is due.
+        clock.began(now: nanos(20), dueIn: 0.04)
+        clock.counted()
+        let flush = clock.flushed(now: nanos(30))
+        XCTAssertEqual(flush, StreamFlushClock.Flush(waitMS: 30, lateMS: 0, deltas: 2))
+        XCTAssertFalse(clock.waiting)
+        XCTAssertNil(clock.flushed(now: nanos(31)), "nothing waited")
+    }
+
+    func testAFlushAfterItsTimeIsLateByTheDifference() {
+        var clock = StreamFlushClock()
+        clock.began(now: nanos(0), dueIn: 0.04)
+        clock.counted()
+        XCTAssertEqual(clock.flushed(now: nanos(127)), StreamFlushClock.Flush(waitMS: 127, lateMS: 87, deltas: 1))
+        // Due at once (the first words, or an interval already over).
+        clock.began(now: nanos(200), dueIn: 0)
+        clock.counted()
+        XCTAssertEqual(clock.flushed(now: nanos(200.5)), StreamFlushClock.Flush(waitMS: 0.5, lateMS: 0.5, deltas: 1))
+    }
+
+    func testAFlushAskedForEarlyByAnotherFrameIsNotLate() {
+        var clock = StreamFlushClock()
+        clock.began(now: nanos(0), dueIn: 0.04)
+        clock.counted()
+        XCTAssertEqual(clock.flushed(now: nanos(5)), StreamFlushClock.Flush(waitMS: 5, lateMS: 0, deltas: 1))
+    }
+
+    func testOnlyTextStartsTheWait() {
+        // The model starts the clock for a delta with text and for nothing
+        // else; a flush with no text waiting records nothing.
+        var clock = StreamFlushClock()
+        XCTAssertNil(clock.flushed(now: nanos(100)))
+        clock.began(now: nanos(100), dueIn: 0.04)
+        clock.counted()
+        clock.reset()
+        XCTAssertFalse(clock.waiting)
+        XCTAssertEqual(clock.deltas, 0)
+        XCTAssertNil(clock.flushed(now: nanos(400)), "a dropped connection leaves nothing waiting")
+    }
+
+    func testTheWaitAndTheLatenessAreDeclaredMetrics() {
+        XCTAssertEqual(Metric.streamFlushWait.name, "stream_flush_wait_ms")
+        XCTAssertEqual(Metric.streamFlushLate.name, "stream_flush_late_ms")
+        XCTAssertEqual(Metric.streamFlushLate.descriptor.area, .stream)
+        XCTAssertEqual(Metric.streamFlushLate.descriptor.unit, .milliseconds)
+    }
 }

@@ -288,7 +288,7 @@ extension AppModel {
         case .threadSettings(let settings):
             handleThreadSettings(settings)
         case .threadHistory(let page):
-            requestAnswered(page.requestID)
+            requestAnswered(page.requestID, timed: true)
             handleHistory(page)
             perfHistoryApplied(page)
         case .threadMessageGet(let answer):

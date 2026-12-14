@@ -32,7 +32,9 @@ read them as "about". The largest value and the count are exact.
 anything else is not kept). That id is the gateway's own random id for
 the turn: search the gateway's logs for it to see the same turn from the
 other side. It is kept in memory only, is not a metric, and appears in the
-copied text on lines that start with `turn correlation_id=`.
+copied text on lines that start with `turn correlation_id=`. Each line
+ends with `hitches=` and, when there were any, `worst_hitch_ms=`: the
+main-thread hitches that fell in that reply (see `main_hitch_streaming_ms`).
 
 ## What each metric answers
 
@@ -45,18 +47,22 @@ Durations are milliseconds on this device's monotonic clock.
 | `connection_first_frame_ms` | Connect start to the gateway's first frame, when the app goes online |
 | `frame_decode_ms`, `frame_bytes` (by frame type) | What decoding one inbound frame costs, and how big frames are |
 | `stream_send_to_start_ms` | A message handed to the socket to its `stream_start` |
-| `stream_first_text_ms` | A message handed to the socket to the first streamed text: time to first token as this device sees it |
+| `stream_first_text_ms` | A message handed to the socket to the first `stream_delta` frame: time to first text as this device sees it. A gateway that gathers deltas before sending adds its gathering time (up to 25 ms) |
 | `stream_duration_ms` | `stream_start` to `stream_end` here |
 | `stream_gateway_duration_ms` | The same turn on the gateway's clock (last `t_ms` minus first). Next to `stream_duration_ms` it says how much of a turn was delivery |
-| `stream_deltas_per_turn` | How many `stream_delta` frames a reply is |
-| `stream_flush_wait_ms` | How long streamed text waits for its redraw (bounded by the 40 ms cap in `StreamCoalescer`) |
+| `stream_deltas_per_turn` | How many `stream_delta` frames a reply is. Frames, not the model's tokens: a gateway that gathers deltas sends fewer, larger frames for the same reply |
+| `stream_flush_wait_ms` | From the first streamed text of a batch arriving to its flush into the transcript beginning. Only text starts it (not an empty delta, a tool event or any other frame). It is what was left of the 40 ms redraw interval in `StreamCoalescer` plus `stream_flush_late_ms` |
+| `stream_flush_late_ms` | How long after it was due a flush began: its timer ran late, or the main thread was busy. 0 for a flush on time, or one another frame asked for early. This is the part of the wait that is not the redraw interval |
 | `stream_flush_apply_ms` | What one flush costs on the main thread: text into its rows and the transcript published |
-| `stream_flush_bytes`, `stream_flush_deltas` | How much text and how many deltas one flush gathers |
-| `stream_jitter_ms`, `stream_jitter_worst_ms` | For consecutive frames of a turn, (receive interval here) minus (send interval at the gateway), when later: delivery delay and queueing. The worst of each turn is kept too |
+| `stream_flush_bytes`, `stream_flush_deltas` | How much text and how many `stream_delta` frames one flush gathers |
+| `stream_jitter_ms`, `stream_jitter_worst_ms` | For consecutive frames of a turn, (receive interval here) minus (send interval at the gateway), when later: delivery delay and queueing. The worst of each turn is kept too. It is per frame and about the frame's `t_ms`, whatever the frame carries |
 | `stream_clock_resets_total` | A turn's `t_ms` went backwards (the gateway restarted). That interval is thrown away, and the turn gets no gateway-side duration |
 | `render_markdown_blocks_ms`, `render_markdown_blocks_bytes` | Splitting a text into Markdown blocks each time its view is drawn; grows with the reply |
 | `render_markdown_inline_ms`, `render_markdown_inline_bytes` (`growing`, `settled`) | Reading one block's inline Markdown. `growing` is the block a streaming reply is still adding to, read at every flush; `settled` blocks are read once and kept |
-| `history_page_ms`, `history_page_rows` | A history page asked for to its rows being in the transcript, and how many rows |
+| `history_page_ms`, `history_page_rows` | A history page asked for to its rows being in the transcript, and how many rows. The time is the three below together |
+| `history_page_queue_ms` | Asked for to the request written to the socket: time on this device before it left (the send starting on the main thread, encoding, the socket taking it) |
+| `history_page_round_trip_ms` | The request written to the socket to the answer read from it: the network both ways and the gateway, with whatever the gateway did first on that connection |
+| `history_page_apply_ms` | The answer read from the socket to its rows being in the transcript: decoding, waiting for the main thread, the merge |
 | `history_catch_up_threads_total` (`read`, `skipped`) | After a reconnect, threads read again against threads left alone |
 | `history_own_turn_page_total` (`read`, `skipped`, `read_after_list`) | Whether the page after this device's own turn was read, skipped, or read once the thread list disagreed |
 | `media_loads_total` (`memory`, `disk`, `network`, `joined`, `failed`) | Where pictures come from. `joined` waited for a load already under way |
@@ -67,14 +73,58 @@ Durations are milliseconds on this device's monotonic clock.
 | `home_cache_write_ms`, `home_cache_bytes` | Encoding and writing the home screen's file (off the main thread) |
 | `thread_switch_ms` (`select`, `swipe`) | A thread chosen to the end of the run loop pass that commits its first frame |
 | `main_hitch_ms` | Stretches of 50 ms or more in which the main thread did not return to its run loop |
+| `main_hitch_streaming_ms` | Those of `main_hitch_ms` whose stretch overlaps a reply streaming: a turn was between its `stream_start` and its `stream_end`, or its `stream_end` was handled in the stretch |
 
-`thread_switch_ms` and `main_hitch_ms` come from an observer on the main
+`thread_switch_ms`, `main_hitch_ms` and `main_hitch_streaming_ms` come from an observer on the main
 run loop. They see time on the main thread; they do not see the render
 server or whether a frame made its deadline. Use Instruments' Hitches for
 that. A stretch longer than 5 s is not counted as a hitch: it is the app
 having been suspended, or a run loop run inside the main one (a menu, a
 system panel), not one blocked pass. A real block that long is missing
 from `main_hitch_ms`; Time Profiler shows it.
+
+### Reading the stream's waits
+
+Text that streams in is shown at most once per 40 ms. The first text
+after a pause is shown at once; text that arrives within 40 ms of a flush
+waits for the rest of the interval, on a timer. A timer runs when the
+main thread is free, so text that arrives after a flush was due asks for
+it at once instead of waiting for the timer: in a burst of frames the
+flush is not held behind the burst.
+
+- `stream_flush_wait_ms` near or under 40 and `stream_flush_late_ms` near
+  0: text waits for the redraw interval and nothing else.
+- `stream_flush_late_ms` large: flushes begin late. With
+  `main_hitch_streaming_ms` large too, the main thread is busy between
+  flushes (drawing the reply so far: see `stream_flush_apply_ms` and the
+  `render_markdown_*` metrics); without, the timer itself is late.
+- `stream_jitter_ms` large and the two above small: the text arrived
+  late, and was shown as soon as it came.
+
+### Reading a slow history page
+
+`history_page_ms` is the sum of its three parts. Requests are not sent one
+after another: each goes to the socket as soon as it is asked for, and
+only "what was written since" for one thread waits for the same thread's
+earlier request of that kind. A large `history_page_queue_ms` or
+`history_page_apply_ms` is this device (the main thread was busy when the
+page was asked for, or when it came back, as it is at the end of a long
+reply); a large `history_page_round_trip_ms` is the network or the
+gateway, including requests the gateway answers in order on one
+connection (after a reconnect every thread is opened again before the
+pages are asked for).
+
+### A gateway that gathers deltas
+
+A gateway may gather the model's deltas for a few tens of milliseconds
+and send them in one `stream_delta` frame, stamped with `t_ms` when the
+frame is sent. Nothing here counts tokens: every `deltas` number
+(`stream_deltas_per_turn`, `stream_flush_deltas`, `deltas=` on a turn's
+line) is frames. The jitter compares a frame's arrival with its own
+`t_ms`, so it still measures delivery; the gateway's gathering is not in
+it. The gathering is in `stream_first_text_ms`, and it adds to this
+device's own 40 ms redraw interval: text can be up to the two together
+old when it is drawn.
 
 ### The gateway's clock
 
@@ -101,7 +151,7 @@ area:
 | `media` | `MediaLoad`, `ImageDecode`, `CameraSnapshot` | |
 | `entities` | `EntityState` | |
 | `home` | `HomeCacheWrite` | |
-| `ui` | `ThreadSwitch` | `MainHitch` |
+| `ui` | `ThreadSwitch` | `MainHitch`, `MainHitchStreaming` |
 
 Each carries numbers only: `label=`, `size=`, `count=`, `ms=`.
 
@@ -166,10 +216,13 @@ Instruments. After the reply, open Diagnostics and read:
   main-thread cost;
 - `render_markdown_blocks_ms` and `render_markdown_inline_ms` (`growing`):
   the parsing a streaming reply causes, with the sum as the total;
-- `main_hitch_ms`: whether any single stretch held the main thread for
-  50 ms or more;
-- `stream_jitter_ms` against `stream_flush_wait_ms`: whether text was late
-  because it arrived late or because it waited here.
+- `main_hitch_streaming_ms`: whether any single stretch held the main
+  thread for 50 ms or more while the reply streamed (`main_hitch_ms` has
+  those and every other), and the reply's line under Last turns for how
+  many and the worst;
+- `stream_jitter_ms` against `stream_flush_wait_ms` and
+  `stream_flush_late_ms`: whether text was late because it arrived late,
+  or because it waited here longer than the redraw interval.
 
 Reset before the run so the numbers are that reply's alone, and Copy as
 text afterwards to keep them.
