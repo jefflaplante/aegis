@@ -198,6 +198,7 @@ struct EntityTile: View {
                 if !face.shortValue.isEmpty {
                     HUDLabel(text: face.shortValue, color: lit ? tint : Theme.dim, size: 9)
                         .lineLimit(1)
+                        .minimumScaleFactor(0.6)
                         .modifier(PendingPulse(active: face.pulsing))
                 }
             }
@@ -211,7 +212,8 @@ struct EntityTile: View {
                 Text(face.name)
                     .font(Theme.body(12))
                     .foregroundStyle(Theme.text)
-                    .lineLimit(1)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.leading)
             }
         }
         .padding(.horizontal, 9)
