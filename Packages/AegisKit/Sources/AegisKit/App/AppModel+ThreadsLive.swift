@@ -280,7 +280,10 @@ extension AppModel {
         session.apply(turnModel: end.model, contextTokens: end.contextTokens, contextWindow: end.contextWindow)
         closeTrace(end)
         pulse(.done)
-        if !scopeIsActive, !end.content.isEmpty { threads[scopeIndex].unread = true }
+        if !scopeIsActive, !end.content.isEmpty {
+            threads[scopeIndex].unread = true
+            threads[scopeIndex].asked = ReplyCue.kind(of: end.content, awaitingUser: end.awaitingUser) == .question
+        }
         // A question of this device folded into it is answered by it:
         // relayed to the watch, and spoken when it was said aloud here.
         let reply = items.last(where: { $0.id == end.requestID })?.text ?? end.content

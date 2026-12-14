@@ -27,6 +27,9 @@ struct Conversation: Identifiable {
     var busy = false
     /// A reply arrived while the thread was not on screen.
     var unread = false
+    /// The unread reply ends by asking the user something: the thread
+    /// waits on them. Cleared with `unread`.
+    var asked = false
     /// Whether the canvas window was open when the thread was last on
     /// screen, or the agent drew on it since.
     var canvasOpen = false
@@ -113,4 +116,20 @@ public struct ThreadInfo: Identifiable, Equatable, Sendable {
     public var keep: Bool = false
     /// Kept on this device only: the gateway did not take it (thread sync).
     public var localOnly: Bool = false
+    /// The thread waits on the user: an approval to answer, or an unread
+    /// reply that ends with a question.
+    public var needsAttention: Bool = false
+
+    /// Whether a thread waits on the user. A reply that only says
+    /// something is news (the unread dot), not a wait; an approval waits
+    /// whether or not the thread is on screen.
+    static func needsAttention(unread: Bool, asked: Bool, approvalWaiting: Bool) -> Bool {
+        approvalWaiting || (unread && asked)
+    }
+
+    /// The first thread that waits on the user now and did not before, if
+    /// any: the one whose chip the bar brings into view.
+    static func newlyWaiting(before: [String], now: [String]) -> String? {
+        now.first { !before.contains($0) }
+    }
 }
