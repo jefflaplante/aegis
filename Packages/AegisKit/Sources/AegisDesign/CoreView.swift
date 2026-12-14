@@ -34,6 +34,8 @@ public struct CoreView: View {
     /// When set, draws that single instant instead of animating (snapshots).
     var frozenTime: Double?
 
+    /// Set by the view that hosts the avatar when nobody can see it.
+    @Environment(\.coreViewPaused) private var paused
     @State private var motion = CoreMotion()
 
     public init(
@@ -54,13 +56,18 @@ public struct CoreView: View {
         return Group {
             if let frozenTime {
                 Canvas { context, size in
-                    draw(in: &context, size: size, time: frozenTime, clocks: clocks)
+                    draw(in: &context, size: size, date: frozenTime, clocks: clocks)
                 }
             } else {
-                TimelineView(.animation(minimumInterval: Self.frameInterval)) { timeline in
-                    let time = timeline.date.timeIntervalSinceReferenceDate
+                // Nothing is drawn while nobody can see it. Idle is drawn at
+                // the full rate like every other phase: signals run along
+                // the fibres at over a hundred points a second on a large
+                // avatar, and motes and event rings pass over an idle one
+                // faster still, which half the frames would show as steps.
+                TimelineView(.animation(minimumInterval: Self.frameInterval, paused: paused)) { timeline in
+                    let date = timeline.date.timeIntervalSinceReferenceDate
                     Canvas { context, size in
-                        draw(in: &context, size: size, time: time, clocks: clocks)
+                        draw(in: &context, size: size, date: date, clocks: clocks)
                     }
                 }
             }
@@ -80,27 +87,34 @@ public struct CoreView: View {
         #endif
     }
 
-    /// Moves the avatar's own clocks on to `time` and returns the look to
-    /// draw. The look eases toward the current phase's, and the turn and
-    /// the firing run on clocks that advance at the look's rates, so a
-    /// change of phase speeds the mass up or slows it down without a jump.
-    private func advance(_ state: CoreMotion, to time: Double) -> (look: CoreLook, yaw: Double, fire: Double, signal: Double) {
+    /// Moves the avatar's own clocks on to the frame drawn at `date` and
+    /// returns the look to draw and the time its motion has reached. The
+    /// look eases toward the current phase's, and the turn and the firing
+    /// run on clocks that advance at the look's rates, so a change of phase
+    /// speeds the mass up or slows it down without a jump.
+    private func advance(
+        _ state: CoreMotion, to date: Double
+    ) -> (look: CoreLook, time: Double, yaw: Double, fire: Double, signal: Double) {
         let target = CoreLook.of(phase)
         guard frozenTime == nil else {
-            return (target, time * target.spin, time * target.rate, time * target.signalSpeed)
+            return (target, date, date * target.spin, date * target.rate, date * target.signalSpeed)
         }
-        let step = min(0.1, max(0, time - (state.last ?? time)))
-        state.last = time
+        let step = state.clock.advance(to: date)
+        let time = state.clock.time
         let look = (state.look ?? target).eased(toward: target, by: 1 - exp(-step * 6))
         state.look = look
         state.yaw += step * look.spin
         state.fire += step * look.rate
         state.signal += step * look.signalSpeed
-        return (look, state.yaw, state.fire, state.signal)
+        return (look, time, state.yaw, state.fire, state.signal)
     }
 
-    private func draw(in context: inout GraphicsContext, size: CGSize, time: Double, clocks: CoreMotion) {
-        let (look, yaw, fireClock, signalClock) = advance(clocks, to: time)
+    /// `date` is the frame's moment on the wall clock. Everything that
+    /// moves is drawn at the avatar's own time, which does not count the
+    /// time it was not drawn; only an event's ring goes by the date,
+    /// because the event carries the date it happened.
+    private func draw(in context: inout GraphicsContext, size: CGSize, date: Double, clocks: CoreMotion) {
+        let (look, time, yaw, fireClock, signalClock) = advance(clocks, to: date)
         let tint = look.color
         // Geometry is computed in Double and converted at the edges.
         let extent = Double(min(size.width, size.height)) / 2
@@ -311,7 +325,9 @@ public struct CoreView: View {
             layer.fill(flares, with: .color(flareColor))
         }
 
-        drawSurroundings(in: &context, look: look, center: center, extent: extent, globe: globe, stroke: stroke, time: time)
+        drawSurroundings(
+            in: &context, look: look, center: center, extent: extent, globe: globe, stroke: stroke, time: time,
+            date: date)
     }
 
     /// What goes on around the mass: the sweep of a running tool, the
@@ -319,7 +335,7 @@ public struct CoreView: View {
     /// being made, motes for work elsewhere, and the ring of an event.
     private func drawSurroundings(
         in context: inout GraphicsContext, look: CoreLook, center: CGPoint, extent: Double, globe: Double,
-        stroke: Double, time: Double
+        stroke: Double, time: Double, date: Double
     ) {
         let cx = Double(center.x)
         let cy = Double(center.y)
@@ -400,8 +416,8 @@ public struct CoreView: View {
         }
 
         // Something just happened: one ring runs outward and fades.
-        if let pulse, frozenTime == nil || pulse.at <= time {
-            let age = time - pulse.at
+        if let pulse, frozenTime == nil || pulse.at <= date {
+            let age = date - pulse.at
             if age >= 0, age < CorePulse.duration {
                 let along = age / CorePulse.duration
                 let eased = 1 - (1 - along) * (1 - along)
@@ -421,11 +437,57 @@ public struct CoreView: View {
 
 /// The avatar's clocks, kept between frames.
 private final class CoreMotion {
-    var last: Double?
+    var clock = CoreClock()
     var look: CoreLook?
     var yaw = 0.0
     var fire = 0.0
     var signal = 0.0
+}
+
+/// The time the avatar's motion has reached. It follows the dates of the
+/// frames drawn, but a gap between two frames counts for at most
+/// `longestStep`: the avatar is not drawn while nobody can see it (and a
+/// busy app may drop frames), and what it shows next must be where it
+/// stopped, not where the wall clock says it would have got to.
+struct CoreClock: Equatable {
+    /// The most one frame moves the motion on, in seconds.
+    static let longestStep = 0.1
+
+    /// The motion's time, in seconds. It starts at the first frame's date,
+    /// so an avatar that was never out of view runs on the wall clock.
+    private(set) var time = 0.0
+    /// The date of the last frame drawn.
+    private var last: Double?
+
+    /// Moves on to the frame drawn at `date` (seconds on the wall clock)
+    /// and returns how far the motion moved. A date before the last one
+    /// (the system's clock was set back) moves nothing.
+    mutating func advance(to date: Double) -> Double {
+        guard let last else {
+            self.last = date
+            time = date
+            return 0
+        }
+        let step = min(Self.longestStep, max(0, date - last))
+        self.last = date
+        time += step
+        return step
+    }
+}
+
+private struct CoreViewPausedKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    /// True while nobody can see the avatar (the app is in the background,
+    /// its window is covered or in the Dock): it stops drawing, and goes on
+    /// from where it stopped when this is false again. The view that hosts
+    /// the avatar sets it; nothing set means it is in view.
+    public var coreViewPaused: Bool {
+        get { self[CoreViewPausedKey.self] }
+        set { self[CoreViewPausedKey.self] = newValue }
+    }
 }
 
 /// Everything about how the avatar looks in one phase, as numbers, so one
