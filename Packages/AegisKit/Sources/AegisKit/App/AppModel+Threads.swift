@@ -49,6 +49,14 @@ extension AppModel {
 
     /// Delivers a frame to the thread it belongs to.
     func route(_ frame: Inbound) {
+        // Streamed text is gathered and shown a few dozen times a second
+        // (`streamed`). Any other frame may read or change a reply, so
+        // what is waiting goes into its row first: frames keep their
+        // order. Device states touch no transcript and are frequent.
+        switch frame {
+        case .streamDelta, .entityState, .entityResult: break
+        default: flushStreamedText()
+        }
         if case .sessionSwitch(let change) = frame {
             handle(change)
             return
@@ -342,6 +350,8 @@ extension AppModel {
         }
         voice.stopSpeaking()
         openSubAgent = nil
+        // The thread coming on screen shows all that has streamed into it.
+        flushStreamedText()
         cancelFullReads(keeping: id)
         activeThreadID = id
         scopeThreadID = id

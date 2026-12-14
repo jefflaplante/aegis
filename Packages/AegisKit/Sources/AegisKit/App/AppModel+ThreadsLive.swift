@@ -385,6 +385,9 @@ extension AppModel {
     /// come back as mirrors, and the questions waiting on them wait for
     /// that, for history, or fail in good time.
     func liveConnectionLost() {
+        // Streamed text still waiting belongs to the threads as they are
+        // now (an identity change replaces them next).
+        flushStreamedText()
         liveState.turns.connectionLost()
         liveState.interruptRequests.removeAll()
         liveState.onlineSince = nil

@@ -110,6 +110,10 @@ public final class AppModel: ObservableObject {
         return scopeIndexHint
     }
     private var scopeIndexHint = 0
+    /// Streamed reply text not yet in its row, and the timer that puts it
+    /// there (`streamed`, `flushStreamedText`).
+    private var streamText = StreamCoalescer<Transcript>()
+    private var streamFlush: Task<Void, Never>?
     /// True while the conversation properties address the thread on screen.
     var scopeIsActive: Bool { scopeThreadID == activeThreadID }
 
@@ -688,6 +692,7 @@ public final class AppModel: ObservableObject {
         connectTask = nil
         gateway?.stop()
         gateway = nil
+        flushStreamedText()
         busy = false
         connection = .idle
         entitiesWentOffline()
@@ -719,6 +724,9 @@ public final class AppModel: ObservableObject {
             // connection (as a mirror; AppModel+ThreadsLive), so the turn
             // is not over for the watch when the connection drops.
             let wasLive = liveNegotiated
+            // What streamed before the change is in its row before any
+            // reply is closed below.
+            flushStreamedText()
             connection = state
             noteConnectionState(state)
             if state == .online {
@@ -945,9 +953,37 @@ public final class AppModel: ObservableObject {
 
     /// Text of a reply as it streams, this device's turn or a mirrored
     /// one, added to its row in the thread being addressed. Text for a
-    /// row that is not there is dropped.
+    /// row that is not there is dropped. Tokens arrive far faster than
+    /// they need drawing, so the text is gathered (AegisCore
+    /// `StreamCoalescer`) and shown a few dozen times a second.
     func streamed(_ text: String, into requestID: String) {
-        apply(streamed: text, into: requestID, of: threads[scopeIndex].transcript)
+        let step = streamText.add(text, requestID: requestID, owner: threads[scopeIndex].transcript, now: Date())
+        switch step {
+        case .flushNow:
+            flushStreamedText()
+        case .flush(let delay):
+            streamFlush = Task { [weak self] in
+                try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+                guard !Task.isCancelled else { return }
+                self?.flushStreamedText()
+            }
+        case .wait:
+            break
+        }
+    }
+
+    /// Puts the streamed text that is waiting into its rows. Called when
+    /// its time is up, and before anything else that reads or changes a
+    /// reply: every frame that is not streamed text (`route`), a dropped
+    /// connection, another thread coming on screen. So a `stream_end`, an
+    /// error or a stop finds the row as far as the stream got, and the
+    /// watch is sent the text so far before it is sent the last of it.
+    func flushStreamedText() {
+        streamFlush?.cancel()
+        streamFlush = nil
+        for chunk in streamText.drain(now: Date()) {
+            apply(streamed: chunk.text, into: chunk.requestID, of: chunk.owner)
+        }
     }
 
     /// Only the transcript is published: the chat column redraws, the rest
