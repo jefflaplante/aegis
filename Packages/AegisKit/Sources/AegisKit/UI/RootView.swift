@@ -97,6 +97,8 @@ public struct RootView: View {
         // Tab moves between its fields.
         .modifier(CanvasTabKey(active: !model.showSettings) { model.toggleCanvasFromKey() })
         #endif
+        // The avatar is not drawn while nobody can see the window.
+        .modifier(AvatarPause())
         // Image nodes on the canvas and in tiles fetch their bytes here.
         .environment(\.mediaFetch, MediaFetch(load: model.mediaFetcher))
         // Links open the browser; not on a wall display.

@@ -38,6 +38,7 @@ private struct CameraTile: View {
 
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.displayScale) private var displayScale
+    @Environment(\.homePageInView) private var pageInView
     @State private var image: CGImage?
     /// Width over height of the camera's picture (what is drawn may have
     /// fewer pixels: it is decoded for the tile's size).
@@ -68,7 +69,11 @@ private struct CameraTile: View {
     }
 
     /// The live view covers the window: no pictures are fetched behind it.
-    private var fetching: Bool { onScreen && appShowing && hub.live == nil }
+    /// Nor on a home page that is not the one in view; the loop starts
+    /// again, with a fetch at once, when this turns true.
+    private var fetching: Bool {
+        CameraRefresh.fetches(onScreen: onScreen, pageInView: pageInView, appShowing: appShowing, liveOpen: hub.live != nil)
+    }
     private var info: CameraInfo? { hub.cameras[spec.camera] }
     private var name: String { spec.label ?? info?.name ?? "Camera" }
     private var ratio: CGFloat {

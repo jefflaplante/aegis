@@ -410,9 +410,11 @@ struct LevelAdjustable: ViewModifier {
 /// confirms it.
 struct PendingPulse: ViewModifier {
     let active: Bool
+    /// Nothing is animated on a home page that is scrolled away.
+    @Environment(\.homePageInView) private var pageInView
 
     func body(content: Content) -> some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 15, paused: !active)) { timeline in
+        TimelineView(.animation(minimumInterval: 1.0 / 15, paused: !active || !pageInView)) { timeline in
             let phase = active ? (sin(timeline.date.timeIntervalSinceReferenceDate * 5) + 1) / 2 : 1
             content.opacity(active ? 0.45 + 0.55 * phase : 1)
         }

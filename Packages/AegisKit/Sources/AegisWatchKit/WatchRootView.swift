@@ -7,6 +7,7 @@ import SwiftUI
 /// conversation's last exchange. The avatar is the control.
 public struct WatchRootView: View {
     @StateObject private var model = WatchModel()
+    @Environment(\.scenePhase) private var scenePhase
 
     public init() {}
 
@@ -16,6 +17,9 @@ public struct WatchRootView: View {
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(spacing: 6) {
                     CoreView(phase: model.phase, level: model.level)
+                        // Not drawn while the wrist is down or another app
+                        // is in front; it goes on from where it stopped.
+                        .environment(\.coreViewPaused, scenePhase != .active)
                         .frame(height: 118)
                         .contentShape(Circle())
                         .onTapGesture { model.tap() }

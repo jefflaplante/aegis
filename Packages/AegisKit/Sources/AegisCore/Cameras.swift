@@ -174,4 +174,18 @@ public enum CameraRefresh {
         let stretched = interval * pow(2, Double(min(failures, 5)))
         return min(max(stretched, 5), max(60, interval))
     }
+
+    /// Whether a camera tile fetches pictures now: only one somebody can
+    /// see. Every condition must hold.
+    /// - Parameters:
+    ///   - onScreen: the tile has appeared and not disappeared since.
+    ///   - pageInView: its home page is the one the pager shows (true for
+    ///     a tile that is not on a page of several). The pager lays every
+    ///     page out side by side, so a tile on a page scrolled away has
+    ///     appeared all the same.
+    ///   - appShowing: the app is in front of the user.
+    ///   - liveOpen: a camera's live view covers the window.
+    public static func fetches(onScreen: Bool, pageInView: Bool, appShowing: Bool, liveOpen: Bool) -> Bool {
+        onScreen && pageInView && appShowing && !liveOpen
+    }
 }

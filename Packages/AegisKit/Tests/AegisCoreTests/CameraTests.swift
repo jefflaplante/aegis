@@ -97,4 +97,14 @@ final class CameraTests: XCTestCase {
         XCTAssertEqual(CameraRefresh.wait(interval: 2, failures: 1), 5, "at least five seconds between failures")
         XCTAssertEqual(CameraRefresh.wait(interval: 600, failures: 3), 600, "a slow tile keeps its own pace")
     }
+
+    func testOnlyATileSomebodyCanSeeFetches() {
+        XCTAssertTrue(CameraRefresh.fetches(onScreen: true, pageInView: true, appShowing: true, liveOpen: false))
+        XCTAssertFalse(
+            CameraRefresh.fetches(onScreen: true, pageInView: false, appShowing: true, liveOpen: false),
+            "a tile on a home page that is scrolled away has appeared, and still fetches nothing")
+        XCTAssertFalse(CameraRefresh.fetches(onScreen: false, pageInView: true, appShowing: true, liveOpen: false))
+        XCTAssertFalse(CameraRefresh.fetches(onScreen: true, pageInView: true, appShowing: false, liveOpen: false))
+        XCTAssertFalse(CameraRefresh.fetches(onScreen: true, pageInView: true, appShowing: true, liveOpen: true))
+    }
 }

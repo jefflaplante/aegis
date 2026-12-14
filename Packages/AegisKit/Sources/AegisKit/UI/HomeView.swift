@@ -72,6 +72,9 @@ struct HomeView: View {
                     // first page.
                     page(entry.tiles, targets: targets(from: entry, in: board), showsPinned: entry.number == 1, now: now)
                         .containerRelativeFrame(.horizontal)
+                        // Every page is laid out and has "appeared": this
+                        // is how a tile knows it is not the one shown.
+                        .environment(\.homePageInView, entry.id == model.homePageInView.id)
                         .accessibilityElement(children: .contain)
                         .accessibilityLabel(entry.spokenName)
                 }
@@ -404,5 +407,22 @@ struct HomeView: View {
             .environment(\.sceneListLive, !shared && model.listActionsOffered
                 && model.home.widgets.contains { $0.id == widget.id } ? model.listLive(widgetID: widget.id) : nil)
         }
+    }
+}
+
+private struct HomePageInViewKey: EnvironmentKey {
+    static let defaultValue = true
+}
+
+extension EnvironmentValues {
+    /// Whether the home page a view is on is the one the pager shows. The
+    /// pager keeps every page laid out side by side, so the tiles of a
+    /// page scrolled away have appeared like any other: work that repeats
+    /// (a camera's pictures, an animation) asks this as well. True for the
+    /// only page of a home screen and for anything not on a home page (the
+    /// canvas, a sheet).
+    var homePageInView: Bool {
+        get { self[HomePageInViewKey.self] }
+        set { self[HomePageInViewKey.self] = newValue }
     }
 }
