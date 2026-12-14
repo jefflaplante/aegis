@@ -232,7 +232,10 @@ public struct GatewayInfo: Decodable, Equatable, Sendable {
     }
 }
 
-public struct StreamStart: Decodable, Equatable, Sendable, LiveStamped {
+public struct StreamStart: Decodable, Equatable, Sendable, LiveStamped, GatewayTimed {
+    /// The gateway's tracing fields (StreamTimeline.swift); nil when the
+    /// frame carries none.
+    public var timing: GatewayTiming? = nil
     /// Thread sync Phase 3 fields (ThreadsLiveWire.swift); nil when the
     /// frame carries none.
     public var live: LiveFields? = nil
@@ -250,7 +253,10 @@ public struct StreamStart: Decodable, Equatable, Sendable, LiveStamped {
     }
 }
 
-public struct StreamDelta: Decodable, Equatable, Sendable, LiveStamped {
+public struct StreamDelta: Decodable, Equatable, Sendable, LiveStamped, GatewayTimed {
+    /// The gateway's tracing fields (StreamTimeline.swift); nil when the
+    /// frame carries none.
+    public var timing: GatewayTiming? = nil
     /// Thread sync Phase 3 fields (ThreadsLiveWire.swift); nil when the
     /// frame carries none.
     public var live: LiveFields? = nil
@@ -265,7 +271,10 @@ public struct StreamDelta: Decodable, Equatable, Sendable, LiveStamped {
     }
 }
 
-public struct StreamEnd: Decodable, Equatable, Sendable, LiveStamped {
+public struct StreamEnd: Decodable, Equatable, Sendable, LiveStamped, GatewayTimed {
+    /// The gateway's tracing fields (StreamTimeline.swift); nil when the
+    /// frame carries none.
+    public var timing: GatewayTiming? = nil
     /// Thread sync Phase 3 fields (ThreadsLiveWire.swift); nil when the
     /// frame carries none.
     public var live: LiveFields? = nil

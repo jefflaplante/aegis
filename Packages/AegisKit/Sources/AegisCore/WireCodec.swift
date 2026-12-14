@@ -60,9 +60,9 @@ public enum WireCodec {
             let content = try c.decodeIfPresent(String.self, forKey: .content)
             switch type {
             case "gateway_info": inbound = .gatewayInfo(try GatewayInfo(from: decoder))
-            case "stream_start": inbound = .streamStart(try stamped(StreamStart.self, decoder))
-            case "stream_delta": inbound = .streamDelta(try stamped(StreamDelta.self, decoder))
-            case "stream_end": inbound = .streamEnd(try stamped(StreamEnd.self, decoder))
+            case "stream_start": inbound = .streamStart(try timed(StreamStart.self, decoder))
+            case "stream_delta": inbound = .streamDelta(try timed(StreamDelta.self, decoder))
+            case "stream_end": inbound = .streamEnd(try timed(StreamEnd.self, decoder))
             case "tool_event": inbound = .toolEvent(try stamped(ToolEvent.self, decoder))
             case "command_response": inbound = .commandResponse(try stamped(CommandResponse.self, decoder))
             case "session_info": inbound = .sessionInfo(try SessionInfo(from: decoder))
@@ -106,6 +106,13 @@ public enum WireCodec {
     private static func stamped<T: Decodable & LiveStamped>(_ type: T.Type, _ decoder: Decoder) throws -> T {
         var frame = try T(from: decoder)
         frame.live = LiveFields.read(from: decoder)
+        return frame
+    }
+
+    /// A stream frame: the Phase 3 fields and the gateway's tracing fields.
+    private static func timed<T: Decodable & LiveStamped & GatewayTimed>(_ type: T.Type, _ decoder: Decoder) throws -> T {
+        var frame = try stamped(type, decoder)
+        frame.timing = GatewayTiming.read(from: decoder)
         return frame
     }
 
