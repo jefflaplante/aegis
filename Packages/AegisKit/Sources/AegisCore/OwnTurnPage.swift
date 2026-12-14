@@ -69,7 +69,15 @@ import Foundation
 /// than the one the transcript was read at; taken as another entry, every
 /// turn read its page. The same count with the same newest message in the
 /// same epoch has nothing new in it. Without a named newest message the
-/// time still counts, as before. An entry
+/// time still counts, as before.
+///
+/// An empty thread is at its end too: its newest page came back with no
+/// messages, and the list counts none (`HistoryMark.isEmpty`). Its first
+/// turn used to read the newest page for the anchors a page sets; the
+/// turn's own ids are those anchors, so it waits for the list like any
+/// other. Such a turn is settled only by an entry that names its reply:
+/// with nothing read before it, a count of two alone (a list that names
+/// no message) is not taken, and the newest page is read then. An entry
 /// that names none is judged by the count alone, as before; one that names
 /// none after the base named one reads.
 public enum OwnTurnPage {
@@ -223,6 +231,9 @@ public enum OwnTurnPage {
               let counted = counted(from: turn.base, to: listed, of: turn.turns) else { return .read }
         if counted == 0 { return .wait(turn) }
         guard counted == turn.turns, listed.newest(is: turn.replyID, since: turn.base) else { return .read }
+        // From an empty thread nothing but the entry's own word says what
+        // the newest message is.
+        if turn.base.isEmpty, listed.lastMessageID != turn.replyID { return .read }
         return .stored(listed)
     }
 
@@ -241,9 +252,13 @@ public enum OwnTurnPage {
     }
 
     /// The transcript holds its end and no page that may change that is on
-    /// its way.
+    /// its way. A thread whose newest page had no messages holds its end
+    /// when the list's entry it was read at counts none either.
     private static func atEnd(of pager: HistoryPager) -> Bool {
-        guard let cursor = pager.afterCursor, !cursor.isEmpty else { return false }
+        guard let cursor = pager.afterCursor else { return false }
+        if cursor.isEmpty {
+            guard pager.oldestID == nil, !pager.hasOlder, pager.mark?.isEmpty == true else { return false }
+        }
         return !pager.tailMissing && !pager.isLoading(.newer) && !pager.isLoading(.newest)
     }
 }

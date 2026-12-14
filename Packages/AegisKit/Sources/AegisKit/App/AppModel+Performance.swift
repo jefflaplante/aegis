@@ -55,6 +55,15 @@ extension AppModel {
         }
     }
 
+    /// A reply stopped streaming without a `stream_end` (stopped, failed):
+    /// its turn is no longer followed, and nothing is recorded for it.
+    func perfTurnDropped(_ requestID: String) {
+        guard perf.timeline.dropped(requestID) else { return }
+        if let state = perf.turnIntervals.removeValue(forKey: requestID) {
+            Perf.stream.endInterval("StreamTurn", state, "no stream_end")
+        }
+    }
+
     /// A message is being handed to the socket.
     func perfSent(_ requestID: String) {
         perf.timeline.sent(requestID, now: Perf.registry.now())

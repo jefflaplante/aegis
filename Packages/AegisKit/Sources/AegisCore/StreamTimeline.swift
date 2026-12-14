@@ -332,6 +332,20 @@ public struct StreamTimeline: Sendable {
         return overlaps
     }
 
+    /// The turn's stream is over without a `stream_end`: it was stopped
+    /// (the gateway sends no `stream_end` for a cancelled request) or
+    /// failed. It is no longer followed and nothing of it is recorded: a
+    /// reply cut short has no duration to compare with a whole one, and a
+    /// turn left here would count as streaming, with every later hitch
+    /// taken for one of its own, until the connection dropped. True when
+    /// it was followed. Frames of it that still arrive are not counted.
+    @discardableResult
+    public mutating func dropped(_ requestID: String) -> Bool {
+        guard let index = index(requestID) else { return false }
+        turns.remove(at: index)
+        return true
+    }
+
     /// The connection dropped: turns under way end elsewhere, or come
     /// again as a catch-up.
     public mutating func connectionLost() {

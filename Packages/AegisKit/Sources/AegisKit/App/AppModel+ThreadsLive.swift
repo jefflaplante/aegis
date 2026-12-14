@@ -323,6 +323,8 @@ extension AppModel {
     private func finishMirror(_ requestID: String, stop: StreamStop) {
         guard let index = items.lastIndex(where: { $0.id == requestID }), items[index].streaming else { return }
         items[index].streaming = false
+        // Not followed any more (a turn that had its stream_end is not).
+        perfTurnDropped(requestID)
         if stop == .ended { items[index].local = false }
         if items[index].text.isEmpty { items.remove(at: index) }
     }

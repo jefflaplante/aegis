@@ -1064,6 +1064,8 @@ public final class AppModel: ObservableObject {
     func finishStreamingItems(_ stop: StreamStop) {
         for index in items.indices where items[index].streaming {
             items[index].streaming = false
+            // No stream_end came for it: its turn is not streaming any more.
+            perfTurnDropped(items[index].id)
             switch stop {
             case .interrupted: items[index].interrupted = true
             case .ended: items[index].local = false

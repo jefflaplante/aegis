@@ -173,6 +173,33 @@ final class RequestPhasesTests: XCTestCase {
         XCTAssertEqual(timeline.ended("r3", gatewayMS: nil, now: ms(1800), into: registry)?.hitches, 1)
     }
 
+    func testAStoppedReplyIsNoLongerStreaming() {
+        // No stream_end comes for a stopped or failed turn.
+        var timeline = StreamTimeline()
+        timeline.started("r1", timing: nil, replay: false, now: ms(1000), into: registry)
+        XCTAssertTrue(timeline.hitch(70, passFrom: ms(1100), into: registry))
+        XCTAssertTrue(timeline.dropped("r1"))
+        XCTAssertFalse(timeline.streaming)
+        XCTAssertFalse(timeline.hitch(90, passFrom: ms(5000), into: registry), "a hitch long after the stop")
+        XCTAssertEqual(streaming().count, 1)
+        // Nothing was recorded for it, and it is not among the last turns.
+        XCTAssertTrue(timeline.recent.isEmpty)
+        XCTAssertEqual(registry.snapshot().series(.streamDuration)?.count, 0)
+        XCTAssertEqual(registry.snapshot().series(.streamDeltasPerTurn)?.count, 0)
+        // Frames that still arrive for it are not counted and do not bring
+        // it back; a late stream_end records nothing.
+        XCTAssertEqual(timeline.delta("r1", gatewayMS: nil, replay: false, now: ms(5100), into: registry), StreamTimeline.Delta())
+        XCTAssertFalse(timeline.streaming)
+        XCTAssertNil(timeline.ended("r1", gatewayMS: nil, now: ms(5200), into: registry))
+        XCTAssertFalse(timeline.dropped("r1"), "once")
+        // Another turn under way is left alone.
+        timeline.started("r2", timing: nil, replay: false, now: ms(6000), into: registry)
+        timeline.started("r3", timing: nil, replay: false, now: ms(6000), into: registry)
+        timeline.dropped("r2")
+        XCTAssertTrue(timeline.hitch(60, passFrom: ms(6100), into: registry))
+        XCTAssertEqual(timeline.ended("r3", gatewayMS: nil, now: ms(6500), into: registry)?.hitches, 1)
+    }
+
     func testADroppedConnectionEndsTheScope() {
         var timeline = StreamTimeline()
         timeline.started("r1", timing: nil, replay: false, now: ms(1000), into: registry)

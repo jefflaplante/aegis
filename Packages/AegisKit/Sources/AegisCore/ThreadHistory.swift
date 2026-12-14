@@ -422,10 +422,15 @@ public struct HistoryPager: Equatable, Sendable {
     /// reply is the newest message the transcript holds, so the next read
     /// starts after it, and `listed` is the entry the transcript is read
     /// to the end at.
-    public mutating func ownTurnListed(as listed: HistoryMark) {
+    ///
+    /// `oldest`: the oldest stored line the transcript holds. It becomes
+    /// the anchor for reading back when no page set one (the thread was
+    /// empty before these turns, so there is nothing older).
+    public mutating func ownTurnListed(as listed: HistoryMark, oldest: String? = nil) {
         guard let turn = ownTurn else { return }
         ownTurn = nil
         readTurns = nil
+        if oldestID == nil { oldestID = oldest }
         afterCursor = turn.replyID
         mark = listed
         asked = listed

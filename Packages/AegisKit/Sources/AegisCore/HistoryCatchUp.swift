@@ -40,12 +40,21 @@ public struct HistoryMark: Equatable, Sendable {
     /// inserted in between: a message would be one more in the count, and
     /// a user's or an assistant's would be the newest. An entry that names
     /// no newest message is the same only when it is equal, time included,
-    /// as it was before the list named any.
+    /// as it was before the list named any; or when both count no message
+    /// at all in the same epoch (`isEmpty`): the count is of every stored
+    /// row, so two entries of none hold the same nothing, whatever their
+    /// times.
     public func sameMessages(as base: HistoryMark) -> Bool {
         if self == base { return true }
-        guard let newest = lastMessageID, newest == base.lastMessageID else { return false }
-        return epoch == base.epoch && messageCount == base.messageCount
+        guard epoch == base.epoch, messageCount == base.messageCount else { return false }
+        if isEmpty, base.isEmpty { return true }
+        guard let newest = lastMessageID else { return false }
+        return newest == base.lastMessageID
     }
+
+    /// The entry of a thread with nothing stored: no row counted and no
+    /// newest message named.
+    public var isEmpty: Bool { messageCount == 0 && lastMessageID == nil }
 
     /// Whether this entry, reached from `base`, says the thread's newest
     /// message is `id`. An entry that names none says nothing either way

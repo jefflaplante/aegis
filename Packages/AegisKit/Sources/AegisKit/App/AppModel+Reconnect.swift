@@ -125,7 +125,9 @@ extension AppModel {
         if let decision = OwnTurnPage.whenListed(pager: threads[index].history, listed: listed) {
             if case .read = decision { Perf.count(.historyOwnTurnPage, label: .readAfterList) }
             switch decision {
-            case .stored(let mark): threads[index].history.ownTurnListed(as: mark)
+            case .stored(let mark):
+                threads[index].history.ownTurnListed(
+                    as: mark, oldest: threads[index].items.first { $0.messageID != nil }?.messageID)
             case .wait: break
             case .read: loadHistory(id, .newer, limit: HistoryPager.ownTurnLimit)
             }

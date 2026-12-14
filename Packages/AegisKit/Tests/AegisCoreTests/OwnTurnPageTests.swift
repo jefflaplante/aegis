@@ -1001,4 +1001,70 @@ final class OwnTurnPageTests: XCTestCase {
         XCTAssertFalse(pager.readTurnsListed(as: started(from: mark, at: "2026-01-01T10:09:31Z"), newest: "m-12"))
         XCTAssertNotNil(pager.readTurns)
     }
+
+    // MARK: An empty thread
+
+    private let nothing = HistoryMark(epoch: 3, messageCount: 0, lastActivityAt: "2026-01-01T10:00:00Z")
+    private let firstTurn = OwnTurnPage.Turn(userID: "m-1", replyID: "m-2")
+
+    /// A thread whose newest page came back with no messages, read at an
+    /// entry that counts none.
+    private func emptyAtEnd() -> HistoryPager {
+        var pager = HistoryPager()
+        _ = pager.newest(requestID: "n", threadID: "t")
+        _ = pager.receive(page("n", cursor: "", []))
+        pager.asked = nothing
+        pager.mark = nothing
+        return pager
+    }
+
+    func testEntriesThatCountNothingHoldTheSameNothing() {
+        let later = HistoryMark(epoch: 3, messageCount: 0, lastActivityAt: "2026-01-01T10:09:00Z")
+        XCTAssertTrue(nothing.isEmpty)
+        XCTAssertTrue(later.sameMessages(as: nothing))
+        XCTAssertFalse(HistoryMark(epoch: 4, messageCount: 0, lastActivityAt: nil).sameMessages(as: nothing), "another epoch")
+        XCTAssertFalse(HistoryMark(epoch: 3, messageCount: 1, lastActivityAt: nil).sameMessages(as: nothing))
+        XCTAssertFalse(HistoryMark(epoch: 3, messageCount: 0, lastActivityAt: nil, lastMessageID: "x").isEmpty)
+    }
+
+    func testTheFirstTurnOfAnEmptyThreadIsSettledByAnEntryThatNamesItsReply() {
+        var pager = emptyAtEnd()
+        let started = HistoryMark(epoch: 3, messageCount: 0, lastActivityAt: "2026-01-01T10:09:00Z")
+        guard case .wait(let turn) = OwnTurnPage.atEnd(firstTurn, pager: pager, listed: started) else {
+            return XCTFail("an empty thread read to its end is at its end")
+        }
+        XCTAssertEqual(turn, HistoryPager.OwnTurn(base: nothing, replyID: "m-2"))
+        pager.ownTurnAwaitsList(turn)
+        let counted = HistoryMark(epoch: 3, messageCount: 2, lastActivityAt: "2026-01-01T10:09:10Z", lastMessageID: "m-2")
+        XCTAssertEqual(OwnTurnPage.whenListed(pager: pager, listed: counted), .stored(counted))
+        pager.ownTurnListed(as: counted, oldest: "m-1")
+        XCTAssertEqual(pager.afterCursor, "m-2")
+        XCTAssertEqual(pager.oldestID, "m-1")
+        XCTAssertFalse(pager.hasOlder)
+        XCTAssertEqual(pager.mark, counted)
+    }
+
+    func testAnEmptyThreadIsNotSettledByACountAloneOrAnotherNewestMessage() {
+        var pager = emptyAtEnd()
+        guard case .wait(let turn) = OwnTurnPage.atEnd(firstTurn, pager: pager, listed: nothing) else {
+            return XCTFail("waits")
+        }
+        pager.ownTurnAwaitsList(turn)
+        let unnamed = HistoryMark(epoch: 3, messageCount: 2, lastActivityAt: "2026-01-01T10:09:10Z")
+        XCTAssertEqual(OwnTurnPage.whenListed(pager: pager, listed: unnamed), .read, "a list that names no message")
+        let other = HistoryMark(epoch: 3, messageCount: 2, lastActivityAt: "2026-01-01T10:09:10Z", lastMessageID: "x-1")
+        XCTAssertEqual(OwnTurnPage.whenListed(pager: pager, listed: other), .read)
+        let more = HistoryMark(epoch: 3, messageCount: 3, lastActivityAt: "2026-01-01T10:09:10Z", lastMessageID: "m-2")
+        XCTAssertEqual(OwnTurnPage.whenListed(pager: pager, listed: more), .read)
+    }
+
+    func testAnEmptyPageAtAnEntryThatCountsSomethingStillReads() {
+        // The page was empty and the list was not: something is unread.
+        var pager = emptyAtEnd()
+        pager.mark = base
+        XCTAssertEqual(OwnTurnPage.atEnd(firstTurn, pager: pager, listed: base), .read)
+        // Something was stored before the question.
+        let one = HistoryMark(epoch: 3, messageCount: 1, lastActivityAt: nil, lastMessageID: "x-1")
+        XCTAssertEqual(OwnTurnPage.atEnd(firstTurn, pager: emptyAtEnd(), listed: one), .read)
+    }
 }
