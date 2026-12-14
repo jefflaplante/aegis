@@ -2244,6 +2244,17 @@ loaded, the scene `graph` uses a fixed ring layout, vertical `grow` is ignored (
 to share), and charts have a height ceiling a larger `height` will not
 exceed.
 
+### Measuring performance
+
+The app times its own work (connecting, reading frames, streaming and
+drawing a reply, pictures, device states) as signposts for Instruments and
+as counters and histograms shown under Config > Diagnostics. What is
+measured, the subsystem and signpost names, and how to compare two builds
+are in [`docs/performance.md`](docs/performance.md). The registry, its
+percentiles, the export and the gateway-clock arithmetic are unit-tested
+(`MetricsTests`, `StreamTimelineTests`); the signposts and the Diagnostics
+view compile and have not been looked at in Instruments or on a device.
+
 ### Not yet verified on a device
 
 Everything from home pages onward (pull requests #31 to #36) was written
