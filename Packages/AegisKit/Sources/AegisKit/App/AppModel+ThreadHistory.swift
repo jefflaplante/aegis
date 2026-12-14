@@ -4,7 +4,8 @@ import Foundation
 /// Paged history (`thread_history`) for synced threads. The newest page
 /// when a thread is opened with nothing (or something of another epoch)
 /// shown, older pages on request, and what was written since on reconnect,
-/// when another device wrote and after a turn here. Pages and the lines
+/// when another device wrote, and after a turn here unless the gateway
+/// named the turn's lines on its frames (`OwnTurnPage`). Pages and the lines
 /// sent or streamed here are merged by AegisCore's `TranscriptMerge`, so no
 /// message is shown twice. Transcripts stay in memory only, per identity,
 /// bounded. Long messages and archived threads: AppModel+HistoryReads.
@@ -58,6 +59,31 @@ extension AppModel {
         threads[scopeIndex].ownTurnUnlisted = mark != nil
             && mark == threadBoard.thread(scopeThreadID).map(HistoryMark.init)
         loadHistory(scopeThreadID, .newer, limit: HistoryPager.ownTurnLimit)
+    }
+
+    /// This device's turn ended with the `stream_end` of `end`. When the
+    /// gateway named both of its lines on the stream's frames, they have
+    /// their stored ids already and the page is not asked for
+    /// (`OwnTurnPage`): the list's op for the turn then says whether
+    /// anything else was written (`ownTurnListed`). In every other case
+    /// the page is read as before.
+    func ownTurnEnded(streamed end: StreamEnd) {
+        guard pagedHistory(scopeIndex) else { return }
+        let gap = liveState.ownEndGap == end.requestID
+        liveState.ownEndGap = nil
+        let turn = OwnTurnPage.Turn(
+            userID: items.first { $0.id == UserLineState.lineID(end.requestID) }?.messageID,
+            replyID: items.last { $0.id == end.requestID }?.messageID,
+            replyWhole: !end.content.isEmpty,
+            gap: gap,
+            unconfirmed: items.contains { $0.streaming || $0.interrupted || ($0.local && $0.messageID == nil) })
+        let listed = threadBoard.thread(scopeThreadID).map(HistoryMark.init)
+        guard case .wait(let waiting) = OwnTurnPage.atEnd(turn, pager: threads[scopeIndex].history, listed: listed) else {
+            ownTurnEnded()
+            return
+        }
+        threads[scopeIndex].ownTurnUnlisted = false
+        threads[scopeIndex].history.ownTurnAwaitsList(waiting)
     }
 
     /// The thread on screen has older messages the gateway can send.

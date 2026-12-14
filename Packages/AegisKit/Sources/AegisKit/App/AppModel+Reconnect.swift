@@ -92,13 +92,26 @@ extension AppModel {
     /// confirmed its lines was asked for at the turn's end, before the
     /// list said so, and would leave a mark one turn behind: the thread
     /// would read again on the next connection for nothing.
+    ///
+    /// A turn whose page was not asked for (`OwnTurnPage`) is settled
+    /// here: the list counts its two lines and nothing else, so the reply
+    /// is the transcript's end and this entry is the mark; any other count
+    /// reads the page after all.
     func ownTurnListed(_ id: String) {
+        guard let index = threads.firstIndex(where: { $0.id == id }), pagedHistory(index) else { return }
+        let listed = threadBoard.thread(id).map(HistoryMark.init)
+        if let decision = OwnTurnPage.whenListed(pager: threads[index].history, listed: listed) {
+            switch decision {
+            case .stored(let mark): threads[index].history.ownTurnListed(as: mark)
+            case .wait: break
+            case .read: loadHistory(id, .newer, limit: HistoryPager.ownTurnLimit)
+            }
+            return
+        }
         // Once per turn: a later change in the same moments is someone
         // else's writing, which no page here has read.
-        guard let index = threads.firstIndex(where: { $0.id == id }), pagedHistory(index),
-              threads[index].ownTurnUnlisted else { return }
+        guard threads[index].ownTurnUnlisted else { return }
         threads[index].ownTurnUnlisted = false
-        let listed = threadBoard.thread(id).map(HistoryMark.init)
         let history = threads[index].history
         if history.isLoading(.newer) || history.isLoading(.newest) {
             // Still on its way: it is marked with this entry when it lands.
