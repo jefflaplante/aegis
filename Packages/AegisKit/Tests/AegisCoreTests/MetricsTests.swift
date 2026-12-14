@@ -215,7 +215,7 @@ final class MetricsTests: XCTestCase {
     private static let declaredLabels: Set<String> = [
         "none", "stream_start", "stream_delta", "stream_end", "tool_event", "entity_state", "surface_op",
         "thread_history", "thread_op", "session_info", "other", "invalid", "memory", "disk", "network", "joined",
-        "failed", "read", "skipped", "read_after_list", "applied", "select", "swipe",
+        "failed", "read", "skipped", "read_after_list", "applied", "select", "swipe", "growing", "settled",
     ]
 
     func testTheDeclaredSetIsTheFixedSet() {

@@ -48,6 +48,8 @@ public enum MetricLabel: Int, Sendable, CaseIterable {
     case read, skipped, readAfterList, applied
     // How a thread came on screen.
     case select, swipe
+    // A Markdown block still streaming in, or one that is whole.
+    case growing, settled
 
     /// The label as the export writes it.
     public var name: String {
@@ -75,6 +77,8 @@ public enum MetricLabel: Int, Sendable, CaseIterable {
         case .applied: return "applied"
         case .select: return "select"
         case .swipe: return "swipe"
+        case .growing: return "growing"
+        case .settled: return "settled"
         }
     }
 
@@ -218,15 +222,17 @@ public enum Metric: Int, Sendable, CaseIterable {
         case .markdownBlocks:
             return Descriptor(
                 "render_markdown_blocks_ms", .render, .milliseconds,
-                "A message's text split into Markdown blocks, each time its row is drawn.")
+                "A text split into Markdown blocks, each time its view is drawn (a streaming reply: at every flush).")
         case .markdownBlocksBytes:
             return Descriptor("render_markdown_blocks_bytes", .render, .bytes, "Size of the text split into blocks.")
         case .markdownInline:
             return Descriptor(
                 "render_markdown_inline_ms", .render, .milliseconds,
-                "Inline Markdown of one block read into attributed text (finished blocks once, the growing block each time).")
+                "Inline Markdown of one block read into attributed text: the block still growing as a reply streams (read each time it is drawn), or a whole one (read once, then kept).",
+                labels: [.growing, .settled])
         case .markdownInlineBytes:
-            return Descriptor("render_markdown_inline_bytes", .render, .bytes, "Size of the block read.")
+            return Descriptor(
+                "render_markdown_inline_bytes", .render, .bytes, "Size of the block read.", labels: [.growing, .settled])
         case .historyPage:
             return Descriptor(
                 "history_page_ms", .history, .milliseconds, "A history page asked for to its rows being in the transcript.")

@@ -47,6 +47,8 @@ enum DisplayDecode {
 
     /// The same, on the calling thread.
     static func decodeNow(_ data: Data, for place: Place) -> DisplayImage? {
+        let decoding = Perf.begin(.imageDecode)
+        defer { Perf.end(decoding, size: data.count) }
         let size = naturalSize(data)
         // A size the header does not give: the cap, as before.
         let natural = size.map { ImageSizing.fitted(width: $0.width, height: $0.height, maxDimension: place.cap) }

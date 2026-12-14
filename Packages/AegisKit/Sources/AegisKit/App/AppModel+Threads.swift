@@ -54,6 +54,7 @@ extension AppModel {
 
     /// Delivers a frame to the thread it belongs to.
     func route(_ frame: Inbound) {
+        perfObserve(frame)
         // Streamed text is gathered and shown a few dozen times a second
         // (`streamed`). Any other frame may read or change a reply, so
         // what is waiting goes into its row first: frames keep their
@@ -157,6 +158,7 @@ extension AppModel {
                     self?.interruptDropped(
                         message.requestID, notice: "Sent as a normal message: this connection cannot interrupt, so nothing was stopped.")
                 }
+                self?.perfSent(message.requestID)
                 try await gateway.send(ChatMessageOut(
                     sessionKey: key, requestID: message.requestID, text: message.text, attachments: ids, mode: mode))
             } catch {
@@ -348,6 +350,7 @@ extension AppModel {
     /// Shows another thread. The one left behind keeps running.
     public func selectThread(_ id: String) {
         guard id != activeThreadID, let next = threads.firstIndex(where: { $0.id == id }) else { return }
+        perfThreadSwitch(to: id)
         if let current = threads.firstIndex(where: { $0.id == activeThreadID }) {
             threads[current].draft = unsentDraft
             threads[current].canvasOpen = canvasPresented

@@ -64,6 +64,7 @@ extension AppModel {
         threads[scopeIndex].readMidTurn = false
         threads[scopeIndex].history.ownTurnRead(
             OwnTurnPage.readAtEnd(named: named, pager: threads[scopeIndex].history, listed: listed))
+        Perf.count(.historyOwnTurnPage, label: .read)
         loadHistory(scopeThreadID, .newer, limit: HistoryPager.ownTurnLimit)
     }
 
@@ -92,6 +93,7 @@ extension AppModel {
             return
         }
         threads[scopeIndex].history.ownTurnAwaitsList(waiting)
+        Perf.count(.historyOwnTurnPage, label: .skipped)
     }
 
     /// The thread on screen has older messages the gateway can send.

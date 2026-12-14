@@ -290,6 +290,7 @@ extension AppModel {
         case .threadHistory(let page):
             requestAnswered(page.requestID)
             handleHistory(page)
+            perfHistoryApplied(page)
         case .threadMessageGet(let answer):
             requestAnswered(answer.requestID)
             handleMessageGet(answer)

@@ -98,7 +98,11 @@ public final class GatewayConnection: @unchecked Sendable {
 
     private func run() async {
         var attempt = 0
+        var connects = 0
         while !Task.isCancelled, !isStopped {
+            Perf.count(.connectionAttempts)
+            if connects > 0 { Perf.count(.connectionReconnects) }
+            connects += 1
             continuation.yield(.state(.connecting))
             var request = URLRequest(url: url)
             request.timeoutInterval = 20
@@ -107,9 +111,11 @@ public final class GatewayConnection: @unchecked Sendable {
             // Scene snapshots can be large; match the gateway's op budget.
             socket.maximumMessageSize = 4 * 1024 * 1024
             setTask(socket)
+            ConnectTiming.began(socket)
             socket.resume()
 
             let outcome = await serve(socket)
+            ConnectTiming.ended(socket)
 
             clearTask(ifStill: socket)
             if Task.isCancelled || isStopped { return }
@@ -159,9 +165,12 @@ public final class GatewayConnection: @unchecked Sendable {
                 case .data(let raw): data = raw
                 @unknown default: continue
                 }
+                let decoding = Perf.begin(.frameDecode)
                 let frame = try? WireCodec.decode(data)
+                Perf.end(decoding, label: frame?.metricLabel ?? .invalidFrame, size: data.count)
                 if !online {
                     online = true
+                    ConnectTiming.firstFrame(socket)
                     continuation.yield(.state(.online))
                     var info: GatewayInfo?
                     if case .gatewayInfo(let first)? = frame { info = first }

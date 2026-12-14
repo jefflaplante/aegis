@@ -65,13 +65,20 @@ extension AppModel {
             return .failure(connection == .online ? .unsupported : .notConnected)
         }
         guard let api = mediaAPI else { return .failure(.notConnected) }
+        let fetching = Perf.begin(.cameraSnapshot)
         do {
-            return .success(try await api.cameraSnapshot(id: id))
+            let data = try await api.cameraSnapshot(id: id)
+            Perf.end(fetching, size: data.count)
+            return .success(data)
         } catch let failure as CameraFailure {
+            Perf.count(.cameraSnapshotFailures)
+            Perf.end(fetching, measured: false)
             // The list says which cameras are offline; ask again soon.
             if failure == .offline || failure == .unknownCamera { refreshCameraList() }
             return .failure(failure)
         } catch {
+            Perf.count(.cameraSnapshotFailures)
+            Perf.end(fetching, measured: false)
             return .failure(.other(error.localizedDescription))
         }
     }

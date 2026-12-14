@@ -59,6 +59,7 @@ extension AppModel {
             }
             if threads[index].history.seen != listed { threads[index].history.seen = listed }
         }
+        perfCatchUp(read: reading.count, of: threads.indices.filter { pagedHistory($0) }.count)
         for id in reading { refreshHistory(id) }
     }
 
@@ -112,6 +113,7 @@ extension AppModel {
         guard let index = threads.firstIndex(where: { $0.id == id }), pagedHistory(index) else { return }
         let listed = threadBoard.thread(id).map(HistoryMark.init)
         if let decision = OwnTurnPage.whenListed(pager: threads[index].history, listed: listed) {
+            if case .read = decision { Perf.count(.historyOwnTurnPage, label: .readAfterList) }
             switch decision {
             case .stored(let mark): threads[index].history.ownTurnListed(as: mark)
             case .wait: break

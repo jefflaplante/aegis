@@ -80,3 +80,13 @@ final class CertificateTrust: NSObject, URLSessionDelegate, @unchecked Sendable 
         }
     }
 }
+
+extension CertificateTrust: URLSessionWebSocketDelegate {
+    /// The gateway accepted the upgrade: the connect is timed to here
+    /// (`ConnectTiming`).
+    func urlSession(
+        _ session: URLSession, webSocketTask: URLSessionWebSocketTask, didOpenWithProtocol protocol: String?
+    ) {
+        ConnectTiming.opened(webSocketTask)
+    }
+}

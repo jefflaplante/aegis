@@ -50,7 +50,10 @@ extension AppModel {
     /// before the connection is up. Views asking for one picture at once
     /// share one request.
     public func loadMedia(_ id: String) async throws -> (data: Data, mediaType: String) {
-        if let cached = mediaStore.cached(id) { return cached }
+        if let cached = mediaStore.cached(id) {
+            Perf.count(.mediaLoads, label: .memory)
+            return cached
+        }
         if demoActive {
             if let demo = DemoContent.media(id) { return demo }
             // The demo has no gateway, and shows nothing one sent before.

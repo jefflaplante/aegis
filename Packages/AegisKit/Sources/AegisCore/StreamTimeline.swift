@@ -110,6 +110,19 @@ public struct TurnRecord: Equatable, Sendable {
     public var firstTextMS: Double?
     public var worstJitterMS: Double?
     public var clockReset: Bool
+
+    public init(
+        traceID: String? = nil, deltas: Int, clientMS: Double? = nil, gatewayMS: Double? = nil,
+        firstTextMS: Double? = nil, worstJitterMS: Double? = nil, clockReset: Bool = false
+    ) {
+        self.traceID = traceID
+        self.deltas = deltas
+        self.clientMS = clientMS
+        self.gatewayMS = gatewayMS
+        self.firstTextMS = firstTextMS
+        self.worstJitterMS = worstJitterMS
+        self.clockReset = clockReset
+    }
 }
 
 /// Follows the turns streaming now and records their numbers.
