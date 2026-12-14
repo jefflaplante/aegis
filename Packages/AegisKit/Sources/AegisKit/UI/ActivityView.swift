@@ -9,12 +9,6 @@ struct ActivityView: View {
     @ObservedObject var model: AppModel
     @State private var expanded: Set<String> = []
 
-    private static let clock: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.dateFormat = "HH:mm:ss"
-        return formatter
-    }()
-
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView(.vertical, showsIndicators: true) {
@@ -26,7 +20,9 @@ struct ActivityView: View {
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     ForEach(model.trace) { entry in
-                        row(entry).id(entry.id)
+                        ActivityRow(entry: entry, open: expanded.contains(entry.id), expanded: $expanded)
+                            .equatable()
+                            .id(entry.id)
                     }
                     Color.clear.frame(height: 1).id("activity-end")
                 }
@@ -39,6 +35,25 @@ struct ActivityView: View {
             }
         }
     }
+}
+
+/// One entry of the log. Its own view, equal while its entry and its fold
+/// are, so a log that grew by one line does not lay out the other rows
+/// again.
+private struct ActivityRow: View, Equatable {
+    let entry: TraceEntry
+    let open: Bool
+    @Binding var expanded: Set<String>
+
+    static func == (lhs: ActivityRow, rhs: ActivityRow) -> Bool {
+        lhs.entry == rhs.entry && lhs.open == rhs.open
+    }
+
+    private static let clock: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "HH:mm:ss"
+        return formatter
+    }()
 
     private func tint(_ entry: TraceEntry) -> Color {
         switch entry.kind {
@@ -54,9 +69,7 @@ struct ActivityView: View {
         }
     }
 
-    @ViewBuilder
-    private func row(_ entry: TraceEntry) -> some View {
-        let open = expanded.contains(entry.id)
+    var body: some View {
         let color = tint(entry)
         VStack(alignment: .leading, spacing: 5) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -75,7 +88,7 @@ struct ActivityView: View {
             }
             if !entry.detail.isEmpty {
                 payload(
-                    entry.kind == .tool ? Trace.pretty(entry.detail) : entry.detail,
+                    entry.shownDetail,
                     mono: entry.kind == .tool, color: Theme.text.opacity(0.85), open: open)
             }
             if !entry.output.isEmpty {
