@@ -386,11 +386,16 @@ public final class AppModel: ObservableObject {
     let sessionBox: SessionBox
     private var voiceCapabilities = VoiceCapabilities.none
     /// Images fetched from the gateway, by media id (AppModel+Media.swift).
-    var mediaCache: [String: (data: Data, mediaType: String)] = [:]
-    var mediaCacheOrder: [String] = []
+    let mediaStore = MediaStore()
+    /// The gateway token of the connection in use, for its HTTP requests
+    /// (`mediaAPI`, `voiceAPI`): read from the Keychain once per connect,
+    /// not for every picture. Gone with the connection.
+    private var connectionToken: String?
     var spokenRequests: Set<String> = []
     var lastSyncRequest = Date.distantPast
     private var lastHomeSyncRequest = Date.distantPast
+    /// The cached home screen's file (AppModel+HomeCache).
+    let homeCache = HomeCacheWriter()
     private var canvasAutoClose: Task<Void, Never>?
     var demoMode = false
 
@@ -674,6 +679,7 @@ public final class AppModel: ObservableObject {
             }
             self.gateway = link
             self.httpSession = session
+            self.connectionToken = token
             link.start()
             for await event in link.events {
                 if Task.isCancelled { break }
@@ -712,6 +718,7 @@ public final class AppModel: ObservableObject {
         gateway?.stop()
         gateway = nil
         flushStreamedText()
+        connectionToken = nil
         busy = false
         connection = .idle
         entitiesWentOffline()
@@ -1103,10 +1110,8 @@ public final class AppModel: ObservableObject {
         homePagesChanged(by: op)
         listStatesChanged(by: op)
         sharedTilesChanged()
-        if let data = try? JSONEncoder().encode(next.widgets) {
-            UserDefaults.standard.set(data, forKey: scoped(Self.homeCacheKey))
-        }
-        cacheHomePages(next.pages)
+        // Kept for the next launch; written once the ops pause.
+        homeCacheChanged(next)
     }
 
     func apply(_ op: SurfaceOp) {
@@ -1180,8 +1185,7 @@ public final class AppModel: ObservableObject {
     /// rebuilt, images are fetched again, and the gateway is asked for
     /// fresh copies of both surfaces in case this device missed a change.
     public func refreshDisplay() {
-        mediaCache.removeAll()
-        mediaCacheOrder.removeAll()
+        mediaStore.refetch()
         displayGeneration += 1
         guard connection == .online, !demoMode else { return }
         requestSurfaceSync(force: true)
@@ -1397,7 +1401,7 @@ public final class AppModel: ObservableObject {
     }
 
     var mediaAPI: MediaAPI? {
-        guard let session = httpSession, let token = Keychain.read(.gatewayToken) else { return nil }
+        guard let session = httpSession, let token = connectionToken else { return nil }
         return MediaAPI(endpoint: settings.endpoint, token: token, session: session)
     }
 
@@ -1412,7 +1416,7 @@ public final class AppModel: ObservableObject {
     }
 
     private var voiceAPI: VoiceAPI? {
-        guard let session = httpSession, let token = Keychain.read(.gatewayToken) else { return nil }
+        guard let session = httpSession, let token = connectionToken else { return nil }
         return VoiceAPI(endpoint: settings.endpoint, token: token, session: session)
     }
 

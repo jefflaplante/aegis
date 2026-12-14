@@ -37,9 +37,18 @@ private struct CameraTile: View {
     @ObservedObject var hub: CameraHub
 
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.displayScale) private var displayScale
     @State private var image: CGImage?
+    /// Width over height of the camera's picture (what is drawn may have
+    /// fewer pixels: it is decoded for the tile's size).
+    @State private var shape: CGFloat?
+    /// The tile's width in points.
+    @State private var drawnWidth: CGFloat = 0
     @State private var failure: CameraFailure?
     @State private var onScreen = false
+
+    /// The most pixels a side a camera's picture is decoded at.
+    private static let maxSide = 1920
 
     /// What restarts the fetch loop when it changes.
     private struct Watch: Equatable {
@@ -63,8 +72,8 @@ private struct CameraTile: View {
     private var info: CameraInfo? { hub.cameras[spec.camera] }
     private var name: String { spec.label ?? info?.name ?? "Camera" }
     private var ratio: CGFloat {
-        guard let image, image.height > 0 else { return Self.defaultRatio }
-        return CGFloat(image.width) / CGFloat(image.height)
+        guard image != nil, let shape, shape > 0 else { return Self.defaultRatio }
+        return shape
     }
 
     /// What to say over the picture, if anything. A camera the list calls
@@ -99,6 +108,11 @@ private struct CameraTile: View {
                 }
             }
             .contentShape(Rectangle())
+            .background(GeometryReader { proxy in
+                Color.clear
+                    .onAppear { drawnWidth = proxy.size.width }
+                    .onChange(of: proxy.size.width) { _, width in drawnWidth = width }
+            })
         }
         .buttonStyle(.plain)
         .disabled(problem.map { !$0.retries } ?? false)
@@ -140,8 +154,17 @@ private struct CameraTile: View {
             if Task.isCancelled { return }
             switch result {
             case .success(let data):
-                if let decoded = ImagePrep.decode(data, maxSide: 1920) {
-                    image = decoded
+                // Decoded away from the main thread and no larger than the
+                // tile shows: this runs every few seconds for every camera
+                // on screen.
+                let place = DisplayDecode.Place(
+                    width: Double(drawnWidth), height: height.map { Double($0) }, cover: height != nil,
+                    scale: Double(displayScale), cap: Self.maxSide)
+                let decoded = await DisplayDecode.decode(data, for: place)
+                if Task.isCancelled { return }
+                if let decoded {
+                    image = decoded.image
+                    shape = decoded.shape
                     failure = nil
                     failures = 0
                 } else {

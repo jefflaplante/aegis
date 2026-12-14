@@ -408,11 +408,9 @@ extension AppModel {
             requestThreadSettings()
             if archivedOpen { refreshArchived() }
             releaseHeldSends()
-            // Paged history: what was written while away, for every thread
-            // with a transcript loaded, and the thread on screen.
-            for thread in threads where thread.history.loaded || thread.id == activeThreadID {
-                refreshHistory(thread.id)
-            }
+            // Paged history: what was written while away, for the thread
+            // on screen and the threads that moved (AppModel+Reconnect).
+            catchUpHistory()
             // An archived thread left open: read again what failed or
             // never came.
             if let open = archivedTranscript, open.failure != nil || (open.items.isEmpty && !open.pager.isLoading(.newest)) {

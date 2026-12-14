@@ -242,6 +242,9 @@ public struct HistoryPager: Equatable, Sendable {
     /// The next newest page drops the lines without a stored id (after the
     /// device kept its own transcript while sync was off).
     public private(set) var cleanReplace = false
+    /// The gateway's list entry when the transcript was last read to its
+    /// end (HistoryCatchUp); nil until then, and after a reset.
+    public var mark: HistoryMark?
     private var newerWanted = false
     /// The `before` the older request in flight was sent with.
     private var olderAnchor: String?
