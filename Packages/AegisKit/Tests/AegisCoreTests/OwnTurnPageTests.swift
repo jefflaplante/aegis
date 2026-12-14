@@ -137,19 +137,23 @@ final class OwnTurnPageTests: XCTestCase {
         return asked
     }
 
-    /// The list's entry changed (`AppModel.ownTurnListed`): true when the
-    /// page is asked for after all.
+    /// The list's op arrived (`AppModel.ownTurnListed`): true when a page
+    /// is asked for.
     @discardableResult
     private func list(_ listed: HistoryMark, in pager: inout HistoryPager, request: String = "w") -> Bool {
+        let read: Bool
         switch OwnTurnPage.whenListed(pager: pager, listed: listed) {
-        case .stored(let mark): pager.ownTurnListed(as: mark)
-        case .wait: break
-        case .read:
-            if pager.newer(requestID: request, threadID: "t", limit: HistoryPager.ownTurnLimit) != nil { pager.asked = listed }
-            return true
-        case nil: pager.readTurnsListed(as: listed)
+        case .stored(let mark):
+            pager.ownTurnListed(as: mark)
+            read = false
+        case .wait: read = false
+        case .read: read = true
+        case nil: read = pager.readTurns != nil ? pager.readTurnsListed(as: listed) : listed != pager.asked
         }
-        return false
+        if read, pager.newer(requestID: request, threadID: "t", limit: HistoryPager.ownTurnLimit) != nil {
+            pager.asked = listed
+        }
+        return read
     }
 
     /// A page of what was written since arrived and reached the end
@@ -180,21 +184,17 @@ final class OwnTurnPageTests: XCTestCase {
         XCTAssertFalse(reads(pager, listed: listed(4)))
     }
 
-    func testASecondTurnBeforeTheListCountedTheFirstWaitsWithIt() {
+    func testTheFirstTurnsOpArrivingWhileTheSecondRunsIsCountedAtItsEnd() {
+        // The op came while the second turn ran and nobody looked at it:
+        // the entry counts the first turn when the second ends.
         var pager = waiting()
-        XCTAssertNil(end(second, in: &pager, listed: base), "no page for the second either")
+        XCTAssertNil(end(second, in: &pager, listed: listed(2)), "no page for the second either")
         XCTAssertEqual(pager.ownTurn, HistoryPager.OwnTurn(base: base, replyID: "m-16", turns: 2))
         // Nothing moved yet: a read still starts before both turns.
         XCTAssertEqual(pager.afterCursor, "m-12")
         XCTAssertEqual(pager.mark, base)
 
-        // The first turn's op: on the way, settles nothing.
-        XCTAssertEqual(OwnTurnPage.whenListed(pager: pager, listed: listed(2)), .wait(pager.ownTurn!))
-        XCTAssertFalse(list(listed(2), in: &pager))
-        XCTAssertEqual(pager.afterCursor, "m-12")
-        XCTAssertEqual(pager.mark, base)
-
-        // The second's: both turns and nothing else.
+        // One op: both turns and nothing else.
         XCTAssertEqual(OwnTurnPage.whenListed(pager: pager, listed: listed(4)), .stored(listed(4)))
         XCTAssertFalse(list(listed(4), in: &pager))
         XCTAssertNil(pager.ownTurn)
@@ -202,29 +202,14 @@ final class OwnTurnPageTests: XCTestCase {
         XCTAssertEqual(pager.afterCursor, "m-16")
         XCTAssertFalse(reads(pager, listed: listed(4)))
 
+        // The gateway says the end again when the runner lets go: the same
+        // entry, and nothing is asked for.
+        XCTAssertFalse(list(listed(4), in: &pager))
+        XCTAssertTrue(pager.pending.isEmpty)
+
         // And a third turn goes without its page again.
         XCTAssertNil(end(third, in: &pager, listed: listed(4)))
         XCTAssertEqual(pager.ownTurn, HistoryPager.OwnTurn(base: listed(4), replyID: "m-18"))
-    }
-
-    func testTheFirstTurnsOpArrivingWhileTheSecondRunsIsCountedAtItsEnd() {
-        // The op came while the second turn ran and nobody looked at it:
-        // the entry already counts the first turn when the second ends.
-        var pager = waiting()
-        XCTAssertNil(end(second, in: &pager, listed: listed(2)))
-        XCTAssertEqual(pager.ownTurn, HistoryPager.OwnTurn(base: base, replyID: "m-16", turns: 2))
-        XCTAssertFalse(list(listed(4), in: &pager))
-        XCTAssertEqual(pager.mark, listed(4))
-        XCTAssertEqual(pager.afterCursor, "m-16")
-    }
-
-    func testOneOpForTwoTurnsCountsBoth() {
-        var pager = waiting()
-        end(second, in: &pager, listed: base)
-        XCTAssertFalse(list(listed(4), in: &pager))
-        XCTAssertNil(pager.ownTurn)
-        XCTAssertEqual(pager.mark, listed(4))
-        XCTAssertEqual(pager.afterCursor, "m-16")
     }
 
     func testThreeTurnsWithTheListsOpBetweenThemAskForNoPage() {
@@ -242,13 +227,11 @@ final class OwnTurnPageTests: XCTestCase {
         }
     }
 
-    func testThreeTurnsWithEveryOpLateAskForNoPage() {
+    func testThreeTurnsEachCountedWhileTheNextRanAskForNoPage() {
         var pager = waiting()
-        XCTAssertNil(end(second, in: &pager, listed: base))
-        XCTAssertNil(end(third, in: &pager, listed: base))
+        XCTAssertNil(end(second, in: &pager, listed: listed(2)))
+        XCTAssertNil(end(third, in: &pager, listed: listed(4)))
         XCTAssertEqual(pager.ownTurn, HistoryPager.OwnTurn(base: base, replyID: "m-18", turns: 3))
-        XCTAssertFalse(list(listed(2), in: &pager))
-        XCTAssertFalse(list(listed(4), in: &pager))
         XCTAssertEqual(pager.mark, base, "still before the first turn")
         XCTAssertEqual(pager.afterCursor, "m-12")
         XCTAssertFalse(list(listed(6), in: &pager))
@@ -258,37 +241,87 @@ final class OwnTurnPageTests: XCTestCase {
         XCTAssertFalse(reads(pager, listed: listed(6)))
     }
 
-    func testThreeTurnsWithEachOpArrivingAfterTheNextTurnEnded() {
+    // Ops that lag behind the stream: not the order the counting relies
+    // on, so nothing is settled by a count and the page is read.
+
+    func testASecondTurnEndingBeforeTheListCountedTheFirstReadsThePage() {
+        // In order, the second turn's start brings the first one's count.
         var pager = waiting()
-        XCTAssertNil(end(second, in: &pager, listed: base))
-        XCTAssertFalse(list(listed(2), in: &pager), "the first turn's op, after the second ended")
-        XCTAssertNil(end(third, in: &pager, listed: listed(2)))
-        XCTAssertEqual(pager.ownTurn, HistoryPager.OwnTurn(base: base, replyID: "m-18", turns: 3))
-        XCTAssertFalse(list(listed(4), in: &pager), "the second's, after the third ended")
-        XCTAssertNotNil(pager.ownTurn)
-        XCTAssertFalse(list(listed(6), in: &pager))
-        XCTAssertEqual(pager.mark, listed(6))
-        XCTAssertEqual(pager.afterCursor, "m-18")
+        XCTAssertEqual(OwnTurnPage.atEnd(second, pager: pager, listed: base), .read)
+        XCTAssertEqual(end(second, in: &pager, listed: base)?.after, "m-12", "the page holds both turns")
+        XCTAssertNil(pager.ownTurn)
+        XCTAssertEqual(pager.mark, base)
+    }
+
+    func testThreeTurnsWithEveryOpLateReadThePage() {
+        var pager = waiting()
+        XCTAssertEqual(end(second, in: &pager, listed: base)?.after, "m-12")
+        land("w", cursor: "m-16", ["m-13", "m-14", "m-15", "m-16"], in: &pager)
+        XCTAssertEqual(OwnTurnPage.atEnd(third, pager: pager, listed: base), .read)
+        XCTAssertEqual(end(third, in: &pager, listed: base, request: "w2")?.after, "m-16")
+        XCTAssertNil(pager.ownTurn)
+    }
+
+    func testThreeTurnsWithEachOpArrivingAfterTheNextTurnEndedReadThePage() {
+        var pager = waiting()
+        XCTAssertNil(end(second, in: &pager, listed: listed(2)))
+        // The third ends and the entry does not count the second yet.
+        XCTAssertEqual(OwnTurnPage.atEnd(third, pager: pager, listed: listed(2)), .read)
+        XCTAssertEqual(end(third, in: &pager, listed: listed(2))?.after, "m-12", "from before the first turn")
+        XCTAssertNil(pager.ownTurn)
+        XCTAssertEqual(pager.mark, base)
+    }
+
+    func testAnOpThatCountsOnlySomeOfTheTurnsThatWaitReadsThePage() {
+        var two = waiting()
+        end(second, in: &two, listed: listed(2))
+        XCTAssertEqual(OwnTurnPage.whenListed(pager: two, listed: listed(2)), .read, "one of two")
+        XCTAssertTrue(list(listed(2), in: &two))
+        XCTAssertNil(two.ownTurn)
+        XCTAssertEqual(two.mark, base, "never ahead of what the transcript holds")
+        XCTAssertEqual(two.pending.count, 1)
+
+        var three = waiting()
+        end(second, in: &three, listed: listed(2))
+        end(third, in: &three, listed: listed(4))
+        XCTAssertEqual(OwnTurnPage.whenListed(pager: three, listed: listed(2)), .read, "one of three")
+        XCTAssertEqual(OwnTurnPage.whenListed(pager: three, listed: listed(4)), .read, "two of three")
+        XCTAssertEqual(three.newer(requestID: "w", threadID: "t", limit: HistoryPager.ownTurnLimit)?.after, "m-12")
+    }
+
+    func testAnotherWritersTurnBetweenTwoTurnsWithLaggingOpsReadsThePage() {
+        // The first turn, two messages of another writer, the second turn,
+        // and the ops only then: two, four and six more. Four would be
+        // two turns of this device, and is the first turn and the other
+        // writer's two.
+        var pager = waiting()
+        XCTAssertEqual(end(second, in: &pager, listed: base)?.after, "m-12", "the page is asked for at the end")
+        XCTAssertNil(pager.ownTurn)
+        land("w", cursor: "m-18", ["m-13", "m-14", "x-1", "x-2", "m-17", "m-18"], in: &pager)
+        XCTAssertEqual(pager.mark, base)
+        // No count moves the mark past what the list said when the page
+        // was asked for; each asks again.
+        XCTAssertTrue(list(listed(2), in: &pager, request: "w2"))
+        XCTAssertEqual(pager.mark, base)
+        land("w2", cursor: "m-18", [], in: &pager)
+        XCTAssertTrue(list(listed(4), in: &pager, request: "w3"))
+        land("w3", cursor: "m-18", [], in: &pager)
+        XCTAssertTrue(list(listed(6), in: &pager, request: "w4"))
+        land("w4", cursor: "m-18", [], in: &pager)
+        XCTAssertEqual(pager.mark, listed(6), "from a page, not from a count")
+
+        // The first turn's op came in order, while the second ran, and
+        // the others lag: one of two is not waited on.
+        var mixed = waiting()
+        XCTAssertNil(end(second, in: &mixed, listed: listed(2)))
+        XCTAssertTrue(list(listed(2), in: &mixed), "an op that leaves the entry short of both turns")
+        XCTAssertNil(mixed.ownTurn)
+        XCTAssertEqual(mixed.mark, base)
     }
 
     func testAnotherWriterBetweenTwoTurnsReadsThePage() {
-        // One message of another device between the turns: five more.
-        var late = waiting()
-        end(second, in: &late, listed: base)
-        XCTAssertFalse(list(listed(2), in: &late))
-        XCTAssertTrue(list(listed(5), in: &late), "the page is asked for")
-        XCTAssertNil(late.ownTurn)
-        XCTAssertEqual(late.mark, base, "never ahead of what the transcript holds")
-        XCTAssertEqual(late.pending.count, 1)
-
-        // The same in one op.
-        var once = waiting()
-        end(second, in: &once, listed: base)
-        XCTAssertEqual(OwnTurnPage.whenListed(pager: once, listed: listed(5)), .read)
-        // The page starts before the first turn, so the message is on it.
-        XCTAssertEqual(once.newer(requestID: "w", threadID: "t", limit: HistoryPager.ownTurnLimit)?.after, "m-12")
-
-        // Its op came first: the entry is odd when the second turn ends.
+        // In order, the second turn's start brings the count before its
+        // question: the first turn and the other writer's message.
         var early = waiting()
         XCTAssertEqual(OwnTurnPage.atEnd(second, pager: early, listed: listed(3)), .read)
         XCTAssertEqual(end(second, in: &early, listed: listed(3))?.after, "m-12")
@@ -296,22 +329,43 @@ final class OwnTurnPageTests: XCTestCase {
         XCTAssertNil(early.readTurns, "what the list counted cannot be told")
 
         // Two more than the first turn wrote when the second ends: its
-        // question and someone else's message, for all the count says.
+        // question and someone else's message, or another writer's turn.
         XCTAssertEqual(OwnTurnPage.atEnd(second, pager: waiting(), listed: listed(4)), .read)
+
+        // Written while the second turn ran: five more at its end's op.
+        var during = waiting()
+        end(second, in: &during, listed: listed(2))
+        XCTAssertEqual(OwnTurnPage.whenListed(pager: during, listed: listed(5)), .read)
+        XCTAssertTrue(list(listed(5), in: &during))
+        XCTAssertNil(during.ownTurn)
+        XCTAssertEqual(during.mark, base, "never ahead of what the transcript holds")
+        // The page starts before the first turn, so the message is on it.
+        XCTAssertEqual(during.pending.count, 1)
+        XCTAssertEqual(during.afterCursor, "m-12")
     }
 
     func testAnotherWriterAmongThreeTurnsReadsThePage() {
+        // Two turns, another writer's two messages, a third turn: the
+        // entry passes through six more, which three turns of this device
+        // would be, before the third is counted at eight.
         var pager = waiting()
-        end(second, in: &pager, listed: base)
-        end(third, in: &pager, listed: base)
-        XCTAssertFalse(list(listed(2), in: &pager))
-        XCTAssertFalse(list(listed(4), in: &pager))
-        XCTAssertTrue(list(listed(7), in: &pager), "six of this device and one of another")
+        XCTAssertNil(end(second, in: &pager, listed: listed(2)))
+        XCTAssertEqual(OwnTurnPage.atEnd(third, pager: pager, listed: listed(6)), .read, "more than the two turns before")
+        XCTAssertEqual(end(third, in: &pager, listed: listed(6))?.after, "m-12")
+        XCTAssertNil(pager.ownTurn)
+        XCTAssertNil(pager.readTurns)
         XCTAssertEqual(pager.mark, base)
 
+        // One message of another writer while the third ran.
+        var during = waiting()
+        end(second, in: &during, listed: listed(2))
+        end(third, in: &during, listed: listed(4))
+        XCTAssertTrue(list(listed(7), in: &during), "six of this device and one of another")
+        XCTAssertEqual(during.mark, base)
+
         var more = waiting()
-        end(second, in: &more, listed: base)
-        end(third, in: &more, listed: base)
+        end(second, in: &more, listed: listed(2))
+        end(third, in: &more, listed: listed(4))
         XCTAssertEqual(OwnTurnPage.whenListed(pager: more, listed: listed(8)), .read, "another device's whole turn")
         XCTAssertEqual(OwnTurnPage.whenListed(pager: more, listed: listed(6, epoch: 4)), .read, "another epoch")
         XCTAssertEqual(OwnTurnPage.whenListed(pager: more, listed: listed(0)), .read, "only the time moved")
@@ -334,19 +388,43 @@ final class OwnTurnPageTests: XCTestCase {
         return turn
     }
 
-    func testAPageReadBeforeTheListCountedTheTurnDoesNotLeaveTheMarkBehind() {
+    /// The first turn's page was read and has landed; the list has yet to
+    /// count it.
+    private func readAndLanded() -> HistoryPager {
         var pager = atEnd()
         XCTAssertEqual(end(gapped(named), in: &pager, listed: base)?.after, "m-12")
         XCTAssertEqual(pager.readTurns, HistoryPager.ReadTurns(base: base, turns: 1, named: true))
         land("w", cursor: "m-14", ["m-13", "m-14"], in: &pager)
         XCTAssertEqual(pager.mark, base)
+        return pager
+    }
+
+    func testAPageReadBeforeTheListCountedTheTurnDoesNotLeaveTheMarkBehind() {
+        var pager = readAndLanded()
         XCTAssertFalse(list(listed(2), in: &pager))
         XCTAssertEqual(pager.mark, listed(2))
         XCTAssertNil(pager.readTurns)
-        // Once: the next change is someone else's.
-        XCTAssertFalse(list(listed(3), in: &pager))
+        XCTAssertTrue(pager.pending.isEmpty)
+        // The same entry again (the runner letting go) costs nothing.
+        XCTAssertFalse(list(listed(2), in: &pager))
+        XCTAssertTrue(pager.pending.isEmpty)
+        // The next change is someone else's: it is read, and the mark
+        // waits for that page.
+        XCTAssertTrue(list(listed(3), in: &pager, request: "w2"))
         XCTAssertEqual(pager.mark, listed(2))
         XCTAssertTrue(reads(pager, listed: listed(3)))
+        land("w2", cursor: "x-1", ["x-1"], in: &pager)
+        XCTAssertEqual(pager.mark, listed(3))
+    }
+
+    func testAnOpThatLeavesTheEntryAsItWasKeepsTheTurnWaiting() {
+        var pager = readAndLanded()
+        XCTAssertFalse(pager.readTurnsListed(as: base))
+        XCTAssertEqual(pager.readTurns, HistoryPager.ReadTurns(base: base, turns: 1, named: true))
+        XCTAssertFalse(list(base, in: &pager))
+        XCTAssertTrue(pager.pending.isEmpty)
+        XCTAssertFalse(list(listed(2), in: &pager))
+        XCTAssertEqual(pager.mark, listed(2))
     }
 
     func testTheOpArrivingBeforeThePageMarksItWhenItLands() {
@@ -358,38 +436,69 @@ final class OwnTurnPageTests: XCTestCase {
         XCTAssertEqual(pager.mark, listed(2))
     }
 
+    func testAnotherWritersOpArrivingFirstDoesNotMoveTheMarkWithoutAPage() {
+        // The turn's page was read; another writer's turn ended next and
+        // its op, counting both, is the first to arrive.
+        for other in [1, 2, 5] {
+            var pager = readAndLanded()
+            let counted = listed(2 + other)
+            XCTAssertTrue(pager.readTurnsListed(as: counted), "\(other) of another writer: read what was missed")
+            XCTAssertEqual(pager.mark, base, "not moved by the count")
+            XCTAssertEqual(pager.asked, base)
+            XCTAssertNil(pager.readTurns)
+            XCTAssertTrue(reads(pager, listed: counted))
+
+            // The caller reads; the mark is that page's.
+            var read = readAndLanded()
+            XCTAssertTrue(list(counted, in: &read, request: "w2"))
+            XCTAssertEqual(read.pending.count, 1)
+            XCTAssertEqual(read.mark, base)
+            land("w2", cursor: "x-9", ["x-9"], in: &read)
+            XCTAssertEqual(read.mark, counted)
+        }
+
+        // The same while the turn's own page is still on its way: it is
+        // not marked with that entry.
+        var loading = atEnd()
+        end(gapped(named), in: &loading, listed: base)
+        XCTAssertTrue(loading.readTurnsListed(as: listed(4)))
+        XCTAssertEqual(loading.asked, base)
+
+        // Another epoch, or the thread gone from the list.
+        var reset = readAndLanded()
+        XCTAssertTrue(reset.readTurnsListed(as: listed(2, epoch: 4)))
+        XCTAssertEqual(reset.mark, base)
+        var gone = readAndLanded()
+        XCTAssertTrue(gone.readTurnsListed(as: nil))
+        XCTAssertEqual(gone.mark, base)
+    }
+
     func testATurnAfterOneWhosePageWasReadAndIsNotCountedYetReadsItsPage() {
         // What the first stored is only known from its page; the list has
         // not said. The second does not wait on a count it cannot trust.
-        var pager = atEnd()
-        end(gapped(named), in: &pager, listed: base)
-        land("w", cursor: "m-14", ["m-13", "m-14"], in: &pager)
+        var pager = readAndLanded()
         XCTAssertEqual(OwnTurnPage.atEnd(second, pager: pager, listed: base), .read)
         XCTAssertEqual(end(second, in: &pager, listed: base, request: "w2")?.after, "m-14")
         XCTAssertEqual(pager.readTurns, HistoryPager.ReadTurns(base: base, turns: 2, named: true))
         land("w2", cursor: "m-16", ["m-15", "m-16"], in: &pager)
 
-        // One op for each: the mark follows both, and the skip is back.
-        XCTAssertFalse(list(listed(2), in: &pager))
-        XCTAssertEqual(pager.mark, listed(2))
-        XCTAssertEqual(pager.readTurns, HistoryPager.ReadTurns(base: listed(2), turns: 1, named: true))
+        // One of the two is not what waits: read, the mark stays.
+        var one = pager
+        XCTAssertTrue(list(listed(2), in: &one, request: "w3"))
+        XCTAssertEqual(one.mark, base)
+        XCTAssertNil(one.readTurns)
+
+        // Both: the mark follows, and the skip is back.
         XCTAssertFalse(list(listed(4), in: &pager))
         XCTAssertEqual(pager.mark, listed(4))
         XCTAssertNil(pager.readTurns)
         XCTAssertNil(end(third, in: &pager, listed: listed(4)), "no page for the third")
-
-        // A change after that is someone else's.
-        var other = pager
-        other.connectionLost()
-        XCTAssertTrue(reads(other, listed: listed(7)))
     }
 
     func testAnOpThatCameWhileTheNextTurnRanIsCountedAtThatTurnsEnd() {
         // The first turn read its page; its op came while the second ran
         // and nobody looked at it.
-        var pager = atEnd()
-        end(gapped(named), in: &pager, listed: base)
-        land("w", cursor: "m-14", ["m-13", "m-14"], in: &pager)
+        var pager = readAndLanded()
         XCTAssertEqual(end(second, in: &pager, listed: listed(2), request: "w2")?.after, "m-14", "the mark is behind: the page")
         XCTAssertEqual(pager.readTurns, HistoryPager.ReadTurns(base: listed(2), turns: 1, named: true))
         land("w2", cursor: "m-16", ["m-15", "m-16"], in: &pager)
@@ -401,27 +510,26 @@ final class OwnTurnPageTests: XCTestCase {
 
     func testATurnThatMustReadWhileAnotherWaitsCountsBoth() {
         var pager = waiting()
-        XCTAssertEqual(end(gapped(second), in: &pager, listed: base)?.after, "m-12", "the page holds both turns")
+        XCTAssertEqual(end(gapped(second), in: &pager, listed: listed(2))?.after, "m-12", "the page holds both turns")
         XCTAssertNil(pager.ownTurn)
-        XCTAssertEqual(pager.readTurns, HistoryPager.ReadTurns(base: base, turns: 2, named: true))
+        XCTAssertEqual(pager.readTurns, HistoryPager.ReadTurns(base: listed(2), turns: 1, named: true))
         land("w", cursor: "m-16", ["m-13", "m-14", "m-15", "m-16"], in: &pager)
-        XCTAssertFalse(list(listed(4), in: &pager), "one op for both")
+        XCTAssertEqual(pager.mark, listed(2))
+        XCTAssertFalse(list(listed(4), in: &pager))
         XCTAssertEqual(pager.mark, listed(4))
         XCTAssertNil(pager.readTurns)
     }
 
-    func testAnotherWriterNextToTurnsWhosePageWasReadLeavesNothingWaiting() {
+    func testAnotherWriterNextToTurnsWhosePageWasReadIsRead() {
         var pager = waiting()
-        end(gapped(second), in: &pager, listed: base)
+        end(gapped(second), in: &pager, listed: listed(2))
         land("w", cursor: "m-16", ["m-13", "m-14", "m-15", "m-16"], in: &pager)
-        // Not whole turns: the first change is taken, as before, and no
-        // later one.
-        XCTAssertFalse(list(listed(3), in: &pager))
+        XCTAssertTrue(list(listed(5), in: &pager, request: "w2"), "the second turn and one more message")
         XCTAssertNil(pager.readTurns)
-        XCTAssertEqual(pager.mark, listed(3))
-        XCTAssertFalse(list(listed(5), in: &pager))
-        XCTAssertEqual(pager.mark, listed(3))
-        XCTAssertEqual(OwnTurnPage.atEnd(third, pager: pager, listed: listed(5)), .read)
+        XCTAssertEqual(pager.mark, listed(2))
+        land("w2", cursor: "x-1", ["x-1"], in: &pager)
+        XCTAssertEqual(pager.mark, listed(5))
+        XCTAssertNil(end(third, in: &pager, listed: listed(5)), "read to its end at this entry")
     }
 
     func testTurnsTheGatewayDidNotNameAreCountedByTheFirstChangeOnly() {
@@ -433,11 +541,13 @@ final class OwnTurnPageTests: XCTestCase {
         end(unnamed, in: &pager, listed: base, request: "w2")
         XCTAssertEqual(pager.readTurns, HistoryPager.ReadTurns(base: base, turns: 2, named: false))
         land("w2", cursor: "m-16", ["m-15", "m-16"], in: &pager)
-        XCTAssertFalse(list(listed(2), in: &pager))
-        XCTAssertEqual(pager.mark, listed(2))
-        XCTAssertNil(pager.readTurns, "how many it stored is not known")
-        XCTAssertFalse(list(listed(4), in: &pager))
-        XCTAssertEqual(pager.mark, listed(2))
+        XCTAssertFalse(list(base, in: &pager), "an op that changes nothing")
+        XCTAssertNotNil(pager.readTurns)
+        XCTAssertFalse(list(listed(3), in: &pager), "how many rows they stored is not known")
+        XCTAssertEqual(pager.mark, listed(3))
+        XCTAssertNil(pager.readTurns)
+        XCTAssertTrue(list(listed(5), in: &pager, request: "w3"), "a later change is read")
+        XCTAssertEqual(pager.mark, listed(3))
 
         // And a list that moved since the mark says nothing about them.
         var moved = atEnd()
@@ -446,6 +556,27 @@ final class OwnTurnPageTests: XCTestCase {
         XCTAssertNil(OwnTurnPage.readAtEnd(named: false, pager: moved, listed: listed(2)))
         XCTAssertNil(OwnTurnPage.readAtEnd(named: true, pager: atEnd(), listed: listed(2)), "no turn waited")
         XCTAssertNil(OwnTurnPage.readAtEnd(named: true, pager: HistoryPager(), listed: base), "never read to its end")
+    }
+
+    func testNothingWaitsOnceTheTranscriptStartsOverOrLosesItsEnd() {
+        var newest = readAndLanded()
+        XCTAssertNotNil(newest.newest(requestID: "n2", threadID: "t"))
+        XCTAssertNil(newest.readTurns)
+
+        var reset = atEnd()
+        end(gapped(named), in: &reset, listed: base)
+        var answer = page("w", cursor: "m-14", ["m-13", "m-14"])
+        answer.reset = true
+        XCTAssertNotNil(reset.receive(answer))
+        XCTAssertNil(reset.readTurns)
+
+        var readBack = readAndLanded()
+        readBack.tailDropped()
+        XCTAssertNil(readBack.readTurns)
+
+        var lost = readAndLanded()
+        lost.connectionLost()
+        XCTAssertNil(lost.readTurns)
     }
 
     // MARK: When the list counts the turn

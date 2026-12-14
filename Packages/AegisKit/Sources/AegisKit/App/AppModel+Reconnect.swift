@@ -99,9 +99,15 @@ extension AppModel {
     ///
     /// Turns whose page was not asked for (`OwnTurnPage`) are settled
     /// here: the list counts their two lines each and nothing else, so the
-    /// last reply is the transcript's end and this entry is the mark; a
-    /// count on the way there waits, and any other reads the page after
-    /// all.
+    /// last reply is the transcript's end and this entry is the mark; any
+    /// other count reads the page after all.
+    ///
+    /// With no turn waiting, an op that moved the entry past the one the
+    /// last page was asked at is someone else's writing in the moments
+    /// after a turn here (a message outside a turn, another device's
+    /// turn): it is read now, not at the next connection. The gateway's
+    /// second op for the same end (its runner letting go) leaves the entry
+    /// as it is and costs nothing.
     func ownTurnListed(_ id: String) {
         guard let index = threads.firstIndex(where: { $0.id == id }), pagedHistory(index) else { return }
         let listed = threadBoard.thread(id).map(HistoryMark.init)
@@ -113,7 +119,13 @@ extension AppModel {
             }
             return
         }
-        threads[index].history.readTurnsListed(as: listed)
+        let missed: Bool
+        if threads[index].history.readTurns != nil {
+            missed = threads[index].history.readTurnsListed(as: listed)
+        } else {
+            missed = listed != threads[index].history.asked
+        }
+        if missed { fetchMissed(thread: id) }
     }
 
     /// A thread's stored messages arrived after a reconnect. A thread with

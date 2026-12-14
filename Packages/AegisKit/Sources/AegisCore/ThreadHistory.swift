@@ -251,9 +251,10 @@ public struct HistoryPager: Equatable, Sendable {
         public var base: HistoryMark
         public var turns: Int
         /// The gateway named both lines of every one of them, so each
-        /// stored at least `OwnTurnPage.written` messages and the list's
-        /// count says how many of them it has counted. Without that only
-        /// the list's first change is taken, as the turns being counted.
+        /// stored at least `OwnTurnPage.written` messages and the list
+        /// counts them and nothing else at exactly that many for each.
+        /// Without that the list's first change is taken, as the turns
+        /// being counted.
         public var named: Bool
 
         public init(base: HistoryMark, turns: Int = 1, named: Bool = false) {
@@ -324,6 +325,7 @@ public struct HistoryPager: Equatable, Sendable {
     public mutating func newest(requestID: String, threadID: String) -> ThreadHistoryOut? {
         guard !isLoading(.newest) else { return nil }
         ownTurn = nil
+        readTurns = nil
         pending = [requestID: .newest]
         newerWanted = false
         olderAnchor = nil
@@ -361,6 +363,7 @@ public struct HistoryPager: Equatable, Sendable {
         guard let direction = pending.removeValue(forKey: page.requestID) else { return nil }
         if page.reset || direction == .newest {
             ownTurn = nil
+            readTurns = nil
             pending = [:]
             newerWanted = false
             olderAnchor = nil
@@ -435,26 +438,36 @@ public struct HistoryPager: Equatable, Sendable {
         readTurns = turns
     }
 
-    /// The list's entry changed after turns whose page was asked for at
-    /// their end. That page was asked for before the list counted them and
-    /// would leave the mark behind: the thread would read again at the
-    /// next connection for nothing, and no later turn could go without its
-    /// page. So the change is taken as the list counting them: `listed` is
+    /// The list's op arrived after turns whose page was asked for at their
+    /// end. That page was asked for before the list counted them and would
+    /// leave the mark behind: the thread would read again at the next
+    /// connection for nothing, and no later turn could go without its
+    /// page. So the list counting them moves the mark with it: `listed` is
     /// what the page is marked with when it lands, or the mark now when it
     /// has landed.
     ///
-    /// Once for the turns that wait: a later change is someone else's
-    /// writing, which no page here has read. Several turns the gateway
-    /// named may be counted one op at a time; the count then says how many
-    /// are left, and a later change stands for those.
-    public mutating func readTurnsListed(as listed: HistoryMark?) {
-        guard let waiting = readTurns else { return }
+    /// For turns the gateway named, only an entry that counts exactly
+    /// their lines, two for each, does that. Any other count has someone
+    /// else's writing in it, or the ops are out of order: the mark stays
+    /// and the answer is true, for the caller to read what was written
+    /// since. Turns it did not name stored an unknown number of rows:
+    /// their first change is taken as the list counting them, as it was
+    /// before the gateway named any.
+    ///
+    /// An op that leaves the entry as it was (the gateway says a turn is
+    /// over twice, after its stream and when its runner lets go) changes
+    /// nothing and the turns keep waiting. Otherwise once for the turns
+    /// that wait: a later change is someone else's writing.
+    @discardableResult
+    public mutating func readTurnsListed(as listed: HistoryMark?) -> Bool {
+        guard let waiting = readTurns else { return false }
+        if listed == waiting.base { return false }
         readTurns = nil
-        var left: ReadTurns?
-        if let listed, waiting.named, asked == waiting.base,
-           let counted = OwnTurnPage.counted(from: waiting.base, to: listed, of: waiting.turns),
-           counted > 0, counted < waiting.turns {
-            left = ReadTurns(base: listed, turns: waiting.turns - counted, named: true)
+        if waiting.named {
+            guard let listed, asked == waiting.base,
+                  OwnTurnPage.counted(from: waiting.base, to: listed, of: waiting.turns) == waiting.turns else {
+                return listed != asked
+            }
         }
         if isLoading(.newer) || isLoading(.newest) {
             // Still on its way: it is marked with this entry when it lands.
@@ -462,10 +475,8 @@ public struct HistoryPager: Equatable, Sendable {
         } else if mark != nil, mark == asked {
             asked = listed
             mark = listed
-        } else {
-            return
         }
-        readTurns = left
+        return false
     }
 
     /// The request failed or will never be answered.
@@ -512,6 +523,7 @@ public struct HistoryPager: Equatable, Sendable {
     public mutating func tailDropped() {
         tailMissing = true
         ownTurn = nil
+        readTurns = nil
         // The end is no longer shown: the next connection reads.
         mark = nil
         pending = pending.filter { $0.value != .newer }

@@ -23,13 +23,27 @@ import Foundation
 /// in between is passed over. If the op never comes the mark stays behind
 /// the list and the next connection reads, as it should when in doubt.
 ///
-/// Turns that follow one another closely end before the list has counted
-/// the one before. They wait together (`HistoryPager.OwnTurn.turns`): the
-/// base stays the entry before the first, and the list counts them and
-/// nothing else when it has two more messages for each. Every message
-/// stored after the base is one of theirs or someone else's, so a count
-/// of exactly that many leaves room for no other. A count on the way
-/// there (the first turn's op, when two wait) settles nothing and waits.
+/// Turns that follow one another closely: the op that counts one arrives
+/// while the next already runs, and nobody looks at the list then. They
+/// wait together (`HistoryPager.OwnTurn.turns`): the base stays the entry
+/// before the first, and the list counts them and nothing else when it
+/// has two more messages for each. Every message stored after the base is
+/// one of theirs or someone else's, so a count of exactly that many leaves
+/// room for no other.
+///
+/// All of this rests on the order of what the gateway sends. Its
+/// `thread.busy` ops travel on the stream's own channel, in order: one
+/// when a turn starts, counting what was stored before the question, and
+/// one after the turn's `stream_end`. So the entry seen at a turn's end
+/// counts everything stored before that turn's question and none of the
+/// turn, and the next change counts the turn. Whatever does not fit that
+/// order reads the page: an entry at a turn's end that does not count
+/// exactly the turns before it, and an op after the last turn's end that
+/// counts only some of the turns that wait. With ops out of order a later
+/// count of exactly two for each turn could hide another writer's two
+/// messages between them (turn, someone else's two, turn: +2, +4, +6).
+/// The count includes the rows a turn's tools and the gateway itself
+/// store: a turn with any of those never counts as two and reads.
 public enum OwnTurnPage {
     /// The messages a turn of one question and one reply stores.
     public static let written = 2
@@ -102,16 +116,19 @@ public enum OwnTurnPage {
     /// and what it counted cannot be told apart).
     ///
     /// When earlier turns still wait for the list without a page, this one
-    /// waits with them. The list's entry may then have moved, by the two
-    /// lines of some of those earlier turns and no more: an entry that
-    /// counts more than they wrote may count this turn's question, and
-    /// anything else is someone else's writing.
+    /// waits with them, when the list's entry has moved by exactly the two
+    /// lines of each of those earlier turns: their op came while this turn
+    /// ran, as the order of the gateway's ops has it. An entry that counts
+    /// more may count this turn's question or someone else's writing; one
+    /// that counts fewer was not brought up to this turn's start, so the
+    /// ops are not in that order and no later count can be trusted.
     public static func atEnd(_ turn: Turn, pager: HistoryPager, listed: HistoryMark?) -> Decision {
         guard turn.named, let replyID = turn.replyID,
               turn.replyWhole, !turn.gap, !turn.unconfirmed, !turn.readMidTurn else { return .read }
         guard atEnd(of: pager), let mark = pager.mark, let listed, pager.epoch == mark.epoch else { return .read }
         if let waiting = pager.ownTurn {
-            guard waiting.base == mark, counted(from: mark, to: listed, of: waiting.turns) != nil else { return .read }
+            guard waiting.base == mark,
+                  counted(from: mark, to: listed, of: waiting.turns) == waiting.turns else { return .read }
             return .wait(HistoryPager.OwnTurn(base: mark, replyID: replyID, turns: waiting.turns + 1))
         }
         guard listed == mark, pager.readTurns?.base != mark else { return .read }
@@ -149,16 +166,17 @@ public enum OwnTurnPage {
     ///
     /// The same epoch and exactly two more messages for each turn that
     /// waits than before the first: the turns and nothing else. An entry
-    /// that has not moved yet waits for the next op, and so does one that
-    /// counts the two lines of only some of the turns. Anything else
-    /// (another count, another epoch, a transcript no longer at its end, a
-    /// mark someone else moved) reads the page, from the cursor as it was
-    /// before the first turn.
+    /// that has not moved yet waits for the next op. Anything else reads
+    /// the page, from the cursor as it was before the first turn: another
+    /// count, another epoch, a transcript no longer at its end, a mark
+    /// someone else moved, and a count of only some of the turns that
+    /// wait (ops out of the order this relies on, see above).
     public static func whenListed(pager: HistoryPager, listed: HistoryMark?) -> Decision? {
         guard let turn = pager.ownTurn else { return nil }
         guard atEnd(of: pager), pager.mark == turn.base, let listed,
               let counted = counted(from: turn.base, to: listed, of: turn.turns) else { return .read }
-        return counted == turn.turns ? .stored(listed) : .wait(turn)
+        if counted == 0 { return .wait(turn) }
+        return counted == turn.turns ? .stored(listed) : .read
     }
 
     /// How many of `turns` turns of this device, each of two lines, the

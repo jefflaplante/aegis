@@ -71,9 +71,9 @@ extension AppModel {
     /// gateway named both of its lines on the stream's frames, they have
     /// their stored ids already and the page is not asked for
     /// (`OwnTurnPage`): the list's op for the turn then says whether
-    /// anything else was written (`ownTurnListed`). A turn that ends
-    /// before the list counted the one before waits with it. In every
-    /// other case the page is read as before.
+    /// anything else was written (`ownTurnListed`). A turn that ran
+    /// while the list's op for the one before came, unseen, waits with
+    /// it. In every other case the page is read as before.
     func ownTurnEnded(streamed end: StreamEnd) {
         guard pagedHistory(scopeIndex) else { return }
         let gap = liveState.ownEndGap == end.requestID
