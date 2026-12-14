@@ -208,7 +208,6 @@ struct NodeLayoutModifier: ViewModifier {
 /// name, or a narrow screen, falls back to a plain stack in slot order.
 struct TemplateView: View {
     let node: SceneNode
-    let onAction: (String) -> Void
 
     @Environment(\.sceneMaxColumns) private var maxColumns
 
@@ -218,7 +217,7 @@ struct TemplateView: View {
 
     private func views(_ nodes: [SceneNode]) -> some View {
         ForEach(nodes) { child in
-            SceneNodeView(node: child, onAction: onAction)
+            SceneNodeView(node: child).equatable()
         }
     }
 

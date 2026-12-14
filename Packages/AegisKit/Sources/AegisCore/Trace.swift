@@ -17,11 +17,15 @@ public struct TraceEntry: Identifiable, Equatable, Sendable {
     public enum Status: Equatable, Sendable { case running, done, failed }
 
     public let id: String
-    public var kind: Kind
+    public var kind: Kind { didSet { shownDetail = Self.shown(detail, kind: kind) } }
     public var requestID: String
     public var title: String
     /// Tool arguments, or the text of a request or note.
-    public var detail: String
+    public var detail: String { didSet { shownDetail = Self.shown(detail, kind: kind) } }
+    /// `detail` as the log shows it: a tool's JSON arguments re-indented,
+    /// anything else as it came. Worked out once when the detail is set,
+    /// not each time the row is drawn.
+    public private(set) var shownDetail: String
     /// Tool result or error text.
     public var output: String
     public var status: Status
@@ -39,10 +43,15 @@ public struct TraceEntry: Identifiable, Equatable, Sendable {
         self.requestID = requestID
         self.title = title
         self.detail = detail
+        self.shownDetail = Self.shown(detail, kind: kind)
         self.output = output
         self.status = status
         self.duration = duration
         self.time = time
+    }
+
+    private static func shown(_ detail: String, kind: Kind) -> String {
+        kind == .tool ? Trace.pretty(detail) : detail
     }
 }
 
@@ -56,7 +65,10 @@ public enum Trace {
     public static let fieldLimit = 20_000
 
     static func clip(_ text: String) -> String {
-        guard text.count > fieldLimit else { return text }
+        // Counting characters walks the whole string; the byte count is at
+        // hand, and a string of that many bytes or fewer cannot hold more
+        // characters than that.
+        guard text.utf8.count > fieldLimit, text.count > fieldLimit else { return text }
         return String(text.prefix(fieldLimit)) + "\n… (\(text.count - fieldLimit) more characters not kept)"
     }
 

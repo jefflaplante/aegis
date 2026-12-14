@@ -293,7 +293,7 @@ private struct TranscriptColumn: View {
                             .padding(.top, 8)
                     }
                     ForEach(model.items) { item in
-                        ChatRow(item: item) { model.loadFullMessage($0) }.id(item.id)
+                        ChatRow(item: item) { model.loadFullMessage($0) }.equatable().id(item.id)
                     }
                     if model.newestMissing {
                         // Reading back dropped the newest lines.
@@ -593,10 +593,18 @@ extension ChatView {
     }
 }
 
-struct ChatRow: View {
+struct ChatRow: View, Equatable {
     let item: ChatItem
     /// "Show full message" for a message the gateway sent cut.
     var onShowFull: ((String) -> Void)?
+
+    /// A row is the same while its item is. The closure is made anew each
+    /// time the transcript is drawn and always does the same thing, so
+    /// only whether there is one counts; with `.equatable()` a reply
+    /// streaming into the last row leaves the rows above it alone.
+    static func == (lhs: ChatRow, rhs: ChatRow) -> Bool {
+        lhs.item == rhs.item && (lhs.onShowFull == nil) == (rhs.onShowFull == nil)
+    }
 
     var body: some View {
         switch item.role {

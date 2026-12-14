@@ -392,10 +392,9 @@ struct HomeView: View {
     @ViewBuilder
     private func scene(_ widget: SurfaceWidget, shared: Bool = false) -> some View {
         if let root = SceneNode(widget.root) {
-            SceneNodeView(node: root) { actionID in
-                guard !shared else { return }
-                model.activate(actionID: actionID, widgetID: widget.id)
-            }
+            SceneNodeView(node: root)
+                .equatable()
+                .environment(\.sceneAction, shared ? nil : SceneAction(model: model, widgetID: widget.id))
             // Checklists can be ticked on the gateway's home tiles.
             .environment(\.sceneCheck, !shared && model.home.widgets.contains { $0.id == widget.id }
                 ? { itemID, done in model.checkHomeItem(widgetID: widget.id, itemID: itemID, done: done) }

@@ -875,6 +875,39 @@ final class TraceTests: XCTestCase {
         XCTAssertEqual(Trace.count(1_000_000), "1,000,000")
     }
 
+    func testShownDetailFollowsTheDetailAndTheKind() {
+        var log: [TraceEntry] = []
+        Trace.record(&log, tool: "Bash", event: "start", requestID: "r1", args: nil, result: nil, error: nil, duration: nil)
+        XCTAssertEqual(log[0].shownDetail, "")
+        // The arguments only came with the completion.
+        Trace.record(&log, tool: "Bash", event: "complete", requestID: "r1", args: #"{"b":1,"a":2}"#, result: "ok", error: nil, duration: nil)
+        XCTAssertEqual(log[0].detail, #"{"b":1,"a":2}"#)
+        XCTAssertEqual(log[0].shownDetail, "{\n  \"a\" : 2,\n  \"b\" : 1\n}")
+        XCTAssertEqual(TraceEntry(kind: .tool, requestID: "r", title: "t", detail: "map[a:1]").shownDetail, "map[a:1]")
+
+        // Only a tool's arguments are re-indented: a request that happens
+        // to be JSON is shown as it was typed.
+        var entry = TraceEntry(kind: .request, requestID: "r", title: "Request", detail: #"{"a":1}"#)
+        XCTAssertEqual(entry.shownDetail, #"{"a":1}"#)
+        entry.kind = .tool
+        XCTAssertEqual(entry.shownDetail, "{\n  \"a\" : 1\n}")
+        entry.detail = "[1]"
+        XCTAssertEqual(entry.shownDetail, "[\n  1\n]")
+    }
+
+    func testTheFieldLimitCountsCharactersNotBytes() {
+        // Twice the limit in bytes, exactly the limit in characters: kept whole.
+        let wide = String(repeating: "é", count: Trace.fieldLimit)
+        var log: [TraceEntry] = []
+        Trace.record(&log, tool: "Read", event: "complete", requestID: "r", args: nil, result: wide, error: nil, duration: nil)
+        XCTAssertEqual(log[0].output, wide)
+        Trace.record(&log, tool: "Read", event: "complete", requestID: "r", args: nil, result: wide + "éé", error: nil, duration: nil)
+        XCTAssertEqual(log[1].output, wide + "\n… (2 more characters not kept)")
+        let short = String(repeating: "x", count: Trace.fieldLimit)
+        Trace.record(&log, tool: "Read", event: "complete", requestID: "r", args: nil, result: short, error: nil, duration: nil)
+        XCTAssertEqual(log[2].output, short)
+    }
+
     func testSummaryLeavesOutWhatWasNotReported() {
         XCTAssertEqual(
             Trace.summary(model: "model-x", promptTokens: 12000, completionTokens: 340, totalTokens: 12340, contextTokens: 52_000, contextWindow: 200_000, requestCost: 0.0412, sessionCost: 1.5),

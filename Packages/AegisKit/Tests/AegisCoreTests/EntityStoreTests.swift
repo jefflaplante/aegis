@@ -37,6 +37,62 @@ final class EntityStoreTests: XCTestCase {
         XCTAssertEqual(store.states.count, 3)
     }
 
+    /// Runs `change` and checks the revision moved exactly when the store
+    /// did. Returns whether it did.
+    @discardableResult
+    private func changes(
+        _ store: inout EntityStore, _ what: String, file: StaticString = #filePath, line: UInt = #line,
+        _ change: (inout EntityStore) -> Void
+    ) -> Bool {
+        let before = store
+        change(&store)
+        XCTAssertEqual(store.revision != before.revision, store != before, what, file: file, line: line)
+        return store != before
+    }
+
+    func testTheRevisionMovesExactlyWhenTheStoreChanges() {
+        let reading = EntityState(id: "sensor.power", state: "410")
+        let key = EntitySeriesKey(entity: "sensor.power")
+        var store = EntityStore()
+        XCTAssertTrue(changes(&store, "first snapshot") { $0.apply(EntityStateIn(snapshot: true, entities: [light(), lamp, reading])) })
+        XCTAssertFalse(changes(&store, "same snapshot") { $0.apply(EntityStateIn(snapshot: true, entities: [light(), lamp, reading])) })
+        XCTAssertFalse(changes(&store, "same delta") { $0.apply(EntityStateIn(snapshot: false, entities: [lamp])) })
+        XCTAssertTrue(changes(&store, "delta") { $0.apply(EntityStateIn(snapshot: false, entities: [light("on", brightness: 40)])) })
+
+        XCTAssertTrue(changes(&store, "track") { $0.track([key]) })
+        XCTAssertFalse(changes(&store, "track again") { $0.track([key]) })
+        var moved = reading
+        moved.state = "420"
+        XCTAssertTrue(changes(&store, "a reading with a line") { $0.apply(EntityStateIn(snapshot: false, entities: [moved])) })
+        XCTAssertEqual(store.series.values(for: key), [410, 420])
+
+        XCTAssertFalse(changes(&store, "nothing to expire") { $0.expire(now: t0) })
+        XCTAssertFalse(changes(&store, "nothing to resolve") { $0.resolve(requestID: "r0", ok: false) })
+        XCTAssertTrue(changes(&store, "guess") {
+            $0.applyOptimistic(requestID: "r1", entity: "switch.desk_lamp", action: "turn_on", value: nil, now: t0)
+        })
+        XCTAssertFalse(changes(&store, "nothing to guess") {
+            $0.applyOptimistic(requestID: "r2", entity: "switch.missing", action: "turn_on", value: nil, now: t0)
+        })
+        XCTAssertFalse(changes(&store, "accepted, not yet reported") { $0.resolve(requestID: "r1", ok: true) })
+        XCTAssertFalse(changes(&store, "too young to expire") { $0.expire(now: t0.addingTimeInterval(1)) })
+        XCTAssertTrue(changes(&store, "expired") { $0.expire(now: t0.addingTimeInterval(EntityStore.predictionLifetime)) })
+        store.applyOptimistic(requestID: "r3", entity: "switch.desk_lamp", action: "turn_on", value: nil, now: t0)
+        XCTAssertTrue(changes(&store, "failed") { $0.resolve(requestID: "r3", ok: false) })
+        store.applyOptimistic(requestID: "r4", entity: "switch.desk_lamp", action: "turn_on", value: nil, now: t0)
+        var on = lamp
+        on.state = "on"
+        XCTAssertTrue(changes(&store, "confirmed") { $0.apply(EntityStateIn(snapshot: false, entities: [on])) })
+        XCTAssertFalse(store.isPending("switch.desk_lamp"))
+
+        XCTAssertTrue(changes(&store, "offline") { $0.markAllUnavailable() })
+        XCTAssertFalse(changes(&store, "offline again") { $0.markAllUnavailable() })
+        let last = store.revision
+        XCTAssertTrue(changes(&store, "reset") { $0.reset() })
+        XCTAssertGreaterThan(store.revision, last, "a reset store is never taken for an earlier one")
+        XCTAssertEqual(store, EntityStore(), "the revision is not part of what a store holds")
+    }
+
     func testOptimisticThenConfirmed() {
         var store = EntityStore(states: [light()])
         XCTAssertTrue(store.applyOptimistic(requestID: "ec_1", entity: "light.kitchen_ceiling", action: "turn_off", value: nil, now: t0))
