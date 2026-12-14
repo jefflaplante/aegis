@@ -40,7 +40,7 @@ final class RedrawSourceTests: XCTestCase {
     func testATileIsTheSameUntilWhatItShowsChanges() {
         func inputs(_ title: String, age: String? = "now", folded: Bool = false) -> HomeTileInputs {
             HomeTileInputs(
-                tile: HomeBoard.tiles(widgets: [SurfaceWidget(id: "weather", title: title, root: .object(["type": .string("text"), "text": .string("Rain")]))]).first { $0.id == "weather" }!,
+                tile: HomeBoard.tiles(widgets: [SurfaceWidget(id: "rain-card", title: title, slot: HomeBoard.slot, root: .object(["type": .string("text"), "text": .string("Rain")]))]).first { $0.id == "rain-card" }!,
                 freshness: age, folded: folded, kiosk: false, shared: false, notice: nil,
                 targets: [HomeTileInputs.Target(id: "p2", label: "2  House")], assistant: "Aegis", demo: true,
                 onGateway: true, listsOffered: false, lists: ListOutbox(), itemStates: [:])

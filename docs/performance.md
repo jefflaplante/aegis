@@ -161,6 +161,38 @@ in any thread; a turn's line under Last turns counts its own. Diagnostics
 lists the replies still streaming with their hitches so far, and the two
 add up with those.
 
+### A hitch for every line of a reply, in a long conversation
+
+Hitches of 75 to 100 ms a few times a second while a reply streams, with
+`stream_flush_apply_ms` under a millisecond and few `view_bodies_total`,
+are layout: the time is in the system's own layout code, not in any view's
+body. A sample of the main thread shows it (`sample Aegis 10`): stack
+layout under the conversation's scroll view, many levels deep.
+
+The conversation was one stack of every row. Each line the reply grew by
+changed the height of the last row, and the stack then asked every row
+where its leading edge was, which a row answers by laying itself out again
+down to its last paragraph. The cost grew with the length of the
+conversation, so the short demo never showed it. Now:
+
+- the conversation is a lazy stack: rows are built and laid out near what
+  is in view, not all of them;
+- streamed text is told to the one row it belongs to (`LiveText`), not to
+  the transcript, so a flush does not have the rows compared;
+- the column is built again when its rows change, not for each thing the
+  model says (a tool call).
+
+The load demo opens with 160 earlier messages (headings, lists, a table,
+code) so that this is measured. 30 seconds on one Mac, a delta every 37 ms
+and a tool call about every half second:
+
+| | One stack of every row | Lazy rows, live text |
+|---|---|---|
+| `main_hitch_ms` count | 105 | 3 |
+| `main_hitch_ms` p50 | 75 ms | under 50 ms for all but 3 passes |
+| `main_pass_ms` sum of 30 s | 30.1 s | 17.1 s |
+| flushes that reached the screen | 460 | 693 |
+
 ### Reading the stream's waits
 
 Text that streams in is shown at most once per 40 ms. The first text

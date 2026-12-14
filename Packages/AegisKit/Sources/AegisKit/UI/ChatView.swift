@@ -176,7 +176,14 @@ struct ChatView: View {
                     // Another thread's text is another selection.
                     .onChange(of: model.activeThreadID) { selecting = nil }
             } else {
-                TranscriptColumn(model: model, voice: voice, transcript: model.activeTranscript) { composing = false }
+                TranscriptColumn(
+                    model: model, voice: voice, transcript: model.activeTranscript,
+                    canLoadEarlier: model.canLoadEarlier, loadingEarlier: model.loadingEarlier,
+                    newestMissing: model.newestMissing
+                ) { composing = false }
+                    // Built again when its rows or these three change, not
+                    // for everything else the model says (a tool call).
+                    .equatable()
                     // A swipe sideways shows the thread beside this one.
                     // Not in kiosk mode, which has no threads to pick.
                     // Nor under something laid over the conversation.
@@ -296,34 +303,52 @@ private struct NewestRow: Equatable {
     var length: Int?
 }
 
-private struct TranscriptColumn: View {
-    @ObservedObject var model: AppModel
+private struct TranscriptColumn: View, Equatable {
+    /// Not watched: what the column shows of the model is handed to it
+    /// below, and its rows are the transcript's.
+    let model: AppModel
     @ObservedObject var voice: VoiceController
     @ObservedObject var transcript: Transcript
+    let canLoadEarlier: Bool
+    let loadingEarlier: Bool
+    let newestMissing: Bool
     /// Puts the keyboard away (iOS).
     let hideKeyboard: () -> Void
+
+    nonisolated static func == (lhs: TranscriptColumn, rhs: TranscriptColumn) -> Bool {
+        lhs.model === rhs.model && lhs.voice === rhs.voice && lhs.transcript === rhs.transcript
+            && lhs.canLoadEarlier == rhs.canLoadEarlier && lhs.loadingEarlier == rhs.loadingEarlier
+            && lhs.newestMissing == rhs.newestMissing
+    }
 
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView(.vertical, showsIndicators: false) {
-                // Not lazy: the transcript is capped at a few hundred rows, and
-                // exact heights are what let it sit precisely at the bottom.
-                VStack(alignment: .leading, spacing: 14) {
-                    if model.canLoadEarlier {
+                // Lazy: only the rows near what is in view are built and
+                // laid out. All of them at once (a few hundred, each with
+                // its paragraphs, tables and code) were gone over for every
+                // line a streaming reply grew by, and laid out together
+                // when a thread opened.
+                LazyVStack(alignment: .leading, spacing: 14) {
+                    if canLoadEarlier {
                         // Paged history: older messages from the gateway.
                         BarChip(
-                            title: model.loadingEarlier ? "Loading\u{2026}" : "Earlier messages",
+                            title: loadingEarlier ? "Loading\u{2026}" : "Earlier messages",
                             accessibilityName: "Load earlier messages") { model.loadEarlierMessages() }
                             .frame(maxWidth: .infinity)
                     }
-                    if model.items.isEmpty {
+                    if transcript.items.isEmpty {
                         HUDLabel(text: "Channel open. Say something.", color: Theme.faint)
                             .padding(.top, 8)
                     }
-                    ForEach(model.items) { item in
-                        ChatRow(item: item) { model.loadFullMessage($0) }.equatable().id(item.id)
+                    ForEach(transcript.items) { item in
+                        // The row a reply streams into watches the text
+                        // as it comes; the others watch nothing.
+                        TranscriptRow(item: item, live: item.streaming ? transcript.live : .idle, model: model)
+                            .equatable()
+                            .id(item.id)
                     }
-                    if model.newestMissing {
+                    if newestMissing {
                         // Reading back dropped the newest lines.
                         BarChip(title: "Newest messages", accessibilityName: "Load the newest messages") {
                             model.loadNewestMessages()
@@ -344,6 +369,8 @@ private struct TranscriptColumn: View {
                     Color.clear.frame(height: 1).id("end")
                 }
                 .padding(.vertical, 6)
+                // The reply growing keeps the end in view.
+                .background(LiveFollower(live: transcript.live) { proxy.scrollTo("end", anchor: .bottom) })
             }
             // Open at the newest message, not the oldest.
             .defaultScrollAnchor(.bottom)
@@ -360,10 +387,11 @@ private struct TranscriptColumn: View {
                 // needs one explicit jump once layout has settled.
                 DispatchQueue.main.async { proxy.scrollTo("end", anchor: .bottom) }
             }
-            // The newest row grew (a reply streaming in), or is another
-            // row (at the row cap the count does not move). Its length is
-            // watched, not its text: comparing the whole reply each time it
-            // is drawn costs more the longer it gets.
+            // The newest row is another row, or another length (at the
+            // row cap the count does not move). A reply streaming in is
+            // followed by `LiveFollower`. Its length is watched, not its
+            // text: comparing the whole reply each time it is drawn costs
+            // more the longer it gets.
             .onChange(of: NewestRow(id: transcript.items.last?.id, length: transcript.items.last?.text.utf8.count)) {
                 proxy.scrollTo("end", anchor: .bottom)
             }
@@ -373,10 +401,38 @@ private struct TranscriptColumn: View {
             .onChange(of: voice.isListening) {
                 proxy.scrollTo("end", anchor: .bottom)
             }
-            .onChange(of: model.items.count) {
+            .onChange(of: transcript.items.count) {
                 withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo("end", anchor: .bottom) }
             }
         }
+    }
+}
+
+/// One row of the conversation. The row a reply is streaming into shows
+/// the text as it comes (`LiveText`); every other row is its item.
+private struct TranscriptRow: View, Equatable {
+    let item: ChatItem
+    @ObservedObject var live: LiveText
+    let model: AppModel
+
+    nonisolated static func == (lhs: TranscriptRow, rhs: TranscriptRow) -> Bool {
+        lhs.item == rhs.item && lhs.live === rhs.live && lhs.model === rhs.model
+    }
+
+    var body: some View {
+        ChatRow(item: live.shown(item)) { model.loadFullMessage($0) }.equatable()
+    }
+}
+
+/// Calls `follow` each time the reply streaming in has grown. Draws
+/// nothing.
+private struct LiveFollower: View {
+    @ObservedObject var live: LiveText
+    let follow: () -> Void
+
+    var body: some View {
+        Color.clear
+            .onChange(of: live.text.utf8.count) { follow() }
     }
 }
 
