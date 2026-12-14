@@ -834,7 +834,7 @@ public final class AppModel: ObservableObject {
                 append(ChatItem(role: .assistant, text: end.content, local: true, expectedMessageID: end.messageID))
             }
             threads[scopeIndex].lastStreamEnd = Date()
-            ownTurnEnded()
+            ownTurnEnded(streamed: end)
             replyProgress(end.requestID, finalText, final: true)
             pulse(.done) // also for a background thread: something finished
             var spoken = false

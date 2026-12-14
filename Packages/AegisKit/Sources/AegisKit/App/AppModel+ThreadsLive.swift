@@ -106,9 +106,12 @@ extension AppModel {
                 turnCancelled(f, mirrored: mirrored)
                 return true
             }
-            // This device's turn: as before (its end reads what was
-            // written since, which covers a gap too).
-            guard mirrored else { return false }
+            // This device's turn: as before. After a gap its end reads
+            // what was written since (`ownTurnEnded(streamed:)`).
+            guard mirrored else {
+                liveState.ownEndGap = turn?.gap == true ? f.requestID : nil
+                return false
+            }
             mirrorEnded(f, gap: turn?.gap ?? false)
         case .error(let f):
             guard let id = f.requestID, !id.isEmpty else { return false }

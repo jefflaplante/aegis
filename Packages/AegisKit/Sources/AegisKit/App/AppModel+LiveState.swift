@@ -10,6 +10,9 @@ struct LiveClient {
     var own = OwnTurns()
     var answers = AnswerRoutes()
     var interruptRequests: Set<String> = []
+    /// This device's turn whose `stream_end` is being handled lost a frame
+    /// on the way: its end reads history whatever its ids say.
+    var ownEndGap: String?
     /// By thread id.
     var stopSentAt: [String: Date] = [:]
     /// When this connection came online (nil while offline).
