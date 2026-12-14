@@ -101,7 +101,15 @@ public final class AppModel: ObservableObject {
     var requestOwners: [String: String] = [:]
     var requestOrder: [String] = []
 
-    var scopeIndex: Int { threads.firstIndex { $0.id == scopeThreadID } ?? 0 }
+    /// Where the thread being addressed is in `threads`. Asked for with
+    /// nearly every frame, so the last answer is tried before searching.
+    var scopeIndex: Int {
+        let all = threads
+        if scopeIndexHint < all.count, all[scopeIndexHint].id == scopeThreadID { return scopeIndexHint }
+        scopeIndexHint = all.firstIndex { $0.id == scopeThreadID } ?? 0
+        return scopeIndexHint
+    }
+    private var scopeIndexHint = 0
     /// True while the conversation properties address the thread on screen.
     var scopeIsActive: Bool { scopeThreadID == activeThreadID }
 
@@ -770,9 +778,7 @@ public final class AppModel: ObservableObject {
             append(ChatItem(id: start.requestID, role: .assistant, text: "", streaming: true, local: true))
 
         case .streamDelta(let delta):
-            guard let index = items.lastIndex(where: { $0.id == delta.requestID }) else { return }
-            items[index].text += delta.delta
-            replyProgress(delta.requestID, items[index].text, final: false)
+            streamed(delta.delta, into: delta.requestID)
 
         case .streamEnd(let end):
             busy = false
@@ -935,6 +941,22 @@ public final class AppModel: ObservableObject {
             // Older messages can be read again from the gateway.
             threads[scopeIndex].history.trimmed(oldestID: items.first { $0.messageID != nil }?.messageID)
         }
+    }
+
+    /// Text of a reply as it streams, this device's turn or a mirrored
+    /// one, added to its row in the thread being addressed. Text for a
+    /// row that is not there is dropped.
+    func streamed(_ text: String, into requestID: String) {
+        apply(streamed: text, into: requestID, of: threads[scopeIndex].transcript)
+    }
+
+    /// Only the transcript is published: the chat column redraws, the rest
+    /// of the interface does not. The model says so once, when the reply's
+    /// first words arrive (the avatar goes from thinking to writing).
+    private func apply(streamed text: String, into requestID: String, of transcript: Transcript) {
+        guard let reply = transcript.appendStreamed(text, to: requestID) else { return }
+        if reply.started { objectWillChange.send() }
+        replyProgress(requestID, reply.text, final: false)
     }
 
     /// How a stream that did not reach its `stream_end` stopped.

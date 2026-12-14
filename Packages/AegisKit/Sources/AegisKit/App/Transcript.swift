@@ -26,4 +26,23 @@ final class Transcript: ObservableObject {
             rows = newValue
         }
     }
+
+    /// Where the row last streamed into was, so the next piece of text
+    /// does not search for it again.
+    private var streamedAt = 0
+
+    /// Adds streamed text to the end of row `id`, in place: neither the
+    /// rows nor the reply so far are copied. Only the transcript is
+    /// published, not the model. Nil when there is no such row; otherwise
+    /// the text so far, and whether these were the row's first words.
+    func appendStreamed(_ text: String, to id: String) -> (text: String, started: Bool)? {
+        if !(streamedAt < rows.count && rows[streamedAt].id == id) {
+            guard let index = rows.lastIndex(where: { $0.id == id }) else { return nil }
+            streamedAt = index
+        }
+        let started = rows[streamedAt].text.isEmpty && !text.isEmpty
+        objectWillChange.send()
+        rows[streamedAt].text.append(text)
+        return (rows[streamedAt].text, started)
+    }
 }

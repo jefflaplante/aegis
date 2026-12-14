@@ -20,6 +20,61 @@ final class TranscriptTests: XCTestCase {
         watching.cancel()
     }
 
+    func testStreamedTextIsAddedToItsRowWithoutTellingTheModel() {
+        let transcript = Transcript()
+        transcript.items = [
+            ChatItem(id: "q", role: .user, text: "question"),
+            ChatItem(id: "req-1", role: .assistant, text: "", streaming: true),
+        ]
+        var published = 0
+        var told = 0
+        let watching = transcript.objectWillChange.sink { published += 1 }
+        transcript.onRowsChange = { told += 1 }
+
+        let first = transcript.appendStreamed("Hel", to: "req-1")
+        let second = transcript.appendStreamed("lo", to: "req-1")
+
+        XCTAssertEqual(first?.text, "Hel")
+        XCTAssertEqual(first?.started, true)
+        XCTAssertEqual(second?.text, "Hello")
+        XCTAssertEqual(second?.started, false)
+        XCTAssertEqual(transcript.items.map(\.text), ["question", "Hello"])
+        XCTAssertEqual(published, 2)
+        XCTAssertEqual(told, 0)
+        watching.cancel()
+    }
+
+    func testStreamedTextForARowThatIsNotThereIsDropped() {
+        let transcript = Transcript()
+        transcript.items = [ChatItem(id: "req-1", role: .assistant, text: "kept")]
+        var published = 0
+        let watching = transcript.objectWillChange.sink { published += 1 }
+
+        XCTAssertNil(transcript.appendStreamed("lost", to: "req-2"))
+        XCTAssertEqual(transcript.items.map(\.text), ["kept"])
+        XCTAssertEqual(published, 0)
+        watching.cancel()
+    }
+
+    func testStreamedTextFollowsItsRowWhenRowsMove() {
+        let transcript = Transcript()
+        transcript.items = [
+            ChatItem(id: "old", role: .assistant, text: "earlier"),
+            ChatItem(id: "req-1", role: .assistant, text: ""),
+        ]
+        XCTAssertEqual(transcript.appendStreamed("one", to: "req-1")?.text, "one")
+        // A message folded in before the reply, then older rows trimmed.
+        transcript.items.insert(ChatItem(id: "folded", role: .user, text: "also"), at: 1)
+        XCTAssertEqual(transcript.appendStreamed(" two", to: "req-1")?.text, "one two")
+        transcript.items.removeFirst(2)
+        XCTAssertEqual(transcript.appendStreamed(" three", to: "req-1")?.text, "one two three")
+        // Two replies streaming in turn.
+        transcript.items.append(ChatItem(id: "req-2", role: .assistant, text: ""))
+        XCTAssertEqual(transcript.appendStreamed("b", to: "req-2")?.text, "b")
+        XCTAssertEqual(transcript.appendStreamed("!", to: "req-1")?.text, "one two three!")
+        XCTAssertEqual(transcript.items.map(\.text), ["one two three!", "b"])
+    }
+
     func testAThreadsRowsAreItsTranscripts() {
         let thread = Conversation(id: "t1", title: "One")
         var published = 0

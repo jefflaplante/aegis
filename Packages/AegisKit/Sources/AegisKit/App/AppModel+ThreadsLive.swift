@@ -92,10 +92,7 @@ extension AppModel {
             guard admitted(f.requestID, f.sessionKey, .delta, f.live) else { return true }
             liveState.answers.resumed(f.requestID)
             guard others(f.requestID, f.live) else { return false }
-            if let index = items.lastIndex(where: { $0.id == f.requestID }) {
-                items[index].text += f.delta
-                replyProgress(f.requestID, items[index].text, final: false)
-            }
+            streamed(f.delta, into: f.requestID)
         case .toolEvent(let f):
             guard admitted(f.requestID ?? "", f.sessionKey, .tool, f.live) else { return true }
             guard others(f.requestID, f.live) else { return false }
