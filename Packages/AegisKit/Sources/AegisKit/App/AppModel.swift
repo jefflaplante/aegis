@@ -331,8 +331,11 @@ public final class AppModel: ObservableObject {
     let sessionBox: SessionBox
     private var voiceCapabilities = VoiceCapabilities.none
     /// Images fetched from the gateway, by media id (AppModel+Media.swift).
-    var mediaCache: [String: (data: Data, mediaType: String)] = [:]
-    var mediaCacheOrder: [String] = []
+    let mediaStore = MediaStore()
+    /// The gateway token of the connection in use, for its HTTP requests
+    /// (`mediaAPI`, `voiceAPI`): read from the Keychain once per connect,
+    /// not for every picture. Gone with the connection.
+    private var connectionToken: String?
     var spokenRequests: Set<String> = []
     var lastSyncRequest = Date.distantPast
     private var lastHomeSyncRequest = Date.distantPast
@@ -618,6 +621,7 @@ public final class AppModel: ObservableObject {
             }
             self.gateway = link
             self.httpSession = session
+            self.connectionToken = token
             link.start()
             for await event in link.events {
                 if Task.isCancelled { break }
@@ -655,6 +659,7 @@ public final class AppModel: ObservableObject {
         connectTask = nil
         gateway?.stop()
         gateway = nil
+        connectionToken = nil
         busy = false
         connection = .idle
         entitiesWentOffline()
@@ -1078,8 +1083,7 @@ public final class AppModel: ObservableObject {
     /// rebuilt, images are fetched again, and the gateway is asked for
     /// fresh copies of both surfaces in case this device missed a change.
     public func refreshDisplay() {
-        mediaCache.removeAll()
-        mediaCacheOrder.removeAll()
+        mediaStore.refetch()
         displayGeneration += 1
         guard connection == .online, !demoMode else { return }
         requestSurfaceSync(force: true)
@@ -1295,7 +1299,7 @@ public final class AppModel: ObservableObject {
     }
 
     var mediaAPI: MediaAPI? {
-        guard let session = httpSession, let token = Keychain.read(.gatewayToken) else { return nil }
+        guard let session = httpSession, let token = connectionToken else { return nil }
         return MediaAPI(endpoint: settings.endpoint, token: token, session: session)
     }
 
@@ -1310,7 +1314,7 @@ public final class AppModel: ObservableObject {
     }
 
     private var voiceAPI: VoiceAPI? {
-        guard let session = httpSession, let token = Keychain.read(.gatewayToken) else { return nil }
+        guard let session = httpSession, let token = connectionToken else { return nil }
         return VoiceAPI(endpoint: settings.endpoint, token: token, session: session)
     }
 

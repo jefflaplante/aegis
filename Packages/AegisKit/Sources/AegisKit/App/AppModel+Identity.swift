@@ -126,8 +126,7 @@ extension AppModel {
         sessionBox.value = restored.first { $0.id == Threads.mainID }?.sessionKey
         canvasPresented = false
         pendingAttachments.removeAll()
-        mediaCache.removeAll()
-        mediaCacheOrder.removeAll()
+        mediaStore.forget()
 
         // The arrangement of the home screen on this device.
         homeDismissedBuiltIns = Set(defaults.stringArray(forKey: scoped(Self.homeDismissedKey)) ?? [])
