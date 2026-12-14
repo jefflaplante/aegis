@@ -157,7 +157,11 @@ struct CameraLiveView: View {
     private func loadPoster() async {
         repeat {
             if case .success(let data) = await model.cameraSnapshot(camera.id),
-               let image = ImagePrep.decode(data, maxSide: 1920) {
+               // Decoded away from the main thread: a full camera frame
+               // would hold up the interface while it is read.
+               let image = await Task.detached(priority: .userInitiated, operation: {
+                   ImagePrep.decode(data, maxSide: 1920)
+               }).value {
                 poster = image
             }
             guard demo else { return }

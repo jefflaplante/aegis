@@ -162,7 +162,7 @@ struct ChatView: View {
                     onRefresh: { model.refreshSubAgent() },
                     onClose: { model.closeSubAgent() }
                 ) {
-                    ForEach(open.items) { item in ChatRow(item: item) }
+                    ForEach(open.items) { item in ChatRow(item: item).equatable() }
                 }
             } else if let text = selecting {
                 TranscriptSelectView(text: text) { selecting = nil }
