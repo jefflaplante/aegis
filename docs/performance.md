@@ -205,6 +205,31 @@ was busy 21 to 24% of the time before and 18% after, with the process's
 whole CPU use about the same (24 to 26% before, 26 to 29% after). On a
 larger avatar at work the pixel part was 14% of the main thread.
 
+### The avatar drawn by the GPU (a trial)
+
+`Aegis --metal-avatar` draws the avatar with Metal instead of the canvas
+(`CoreMetalAvatar`): the tangle's shape is given to the GPU once, a frame
+costs the app the cells' positions and a handful of numbers, and those are
+worked out on a thread of the avatar's own when the display asks for a
+frame. Without the flag nothing changes; the watch, stills and tests draw
+the canvas avatar whatever the flag.
+
+Plain demo sitting still, 10 seconds sampled, one Mac:
+
+| | Canvas | Metal |
+|---|---|---|
+| main thread busy | 16% | 2% |
+| the process's CPU | 27 to 28% | 13% |
+
+Under the load demo the main thread was busy 15.2 s of 30 with the canvas
+and 14.2 s with Metal, with no hitch either way: there the conversation is
+most of the work.
+
+It draws the halo and inner glow, fibres, dendrites, cells and flares. It
+does not yet draw fibres lit by a firing cell and the signals along them,
+a phase's rings, arcs and ripples, the motes for work elsewhere, or an
+event's ring.
+
 ### Reading the stream's waits
 
 Text that streams in is shown at most once per 40 ms. The first text

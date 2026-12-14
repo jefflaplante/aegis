@@ -271,8 +271,9 @@ struct EntityRow: View {
                     .help("Read-only: the gateway does not take commands for this device")
             }
             if !face.statusText.isEmpty {
-                HUDLabel(text: face.statusText, color: face.statusColor, size: 9)
-                    .modifier(PendingPulse(active: face.pulsing))
+                PendingBreath(active: face.pulsing) {
+                    HUDLabel(text: face.statusText, color: face.statusColor, size: 9)
+                }
             }
         }
     }
@@ -407,7 +408,31 @@ struct LevelAdjustable: ViewModifier {
 }
 
 /// A command on its way: the state line breathes until the device
-/// confirms it.
+/// confirms it. The fade is a layer animation (`Breathing`), which costs
+/// the app nothing while it runs; the label is drawn as it is when no
+/// command is waiting.
+struct PendingBreath<Label: View>: View {
+    let active: Bool
+    @ViewBuilder let label: () -> Label
+    /// Nothing is animated on a home page that is scrolled away.
+    @Environment(\.homePageInView) private var pageInView
+
+    /// The fade the frame-clock version had: down and back about four
+    /// times in five seconds.
+    static var period: Double { 2 * .pi / 5 }
+
+    var body: some View {
+        if active, pageInView {
+            Breathing(low: 0.45, period: Self.period, content: label)
+        } else {
+            label()
+        }
+    }
+}
+
+/// The same for a label that shrinks to fit its room, which one drawn as
+/// a view tree of its own (`Breathing`) cannot: this one is drawn again
+/// for each step, fifteen times a second, while a command waits.
 struct PendingPulse: ViewModifier {
     let active: Bool
     /// Nothing is animated on a home page that is scrolled away.

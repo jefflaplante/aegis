@@ -47,8 +47,9 @@ struct EntityDetailCard: View {
                 .minimumScaleFactor(0.5)
                 .accessibilityHidden(true)
             if !face.statusText.isEmpty {
-                HUDLabel(text: face.statusText, color: face.statusColor, size: 10)
-                    .modifier(PendingPulse(active: face.pulsing))
+                PendingBreath(active: face.pulsing) {
+                    HUDLabel(text: face.statusText, color: face.statusColor, size: 10)
+                }
                     .accessibilityHidden(true)
             }
             controls

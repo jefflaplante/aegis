@@ -54,7 +54,9 @@ public struct CoreView: View {
         // drawing code: the clocks must be the same object every frame.
         let clocks = motion
         return Group {
-            if let frozenTime {
+            if frozenTime == nil, let metal = metalAvatar {
+                metal
+            } else if let frozenTime {
                 Canvas { context, size in
                     draw(in: &context, size: size, date: frozenTime, clocks: clocks)
                 }
@@ -79,6 +81,17 @@ public struct CoreView: View {
         .accessibilityElement()
         .accessibilityLabel("Assistant status")
         .accessibilityValue(phase.statusText)
+    }
+
+    /// The avatar drawn by the GPU, where that was asked for at launch
+    /// (`--metal-avatar`) and the device can. Nil draws the canvas.
+    private var metalAvatar: AnyView? {
+        #if canImport(Metal) && !os(watchOS)
+        guard CoreMetalAvatar.enabled else { return nil }
+        return AnyView(CoreMetalAvatar(phase: phase, level: level, paused: paused))
+        #else
+        return nil
+        #endif
     }
 
     /// The watch draws the same tangle at half the frame rate.
@@ -613,7 +626,7 @@ struct CoreLook: Equatable {
 
 /// Fixed geometry for the avatar, grown once from a fixed seed so every
 /// device shows the same tangle.
-private enum NeuralGeometry {
+enum NeuralGeometry {
     struct Vec3 {
         var x: Double
         var y: Double
