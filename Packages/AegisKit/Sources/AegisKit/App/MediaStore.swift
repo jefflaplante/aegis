@@ -34,8 +34,14 @@ final class MediaStore {
     /// with `fetch`. While one of those is under way for an id, everyone
     /// else asking for it waits for the same answer.
     func load(_ id: String, scope: String, fetch: @escaping @Sendable () async throws -> Entry) async throws -> Entry {
-        if let cached = memory[id] { return cached }
-        if let task = running[id] { return try await task.value }
+        if let cached = memory[id] {
+            Perf.count(.mediaLoads, label: .memory)
+            return cached
+        }
+        if let task = running[id] {
+            Perf.count(.mediaLoads, label: .joined)
+            return try await task.value
+        }
         let generation = generation
         let disk = disk
         let notBefore = notBefore
@@ -89,10 +95,24 @@ final class MediaStore {
     ) async throws -> Entry {
         // Only pictures whose bytes say what they are go to disk, so the
         // type is known again when they are read back.
+        let reading = Perf.begin(.mediaLoad)
         if let stored = await disk?.read(id, scope: scope, notBefore: notBefore), let kind = ImageKind.sniff(stored) {
+            Perf.count(.mediaLoads, label: .disk)
+            Perf.end(reading, label: .disk, size: stored.count)
             return (stored, kind.mediaType)
         }
-        let fetched = try await fetch()
+        Perf.end(reading, measured: false)
+        let fetching = Perf.begin(.mediaLoad)
+        let fetched: Entry
+        do {
+            fetched = try await fetch()
+        } catch {
+            Perf.count(.mediaLoads, label: .failed)
+            Perf.end(fetching, measured: false)
+            throw error
+        }
+        Perf.count(.mediaLoads, label: .network)
+        Perf.end(fetching, label: .network, size: fetched.data.count)
         // The header can be missing or generic; the bytes say what it is.
         let sniffed = ImageKind.sniff(fetched.data)
         if sniffed != nil, let disk {

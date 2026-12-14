@@ -148,12 +148,18 @@ final class HomeCacheWriter {
 
     @discardableResult
     private nonisolated static func store(_ snapshot: HomeCacheSnapshot, at url: URL) -> Bool {
-        guard let data = snapshot.encoded() else { return false }
+        let writing = Perf.begin(.homeCacheWrite)
+        guard let data = snapshot.encoded() else {
+            Perf.end(writing, measured: false)
+            return false
+        }
         do {
             try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
             try data.write(to: url, options: .atomic)
+            Perf.end(writing, size: data.count)
             return true
         } catch {
+            Perf.end(writing, measured: false)
             return false
         }
     }

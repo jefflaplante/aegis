@@ -313,6 +313,8 @@ public final class AppModel: ObservableObject {
     }
     @Published public private(set) var hasToken: Bool
     @Published public var showSettings = false
+    /// The app's own measurements (DiagnosticsView), opened from Config.
+    @Published public var showDiagnostics = false
     /// The connection details opened from a status badge, if any.
     @Published public var statusSheet: StatusSheet?
     /// What the agent asked the user to look at (see AppModel+Device),
@@ -390,6 +392,8 @@ public final class AppModel: ObservableObject {
     private var voiceCapabilities = VoiceCapabilities.none
     /// Images fetched from the gateway, by media id (AppModel+Media.swift).
     let mediaStore = MediaStore()
+    /// What the model measures of itself (AppModel+Performance).
+    let perf = PerfState()
     /// The gateway token of the connection in use, for its HTTP requests
     /// (`mediaAPI`, `voiceAPI`): read from the Keychain once per connect,
     /// not for every picture. Gone with the connection.
@@ -413,6 +417,7 @@ public final class AppModel: ObservableObject {
     public init(store: SettingsStore = .shared) {
         self.store = store
         self.settings = store.load()
+        MainThreadWatch.shared.start()
         self.hasToken = !(Keychain.read(.gatewayToken) ?? "").isEmpty
         self.sessionBox = SessionBox(nil)
         let storedScale = UserDefaults.standard.double(forKey: TextScale.defaultsKey)
@@ -757,6 +762,7 @@ public final class AppModel: ObservableObject {
             // reply is closed below.
             flushStreamedText()
             connection = state
+            perfConnection(state)
             noteConnectionState(state)
             if state == .online {
                 refreshVoiceCapabilities(endpoint: endpoint, token: token)
@@ -987,6 +993,7 @@ public final class AppModel: ObservableObject {
     /// `StreamCoalescer`) and shown a few dozen times a second.
     func streamed(_ text: String, into requestID: String) {
         let step = streamText.add(text, requestID: requestID, owner: threads[scopeIndex].transcript, now: Date())
+        if !text.isEmpty { perfDeltaWaits() }
         switch step {
         case .flushNow:
             flushStreamedText()
@@ -1010,9 +1017,15 @@ public final class AppModel: ObservableObject {
     func flushStreamedText() {
         streamFlush?.cancel()
         streamFlush = nil
-        for chunk in streamText.drain(now: Date()) {
+        let chunks = streamText.drain(now: Date())
+        guard !chunks.isEmpty else { return }
+        let flush = perfFlushBegan()
+        var bytes = 0
+        for chunk in chunks {
+            bytes += chunk.text.utf8.count
             apply(streamed: chunk.text, into: chunk.requestID, of: chunk.owner)
         }
+        perfFlushEnded(flush, bytes: bytes)
     }
 
     /// Only the transcript is published: the chat column redraws, the rest

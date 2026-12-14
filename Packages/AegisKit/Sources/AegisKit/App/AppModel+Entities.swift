@@ -61,10 +61,16 @@ extension AppModel {
     // MARK: From the gateway
 
     func handleEntityState(_ frame: EntityStateIn) {
+        let applying = Perf.begin(.entityState)
+        let revision = entityHub.store.revision
         let notices = updateEntities { store, queue -> [EntityNotice] in
             store.apply(frame)
             return queue.entitiesChanged(store: store)
         }
+        // The store's revision moves only when something changed: a frame
+        // that changed nothing published nothing.
+        Perf.end(
+            applying, label: entityHub.store.revision == revision ? .skipped : .applied, size: frame.entities.count)
         for notice in notices { showEntityNotice(notice) }
         if !entityHub.drafts.isEmpty {
             var drafts = entityHub.drafts

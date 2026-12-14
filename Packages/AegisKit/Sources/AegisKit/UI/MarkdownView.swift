@@ -14,7 +14,9 @@ struct MarkdownView: View {
     var trailing: String = ""
 
     var body: some View {
+        let parsing = Perf.begin(.markdownBlocks)
         let blocks = Markdown.blocks(text)
+        let _ = Perf.end(parsing, size: text.utf8.count, count: blocks.count)
         VStack(alignment: .leading, spacing: 10) {
             if blocks.isEmpty, !trailing.isEmpty {
                 Text(trailing).font(Theme.body(size)).foregroundStyle(Theme.accent)
@@ -41,7 +43,7 @@ struct MarkdownView: View {
     /// block: each of its lengths is seen once and would only push
     /// finished text out.
     static func inline(_ string: String, keep: Bool = true) -> AttributedString {
-        guard keep else { return parseInline(string) }
+        guard keep else { return parseInline(string, growing: true) }
         let key = string as NSString
         if let kept = inlineCache.object(forKey: key) { return kept.text }
         let text = parseInline(string)
@@ -49,7 +51,9 @@ struct MarkdownView: View {
         return text
     }
 
-    static func parseInline(_ string: String) -> AttributedString {
+    static func parseInline(_ string: String, growing: Bool = false) -> AttributedString {
+        let parsing = Perf.begin(.markdownInline)
+        defer { Perf.end(parsing, label: growing ? .growing : .settled, size: string.utf8.count) }
         let options = AttributedString.MarkdownParsingOptions(
             interpretedSyntax: .inlineOnlyPreservingWhitespace,
             failurePolicy: .returnPartiallyParsedIfPossible)

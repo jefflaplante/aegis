@@ -56,6 +56,7 @@ extension AppModel {
 
     /// An answer or an error arrived for a request.
     func requestAnswered(_ requestID: String) {
+        perfRequestAnswered(requestID)
         requestClock.answered(requestID)
     }
 
