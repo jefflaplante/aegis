@@ -40,15 +40,53 @@ extension AppModel {
         }
     }
 
+    /// The gateway's list arrived on a new connection: paged history is
+    /// read for the thread on screen and for the threads that moved while
+    /// away (`HistoryCatchUp`), not for every open thread. The others have
+    /// nothing new, or nothing shown: those read when they are opened
+    /// (`reopenSession`).
+    func catchUpHistory() {
+        for id in threads.indices.filter(readsHistoryOnConnect).map({ threads[$0].id }) {
+            refreshHistory(id)
+        }
+    }
+
+    private func readsHistoryOnConnect(_ index: Int) -> Bool {
+        guard pagedHistory(index) else { return false }
+        let thread = threads[index]
+        let listed = threadBoard.thread(thread.id)
+        let state = HistoryCatchUp.Thread(
+            onScreen: thread.id == activeThreadID,
+            loaded: thread.history.loaded,
+            hasLines: !thread.items.isEmpty,
+            busy: thread.busy || thread.remoteBusy || thread.reattached || listed?.busy == true,
+            midStream: thread.items.contains { $0.streaming || $0.interrupted || ($0.local && $0.messageID == nil) },
+            mark: thread.history.mark)
+        return HistoryCatchUp.reads(state, listed: listed.map(HistoryMark.init))
+    }
+
+    /// A page that reaches the end of a thread's transcript arrived: the
+    /// list's entry now is what the next connection compares with. Not
+    /// while the newest lines are dropped (reading far back): then the end
+    /// is not shown, and the next connection reads.
+    func historyReadToEnd(_ index: Int) {
+        guard !threads[index].history.tailMissing else {
+            threads[index].history.mark = nil
+            return
+        }
+        threads[index].history.mark = threadBoard.thread(threads[index].id).map(HistoryMark.init)
+    }
+
     /// A thread's stored messages arrived after a reconnect. A thread with
     /// nothing on screen takes them as they are; one showing a transcript
     /// gets what it is missing.
     func caughtUp(thread threadID: String, history: [SessionSwitchIn.Message]) {
         guard let index = threads.firstIndex(where: { $0.id == threadID }) else { return }
         if pagedHistory(index) {
-            // What was written since comes from paged history (`after`).
+            // What was written since comes from paged history (`after`),
+            // asked once for the threads that need it when the list
+            // arrived (`catchUpHistory`), not again for every answer here.
             threads[index].mergeNextHistory = false
-            refreshHistory(threadID)
             return
         }
         let wanted = threads[index].mergeNextHistory

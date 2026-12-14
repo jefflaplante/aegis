@@ -128,7 +128,13 @@ extension AppModel {
            }) {
             threads[index].unread = true
         }
-        if again { loadHistory(id, .newer) }
+        if again {
+            loadHistory(id, .newer)
+        } else if case .prepend = received {
+            // An older page says nothing about the transcript's end.
+        } else {
+            historyReadToEnd(index)
+        }
     }
 
     /// A history request failed, timed out or could not be sent.
