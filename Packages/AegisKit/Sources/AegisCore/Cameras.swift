@@ -185,7 +185,12 @@ public enum CameraRefresh {
     ///     appeared all the same.
     ///   - appShowing: the app is in front of the user.
     ///   - liveOpen: a camera's live view covers the window.
-    public static func fetches(onScreen: Bool, pageInView: Bool, appShowing: Bool, liveOpen: Bool) -> Bool {
-        onScreen && pageInView && appShowing && !liveOpen
+    ///   - hasPicture: the tile shows a picture already. One without
+    ///     fetches its first wherever its page is, so a page arrived at
+    ///     shows pictures and not empty frames.
+    public static func fetches(
+        onScreen: Bool, pageInView: Bool, appShowing: Bool, liveOpen: Bool, hasPicture: Bool = true
+    ) -> Bool {
+        onScreen && appShowing && !liveOpen && (pageInView || !hasPicture)
     }
 }

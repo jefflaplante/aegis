@@ -2132,7 +2132,7 @@ gateway answers:
 - One file per identity, with the tiles and the pages.
 - It is written a second after the last change (at the latest ten seconds
   after the first, when changes never pause), and at once when the app
-  goes to the background or quits.
+  goes to the background (on the Mac, stops being the active app) or quits.
 - Earlier versions kept it in the app's defaults. The first launch of this
   version moves it to the file and removes the two defaults values, once
   per identity. A `--demo` launch reads it and moves nothing.

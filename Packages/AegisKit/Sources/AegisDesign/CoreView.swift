@@ -101,7 +101,10 @@ public struct CoreView: View {
         }
         let step = state.clock.advance(to: date)
         let time = state.clock.time
-        let look = (state.look ?? target).eased(toward: target, by: 1 - exp(-step * 6))
+        // Back in view after a while: the look is the phase's now, not an
+        // ease out of whatever it was doing when it was last seen.
+        let before = state.clock.gap > 1 ? target : (state.look ?? target)
+        let look = before.eased(toward: target, by: 1 - exp(-step * 6))
         state.look = look
         state.yaw += step * look.spin
         state.fire += step * look.rate
@@ -458,6 +461,8 @@ struct CoreClock: Equatable {
     private(set) var time = 0.0
     /// The date of the last frame drawn.
     private var last: Double?
+    /// The wall-clock seconds between the last two frames, however long.
+    private(set) var gap = 0.0
 
     /// Moves on to the frame drawn at `date` (seconds on the wall clock)
     /// and returns how far the motion moved. A date before the last one
@@ -468,7 +473,8 @@ struct CoreClock: Equatable {
             time = date
             return 0
         }
-        let step = min(Self.longestStep, max(0, date - last))
+        gap = max(0, date - last)
+        let step = min(Self.longestStep, gap)
         self.last = date
         time += step
         return step

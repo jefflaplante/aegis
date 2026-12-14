@@ -72,7 +72,9 @@ private struct CameraTile: View {
     /// Nor on a home page that is not the one in view; the loop starts
     /// again, with a fetch at once, when this turns true.
     private var fetching: Bool {
-        CameraRefresh.fetches(onScreen: onScreen, pageInView: pageInView, appShowing: appShowing, liveOpen: hub.live != nil)
+        CameraRefresh.fetches(
+            onScreen: onScreen, pageInView: pageInView, appShowing: appShowing, liveOpen: hub.live != nil,
+            hasPicture: image != nil)
     }
     private var info: CameraInfo? { hub.cameras[spec.camera] }
     private var name: String { spec.label ?? info?.name ?? "Camera" }

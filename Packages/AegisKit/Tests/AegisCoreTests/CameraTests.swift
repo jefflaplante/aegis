@@ -106,5 +106,10 @@ final class CameraTests: XCTestCase {
         XCTAssertFalse(CameraRefresh.fetches(onScreen: false, pageInView: true, appShowing: true, liveOpen: false))
         XCTAssertFalse(CameraRefresh.fetches(onScreen: true, pageInView: true, appShowing: false, liveOpen: false))
         XCTAssertFalse(CameraRefresh.fetches(onScreen: true, pageInView: true, appShowing: true, liveOpen: true))
+        XCTAssertTrue(
+            CameraRefresh.fetches(onScreen: true, pageInView: false, appShowing: true, liveOpen: false, hasPicture: false),
+            "its first picture, so the page shows one when it is arrived at")
+        XCTAssertFalse(
+            CameraRefresh.fetches(onScreen: true, pageInView: false, appShowing: false, liveOpen: false, hasPicture: false))
     }
 }
