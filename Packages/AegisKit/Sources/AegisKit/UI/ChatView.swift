@@ -597,13 +597,17 @@ struct ChatRow: View, Equatable {
     let item: ChatItem
     /// "Show full message" for a message the gateway sent cut.
     var onShowFull: ((String) -> Void)?
+    /// The text size the row was made at. Fonts read it when the row is
+    /// drawn, so a row made at another size is another row; the menu bar
+    /// conversation is not rebuilt when the size changes, as the window is.
+    private let textScale = Theme.textScale
 
     /// A row is the same while its item is. The closure is made anew each
     /// time the transcript is drawn and always does the same thing, so
     /// only whether there is one counts; with `.equatable()` a reply
     /// streaming into the last row leaves the rows above it alone.
     static func == (lhs: ChatRow, rhs: ChatRow) -> Bool {
-        lhs.item == rhs.item && (lhs.onShowFull == nil) == (rhs.onShowFull == nil)
+        lhs.item == rhs.item && (lhs.onShowFull == nil) == (rhs.onShowFull == nil) && lhs.textScale == rhs.textScale
     }
 
     var body: some View {

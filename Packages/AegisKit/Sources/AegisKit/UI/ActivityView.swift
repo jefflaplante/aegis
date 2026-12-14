@@ -20,7 +20,9 @@ struct ActivityView: View {
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     ForEach(model.trace) { entry in
-                        ActivityRow(entry: entry, open: expanded.contains(entry.id), expanded: $expanded)
+                        ActivityRow(entry: entry, open: expanded.contains(entry.id)) {
+                            if expanded.contains(entry.id) { expanded.remove(entry.id) } else { expanded.insert(entry.id) }
+                        }
                             .equatable()
                             .id(entry.id)
                     }
@@ -43,7 +45,10 @@ struct ActivityView: View {
 private struct ActivityRow: View, Equatable {
     let entry: TraceEntry
     let open: Bool
-    @Binding var expanded: Set<String>
+    /// Folds or unfolds this entry. Made anew each time the log is drawn
+    /// and always does the same thing, so it is left out of `==`; a
+    /// binding to the whole set would draw every row again on any fold.
+    let toggle: () -> Void
 
     static func == (lhs: ActivityRow, rhs: ActivityRow) -> Bool {
         lhs.entry == rhs.entry && lhs.open == rhs.open
@@ -101,7 +106,7 @@ private struct ActivityRow: View, Equatable {
         .background(ChamferedRect(cut: 6).fill(Theme.void.opacity(entry.kind == .request ? 0.55 : 0.3)))
         .contentShape(Rectangle())
         .onTapGesture {
-            if open { expanded.remove(entry.id) } else { expanded.insert(entry.id) }
+            toggle()
         }
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isButton)

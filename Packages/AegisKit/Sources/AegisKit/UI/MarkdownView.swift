@@ -166,10 +166,14 @@ struct MarkdownView: View {
                         }
                     }
                     Rectangle().fill(Theme.line).frame(height: 1).gridCellUnsizedAxes(.horizontal)
-                    ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+                    ForEach(Array(rows.enumerated()), id: \.offset) { rowOffset, row in
                         GridRow {
-                            ForEach(Array(row.enumerated()), id: \.offset) { _, cell in
-                                Text(Self.inline(cell))
+                            ForEach(Array(row.enumerated()), id: \.offset) { cellOffset, cell in
+                                // The last cell of a table still streaming
+                                // in is the one growing.
+                                let growing = isLast && !trailing.isEmpty
+                                    && rowOffset == rows.count - 1 && cellOffset == row.count - 1
+                                Text(Self.inline(cell, keep: !growing))
                                     .font(Theme.body(size - 1))
                                     .foregroundStyle(color.opacity(0.92))
                                     .textSelection(.enabled)

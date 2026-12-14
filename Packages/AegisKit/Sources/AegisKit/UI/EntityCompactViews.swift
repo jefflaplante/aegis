@@ -26,9 +26,9 @@ struct EntityDenseRow: View {
                 words(state: false)
             }
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(face.spoken(now: Date()))
             .accessibilityValue(face.spokenValue)
             .modifier(LevelAdjustable(face: face, active: face.level != nil))
+            .modifier(SpokenLabel(face: face))
             control
         }
         .padding(.horizontal, 6)
@@ -152,12 +152,29 @@ private struct TapAndHold: ViewModifier {
                 enabled: enabled, onTap: face.performTap, onHold: holds ? { face.actions?.detail() } : nil,
                 pressed: $pressed))
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(face.spoken(now: Date()))
             .accessibilityValue(face.spokenValue)
             .accessibilityAddTraits(face.tap == .none ? [] : .isButton)
             .accessibilityAction { if face.live { face.performTap() } }
             .modifier(LevelAdjustable(face: face, active: face.level != nil))
             .modifier(DetailAction(face: face, active: holds && face.live))
+            .modifier(SpokenLabel(face: face))
+    }
+}
+
+/// What VoiceOver reads for a device in a compact style. "Ran 5 min ago"
+/// is part of it, and the style is drawn again only when the device
+/// changes, so a face that says when it last ran is read on a timer.
+private struct SpokenLabel: ViewModifier {
+    let face: EntityFace
+
+    func body(content: Content) -> some View {
+        if face.showsLastRun {
+            TimelineView(.periodic(from: Date(), by: 30)) { context in
+                content.accessibilityLabel(face.spoken(now: context.date))
+            }
+        } else {
+            content.accessibilityLabel(face.spoken(now: Date()))
+        }
     }
 }
 
