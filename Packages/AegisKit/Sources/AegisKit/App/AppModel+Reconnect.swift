@@ -46,23 +46,32 @@ extension AppModel {
     /// nothing new, or nothing shown: those read when they are opened
     /// (`reopenSession`).
     func catchUpHistory() {
-        for id in threads.indices.filter(readsHistoryOnConnect).map({ threads[$0].id }) {
-            refreshHistory(id)
+        var reading: [String] = []
+        for index in threads.indices where pagedHistory(index) {
+            let state = catchUpState(index)
+            let listed = threadBoard.thread(threads[index].id).map(HistoryMark.init)
+            if HistoryCatchUp.reads(state, listed: listed) {
+                reading.append(threads[index].id)
+            } else if HistoryCatchUp.movedUnread(state, seen: threads[index].history.seen, listed: listed) {
+                // Written to while away and never opened in this run:
+                // the list is enough to say so, without reading it.
+                threads[index].unread = true
+            }
+            threads[index].history.seen = listed
         }
+        for id in reading { refreshHistory(id) }
     }
 
-    private func readsHistoryOnConnect(_ index: Int) -> Bool {
-        guard pagedHistory(index) else { return false }
+    private func catchUpState(_ index: Int) -> HistoryCatchUp.Thread {
         let thread = threads[index]
         let listed = threadBoard.thread(thread.id)
-        let state = HistoryCatchUp.Thread(
+        return HistoryCatchUp.Thread(
             onScreen: thread.id == activeThreadID,
             loaded: thread.history.loaded,
             hasLines: !thread.items.isEmpty,
             busy: thread.busy || thread.remoteBusy || thread.reattached || listed?.busy == true,
             midStream: thread.items.contains { $0.streaming || $0.interrupted || ($0.local && $0.messageID == nil) },
             mark: thread.history.mark)
-        return HistoryCatchUp.reads(state, listed: listed.map(HistoryMark.init))
     }
 
     /// A page that reaches the end of a thread's transcript arrived: the
@@ -74,7 +83,9 @@ extension AppModel {
             threads[index].history.mark = nil
             return
         }
-        threads[index].history.mark = threadBoard.thread(threads[index].id).map(HistoryMark.init)
+        // The entry when the page was asked for, not the entry now: a
+        // message announced in between may not be on the page.
+        threads[index].history.mark = threads[index].history.asked
     }
 
     /// A thread's stored messages arrived after a reconnect. A thread with

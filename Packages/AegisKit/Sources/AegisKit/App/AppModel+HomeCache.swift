@@ -18,7 +18,8 @@ extension AppModel {
         // Read even when it is not shown, so a home screen kept in the
         // defaults by an earlier version moves to its file either way.
         let kept = homeCache.load(
-            identity: identity, legacyWidgets: scoped(Self.homeCacheKey), legacyPages: scoped(Self.homePagesCacheKey))
+            identity: identity, legacyWidgets: scoped(Self.homeCacheKey), legacyPages: scoped(Self.homePagesCacheKey),
+            moving: !ProcessInfo.processInfo.arguments.contains("--demo"))
         var cached = SurfaceState()
         if showing, let op = kept?.op { cached.apply(op) }
         return cached

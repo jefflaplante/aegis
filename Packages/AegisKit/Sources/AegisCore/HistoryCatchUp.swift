@@ -65,6 +65,21 @@ public enum HistoryCatchUp {
         if thread.onScreen || thread.busy || thread.midStream { return true }
         guard thread.loaded else { return thread.hasLines }
         guard let mark = thread.mark, let listed else { return true }
+        // A list that says nothing of a thread showing lines (a gateway
+        // that does not count them) would match every mark: in doubt.
+        if thread.hasLines, listed.messageCount == 0, listed.lastActivityAt == nil { return true }
         return mark != listed
+    }
+
+    /// Whether a thread that does not read now gets its unread mark from
+    /// the list alone: one with nothing read or shown, not on screen,
+    /// whose entry differs from the one the last connection's list had
+    /// (`seen`). It was written to while away; its lines load when it is
+    /// opened. Not on the first list of a run (no `seen`): then nothing
+    /// says what is new.
+    public static func movedUnread(_ thread: Thread, seen: HistoryMark?, listed: HistoryMark?) -> Bool {
+        guard !reads(thread, listed: listed), !thread.loaded, !thread.hasLines else { return false }
+        guard let seen, let listed else { return false }
+        return seen != listed
     }
 }

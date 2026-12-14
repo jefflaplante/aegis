@@ -104,19 +104,24 @@ final class HomeCacheWriter {
     /// values it used to be in (`legacyWidgets`, `legacyPages`: their
     /// keys), written to its file, and the values are removed.
     func load(
-        identity: String, defaults: UserDefaults = .standard, legacyWidgets: String, legacyPages: String
+        identity: String, defaults: UserDefaults = .standard, legacyWidgets: String, legacyPages: String,
+        moving: Bool = true
     ) -> HomeCacheSnapshot? {
         flush()
         let url = fileURL(identity)
         if let url, let data = try? Data(contentsOf: url), let snapshot = HomeCacheSnapshot.decode(data) {
-            defaults.removeObject(forKey: legacyWidgets)
-            defaults.removeObject(forKey: legacyPages)
+            if moving {
+                defaults.removeObject(forKey: legacyWidgets)
+                defaults.removeObject(forKey: legacyPages)
+            }
             return snapshot
         }
         guard let old = HomeCacheSnapshot.legacy(
             widgets: defaults.data(forKey: legacyWidgets), pages: defaults.data(forKey: legacyPages)) else { return nil }
-        // The old values go only once the file holds them.
-        if let url, Self.store(old, at: url) {
+        // The old values go only once the file holds them. `moving` is
+        // false for a launch that only shows the demo: it leaves what the
+        // real identity kept exactly as it found it.
+        if moving, let url, Self.store(old, at: url) {
             defaults.removeObject(forKey: legacyWidgets)
             defaults.removeObject(forKey: legacyPages)
         }

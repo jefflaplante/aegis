@@ -245,6 +245,15 @@ public struct HistoryPager: Equatable, Sendable {
     /// The gateway's list entry when the transcript was last read to its
     /// end (HistoryCatchUp); nil until then, and after a reset.
     public var mark: HistoryMark?
+    /// The list's entry when the page that may reach the end was asked
+    /// for. The mark is this one and not the entry when the page arrives:
+    /// a message the list announced in between may not be on the page,
+    /// and then the next connection has to read.
+    public var asked: HistoryMark?
+    /// The list's entry on the last connection, for a thread with nothing
+    /// read yet: when a later connection's list differs, something was
+    /// written there while away (HistoryCatchUp.movedUnread).
+    public var seen: HistoryMark?
     private var newerWanted = false
     /// The `before` the older request in flight was sent with.
     private var olderAnchor: String?
@@ -382,6 +391,8 @@ public struct HistoryPager: Equatable, Sendable {
     /// page again (a page of what was written since in flight is dropped).
     public mutating func tailDropped() {
         tailMissing = true
+        // The end is no longer shown: the next connection reads.
+        mark = nil
         pending = pending.filter { $0.value != .newer }
         newerWanted = false
         newerChain = 0

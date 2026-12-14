@@ -39,6 +39,11 @@ extension AppModel {
         case .newer: request = threads[index].history.newer(requestID: requestID, threadID: threadID, limit: limit)
         }
         guard let request else { return }
+        if direction != .older {
+            // What the list says now is what a page reaching the end is
+            // marked with (`historyReadToEnd`).
+            threads[index].history.asked = threadBoard.thread(threadID).map(HistoryMark.init)
+        }
         sendTracked(request, requestID: request.requestID)
     }
 

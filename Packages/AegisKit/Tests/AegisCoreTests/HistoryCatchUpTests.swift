@@ -34,6 +34,26 @@ final class HistoryCatchUpTests: XCTestCase {
         XCTAssertTrue(HistoryCatchUp.reads(loaded(mark), listed: fewer), "any difference, not only more")
     }
 
+    func testAListThatSaysNothingOfAThreadWithLinesReads() {
+        let silent = HistoryMark(epoch: 3, messageCount: 0, lastActivityAt: nil)
+        XCTAssertTrue(HistoryCatchUp.reads(loaded(silent), listed: silent), "a gateway that does not count")
+        XCTAssertFalse(
+            HistoryCatchUp.reads(.init(loaded: true, hasLines: false, mark: silent), listed: silent),
+            "an empty thread that is still empty")
+    }
+
+    func testAThreadNeverOpenedIsMarkedUnreadWhenTheListMoved() {
+        let unopened = HistoryCatchUp.Thread()
+        var more = mark
+        more.messageCount = 14
+        XCTAssertTrue(HistoryCatchUp.movedUnread(unopened, seen: mark, listed: more))
+        XCTAssertFalse(HistoryCatchUp.movedUnread(unopened, seen: mark, listed: mark), "nothing was written")
+        XCTAssertFalse(HistoryCatchUp.movedUnread(unopened, seen: nil, listed: more), "the first list of a run")
+        XCTAssertFalse(HistoryCatchUp.movedUnread(unopened, seen: mark, listed: nil))
+        XCTAssertFalse(HistoryCatchUp.movedUnread(.init(onScreen: true), seen: mark, listed: more), "it reads instead")
+        XCTAssertFalse(HistoryCatchUp.movedUnread(loaded(mark), seen: mark, listed: more), "it reads instead")
+    }
+
     func testWithoutAMarkOrAnEntryItReads() {
         XCTAssertTrue(HistoryCatchUp.reads(loaded(nil), listed: mark), "never read to the end")
         XCTAssertTrue(HistoryCatchUp.reads(loaded(mark), listed: nil), "the list does not have it")

@@ -268,6 +268,11 @@ struct ChatView: View {
 /// `Transcript`: text streaming into a reply redraws this and nothing
 /// around it. `model.items` here is that transcript's rows (the thread on
 /// screen).
+private struct NewestRow: Equatable {
+    var id: ChatItem.ID?
+    var length: Int?
+}
+
 private struct TranscriptColumn: View {
     @ObservedObject var model: AppModel
     @ObservedObject var voice: VoiceController
@@ -332,10 +337,11 @@ private struct TranscriptColumn: View {
                 // needs one explicit jump once layout has settled.
                 DispatchQueue.main.async { proxy.scrollTo("end", anchor: .bottom) }
             }
-            // The newest row grew (a reply streaming in). Its length is
+            // The newest row grew (a reply streaming in), or is another
+            // row (at the row cap the count does not move). Its length is
             // watched, not its text: comparing the whole reply each time it
             // is drawn costs more the longer it gets.
-            .onChange(of: transcript.items.last?.text.utf8.count) {
+            .onChange(of: NewestRow(id: transcript.items.last?.id, length: transcript.items.last?.text.utf8.count)) {
                 proxy.scrollTo("end", anchor: .bottom)
             }
             .onChange(of: voice.partialTranscript) {
@@ -724,13 +730,39 @@ private struct Thumbnail: View {
         var data: Data?
         var mediaID: String?
         var pixels: Int
+
+        /// Names the decoded pixels: the media id when there is one, else
+        /// the preview's own bytes.
+        var key: NSString {
+            // All of the bytes: previews from one camera start alike.
+            let name = mediaID ?? data.map { bytes -> String in
+                var hasher = Hasher()
+                bytes.withUnsafeBytes { hasher.combine(bytes: $0) }
+                return "\(bytes.count):\(hasher.finalize())"
+            } ?? "-"
+            return "\(name)@\(pixels)" as NSString
+        }
     }
+
+    private final class Pixels {
+        let image: CGImage
+        init(_ image: CGImage) { self.image = image }
+    }
+
+    /// Decoded previews, a few hundred small pictures at most.
+    private static let decoded: NSCache<NSString, Pixels> = {
+        let cache = NSCache<NSString, Pixels>()
+        cache.countLimit = 300
+        return cache
+    }()
 
     var body: some View {
         let size = Theme.scaled(side)
         let source = Source(data: data, mediaID: mediaID, pixels: Int((size * displayScale).rounded(.up)))
         Group {
-            if let image {
+            // The pixels a row made earlier decoded are shown at once, so
+            // a thread opened again does not blink through empty tiles.
+            if let image = image ?? Self.decoded.object(forKey: source.key)?.image {
                 Image(decorative: image, scale: 1)
                     .resizable()
                     .aspectRatio(contentMode: .fill)
@@ -750,8 +782,18 @@ private struct Thumbnail: View {
         .task(id: source) {
             var bytes = data ?? fetched
             if bytes == nil, let mediaID, let fetch {
-                fetched = try? await fetch(mediaID).data
-                bytes = fetched
+                // Asked again while the row is there: for a moment around
+                // a reconnect nothing can be fetched.
+                var waits = MediaRetry.waits[...]
+                while bytes == nil, !Task.isCancelled {
+                    do {
+                        fetched = try await fetch(mediaID).data
+                        bytes = fetched
+                    } catch {
+                        guard MediaRetry.worthwhile(after: error), let wait = waits.popFirst() else { break }
+                        try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))
+                    }
+                }
             }
             guard let bytes, !Task.isCancelled else { return }
             let place = DisplayDecode.Place(
@@ -760,6 +802,7 @@ private struct Thumbnail: View {
             guard !Task.isCancelled else { return }
             image = decoded?.image
             settled = true
+            if let pixels = decoded?.image { Self.decoded.setObject(Pixels(pixels), forKey: source.key) }
         }
     }
 }
