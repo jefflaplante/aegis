@@ -1368,13 +1368,20 @@ public final class AppModel: ObservableObject {
         case .idle, .failed: connect()
         default: break
         }
-        let deadline = Date().addingTimeInterval(timeout)
-        while Date() < deadline {
-            if connection == .online { return true }
-            if case .failed = connection { return false }
-            try? await Task.sleep(nanoseconds: 250_000_000)
+        // The published value says when the state changes, so nothing is
+        // polled. The buffer keeps the latest state when several change
+        // before this reads one; the first value is the state as it is now.
+        let states = $connection.buffer(size: 1, prefetch: .keepFull, whenFull: .dropOldest).values
+        let reached = await FirstDecisive.outcome(in: states, timeout: timeout) { state -> Bool? in
+            switch state {
+            case .online: return true
+            case .failed: return false
+            case .idle, .connecting, .retrying: return nil
+            }
         }
-        return connection == .online
+        // Nil is the timeout or a cancelled caller: the answer is the state
+        // as it stands.
+        return reached ?? (connection == .online)
     }
 
     /// Transcribes a recorded utterance the way Configuration asks: on this
