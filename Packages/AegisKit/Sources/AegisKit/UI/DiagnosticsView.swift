@@ -64,6 +64,8 @@ struct DiagnosticsView: View {
                 .padding(20)
                 .frame(maxWidth: 560)
                 .frame(maxWidth: .infinity)
+                // A drag that starts on a switch or a button scrolls too.
+                .environment(\.pressesLetScroll, true)
             }
             // Escape closes it.
             .background(
