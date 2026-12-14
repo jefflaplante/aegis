@@ -44,6 +44,25 @@ import Foundation
 /// messages between them (turn, someone else's two, turn: +2, +4, +6).
 /// The count includes the rows a turn's tools and the gateway itself
 /// store: a turn with any of those never counts as two and reads.
+///
+/// A gateway that names the thread's newest stored message on the entry
+/// (`last_message_id`, `HistoryMark.lastMessageID`) closes most of that.
+/// The turns are then counted when the entry has exactly two more
+/// messages for each AND names the last one's reply as the newest. Both,
+/// not the id alone: a message someone else stored before a question of
+/// this device, or between two of its turns, leaves the last reply the
+/// newest, and only the count shows it. Not the count alone either: an
+/// entry from before the last turn can have the right count with another
+/// writer's message as its newest. Together they do not rest on the order
+/// of the ops after the base: the entry that names the last reply counts
+/// it and everything stored before it, which is at least the two lines of
+/// every turn that waits, so exactly that many more than the base leaves
+/// room for nothing else. What still rests on the order is the base
+/// itself, the entry taken at the first turn's end as counting none of it.
+/// An entry that names another newest message reads the page from the old
+/// cursor, unless it is the base unchanged, which still waits. An entry
+/// that names none is judged by the count alone, as before; one that names
+/// none after the base named one reads.
 public enum OwnTurnPage {
     /// The messages a turn of one question and one reply stores.
     public static let written = 2
@@ -121,14 +140,18 @@ public enum OwnTurnPage {
     /// ran, as the order of the gateway's ops has it. An entry that counts
     /// more may count this turn's question or someone else's writing; one
     /// that counts fewer was not brought up to this turn's start, so the
-    /// ops are not in that order and no later count can be trusted.
+    /// ops are not in that order and no later count can be trusted. An
+    /// entry that names its newest message must name the reply of the last
+    /// of those earlier turns: with the right count and another newest
+    /// message it is not the entry this turn started at.
     public static func atEnd(_ turn: Turn, pager: HistoryPager, listed: HistoryMark?) -> Decision {
         guard turn.named, let replyID = turn.replyID,
               turn.replyWhole, !turn.gap, !turn.unconfirmed, !turn.readMidTurn else { return .read }
         guard atEnd(of: pager), let mark = pager.mark, let listed, pager.epoch == mark.epoch else { return .read }
         if let waiting = pager.ownTurn {
             guard waiting.base == mark,
-                  counted(from: mark, to: listed, of: waiting.turns) == waiting.turns else { return .read }
+                  counted(from: mark, to: listed, of: waiting.turns) == waiting.turns,
+                  listed.newest(is: waiting.replyID, since: mark) else { return .read }
             return .wait(HistoryPager.OwnTurn(base: mark, replyID: replyID, turns: waiting.turns + 1))
         }
         guard listed == mark, pager.readTurns?.base != mark else { return .read }
@@ -146,18 +169,26 @@ public enum OwnTurnPage {
     /// counted with it. When the gateway named the lines of all of those,
     /// the entry may also have moved by the two lines of some of them: it
     /// then counts those turns and none of this one's lines, since each of
-    /// them stored two messages or more before this one's question.
+    /// them stored two messages or more before this one's question. An
+    /// entry that counts all of the turns that waited without their page
+    /// and names another newest message than the last one's reply does not
+    /// count just those: it cannot be told.
     public static func readAtEnd(named: Bool, pager: HistoryPager, listed: HistoryMark?) -> HistoryPager.ReadTurns? {
         guard let mark = pager.mark, let listed else { return nil }
         var earlier = 0
         var allNamed = true
+        var lastReply: String?
         if let waiting = pager.ownTurn {
-            if waiting.base == mark { earlier = waiting.turns }
+            if waiting.base == mark {
+                earlier = waiting.turns
+                lastReply = waiting.replyID
+            }
         } else if let read = pager.readTurns, read.base == mark {
             earlier = read.turns
             allNamed = read.named
         }
         guard let counted = counted(from: mark, to: listed, of: allNamed ? earlier : 0) else { return nil }
+        if let lastReply, counted == earlier, !listed.newest(is: lastReply, since: mark) { return nil }
         return HistoryPager.ReadTurns(base: listed, turns: earlier - counted + 1, named: allNamed && named)
     }
 
@@ -171,19 +202,26 @@ public enum OwnTurnPage {
     /// count, another epoch, a transcript no longer at its end, a mark
     /// someone else moved, and a count of only some of the turns that
     /// wait (ops out of the order this relies on, see above).
+    ///
+    /// An entry that names its newest message must also name the last
+    /// turn's reply. The right count with another newest message is an
+    /// entry from before that reply, or one with someone else's message
+    /// after it: it reads. The reply as the newest with another count has
+    /// someone else's message before it: it reads too.
     public static func whenListed(pager: HistoryPager, listed: HistoryMark?) -> Decision? {
         guard let turn = pager.ownTurn else { return nil }
         guard atEnd(of: pager), pager.mark == turn.base, let listed,
               let counted = counted(from: turn.base, to: listed, of: turn.turns) else { return .read }
         if counted == 0 { return .wait(turn) }
-        return counted == turn.turns ? .stored(listed) : .read
+        guard counted == turn.turns, listed.newest(is: turn.replyID, since: turn.base) else { return .read }
+        return .stored(listed)
     }
 
     /// How many of `turns` turns of this device, each of two lines, the
     /// entry `listed` counts beyond `base`: 0 when it has not moved. Nil
     /// when the move is not whole turns of those: another epoch, the same
-    /// count at another time, fewer messages, an odd number more, or more
-    /// than the turns wrote.
+    /// count at another time or with another newest message, fewer
+    /// messages, an odd number more, or more than the turns wrote.
     static func counted(from base: HistoryMark, to listed: HistoryMark, of turns: Int) -> Int? {
         if listed == base { return 0 }
         guard listed.epoch == base.epoch else { return nil }

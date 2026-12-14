@@ -63,7 +63,15 @@ public struct ThreadBoard: Equatable, Sendable {
             // Not part of the revision sequence.
             guard synced, let id = op.id, let index = threads.firstIndex(where: { $0.id == id }) else { return .ignored }
             if let busy = op.busy { threads[index].busy = busy }
-            if let count = op.messageCount { threads[index].messageCount = count }
+            // The newest message's id belongs to the count it came with:
+            // a count without one leaves none, so an id is never held
+            // next to a count it was not sent with.
+            if let count = op.messageCount {
+                threads[index].messageCount = count
+                threads[index].lastMessageID = op.lastMessageID
+            } else if let newest = op.lastMessageID {
+                threads[index].lastMessageID = newest
+            }
             if let at = op.lastActivityAt, !at.isEmpty { threads[index].lastActivityAt = at }
             return .applied
         default:

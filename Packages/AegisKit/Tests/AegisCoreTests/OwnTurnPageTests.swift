@@ -138,9 +138,11 @@ final class OwnTurnPageTests: XCTestCase {
     }
 
     /// The list's op arrived (`AppModel.ownTurnListed`): true when a page
-    /// is asked for.
+    /// is asked for. `newest`: the newest stored id the transcript holds.
     @discardableResult
-    private func list(_ listed: HistoryMark, in pager: inout HistoryPager, request: String = "w") -> Bool {
+    private func list(
+        _ listed: HistoryMark, in pager: inout HistoryPager, request: String = "w", newest: String? = nil
+    ) -> Bool {
         let read: Bool
         switch OwnTurnPage.whenListed(pager: pager, listed: listed) {
         case .stored(let mark):
@@ -148,7 +150,8 @@ final class OwnTurnPageTests: XCTestCase {
             read = false
         case .wait: read = false
         case .read: read = true
-        case nil: read = pager.readTurns != nil ? pager.readTurnsListed(as: listed) : listed != pager.asked
+        case nil:
+            read = pager.readTurns != nil ? pager.readTurnsListed(as: listed, newest: newest) : listed != pager.asked
         }
         if read, pager.newer(requestID: request, threadID: "t", limit: HistoryPager.ownTurnLimit) != nil {
             pager.asked = listed
@@ -668,5 +671,241 @@ final class OwnTurnPageTests: XCTestCase {
         XCTAssertEqual(OwnTurnPage.atEnd(turn, pager: pager, listed: nil), .read)
         pager.mark = HistoryMark(epoch: 1, messageCount: 4, lastActivityAt: nil)
         XCTAssertEqual(OwnTurnPage.atEnd(turn, pager: pager, listed: pager.mark), .read)
+    }
+
+    // MARK: A list that names its newest message
+
+    /// `base` from a gateway that names the newest stored message.
+    private var namedBase: HistoryMark {
+        var mark = base
+        mark.lastMessageID = "m-12"
+        return mark
+    }
+
+    /// The entry `more` messages past the base, naming `id` as its newest.
+    private func listed(_ more: Int, newest id: String?, epoch: Int64 = 3) -> HistoryMark {
+        var mark = listed(more, epoch: epoch)
+        mark.lastMessageID = id
+        return mark
+    }
+
+    /// A transcript read to its end at an entry that names its newest.
+    private func atNamedEnd() -> HistoryPager {
+        var pager = atEnd()
+        pager.asked = namedBase
+        pager.mark = namedBase
+        return pager
+    }
+
+    /// A pager whose turn waits for a list that names its newest message.
+    private func waitingForNewest() -> HistoryPager {
+        var pager = atNamedEnd()
+        XCTAssertNil(end(named, in: &pager, listed: namedBase))
+        XCTAssertEqual(pager.ownTurn, HistoryPager.OwnTurn(base: namedBase, replyID: "m-14"))
+        return pager
+    }
+
+    func testTheReplyAsTheListsNewestWithTheTurnsCountSettlesTheTurn() {
+        var pager = waitingForNewest()
+        let counted = listed(2, newest: "m-14")
+        XCTAssertEqual(OwnTurnPage.whenListed(pager: pager, listed: counted), .stored(counted))
+        XCTAssertFalse(list(counted, in: &pager))
+        XCTAssertNil(pager.ownTurn)
+        XCTAssertEqual(pager.mark, counted)
+        XCTAssertEqual(pager.mark?.lastMessageID, "m-14", "the mark keeps the id")
+        XCTAssertEqual(pager.afterCursor, "m-14")
+        XCTAssertFalse(reads(pager, listed: counted))
+        // The next turn goes without its page from there.
+        XCTAssertNil(end(second, in: &pager, listed: counted))
+        XCTAssertEqual(pager.ownTurn, HistoryPager.OwnTurn(base: counted, replyID: "m-16"))
+    }
+
+    func testAnEntryThatHasNotMovedStillWaits() {
+        let pager = waitingForNewest()
+        XCTAssertEqual(
+            OwnTurnPage.whenListed(pager: pager, listed: namedBase),
+            .wait(HistoryPager.OwnTurn(base: namedBase, replyID: "m-14")))
+        // The same count and time with another newest message is not the
+        // entry that waits.
+        var other = namedBase
+        other.lastMessageID = "x-1"
+        XCTAssertEqual(OwnTurnPage.whenListed(pager: pager, listed: other), .read)
+    }
+
+    func testAnotherNewestMessageReadsThePageWhateverTheCount() {
+        var pager = waitingForNewest()
+        XCTAssertEqual(
+            OwnTurnPage.whenListed(pager: pager, listed: listed(2, newest: "x-2")), .read,
+            "the count of the turn, and the newest is someone else's")
+        XCTAssertEqual(
+            OwnTurnPage.whenListed(pager: pager, listed: listed(2, newest: "m-13")), .read,
+            "the count of the turn, and the newest is not its reply")
+        XCTAssertEqual(OwnTurnPage.whenListed(pager: pager, listed: listed(3, newest: "x-1")), .read)
+        XCTAssertEqual(
+            OwnTurnPage.whenListed(pager: pager, listed: listed(2, newest: "m-14", epoch: 4)), .read, "another epoch")
+        // Read from the cursor as it was before the turn; nothing moved.
+        XCTAssertTrue(list(listed(2, newest: "x-2"), in: &pager))
+        XCTAssertNil(pager.ownTurn)
+        XCTAssertEqual(pager.mark, namedBase)
+        XCTAssertEqual(pager.pending.count, 1)
+        var again = waitingForNewest()
+        XCTAssertEqual(again.newer(requestID: "w", threadID: "t", limit: HistoryPager.ownTurnLimit)?.after, "m-12")
+    }
+
+    func testTheReplyAsTheNewestIsNotEnoughWithoutTheCount() {
+        // Someone else's message stored before the question: the reply is
+        // still the newest, and only the count shows the other one.
+        let pager = waitingForNewest()
+        XCTAssertEqual(OwnTurnPage.whenListed(pager: pager, listed: listed(3, newest: "m-14")), .read)
+        XCTAssertEqual(OwnTurnPage.whenListed(pager: pager, listed: listed(4, newest: "m-14")), .read)
+        XCTAssertEqual(OwnTurnPage.whenListed(pager: pager, listed: listed(1, newest: "m-14")), .read)
+    }
+
+    func testTurnsOneAfterAnotherAreSettledByTheLastReplyAndTheCountOfAll() {
+        var pager = waitingForNewest()
+        XCTAssertNil(end(second, in: &pager, listed: listed(2, newest: "m-14")), "the first was counted meanwhile")
+        XCTAssertEqual(pager.ownTurn, HistoryPager.OwnTurn(base: namedBase, replyID: "m-16", turns: 2))
+        XCTAssertEqual(pager.afterCursor, "m-12")
+
+        // Another writer between the two leaves the last reply the newest:
+        // six more, not four.
+        XCTAssertEqual(OwnTurnPage.whenListed(pager: pager, listed: listed(6, newest: "m-16")), .read)
+        XCTAssertEqual(OwnTurnPage.whenListed(pager: pager, listed: listed(5, newest: "m-16")), .read)
+        // The first turn's reply as the newest is not the last one's.
+        XCTAssertEqual(OwnTurnPage.whenListed(pager: pager, listed: listed(4, newest: "m-14")), .read)
+        XCTAssertEqual(OwnTurnPage.whenListed(pager: pager, listed: listed(2, newest: "m-14")), .read, "one of two")
+
+        let both = listed(4, newest: "m-16")
+        XCTAssertEqual(OwnTurnPage.whenListed(pager: pager, listed: both), .stored(both))
+        XCTAssertFalse(list(both, in: &pager))
+        XCTAssertEqual(pager.mark, both)
+        XCTAssertEqual(pager.afterCursor, "m-16")
+
+        XCTAssertNil(end(third, in: &pager, listed: both))
+        XCTAssertFalse(list(listed(6, newest: "m-18"), in: &pager))
+        XCTAssertEqual(pager.mark, listed(6, newest: "m-18"))
+    }
+
+    func testAnOpOutOfOrderWhoseCountMatchesAndWhoseNewestDoesNotReadsThePage() {
+        // The first turn, two messages of another writer, the second turn:
+        // two, four and six more. The op with four, arriving after the
+        // second turn's end, has the count of both turns of this device;
+        // its newest message is the other writer's.
+        var pager = waitingForNewest()
+        XCTAssertNil(end(second, in: &pager, listed: listed(2, newest: "m-14")))
+        let stale = listed(4, newest: "x-2")
+        XCTAssertEqual(OwnTurnPage.whenListed(pager: pager, listed: stale), .read)
+        XCTAssertTrue(list(stale, in: &pager))
+        XCTAssertNil(pager.ownTurn)
+        XCTAssertEqual(pager.mark, namedBase, "never ahead of what the transcript holds")
+        XCTAssertEqual(pager.afterCursor, "m-12")
+
+        // The same op by the count alone (a gateway that names no newest
+        // message) is what cannot be told apart.
+        var counting = waiting()
+        XCTAssertNil(end(second, in: &counting, listed: listed(2)))
+        XCTAssertEqual(OwnTurnPage.whenListed(pager: counting, listed: listed(4)), .stored(listed(4)))
+    }
+
+    func testTheEntryAtTheNextTurnsEndMustNameTheReplyBefore() {
+        // Two more than the base when the second turn ends, as the first
+        // turn would count, with another newest message.
+        var pager = waitingForNewest()
+        XCTAssertEqual(OwnTurnPage.atEnd(second, pager: pager, listed: listed(2, newest: "x-2")), .read)
+        XCTAssertEqual(end(second, in: &pager, listed: listed(2, newest: "x-2"))?.after, "m-12")
+        XCTAssertNil(pager.ownTurn)
+        XCTAssertNil(pager.readTurns, "what the list counted cannot be told")
+    }
+
+    func testAnEntryThatStopsNamingItsNewestReadsThePage() {
+        let pager = waitingForNewest()
+        XCTAssertEqual(OwnTurnPage.whenListed(pager: pager, listed: listed(2)), .read)
+        XCTAssertEqual(OwnTurnPage.atEnd(second, pager: pager, listed: listed(2)), .read)
+    }
+
+    func testABaseThatNamedNoneIsSettledByAnEntryThatNamesTheReply() {
+        // A thread without a message names none; its first turn's entry
+        // names the reply.
+        let pager = waiting()
+        let counted = listed(2, newest: "m-14")
+        XCTAssertEqual(OwnTurnPage.whenListed(pager: pager, listed: counted), .stored(counted))
+        XCTAssertEqual(OwnTurnPage.whenListed(pager: pager, listed: listed(2, newest: "x-2")), .read)
+    }
+
+    /// A turn whose page was read at an entry that names its newest; the
+    /// page has landed unless `landed` is false.
+    private func readAtNamedEnd(_ turn: OwnTurnPage.Turn, landed: Bool = true) -> HistoryPager {
+        var pager = atNamedEnd()
+        XCTAssertEqual(end(turn, in: &pager, listed: namedBase)?.after, "m-12")
+        if landed { land("w", cursor: "m-14", ["m-13", "m-14"], in: &pager) }
+        XCTAssertEqual(pager.mark, namedBase)
+        return pager
+    }
+
+    func testAPageReadTurnsMarkMovesOnlyToAnEntryWhoseNewestIsHeld() {
+        let counted = listed(2, newest: "m-14")
+        var pager = readAtNamedEnd(gapped(named))
+        XCTAssertFalse(list(counted, in: &pager, newest: "m-14"))
+        XCTAssertEqual(pager.mark, counted)
+        XCTAssertTrue(pager.pending.isEmpty)
+
+        // The count of the turn with someone else's message as the newest.
+        var other = readAtNamedEnd(gapped(named))
+        XCTAssertTrue(other.readTurnsListed(as: listed(2, newest: "x-2"), newest: "m-14"))
+        XCTAssertEqual(other.mark, namedBase)
+        XCTAssertEqual(other.asked, namedBase)
+        XCTAssertNil(other.readTurns)
+        // The caller reads, and the mark is that page's.
+        var read = readAtNamedEnd(gapped(named))
+        XCTAssertTrue(list(listed(2, newest: "x-2"), in: &read, request: "w2", newest: "m-14"))
+        land("w2", cursor: "x-2", ["x-2"], in: &read)
+        XCTAssertEqual(read.mark, listed(2, newest: "x-2"))
+
+        // The reply as the newest with another count: the count still
+        // decides for turns the gateway named.
+        var more = readAtNamedEnd(gapped(named))
+        XCTAssertTrue(more.readTurnsListed(as: listed(3, newest: "m-14"), newest: "m-14"))
+        XCTAssertEqual(more.mark, namedBase)
+
+        // An id nobody says is held.
+        var unknown = readAtNamedEnd(gapped(named))
+        XCTAssertTrue(unknown.readTurnsListed(as: counted))
+        XCTAssertEqual(unknown.mark, namedBase)
+
+        // The entry stops naming its newest.
+        var silent = readAtNamedEnd(gapped(named))
+        XCTAssertTrue(silent.readTurnsListed(as: listed(2), newest: "m-14"))
+        XCTAssertEqual(silent.mark, namedBase)
+    }
+
+    func testAPageStillOnItsWayIsMarkedWithTheEntryWhenTheReplyIsHeld() {
+        // The frames named the reply, so it is held before the page lands.
+        var pager = readAtNamedEnd(gapped(named), landed: false)
+        let counted = listed(2, newest: "m-14")
+        XCTAssertFalse(list(counted, in: &pager, newest: "m-14"))
+        XCTAssertEqual(pager.mark, namedBase)
+        land("w", cursor: "m-14", ["m-13", "m-14"], in: &pager)
+        XCTAssertEqual(pager.mark, counted)
+    }
+
+    func testTurnsTheGatewayDidNotNameMoveTheMarkOnlyToAnEntryWhoseNewestIsHeld() {
+        let unnamed = OwnTurnPage.Turn(userID: nil, replyID: nil)
+        var pager = readAtNamedEnd(unnamed)
+        XCTAssertEqual(pager.readTurns, HistoryPager.ReadTurns(base: namedBase, turns: 1, named: false))
+        XCTAssertFalse(list(listed(3, newest: "m-14"), in: &pager, newest: "m-14"), "the first change, as before")
+        XCTAssertEqual(pager.mark, listed(3, newest: "m-14"))
+
+        var other = readAtNamedEnd(unnamed)
+        XCTAssertTrue(list(listed(3, newest: "x-1"), in: &other, request: "w2", newest: "m-14"))
+        XCTAssertEqual(other.mark, namedBase)
+        XCTAssertEqual(other.pending.count, 1)
+
+        // Its page still on its way: the reply's id is not held yet, so
+        // the entry is not taken and what was written since is asked for
+        // again when the page lands.
+        var loading = readAtNamedEnd(unnamed, landed: false)
+        XCTAssertTrue(loading.readTurnsListed(as: listed(3, newest: "m-14"), newest: "m-12"))
+        XCTAssertEqual(loading.asked, namedBase)
+        XCTAssertNil(loading.readTurns)
     }
 }

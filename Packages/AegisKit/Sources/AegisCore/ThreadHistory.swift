@@ -417,7 +417,8 @@ public struct HistoryPager: Equatable, Sendable {
         readTurns = nil
     }
 
-    /// The list counts the turns that wait and nothing else: the last
+    /// The list counts the turns that wait and nothing else (and names the
+    /// last reply as its newest message, when it names one): the last
     /// reply is the newest message the transcript holds, so the next read
     /// starts after it, and `listed` is the entry the transcript is read
     /// to the end at.
@@ -458,8 +459,17 @@ public struct HistoryPager: Equatable, Sendable {
     /// over twice, after its stream and when its runner lets go) changes
     /// nothing and the turns keep waiting. Otherwise once for the turns
     /// that wait: a later change is someone else's writing.
+    ///
+    /// `newest` is the newest stored id the transcript holds (a line read
+    /// from a page, or one the turn's frames named). An entry that names
+    /// its newest message moves the mark only when that is the one: with
+    /// another, someone else's message is the newest, or the entry is an
+    /// old one, or the turn's own page has yet to bring the id (a turn the
+    /// gateway did not name). The mark stays and the answer is true, as
+    /// for a wrong count. This comes on top of the rules above and takes
+    /// the place of none. An entry that names none is judged as before.
     @discardableResult
-    public mutating func readTurnsListed(as listed: HistoryMark?) -> Bool {
+    public mutating func readTurnsListed(as listed: HistoryMark?, newest: String? = nil) -> Bool {
         guard let waiting = readTurns else { return false }
         if listed == waiting.base { return false }
         readTurns = nil
@@ -469,6 +479,7 @@ public struct HistoryPager: Equatable, Sendable {
                 return listed != asked
             }
         }
+        if let listed, !listed.newest(is: newest, since: waiting.base) { return listed != asked }
         if isLoading(.newer) || isLoading(.newest) {
             // Still on its way: it is marked with this entry when it lands.
             asked = listed

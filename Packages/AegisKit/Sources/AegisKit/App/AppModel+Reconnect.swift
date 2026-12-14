@@ -52,6 +52,11 @@ extension AppModel {
             let listed = threadBoard.thread(threads[index].id).map(HistoryMark.init)
             if HistoryCatchUp.reads(state, listed: listed) {
                 reading.append(threads[index].id)
+            } else if HistoryCatchUp.atListsEnd(state, listed: listed) {
+                // Read through the message the list names as its newest:
+                // this entry is the one the transcript is at the end at.
+                threads[index].history.mark = listed
+                threads[index].history.asked = listed
             } else if HistoryCatchUp.movedUnread(state, seen: threads[index].history.seen, listed: listed) {
                 // Written to while away and never opened in this run:
                 // the list is enough to say so, without reading it.
@@ -71,7 +76,9 @@ extension AppModel {
             hasLines: !thread.items.isEmpty,
             busy: thread.busy || thread.remoteBusy || thread.reattached || listed?.busy == true,
             midStream: thread.items.contains { $0.streaming || $0.interrupted || ($0.local && $0.messageID == nil) },
-            mark: thread.history.mark)
+            mark: thread.history.mark,
+            readThrough: thread.history.tailMissing ? nil : thread.history.afterCursor,
+            epoch: thread.history.epoch)
     }
 
     /// A page that reaches the end of a thread's transcript arrived: the
@@ -100,7 +107,9 @@ extension AppModel {
     /// Turns whose page was not asked for (`OwnTurnPage`) are settled
     /// here: the list counts their two lines each and nothing else, so the
     /// last reply is the transcript's end and this entry is the mark; any
-    /// other count reads the page after all.
+    /// other count reads the page after all. A list that names its newest
+    /// message must name that reply too, and for turns whose page was
+    /// read it must name the newest stored line held here.
     ///
     /// With no turn waiting, an op that moved the entry past the one the
     /// last page was asked at is someone else's writing in the moments
@@ -121,7 +130,8 @@ extension AppModel {
         }
         let missed: Bool
         if threads[index].history.readTurns != nil {
-            missed = threads[index].history.readTurnsListed(as: listed)
+            missed = threads[index].history.readTurnsListed(
+                as: listed, newest: threads[index].items.last { $0.messageID != nil }?.messageID)
         } else {
             missed = listed != threads[index].history.asked
         }

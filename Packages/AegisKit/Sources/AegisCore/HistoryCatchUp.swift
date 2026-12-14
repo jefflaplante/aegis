@@ -4,19 +4,41 @@ import Foundation
 /// read to the end: the transcript's epoch, how many messages it had and
 /// when it last moved. The list says the same three things again on every
 /// connection, so a thread whose mark still matches has nothing new.
+///
+/// A gateway that names the thread's newest stored message
+/// (`last_message_id`) says a fourth thing, and the mark keeps it: two
+/// entries with the same count and time and another newest message are
+/// not the same entry. From a gateway that names none it is nil on both
+/// sides and the three others decide, as before.
 public struct HistoryMark: Equatable, Sendable {
     public var epoch: Int64
     public var messageCount: Int
     public var lastActivityAt: String?
+    /// The newest stored user or assistant message the entry names; nil
+    /// when it names none.
+    public var lastMessageID: String?
 
-    public init(epoch: Int64, messageCount: Int, lastActivityAt: String?) {
+    public init(epoch: Int64, messageCount: Int, lastActivityAt: String?, lastMessageID: String? = nil) {
         self.epoch = epoch
         self.messageCount = messageCount
         self.lastActivityAt = lastActivityAt
+        self.lastMessageID = (lastMessageID ?? "").isEmpty ? nil : lastMessageID
     }
 
     public init(_ thread: GatewayThread) {
-        self.init(epoch: thread.epoch, messageCount: thread.messageCount, lastActivityAt: thread.lastActivityAt)
+        self.init(
+            epoch: thread.epoch, messageCount: thread.messageCount, lastActivityAt: thread.lastActivityAt,
+            lastMessageID: thread.lastMessageID)
+    }
+
+    /// Whether this entry, reached from `base`, says the thread's newest
+    /// message is `id`. An entry that names none says nothing either way
+    /// and passes, as long as `base` named none either (a gateway without
+    /// the field: the counts alone decide). One that names another
+    /// message, or names none after `base` named one, does not.
+    func newest(is id: String?, since base: HistoryMark) -> Bool {
+        guard let named = lastMessageID else { return base.lastMessageID == nil }
+        return named == id
     }
 }
 
@@ -39,10 +61,16 @@ public enum HistoryCatchUp {
         public var midStream: Bool
         /// The list's entry when the transcript was last read to the end.
         public var mark: HistoryMark?
+        /// The stored message the transcript was read through: the cursor
+        /// its next read starts after (`HistoryPager.afterCursor`). Nil
+        /// when no page arrived or its newest lines were dropped.
+        public var readThrough: String?
+        /// The epoch of the pages read (`HistoryPager.epoch`).
+        public var epoch: Int64?
 
         public init(
             onScreen: Bool = false, loaded: Bool = false, hasLines: Bool = false, busy: Bool = false,
-            midStream: Bool = false, mark: HistoryMark? = nil
+            midStream: Bool = false, mark: HistoryMark? = nil, readThrough: String? = nil, epoch: Int64? = nil
         ) {
             self.onScreen = onScreen
             self.loaded = loaded
@@ -50,6 +78,8 @@ public enum HistoryCatchUp {
             self.busy = busy
             self.midStream = midStream
             self.mark = mark
+            self.readThrough = readThrough
+            self.epoch = epoch
         }
     }
 
@@ -61,6 +91,11 @@ public enum HistoryCatchUp {
     /// transcript is missing. One with nothing shown waits until it is
     /// opened. Any other reads only when the list moved past its mark, and
     /// when in doubt (no mark, no entry) it reads.
+    ///
+    /// A list that names its newest message adds one case where a moved
+    /// entry does not read (`atListsEnd`), and one where an entry with
+    /// the same count and time does: when it names another newest message
+    /// than the mark (the id is part of the mark).
     public static func reads(_ thread: Thread, listed: HistoryMark?) -> Bool {
         if thread.onScreen || thread.busy || thread.midStream { return true }
         guard thread.loaded else { return thread.hasLines }
@@ -68,7 +103,35 @@ public enum HistoryCatchUp {
         // A list that says nothing of a thread showing lines (a gateway
         // that does not count them) would match every mark: in doubt.
         if thread.hasLines, listed.messageCount == 0, listed.lastActivityAt == nil { return true }
-        return mark != listed
+        return mark != listed && !readThroughNewest(thread, listed: listed)
+    }
+
+    /// Whether a thread that does not read now, and whose mark is not the
+    /// list's entry, takes that entry as its mark: its transcript was read
+    /// through the very message the list names as the newest, so it is at
+    /// the list's end although the count or the time differ. That happens
+    /// when a page held a message before the list announced it, and when
+    /// the entry moved for something that is not a user's or an
+    /// assistant's message. With the mark at the entry, the next turn here
+    /// can go without its page again.
+    public static func atListsEnd(_ thread: Thread, listed: HistoryMark?) -> Bool {
+        guard let listed, thread.mark != listed, !reads(thread, listed: listed) else { return false }
+        return readThroughNewest(thread, listed: listed)
+    }
+
+    /// The list names its newest stored message, in the epoch of the pages
+    /// read and of the mark, and it is the one the transcript was read
+    /// through. Every stored message up to the cursor is held, ids are not
+    /// used twice, and the list knows of none after it: nothing is left to
+    /// read. This does not rest on counts or on the order of the list's
+    /// ops. It needs a transcript read to its end once (a mark), and it is
+    /// about the cursor, not the newest line shown: a line of this device
+    /// with an id from its stream's frames may have others before it that
+    /// were never read.
+    private static func readThroughNewest(_ thread: Thread, listed: HistoryMark) -> Bool {
+        guard let newest = listed.lastMessageID, let cursor = thread.readThrough, !cursor.isEmpty,
+              let mark = thread.mark else { return false }
+        return newest == cursor && thread.epoch == listed.epoch && mark.epoch == listed.epoch
     }
 
     /// Whether a thread that does not read now gets its unread mark from
