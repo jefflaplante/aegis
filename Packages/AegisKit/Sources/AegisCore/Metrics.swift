@@ -102,6 +102,7 @@ public enum Metric: Int, Sendable, CaseIterable {
     case streamGatewayDuration
     case streamDeltasPerTurn
     case streamFlushWait
+    case streamFlushLate
     case streamFlushApply
     case streamFlushBytes
     case streamFlushDeltas
@@ -113,6 +114,9 @@ public enum Metric: Int, Sendable, CaseIterable {
     case markdownInline
     case markdownInlineBytes
     case historyPage
+    case historyPageQueue
+    case historyPageRoundTrip
+    case historyPageApply
     case historyPageRows
     case historyCatchUpThreads
     case historyOwnTurnPage
@@ -130,6 +134,7 @@ public enum Metric: Int, Sendable, CaseIterable {
     case homeCacheBytes
     case threadSwitch
     case mainHitch
+    case mainHitchStreaming
 
     public struct Descriptor: Sendable {
         public let name: String
@@ -187,7 +192,7 @@ public enum Metric: Int, Sendable, CaseIterable {
         case .streamFirstText:
             return Descriptor(
                 "stream_first_text_ms", .stream, .milliseconds,
-                "A message handed to the socket to the first streamed text: time to first token as this device sees it.")
+                "A message handed to the socket to the first stream_delta frame: time to first text as this device sees it.")
         case .streamDuration:
             return Descriptor(
                 "stream_duration_ms", .stream, .milliseconds, "stream_start to stream_end on this device's clock.")
@@ -196,11 +201,16 @@ public enum Metric: Int, Sendable, CaseIterable {
                 "stream_gateway_duration_ms", .stream, .milliseconds,
                 "The same turn on the gateway's clock: the last t_ms minus the first.")
         case .streamDeltasPerTurn:
-            return Descriptor("stream_deltas_per_turn", .stream, .items, "stream_delta frames in one turn.")
+            return Descriptor("stream_deltas_per_turn", .stream, .items,
+                "stream_delta frames in one turn (frames, not tokens: a gateway may put several of the model's deltas in one).")
         case .streamFlushWait:
             return Descriptor(
                 "stream_flush_wait_ms", .stream, .milliseconds,
-                "The oldest streamed text waiting to its flush into the transcript (the 40 ms redraw cap).")
+                "The first streamed text of a batch arriving to its flush into the transcript beginning: what is left of the 40 ms redraw interval, plus stream_flush_late_ms. Only text starts it.")
+        case .streamFlushLate:
+            return Descriptor(
+                "stream_flush_late_ms", .stream, .milliseconds,
+                "A flush of streamed text beginning after it was due: its timer ran late or the main thread was busy. 0 for one on time, or asked for early by another frame.")
         case .streamFlushApply:
             return Descriptor(
                 "stream_flush_apply_ms", .stream, .milliseconds,
@@ -235,7 +245,20 @@ public enum Metric: Int, Sendable, CaseIterable {
                 "render_markdown_inline_bytes", .render, .bytes, "Size of the block read.", labels: [.growing, .settled])
         case .historyPage:
             return Descriptor(
-                "history_page_ms", .history, .milliseconds, "A history page asked for to its rows being in the transcript.")
+                "history_page_ms", .history, .milliseconds,
+                "A history page asked for to its rows being in the transcript: the three parts below together.")
+        case .historyPageQueue:
+            return Descriptor(
+                "history_page_queue_ms", .history, .milliseconds,
+                "A history page asked for to its request written to the socket: time on this device before it left.")
+        case .historyPageRoundTrip:
+            return Descriptor(
+                "history_page_round_trip_ms", .history, .milliseconds,
+                "A history request written to the socket to its answer read from it: the network both ways and the gateway, its queue included.")
+        case .historyPageApply:
+            return Descriptor(
+                "history_page_apply_ms", .history, .milliseconds,
+                "A history page read from the socket to its rows being in the transcript: decoding, waiting for the main thread, the merge.")
         case .historyPageRows:
             return Descriptor("history_page_rows", .history, .items, "Messages on one history page.")
         case .historyCatchUpThreads:
@@ -289,6 +312,10 @@ public enum Metric: Int, Sendable, CaseIterable {
             return Descriptor(
                 "main_hitch_ms", .ui, .milliseconds,
                 "One pass of the main run loop that kept the main thread for 50 ms or more.")
+        case .mainHitchStreaming:
+            return Descriptor(
+                "main_hitch_streaming_ms", .ui, .milliseconds,
+                "Those of main_hitch_ms whose pass overlaps a reply streaming: between a stream_start and its stream_end.")
         }
     }
 }

@@ -39,11 +39,13 @@ extension AppModel {
             return
         }
         requestClock.sent(requestID, at: Date())
-        perfRequestSent(requestID)
+        perfRequestAsked(requestID)
         armRequestClock()
         Task { [weak self] in
             do {
-                try await gateway.send(request)
+                // Said by the socket's own task, not after the hop back
+                // here: a busy main actor is not part of the round trip.
+                try await gateway.send(request, sent: { Perf.requests.sent(requestID, now: Perf.registry.now()) })
             } catch {
                 self?.sendFailed(requestID)
             }
@@ -55,9 +57,10 @@ extension AppModel {
         requestFailed(requestID, code: "offline", message: "It could not be sent.")
     }
 
-    /// An answer or an error arrived for a request.
-    func requestAnswered(_ requestID: String) {
-        perfRequestAnswered(requestID)
+    /// An answer or an error arrived for a request. `timed`: whoever
+    /// applies the answer records how long it took (a history page).
+    func requestAnswered(_ requestID: String, timed: Bool = false) {
+        if !timed { perfRequestsOver(requestID) }
         requestClock.answered(requestID)
     }
 

@@ -197,6 +197,9 @@ struct DiagnosticsView: View {
         if let ms = turn.gatewayMS { parts.append("gateway \(short(ms)) ms") }
         if let ms = turn.worstJitterMS { parts.append("worst jitter \(short(ms)) ms") }
         if turn.clockReset { parts.append("gateway restarted") }
+        if turn.hitches > 0 {
+            parts.append("\(turn.hitches) \(turn.hitches == 1 ? "hitch" : "hitches"), worst \(short(turn.worstHitchMS ?? 0)) ms")
+        }
         return parts.joined(separator: " · ")
     }
 }

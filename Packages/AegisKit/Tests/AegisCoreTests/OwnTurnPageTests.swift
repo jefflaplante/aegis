@@ -908,4 +908,97 @@ final class OwnTurnPageTests: XCTestCase {
         XCTAssertEqual(loading.asked, namedBase)
         XCTAssertNil(loading.readTurns)
     }
+
+    // MARK: The entry at a turn's end has another time
+
+    /// The gateway's op at a turn's start: the messages of `mark`, and the
+    /// time the start moved the session to.
+    private func started(from mark: HistoryMark, at: String = "2026-01-01T10:09:30Z") -> HistoryMark {
+        HistoryMark(epoch: mark.epoch, messageCount: mark.messageCount, lastActivityAt: at, lastMessageID: mark.lastMessageID)
+    }
+
+    /// A transcript read to its end at an entry that names its newest
+    /// message.
+    private func readToNamedEnd() -> (HistoryPager, HistoryMark) {
+        let mark = HistoryMark(epoch: 3, messageCount: 12, lastActivityAt: "2026-01-01T10:02:09Z", lastMessageID: "m-12")
+        var pager = atEnd()
+        pager.asked = mark
+        pager.mark = mark
+        return (pager, mark)
+    }
+
+    func testTheSameMessagesAtAnotherTimeAreTheSameEntryWhenTheNewestIsNamed() {
+        let (_, mark) = readToNamedEnd()
+        XCTAssertTrue(started(from: mark).sameMessages(as: mark))
+        XCTAssertTrue(mark.sameMessages(as: mark))
+        var other = started(from: mark)
+        other.messageCount += 1
+        XCTAssertFalse(other.sameMessages(as: mark), "one more message")
+        other = started(from: mark)
+        other.lastMessageID = "x-1"
+        XCTAssertFalse(other.sameMessages(as: mark), "another newest message")
+        other = started(from: mark)
+        other.epoch += 1
+        XCTAssertFalse(other.sameMessages(as: mark), "another epoch")
+        // A list that names no message: the time is all there is to tell
+        // two entries with the same count apart.
+        XCTAssertFalse(started(from: base).sameMessages(as: base))
+        other = started(from: mark)
+        other.lastMessageID = nil
+        XCTAssertFalse(other.sameMessages(as: mark), "the name is gone")
+    }
+
+    func testATurnStartingMovesTheTimeAndThePageIsStillSkipped() {
+        var (pager, mark) = readToNamedEnd()
+        guard case .wait(let turn) = OwnTurnPage.atEnd(named, pager: pager, listed: started(from: mark)) else {
+            return XCTFail("the entry at the turn's end holds what the mark holds")
+        }
+        XCTAssertEqual(turn, HistoryPager.OwnTurn(base: mark, replyID: "m-14"), "the base is the mark, not the op's entry")
+        pager.ownTurnAwaitsList(turn)
+        // Another op with nothing new waits on; the one that counts the
+        // turn and names its reply settles it.
+        XCTAssertEqual(
+            OwnTurnPage.whenListed(pager: pager, listed: started(from: mark, at: "2026-01-01T10:09:40Z")), .wait(turn))
+        let counted = HistoryMark(epoch: 3, messageCount: 14, lastActivityAt: "2026-01-01T10:09:41Z", lastMessageID: "m-14")
+        XCTAssertEqual(OwnTurnPage.whenListed(pager: pager, listed: counted), .stored(counted))
+        pager.ownTurnListed(as: counted)
+
+        // The next turn starts from the entry that settled the first.
+        let next = OwnTurnPage.Turn(userID: "m-15", replyID: "m-16")
+        XCTAssertEqual(
+            OwnTurnPage.atEnd(next, pager: pager, listed: started(from: counted, at: "2026-01-01T10:12:00Z")),
+            .wait(HistoryPager.OwnTurn(base: counted, replyID: "m-16")))
+    }
+
+    func testAnEntryThatNamesNoMessageAtAnotherTimeStillReads() {
+        // Before the list named any message, the same count at another
+        // time read the page. It still does.
+        let pager = atEnd()
+        XCTAssertEqual(OwnTurnPage.atEnd(named, pager: pager, listed: started(from: base)), .read)
+        XCTAssertNil(OwnTurnPage.counted(from: base, to: started(from: base), of: 1))
+    }
+
+    func testAnEntryThatMovedInMoreThanItsTimeStillReads() {
+        let (pager, mark) = readToNamedEnd()
+        var moved = started(from: mark)
+        moved.messageCount += 1
+        XCTAssertEqual(OwnTurnPage.atEnd(named, pager: pager, listed: moved), .read, "the question, or someone else's line")
+        moved = started(from: mark)
+        moved.lastMessageID = "x-1"
+        XCTAssertEqual(OwnTurnPage.atEnd(named, pager: pager, listed: moved), .read)
+    }
+
+    func testAPageReadAtTheEndOfATurnKeepsCountWhenOnlyTheTimeMoved() {
+        // The page is read (a frame was lost): the turns the list has yet
+        // to count are still known, from the entry the start left.
+        var (pager, mark) = readToNamedEnd()
+        let entry = started(from: mark)
+        let turns = OwnTurnPage.readAtEnd(named: true, pager: pager, listed: entry)
+        XCTAssertEqual(turns, HistoryPager.ReadTurns(base: entry, turns: 1, named: true))
+        pager.ownTurnRead(turns)
+        pager.asked = entry
+        // The runner letting go a second later says nothing new.
+        XCTAssertFalse(pager.readTurnsListed(as: started(from: mark, at: "2026-01-01T10:09:31Z"), newest: "m-12"))
+        XCTAssertNotNil(pager.readTurns)
+    }
 }

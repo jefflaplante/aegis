@@ -130,10 +130,15 @@ public struct TurnRecord: Equatable, Sendable {
     public var firstTextMS: Double?
     public var worstJitterMS: Double?
     public var clockReset: Bool
+    /// Hitches of the main thread while the turn streamed
+    /// (`StreamTimeline.hitch`), and the longest of them.
+    public var hitches: Int
+    public var worstHitchMS: Double?
 
     public init(
         traceID: String? = nil, deltas: Int, clientMS: Double? = nil, gatewayMS: Double? = nil,
-        firstTextMS: Double? = nil, worstJitterMS: Double? = nil, clockReset: Bool = false
+        firstTextMS: Double? = nil, worstJitterMS: Double? = nil, clockReset: Bool = false, hitches: Int = 0,
+        worstHitchMS: Double? = nil
     ) {
         self.traceID = traceID
         self.deltas = deltas
@@ -142,6 +147,8 @@ public struct TurnRecord: Equatable, Sendable {
         self.firstTextMS = firstTextMS
         self.worstJitterMS = worstJitterMS
         self.clockReset = clockReset
+        self.hitches = hitches
+        self.worstHitchMS = worstHitchMS
     }
 }
 
@@ -174,6 +181,8 @@ public struct StreamTimeline: Sendable {
         var jitter = FrameJitter()
         var worstJitter: Double?
         var clockReset = false
+        var hitches = 0
+        var worstHitch: Double?
         /// Sent again from its start after a reconnect or a late join:
         /// the frames come in a burst and time nothing.
         var replayed = false
@@ -182,6 +191,8 @@ public struct StreamTimeline: Sendable {
     private var turns: [Turn] = []
     /// Newest last.
     public private(set) var recent: [TurnRecord] = []
+    /// When each of `recent` ended, on the clock its frames were timed by.
+    private var recentEnded: [UInt64] = []
 
     public init() {}
 
@@ -264,7 +275,8 @@ public struct StreamTimeline: Sendable {
         let turn = turns.remove(at: index)
         var record = TurnRecord(
             traceID: turn.traceID, deltas: turn.deltas, clientMS: nil, gatewayMS: nil, firstTextMS: turn.firstTextMS,
-            worstJitterMS: turn.worstJitter, clockReset: turn.clockReset)
+            worstJitterMS: turn.worstJitter, clockReset: turn.clockReset, hitches: turn.hitches,
+            worstHitchMS: turn.worstHitch)
         registry.record(.streamDeltasPerTurn, Double(turn.deltas))
         if !turn.replayed {
             if let started = turn.startedAt {
@@ -279,8 +291,45 @@ public struct StreamTimeline: Sendable {
             if let worst = turn.worstJitter { registry.record(.streamJitterWorst, worst) }
         }
         recent.append(record)
-        if recent.count > Self.recentLimit { recent.removeFirst(recent.count - Self.recentLimit) }
+        recentEnded.append(now)
+        if recent.count > Self.recentLimit {
+            recentEnded.removeFirst(recent.count - Self.recentLimit)
+            recent.removeFirst(recent.count - Self.recentLimit)
+        }
         return record
+    }
+
+    /// A reply streams now: a `stream_start` arrived and its `stream_end`
+    /// has not.
+    public var streaming: Bool { turns.contains { $0.startedAt != nil } }
+
+    /// The main thread was kept for `ms` by one pass of its run loop,
+    /// which began at `start` (on the clock the frames are timed by) and
+    /// is ending now. True when the pass overlaps a streamed reply: a turn
+    /// between its `stream_start` and its `stream_end` now, which started
+    /// before the pass or in it, or one whose `stream_end` came in the
+    /// pass. Then it is recorded as `main_hitch_streaming_ms` and counted
+    /// on each of those turns.
+    ///
+    /// Called for a hitch only, which is rare: a delta costs nothing here.
+    @discardableResult
+    public mutating func hitch(_ ms: Double, passFrom start: UInt64, into registry: MetricsRegistry) -> Bool {
+        var overlaps = false
+        for index in turns.indices where turns[index].startedAt != nil {
+            overlaps = true
+            turns[index].hitches += 1
+            if ms > (turns[index].worstHitch ?? -1) { turns[index].worstHitch = ms }
+        }
+        // The newest are last: stop at the first that ended before the pass.
+        var index = recent.count - 1
+        while index >= 0, recentEnded[index] >= start {
+            overlaps = true
+            recent[index].hitches += 1
+            if ms > (recent[index].worstHitchMS ?? -1) { recent[index].worstHitchMS = ms }
+            index -= 1
+        }
+        if overlaps { registry.record(.mainHitchStreaming, ms) }
+        return overlaps
     }
 
     /// The connection dropped: turns under way end elsewhere, or come
@@ -292,6 +341,7 @@ public struct StreamTimeline: Sendable {
     /// Forgets the finished turns (the diagnostics view's Reset).
     public mutating func clearRecent() {
         recent.removeAll()
+        recentEnded.removeAll()
     }
 
     /// One stamped frame of a turn: its jitter against the frame before,
@@ -330,6 +380,8 @@ extension TurnRecord {
         if let firstTextMS { parts.append("first_text_ms=\(MetricsSnapshot.number(firstTextMS))") }
         if let worstJitterMS { parts.append("worst_jitter_ms=\(MetricsSnapshot.number(worstJitterMS))") }
         if clockReset { parts.append("gateway_clock_reset=1") }
+        parts.append("hitches=\(hitches)")
+        if let worstHitchMS { parts.append("worst_hitch_ms=\(MetricsSnapshot.number(worstHitchMS))") }
         return parts.joined(separator: " ")
     }
 }

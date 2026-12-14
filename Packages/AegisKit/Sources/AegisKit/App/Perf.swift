@@ -17,6 +17,8 @@ enum Perf {
     static let subsystem = "aegis.performance"
 
     static let registry = MetricsRegistry.shared
+    /// The requests that wait for an answer, timed in parts.
+    static let requests = RequestPhases()
 
     // One signposter per category (the metric areas).
     static let connection = OSSignposter(subsystem: subsystem, category: MetricArea.connection.rawValue)
@@ -162,6 +164,9 @@ final class MainThreadWatch {
     private var observer: CFRunLoopObserver?
     /// When the stretch of work under way began; 0 while the loop sleeps.
     private var mark: UInt64 = 0
+    /// Told of each hitch: how long, and when its pass began. The model
+    /// says whether a reply was streaming (`AppModel.perfHitch`).
+    var onHitch: ((Double, UInt64) -> Void)?
     private var switching: (start: UInt64, label: MetricLabel, state: OSSignpostIntervalState?)?
 
     func start() {
@@ -190,6 +195,7 @@ final class MainThreadWatch {
             let busy = MetricsRegistry.milliseconds(from: mark, to: now)
             if busy >= Self.threshold, busy < Self.ceiling {
                 Perf.registry.record(.mainHitch, busy)
+                onHitch?(busy, mark)
                 Perf.event(Perf.ui, "MainHitch", ms: busy)
             }
         }

@@ -12,16 +12,11 @@ final class PerfState {
     /// The signpost interval of each turn under way, while one is being
     /// recorded.
     var turnIntervals: [String: OSSignpostIntervalState] = [:]
-    /// When the oldest streamed text now waiting arrived (0: none waits),
-    /// and how many deltas wait with it.
-    var waitingSince: UInt64 = 0
-    var waitingDeltas = 0
-    /// When each request still waiting for its answer was sent, on the
-    /// registry's clock (beside `RequestClock`, which keeps the time of
-    /// day for its timeouts).
-    var requestSent: [String: UInt64] = [:]
-    /// The request an answer just arrived for, and when it was sent.
-    var answered: (requestID: String, sent: UInt64)?
+    /// The streamed text now waiting for its flush: since when, when the
+    /// flush is due, and how many deltas wait (AegisCore).
+    var flushClock = StreamFlushClock()
+    /// What the flush under way gathered.
+    var flushing: StreamFlushClock.Flush?
 }
 
 extension AppModel {
@@ -72,56 +67,66 @@ extension AppModel {
         perf.timeline.connectionLost()
         for state in perf.turnIntervals.values { Perf.stream.endInterval("StreamTurn", state, "connection lost") }
         perf.turnIntervals.removeAll()
-        perf.waitingSince = 0
-        perf.waitingDeltas = 0
+        perf.flushClock.reset()
+        perf.flushing = nil
     }
 
-    /// Streamed text was added to what waits for the next flush.
-    func perfDeltaWaits() {
-        if perf.waitingSince == 0 { perf.waitingSince = Perf.registry.now() }
-        perf.waitingDeltas += 1
+    /// Streamed text was added to what waits for the next flush, which
+    /// `step` says is due now, after a delay, or already asked for. The
+    /// clock is read for the first text of a batch only.
+    func perfDeltaWaits(_ step: StreamCoalescer<Transcript>.Step) {
+        if !perf.flushClock.waiting {
+            var dueIn = 0.0
+            if case .flush(let delay) = step { dueIn = delay }
+            perf.flushClock.began(now: Perf.registry.now(), dueIn: dueIn)
+        }
+        perf.flushClock.counted()
     }
 
-    /// A flush with text in it begins: how long the oldest of it waited.
+    /// A flush with text in it begins: how long the first of it waited,
+    /// and how long after it was due.
     func perfFlushBegan() -> Perf.Token {
-        if perf.waitingSince != 0 { Perf.registry.record(.streamFlushWait, since: perf.waitingSince) }
+        perf.flushing = perf.flushClock.flushed(now: Perf.registry.now())
+        if let flush = perf.flushing {
+            Perf.registry.record(.streamFlushWait, flush.waitMS)
+            Perf.registry.record(.streamFlushLate, flush.lateMS)
+        }
         return Perf.begin(.streamFlush)
     }
 
     /// The flush put its text in its rows and the transcript published.
     func perfFlushEnded(_ token: Perf.Token, bytes: Int) {
-        Perf.registry.record(.streamFlushDeltas, Double(perf.waitingDeltas))
-        Perf.end(token, size: bytes, count: perf.waitingDeltas)
-        perf.waitingSince = 0
-        perf.waitingDeltas = 0
+        let deltas = perf.flushing?.deltas ?? 0
+        perf.flushing = nil
+        Perf.registry.record(.streamFlushDeltas, Double(deltas))
+        Perf.end(token, size: bytes, count: deltas)
     }
 
     // MARK: History
 
-    /// A request that waits for an answer is being sent.
-    func perfRequestSent(_ requestID: String) {
-        perf.requestSent[requestID] = Perf.registry.now()
+    /// A request that waits for an answer is being sent (`RequestPhases`:
+    /// the socket says when it took it, and when the answer was read).
+    func perfRequestAsked(_ requestID: String) {
+        Perf.requests.asked(requestID, now: Perf.registry.now())
     }
 
-    /// An answer arrived for a tracked request: when it was sent is kept
-    /// for whoever applies the answer next (`perfHistoryApplied`).
-    func perfRequestAnswered(_ requestID: String) {
-        perf.answered = perf.requestSent.removeValue(forKey: requestID).map { (requestID, $0) }
-    }
-
-    /// A request failed or ran out of time, or (nil) the connection went
-    /// and none is waited for.
+    /// A request failed, ran out of time or was answered by something
+    /// that is not timed, or (nil) the connection went and none is waited
+    /// for.
     func perfRequestsOver(_ requestID: String?) {
-        if let requestID { perf.requestSent[requestID] = nil } else { perf.requestSent.removeAll() }
+        Perf.requests.forget(requestID)
     }
 
-    /// A history page's rows are in the transcript.
+    /// A history page's rows are in the transcript: the whole of it, and
+    /// its three parts.
     func perfHistoryApplied(_ page: ThreadHistoryIn) {
-        defer { perf.answered = nil }
         Perf.registry.record(.historyPageRows, Double(page.messages.count))
-        guard let answered = perf.answered, answered.requestID == page.requestID else { return }
-        let elapsed = Perf.registry.record(.historyPage, since: answered.sent)
-        Perf.event(Perf.history, "HistoryPage", ms: elapsed, count: page.messages.count)
+        guard let phases = Perf.requests.applied(page.requestID, now: Perf.registry.now()) else { return }
+        Perf.registry.record(.historyPage, phases.totalMS)
+        Perf.registry.record(.historyPageQueue, phases.queueMS)
+        Perf.registry.record(.historyPageRoundTrip, phases.roundTripMS)
+        Perf.registry.record(.historyPageApply, phases.applyMS)
+        Perf.event(Perf.history, "HistoryPage", ms: phases.totalMS, count: page.messages.count)
     }
 
     /// After a reconnect: how many threads were read again, of those that
@@ -133,6 +138,14 @@ extension AppModel {
     }
 
     // MARK: The interface
+
+    /// The main thread was kept for `ms` by a pass of its run loop that
+    /// began at `start`: counted apart when a reply was streaming.
+    func perfHitch(_ ms: Double, passFrom start: UInt64) {
+        if perf.timeline.hitch(ms, passFrom: start, into: Perf.registry) {
+            Perf.event(Perf.ui, "MainHitchStreaming", ms: ms)
+        }
+    }
 
     /// Another thread is coming on screen.
     func perfThreadSwitch(to id: String) {

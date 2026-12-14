@@ -32,6 +32,7 @@ public final class GatewayConnection: @unchecked Sendable {
     private var task: URLSessionWebSocketTask?
     private var runner: Task<Void, Never>?
     private var stopped = false
+    private let outbox: (@Sendable (Data) -> Void)?
 
     /// `hello` is asked for a fresh greeting on every (re)connect so it can
     /// name the session the client is currently showing. It is given the
@@ -43,6 +44,21 @@ public final class GatewayConnection: @unchecked Sendable {
         self.token = token
         self.session = session
         self.hello = hello
+        self.outbox = nil
+        let (stream, continuation) = AsyncStream.makeStream(of: ConnectionEvent.self)
+        self.events = stream
+        self.continuation = continuation
+    }
+
+    /// A connection that opens no socket: every frame sent is encoded as
+    /// it would be and handed to `outbox`. For tests that drive the model
+    /// with frames and read what it asks for.
+    init(outbox: @escaping @Sendable (Data) -> Void) {
+        self.url = URL(fileURLWithPath: "/")
+        self.token = ""
+        self.session = .shared
+        self.hello = { _ in ClientHello(client: "test", version: "0", capabilities: []) }
+        self.outbox = outbox
         let (stream, continuation) = AsyncStream.makeStream(of: ConnectionEvent.self)
         self.events = stream
         self.continuation = continuation
@@ -69,11 +85,19 @@ public final class GatewayConnection: @unchecked Sendable {
         continuation.finish()
     }
 
-    public func send<T: Encodable>(_ message: T) async throws {
+    /// `sent` is called once the socket has taken the frame, from the
+    /// task that wrote it (not from the caller's actor).
+    public func send<T: Encodable>(_ message: T, sent: (@Sendable () -> Void)? = nil) async throws {
         let data = try WireCodec.encode(message)
+        if let outbox {
+            outbox(data)
+            sent?()
+            return
+        }
         guard let text = String(data: data, encoding: .utf8) else { return }
         guard let current = currentTask() else { throw URLError(.notConnectedToInternet) }
         try await current.send(.string(text))
+        sent?()
     }
 
     private var isStopped: Bool {
@@ -168,6 +192,9 @@ public final class GatewayConnection: @unchecked Sendable {
                 let decoding = Perf.begin(.frameDecode)
                 let frame = try? WireCodec.decode(data)
                 Perf.end(decoding, label: frame?.metricLabel ?? .invalidFrame, size: data.count)
+                // When a page was read from the socket, before it waits for
+                // the main actor (`RequestPhases`).
+                if case .threadHistory(let page)? = frame { Perf.requests.received(page.requestID, now: decoding.start) }
                 if !online {
                     online = true
                     ConnectTiming.firstFrame(socket)

@@ -471,7 +471,7 @@ public struct HistoryPager: Equatable, Sendable {
     @discardableResult
     public mutating func readTurnsListed(as listed: HistoryMark?, newest: String? = nil) -> Bool {
         guard let waiting = readTurns else { return false }
-        if listed == waiting.base { return false }
+        if let listed, listed.sameMessages(as: waiting.base) { return false }
         readTurns = nil
         if waiting.named {
             guard let listed, asked == waiting.base,
