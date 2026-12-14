@@ -73,13 +73,15 @@ public enum HistoryCatchUp {
 
     /// Whether a thread that does not read now gets its unread mark from
     /// the list alone: one with nothing read or shown, not on screen,
-    /// whose entry differs from the one the last connection's list had
-    /// (`seen`). It was written to while away; its lines load when it is
-    /// opened. Not on the first list of a run (no `seen`): then nothing
-    /// says what is new.
+    /// whose entry has more messages than the one the last connection's
+    /// list had (`seen`), in the same epoch. It was written to while away;
+    /// its lines load when it is opened. Not on the first list of a run
+    /// (no `seen`): then nothing says what is new. Not for a reset or a
+    /// compaction (another epoch, or fewer messages), nor when only the
+    /// time moved: neither is a new message.
     public static func movedUnread(_ thread: Thread, seen: HistoryMark?, listed: HistoryMark?) -> Bool {
         guard !reads(thread, listed: listed), !thread.loaded, !thread.hasLines else { return false }
         guard let seen, let listed else { return false }
-        return seen != listed
+        return listed.epoch == seen.epoch && listed.messageCount > seen.messageCount
     }
 }

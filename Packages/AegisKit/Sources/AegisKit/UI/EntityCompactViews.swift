@@ -168,12 +168,10 @@ private struct SpokenLabel: ViewModifier {
     let face: EntityFace
 
     func body(content: Content) -> some View {
-        if face.showsLastRun {
-            TimelineView(.periodic(from: Date(), by: 30)) { context in
-                content.accessibilityLabel(face.spoken(now: context.date))
-            }
-        } else {
-            content.accessibilityLabel(face.spoken(now: Date()))
+        // One shape for both cases, so a device that gains a last run is
+        // not built again (a press under way, VoiceOver's place on it).
+        TimelineView(.periodic(from: Date(), by: face.showsLastRun ? 30 : 86_400)) { context in
+            content.accessibilityLabel(face.spoken(now: context.date))
         }
     }
 }

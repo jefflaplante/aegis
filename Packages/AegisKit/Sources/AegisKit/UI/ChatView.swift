@@ -753,6 +753,7 @@ private struct Thumbnail: View {
     private static let decoded: NSCache<NSString, Pixels> = {
         let cache = NSCache<NSString, Pixels>()
         cache.countLimit = 300
+        cache.totalCostLimit = 24 << 20
         return cache
     }()
 
@@ -780,6 +781,11 @@ private struct Thumbnail: View {
         .accessibilityElement()
         .accessibilityAddTraits(.isImage)
         .task(id: source) {
+            if let kept = Self.decoded.object(forKey: source.key) {
+                image = kept.image
+                settled = true
+                return
+            }
             var bytes = data ?? fetched
             if bytes == nil, let mediaID, let fetch {
                 // Asked again while the row is there: for a moment around
@@ -802,7 +808,9 @@ private struct Thumbnail: View {
             guard !Task.isCancelled else { return }
             image = decoded?.image
             settled = true
-            if let pixels = decoded?.image { Self.decoded.setObject(Pixels(pixels), forKey: source.key) }
+            if let pixels = decoded?.image {
+                Self.decoded.setObject(Pixels(pixels), forKey: source.key, cost: pixels.bytesPerRow * pixels.height)
+            }
         }
     }
 }

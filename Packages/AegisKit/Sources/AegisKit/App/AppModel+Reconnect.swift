@@ -57,7 +57,7 @@ extension AppModel {
                 // the list is enough to say so, without reading it.
                 threads[index].unread = true
             }
-            threads[index].history.seen = listed
+            if threads[index].history.seen != listed { threads[index].history.seen = listed }
         }
         for id in reading { refreshHistory(id) }
     }
@@ -86,6 +86,23 @@ extension AppModel {
         // The entry when the page was asked for, not the entry now: a
         // message announced in between may not be on the page.
         threads[index].history.mark = threads[index].history.asked
+    }
+
+    /// The list now counts a turn this device streamed. The page that
+    /// confirmed its lines was asked for at the turn's end, before the
+    /// list said so, and would leave a mark one turn behind: the thread
+    /// would read again on the next connection for nothing.
+    func ownTurnListed(_ id: String) {
+        guard let index = threads.firstIndex(where: { $0.id == id }), pagedHistory(index) else { return }
+        let listed = threadBoard.thread(id).map(HistoryMark.init)
+        let history = threads[index].history
+        if history.isLoading(.newer) || history.isLoading(.newest) {
+            // Still on its way: it is marked with this entry when it lands.
+            threads[index].history.asked = listed
+        } else if history.mark != nil, history.mark == history.asked {
+            threads[index].history.asked = listed
+            threads[index].history.mark = listed
+        }
     }
 
     /// A thread's stored messages arrived after a reconnect. A thread with

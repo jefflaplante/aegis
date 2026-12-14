@@ -48,6 +48,15 @@ final class HistoryCatchUpTests: XCTestCase {
         more.messageCount = 14
         XCTAssertTrue(HistoryCatchUp.movedUnread(unopened, seen: mark, listed: more))
         XCTAssertFalse(HistoryCatchUp.movedUnread(unopened, seen: mark, listed: mark), "nothing was written")
+        var compacted = more
+        compacted.epoch = 4
+        XCTAssertFalse(HistoryCatchUp.movedUnread(unopened, seen: mark, listed: compacted), "a reset or a compaction")
+        var fewer = mark
+        fewer.messageCount = 2
+        XCTAssertFalse(HistoryCatchUp.movedUnread(unopened, seen: mark, listed: fewer))
+        var later = mark
+        later.lastActivityAt = "2026-01-01T11:00:00Z"
+        XCTAssertFalse(HistoryCatchUp.movedUnread(unopened, seen: mark, listed: later), "only the time moved")
         XCTAssertFalse(HistoryCatchUp.movedUnread(unopened, seen: nil, listed: more), "the first list of a run")
         XCTAssertFalse(HistoryCatchUp.movedUnread(unopened, seen: mark, listed: nil))
         XCTAssertFalse(HistoryCatchUp.movedUnread(.init(onScreen: true), seen: mark, listed: more), "it reads instead")

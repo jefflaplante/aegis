@@ -285,7 +285,9 @@ private struct MenuBarTalkView: View {
                     PanelCloseMark(name: "notification") { model.dismissAttention(top.id) }
                 }
             }
-            ChatView(model: model).id(model.activeThreadID)
+            // Built again at another text size, as the window is: fonts
+            // are sized when a view is built.
+            ChatView(model: model).id("\(model.activeThreadID)-\(RootView.buildIdentity(model))")
             if let notice = model.currentNotice {
                 // The window's notices, here too while this is open.
                 NoticeBar(notice: notice) { model.performNoticeAction(notice.id) }

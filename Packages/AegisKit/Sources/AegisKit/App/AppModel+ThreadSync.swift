@@ -436,7 +436,10 @@ extension AppModel {
     func threadActivityEnded(_ id: String) {
         guard let thread = threads.first(where: { $0.id == id }), !thread.busy, thread.sessionKey != nil,
               !thread.items.isEmpty || thread.id == activeThreadID else { return }
-        if let end = thread.lastStreamEnd, Date().timeIntervalSince(end) < 5 { return }
+        if let end = thread.lastStreamEnd, Date().timeIntervalSince(end) < 5 {
+            ownTurnListed(id)
+            return
+        }
         fetchMissed(thread: id)
     }
 
