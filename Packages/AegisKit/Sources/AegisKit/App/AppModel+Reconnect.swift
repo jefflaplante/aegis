@@ -93,7 +93,11 @@ extension AppModel {
     /// list said so, and would leave a mark one turn behind: the thread
     /// would read again on the next connection for nothing.
     func ownTurnListed(_ id: String) {
-        guard let index = threads.firstIndex(where: { $0.id == id }), pagedHistory(index) else { return }
+        // Once per turn: a later change in the same moments is someone
+        // else's writing, which no page here has read.
+        guard let index = threads.firstIndex(where: { $0.id == id }), pagedHistory(index),
+              threads[index].ownTurnUnlisted else { return }
+        threads[index].ownTurnUnlisted = false
         let listed = threadBoard.thread(id).map(HistoryMark.init)
         let history = threads[index].history
         if history.isLoading(.newer) || history.isLoading(.newest) {

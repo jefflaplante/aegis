@@ -92,6 +92,9 @@ struct Conversation: Identifiable {
     var origin: String?
     /// When this device last finished receiving a reply in the thread.
     var lastStreamEnd: Date?
+    /// A turn this device streamed ended and the gateway's list has not
+    /// counted it yet (`ownTurnListed`).
+    var ownTurnUnlisted = false
     /// Paged history (AppModel+ThreadHistory): where this thread's
     /// transcript stands against the gateway's.
     var history = HistoryPager()

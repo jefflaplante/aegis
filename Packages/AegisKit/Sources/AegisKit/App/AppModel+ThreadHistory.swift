@@ -52,6 +52,11 @@ extension AppModel {
     /// (the anchor for reading back, no gap, nothing marked unread later).
     func ownTurnEnded() {
         guard pagedHistory(scopeIndex) else { return }
+        // The list has yet to count this turn when its entry is still
+        // the one the transcript was last read at (`ownTurnListed`).
+        let mark = threads[scopeIndex].history.mark
+        threads[scopeIndex].ownTurnUnlisted = mark != nil
+            && mark == threadBoard.thread(scopeThreadID).map(HistoryMark.init)
         loadHistory(scopeThreadID, .newer, limit: HistoryPager.ownTurnLimit)
     }
 
