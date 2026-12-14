@@ -51,14 +51,19 @@ extension AppModel {
     /// A turn ended here (its `stream_end`): one small page of what was
     /// written since confirms the lines just shown, so they have stored ids
     /// (the anchor for reading back, no gap, nothing marked unread later).
-    func ownTurnEnded() {
+    ///
+    /// `named`: the gateway named both of the turn's lines.
+    func ownTurnEnded(named: Bool = false) {
         guard pagedHistory(scopeIndex) else { return }
-        // The list has yet to count this turn when its entry is still
-        // the one the transcript was last read at (`ownTurnListed`).
-        let mark = threads[scopeIndex].history.mark
+        // The turns the list has yet to count, this one with those before
+        // it that still wait: the page is asked for before the list says
+        // so and leaves the mark behind them (`ownTurnListed`). Worked out
+        // before asking, which ends the wait of turns no page was asked
+        // for.
+        let listed = threadBoard.thread(scopeThreadID).map(HistoryMark.init)
         threads[scopeIndex].readMidTurn = false
-        threads[scopeIndex].ownTurnUnlisted = mark != nil
-            && mark == threadBoard.thread(scopeThreadID).map(HistoryMark.init)
+        threads[scopeIndex].history.ownTurnRead(
+            OwnTurnPage.readAtEnd(named: named, pager: threads[scopeIndex].history, listed: listed))
         loadHistory(scopeThreadID, .newer, limit: HistoryPager.ownTurnLimit)
     }
 
@@ -66,8 +71,9 @@ extension AppModel {
     /// gateway named both of its lines on the stream's frames, they have
     /// their stored ids already and the page is not asked for
     /// (`OwnTurnPage`): the list's op for the turn then says whether
-    /// anything else was written (`ownTurnListed`). In every other case
-    /// the page is read as before.
+    /// anything else was written (`ownTurnListed`). A turn that ends
+    /// before the list counted the one before waits with it. In every
+    /// other case the page is read as before.
     func ownTurnEnded(streamed end: StreamEnd) {
         guard pagedHistory(scopeIndex) else { return }
         let gap = liveState.ownEndGap == end.requestID
@@ -82,10 +88,9 @@ extension AppModel {
         threads[scopeIndex].readMidTurn = false
         let listed = threadBoard.thread(scopeThreadID).map(HistoryMark.init)
         guard case .wait(let waiting) = OwnTurnPage.atEnd(turn, pager: threads[scopeIndex].history, listed: listed) else {
-            ownTurnEnded()
+            ownTurnEnded(named: turn.named)
             return
         }
-        threads[scopeIndex].ownTurnUnlisted = false
         threads[scopeIndex].history.ownTurnAwaitsList(waiting)
     }
 

@@ -94,12 +94,14 @@ extension AppModel {
     /// The list now counts a turn this device streamed. The page that
     /// confirmed its lines was asked for at the turn's end, before the
     /// list said so, and would leave a mark one turn behind: the thread
-    /// would read again on the next connection for nothing.
+    /// would read again on the next connection for nothing
+    /// (`HistoryPager.readTurnsListed`).
     ///
-    /// A turn whose page was not asked for (`OwnTurnPage`) is settled
-    /// here: the list counts its two lines and nothing else, so the reply
-    /// is the transcript's end and this entry is the mark; any other count
-    /// reads the page after all.
+    /// Turns whose page was not asked for (`OwnTurnPage`) are settled
+    /// here: the list counts their two lines each and nothing else, so the
+    /// last reply is the transcript's end and this entry is the mark; a
+    /// count on the way there waits, and any other reads the page after
+    /// all.
     func ownTurnListed(_ id: String) {
         guard let index = threads.firstIndex(where: { $0.id == id }), pagedHistory(index) else { return }
         let listed = threadBoard.thread(id).map(HistoryMark.init)
@@ -111,18 +113,7 @@ extension AppModel {
             }
             return
         }
-        // Once per turn: a later change in the same moments is someone
-        // else's writing, which no page here has read.
-        guard threads[index].ownTurnUnlisted else { return }
-        threads[index].ownTurnUnlisted = false
-        let history = threads[index].history
-        if history.isLoading(.newer) || history.isLoading(.newest) {
-            // Still on its way: it is marked with this entry when it lands.
-            threads[index].history.asked = listed
-        } else if history.mark != nil, history.mark == history.asked {
-            threads[index].history.asked = listed
-            threads[index].history.mark = listed
-        }
+        threads[index].history.readTurnsListed(as: listed)
     }
 
     /// A thread's stored messages arrived after a reconnect. A thread with
