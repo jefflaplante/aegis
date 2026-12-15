@@ -40,6 +40,13 @@ final class FlapBoardTests: XCTestCase {
         let spec = try XCTUnwrap(FlapComposeSpec(compose))
         XCTAssertEqual(spec.actions.map(\.id), ["send", "save", "later", "discard"])
         XCTAssertFalse(spec.actions.contains(where: \.unusable))
+        // Save and Schedule add a row to their lists.
+        let saved = DemoBoard.adding(DemoBoard.row("taco night\nat 7", subtitle: "Saved"), toList: "saved", in: tiles[1].root)
+        let list = try XCTUnwrap(SceneNode(saved)?.children.last)
+        XCTAssertEqual(ListSpec(list).items.first?.title, "TACO NIGHT / AT 7")
+        XCTAssertEqual(ListSpec(list).items.count, 4)
+        XCTAssertEqual(DemoBoard.clock("07:30"), "7:30 AM")
+        XCTAssertEqual(DemoBoard.clock("22:00"), "10:00 PM")
         // What Send puts on the demo board is the board tile again.
         let sent = DemoBoard.widget(cells: FlapWrap.layOut("hi", rows: 3, cols: 15, align: .left).cells.flatMap { $0 }, caption: "You")
         XCTAssertEqual(FlapBoardSpec(try XCTUnwrap(SceneNode(sent.root)))?.cells.prefix(3), [8, 9, 0])
@@ -159,7 +166,7 @@ final class FlapBoardTests: XCTestCase {
         ] {
             FlapDrafts.shared.keep(.init(text: text, align: align, rev: compose.rev), for: "/draft")
             let tile = HUDPanel(title: "Compose", padding: 12) { FlapBoardNodeView(node: node) }
-                .environment(\.sceneBoardDemo, SceneBoardDemo { _, _ in })
+                .environment(\.sceneBoardDemo, SceneBoardDemo { _, _, _, _ in })
                 .padding(16)
                 .frame(width: 520)
                 .background(Backdrop())
