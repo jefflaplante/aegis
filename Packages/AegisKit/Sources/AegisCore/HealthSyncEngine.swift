@@ -238,7 +238,12 @@ public actor HealthSyncEngine {
         var ringsFrom: Date?
 
         for type in types(options) {
-            let anchor = state.anchors[type.name]
+            var anchor = state.anchors[type.name]
+            // An anchor taken while nothing could be read (iOS answers a
+            // type it has not been allowed with "no readings", not with an
+            // error) would hide everything recorded before it. Until a
+            // reading of the type has been seen, its history is read again.
+            if type.isSampled, state.lastSeen[type.name] == nil { anchor = nil }
             do {
                 if type.isSampled {
                     // A first read fetches the whole history: only when
@@ -248,7 +253,9 @@ public actor HealthSyncEngine {
                     if type.shape == .sleep, hourlyFloor > from { from = hourlyFloor }
                     let changes = try await source.changes(of: type, since: anchor, from: from)
                     append(changes, of: type, to: &batch, seen: &seen)
-                    anchors[type.name] = changes.anchor ?? Data()
+                    if changes.added > 0 || state.lastSeen[type.name] != nil {
+                        anchors[type.name] = changes.anchor ?? Data()
+                    }
                 } else if anchor == nil {
                     // Yesterday and today now; the backfill takes the rest.
                     var from = calendar.startOfDay(for: current.addingTimeInterval(-86_400))

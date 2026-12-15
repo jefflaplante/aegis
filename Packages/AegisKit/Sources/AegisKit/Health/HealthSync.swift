@@ -113,7 +113,9 @@ public final class HealthSync: ObservableObject {
         Task {
             await engine.setEnabled(on)
             guard on else { return }
-            await self.authorize(self.status.state.activeCategories)
+            // Not `activeCategories`: the screen's copy of the state may
+            // not say "enabled" yet, and would then name no category.
+            await self.authorize(self.chosen)
             await engine.sync(self.options(manual: false))
         }
     }
@@ -146,9 +148,20 @@ public final class HealthSync: ObservableObject {
         }
     }
 
+    /// Also asks again for what is on: iOS shows its sheet only for types
+    /// it has not asked about, so this is the way back when a sheet was
+    /// missed.
     public func uploadNow() {
         guard !demo, let engine else { return }
-        Task { await engine.sync(self.options(manual: true)) }
+        Task {
+            await self.authorize(self.chosen)
+            await engine.sync(self.options(manual: true))
+        }
+    }
+
+    /// The categories switched on here, whether or not sync is enabled yet.
+    private var chosen: [HealthCategory] {
+        HealthCategory.allCases.filter { status.state.isOn($0) && !status.state.serverOff.contains($0.rawValue) }
     }
 
     // MARK: When it runs
@@ -212,11 +225,22 @@ public final class HealthSync: ObservableObject {
         #if os(iOS) && canImport(HealthKit)
         guard let healthStore, !categories.isEmpty else { return }
         let types = categories.reduce(into: Set<HKObjectType>()) { $0.formUnion(HealthKitTypes.readTypes($1)) }
-        // Read only. iOS shows its sheet the first time a type is asked
-        // for and never says what was answered.
-        try? await healthStore.requestAuthorization(toShare: [], read: types)
+        // One sheet at a time: a request made while another sheet is up
+        // can come back at once without having asked. Switching several
+        // categories on quickly queues their sheets.
+        let before = authorizing
+        let request = Task { @MainActor in
+            await before?.value
+            // Read only. iOS shows its sheet the first time a type is
+            // asked for and never says what was answered.
+            try? await healthStore.requestAuthorization(toShare: [], read: types)
+        }
+        authorizing = request
+        await request.value
         #endif
     }
+
+    private var authorizing: Task<Void, Never>?
 
     #if os(iOS) && canImport(HealthKit)
     private var healthStore: HKHealthStore?

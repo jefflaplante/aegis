@@ -327,6 +327,33 @@ final class HealthSyncTests: XCTestCase {
         XCTAssertNil(status.state.lastError)
     }
 
+    /// iOS answers a type it was not allowed to read with "nothing", so an
+    /// empty first read keeps no anchor: one would hide the history once
+    /// reading is allowed.
+    func testAnEmptyFirstReadKeepsNoAnchor() async {
+        let source = FakeSource(), uploader = FakeUploader(), store = HealthStateMemory()
+        source.add("steps", local(6, 9), value: 400)
+        let engine = await engine(source, uploader, store, categories: [.activity, .body])
+        var status = await engine.sync(HealthSyncOptions(backfill: true))
+        XCTAssertNil(status.state.anchors["weight"])
+        XCTAssertNotNil(status.state.anchors["steps"])
+
+        source.add("weight", local(6, 7), value: 70.4)
+        let before = uploader.bodies.count
+        status = await engine.sync(HealthSyncOptions(backfill: true))
+        XCTAssertNotNil(status.state.anchors["weight"])
+        XCTAssertNotNil(status.state.lastSeen["weight"])
+        func weights(_ bodies: ArraySlice<[String: Any]>) -> Int {
+            bodies.flatMap { $0["samples"] as? [[String: Any]] ?? [] }.filter { $0["type"] as? String == "weight" }.count
+        }
+        XCTAssertEqual(weights(uploader.bodies[before...]), 1)
+
+        // Once seen, the anchor is used: nothing is sent twice.
+        let after = uploader.bodies.count
+        _ = await engine.sync(HealthSyncOptions(backfill: true))
+        XCTAssertEqual(weights(uploader.bodies[after...]), 0)
+    }
+
     func testAWipedCategoryIsSentAgain() async {
         let source = FakeSource(), uploader = FakeUploader(), store = HealthStateMemory()
         source.add("weight", local(6, 7), value: 70.4)
