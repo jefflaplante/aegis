@@ -206,6 +206,8 @@ struct SceneNodeView: View, Equatable {
         case "entity": EntityNodeView(node: node)
         // A camera's picture and live view (CameraNodeView.swift).
         case CameraNodeSpec.nodeType: CameraNodeView(node: node)
+        // A split-flap board (FlapBoardView.swift).
+        case FlapBoardSpec.nodeType: FlapBoardNodeView(node: node)
         // Declared to the gateway in ClientNode.catalog.
         case "badge": BadgeView(node: node)
         default:

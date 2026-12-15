@@ -1,0 +1,134 @@
+#if os(macOS)
+@testable import AegisCore
+import AppKit
+import AVFoundation
+import SwiftUI
+import XCTest
+@testable import AegisKit
+
+final class FlapBoardTests: XCTestCase {
+    /// The demo's messages are three lines of fifteen, and differ, so the
+    /// board flips.
+    func testTheDemoBoardIsThreeMessages() throws {
+        var seen: [[Int]] = []
+        for index in 0..<DemoBoard.messages.count {
+            let widget = DemoBoard.widget(showing: index)
+            let spec = try XCTUnwrap(FlapBoardSpec(try XCTUnwrap(SceneNode(widget.root))))
+            XCTAssertEqual(spec.rows, 3)
+            XCTAssertEqual(spec.cols, 15)
+            XCTAssertNotNil(spec.caption)
+            XCTAssertFalse(seen.contains(spec.cells))
+            seen.append(spec.cells)
+            for line in DemoBoard.messages[index].lines { XCTAssertLessThanOrEqual(line.count, 15, line) }
+        }
+        XCTAssertEqual(DemoBoard.row("h"), [Int](repeating: 0, count: 7) + [62] + [Int](repeating: 0, count: 7))
+        XCTAssertEqual(DemoBoard.widget(showing: 3).root, DemoBoard.widget(showing: 0).root)
+        XCTAssertTrue(DemoContent.homePages.contains(DemoBoard.page))
+    }
+
+    /// The setting is this device's, on unless switched off, and a
+    /// settings file from before it existed still loads.
+    func testTheFlapSoundSetting() throws {
+        XCTAssertTrue(AppSettings().flapSound)
+        let old = try JSONDecoder().decode(AppSettings.self, from: Data(#"{"kiosk": true}"#.utf8))
+        XCTAssertTrue(old.flapSound)
+        XCTAssertTrue(old.kiosk)
+        var muted = AppSettings()
+        muted.flapSound = false
+        XCTAssertFalse(try JSONDecoder().decode(AppSettings.self, from: JSONEncoder().encode(muted)).flapSound)
+    }
+
+    /// Every variant of the clack is a sound file the system can play.
+    func testTheClackPlays() throws {
+        for variant in 0..<FlapClack.variants {
+            let player = try AVAudioPlayer(data: FlapClack.wav(variant: variant))
+            XCTAssertEqual(player.numberOfChannels, 1)
+            XCTAssertEqual(player.duration, Double(FlapClack.samples(variant: variant).count) / Double(FlapClack.sampleRate), accuracy: 0.001)
+        }
+    }
+
+    /// Renders the board settled, in the middle of a flip and on a tile,
+    /// to PNG files. Skipped unless AEGIS_SNAPSHOT_DIR names a directory.
+    @MainActor
+    func testRenderBoard() throws {
+        guard let directory = ProcessInfo.processInfo.environment["AEGIS_SNAPSHOT_DIR"], !directory.isEmpty else {
+            throw XCTSkip("Set AEGIS_SNAPSHOT_DIR to render board snapshots.")
+        }
+        let out = URL(fileURLWithPath: directory, isDirectory: true)
+        try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
+        let first = try XCTUnwrap(FlapBoardSpec(try XCTUnwrap(SceneNode(DemoBoard.widget(showing: 0).root))))
+        let second = try XCTUnwrap(FlapBoardSpec(try XCTUnwrap(SceneNode(DemoBoard.widget(showing: 1).root))))
+
+        func board(_ cells: [Int], run: FlapRun? = nil, width: CGFloat = 420) -> some View {
+            FlapBoardView(rows: 3, cols: 15, cells: cells, run: run)
+                .padding(16)
+                .frame(width: width)
+                .background(Backdrop())
+        }
+        try write(board(first.cells), to: out.appendingPathComponent("flap-settled.png"))
+        try write(board(first.cells, width: 300), to: out.appendingPathComponent("flap-settled-narrow.png"))
+        // Every flap there is, on a board of the largest size.
+        let all = (0..<132).map { $0 % FlapCode.count }
+        try write(
+            FlapBoardView(rows: 6, cols: 22, cells: all).padding(16).frame(width: 640).background(Backdrop()),
+            to: out.appendingPathComponent("flap-all-codes.png"))
+        try write(
+            FlapBoardView(rows: 6, cols: 22, device: .flagship, cells: all).padding(16).frame(width: 640).background(Backdrop()),
+            to: out.appendingPathComponent("flap-all-codes-flagship.png"))
+
+        // Stills from one flip, drawn for a fixed moment each.
+        let run = FlapRun(from: first.cells, to: second.cells, start: 0)
+        for (name, steps) in [("early", 0.3), ("falling", 4.7), ("mid", 12.4), ("late", 30.6)] {
+            let still = FlapBoardStill(rows: 3, cols: 15, run: run, time: steps * FlapRun.step)
+                .padding(16).frame(width: 420).background(Backdrop())
+            try write(still, to: out.appendingPathComponent("flap-flip-\(name).png"))
+        }
+
+        // On a tile, with the speaker in its header: the board flips in
+        // from blank (silently here), so wait for it to settle.
+        FlapSound.shared.enabled = false
+        let node = try XCTUnwrap(SceneNode(DemoBoard.widget(showing: 2).root))
+        for (name, on) in [("on", true), ("muted", false)] {
+            let tile = HUDPanel(
+                title: "On the board", trailing: "now", padding: 12,
+                accessory: PanelAccessory(symbol: on ? "speaker.wave.2" : "speaker.slash", label: "Sound") {}
+            ) {
+                FlapBoardNodeView(node: node)
+            }
+            .padding(16)
+            .frame(width: 520)
+            .background(Backdrop())
+            try writeHosted(tile, size: CGSize(width: 520, height: 260), to: out.appendingPathComponent("flap-tile-\(name).png"))
+        }
+        // The same in a window a second after it appeared: caught in the
+        // middle of flipping in.
+        let flipping = HUDPanel(title: "On the board", padding: 12) { FlapBoardNodeView(node: node) }
+            .padding(16).frame(width: 520).background(Backdrop())
+        try writeHosted(flipping, size: CGSize(width: 520, height: 260), wait: 1.0, to: out.appendingPathComponent("flap-tile-flipping.png"))
+    }
+
+    @MainActor
+    private func writeHosted<Content: View>(_ view: Content, size: CGSize, wait: TimeInterval = 4.5, to url: URL) throws {
+        let host = NSHostingView(rootView: view.environment(\.colorScheme, .dark))
+        host.frame = CGRect(origin: .zero, size: size)
+        let window = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.contentView = host
+        host.layoutSubtreeIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(wait))
+        let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+        host.cacheDisplay(in: host.bounds, to: bitmap)
+        let data = try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
+        try data.write(to: url)
+    }
+
+    @MainActor
+    private func write<Content: View>(_ view: Content, to url: URL) throws {
+        let renderer = ImageRenderer(content: view.environment(\.colorScheme, .dark))
+        renderer.scale = 2
+        let image = try XCTUnwrap(renderer.cgImage, "ImageRenderer produced no image")
+        let bitmap = NSBitmapImageRep(cgImage: image)
+        let data = try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
+        try data.write(to: url)
+    }
+}
+#endif
