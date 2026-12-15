@@ -144,7 +144,7 @@ struct HomeView: View, Equatable {
                 // every tile is as tall as the tallest in its row.
                 SpanGridLayout(
                     wanted: nil, minCell: Theme.scaled(CGFloat(HomeBoard.minTileWidth)), cap: 12, spacing: 14,
-                    spans: tiles.map { Optional($0.span) }
+                    spans: tiles.map { Optional($0.span) }, maxColumns: HomeBoard.maxColumns(tileIDs: tiles.map(\.id))
                 ) {
                     ForEach(tiles) { tile in
                         HomeTileView(model: model, inputs: tileInputs(tile, now: now, targets: targets))
@@ -196,7 +196,10 @@ struct HomeView: View, Equatable {
                                 HomeTileScene(
                                     model: model, widget: widget, shared: false, demo: model.demoActive,
                                     onGateway: model.home.widgets.contains { $0.id == widget.id },
-                                    listsOffered: model.listActionsOffered)
+                                    listsOffered: model.listActionsOffered,
+                                    busyActions: Set(model.pluginButtons.waiting.values
+                                        .filter { $0.widgetID == widget.id }.map(\.actionID)),
+                                    lists: model.listOutbox, itemStates: model.home.itemStates)
                             }
                             .transition(.opacity.combined(with: .scale(scale: 0.96)))
                         }
@@ -205,6 +208,9 @@ struct HomeView: View, Equatable {
             }
             .padding(.bottom, 12)
         }
+        // A tile's capture line keeps the keyboard up between lines;
+        // scrolling the page puts it away.
+        .scrollDismissesKeyboard(.immediately)
     }
 
     private func memberNote(_ text: String) -> some View {
@@ -348,7 +354,8 @@ struct HomeView: View, Equatable {
             folded: model.homeCollapsed.contains(tile.id),
             kiosk: model.kiosk,
             shared: shared,
-            notice: shared ? model.tileNotices[tile.id] : nil,
+            notice: model.tileNotices[tile.id],
+            busyActions: Set(model.pluginButtons.waiting.values.filter { $0.widgetID == tile.id }.map(\.actionID)),
             targets: targets.map { HomeTileInputs.Target(id: $0.id, label: "\($0.number)  \($0.page.name)") },
             assistant: model.assistantName,
             demo: model.demoActive,
@@ -398,6 +405,8 @@ struct HomeInputs: Equatable {
     let dismissed: Set<String>
     let undo: HomeUndo?
     let notices: [String: String]
+    /// The plugin buttons whose tap is not yet answered: drawn busy.
+    let buttons: PluginButtons
     let lists: ListOutbox
     let listActions: Bool
     let canMove: Bool
@@ -418,6 +427,7 @@ struct HomeInputs: Equatable {
         dismissed = model.homeDismissedBuiltIns
         undo = model.homeUndo
         notices = model.tileNotices
+        buttons = model.pluginButtons
         lists = model.listOutbox
         listActions = model.listActionsOffered
         canMove = model.canMoveHomeTiles
@@ -448,6 +458,9 @@ struct HomeTileInputs: Equatable {
     let shared: Bool
     /// The gateway refused a change to this (shared) tile.
     let notice: String?
+    /// The plugin buttons on the tile whose tap is not yet answered. An
+    /// input, so the tile is drawn again when the answer comes.
+    let busyActions: Set<String>
     let targets: [Target]
     let assistant: String
     let demo: Bool
@@ -522,7 +535,19 @@ struct HomeTileView: View, Equatable {
             HUDPanel(
                 title: tile.title, trailing: inputs.freshness, padding: 12, fillHeight: true,
                 onClose: closer, collapsed: folded, onToggle: toggle, dragID: drag, menu: menu
-            ) { scene(widget) }
+            ) {
+                VStack(alignment: .leading, spacing: 8) {
+                    // A button on this tile was refused, or did not work.
+                    if let notice = inputs.notice {
+                        Text(verbatim: notice)
+                            .font(Theme.body(11))
+                            .foregroundStyle(Theme.warn)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .transition(.opacity)
+                    }
+                    scene(widget)
+                }
+            }
         } else {
             HUDPanel(
                 title: tile.title, trailing: "empty", tint: Theme.dim, padding: 12, fillHeight: true,
@@ -559,7 +584,8 @@ struct HomeTileView: View, Equatable {
     private func scene(_ widget: SurfaceWidget, shared: Bool = false) -> some View {
         HomeTileScene(
             model: model, widget: widget, shared: shared, demo: inputs.demo, onGateway: inputs.onGateway,
-            listsOffered: inputs.listsOffered)
+            listsOffered: inputs.listsOffered, busyActions: inputs.busyActions,
+            lists: inputs.lists, itemStates: inputs.itemStates)
     }
 }
 
@@ -574,6 +600,14 @@ struct HomeTileScene: View {
     let demo: Bool
     let onGateway: Bool
     let listsOffered: Bool
+    let busyActions: Set<String>
+    /// The row actions on their way and the gateway's row states. The
+    /// lists read both through the model (`sceneListLive`); they are
+    /// fields here so that the scene is drawn again when either changes.
+    /// Without them a pending row and its Undo strip showed only once
+    /// something else redrew the tile.
+    let lists: ListOutbox
+    let itemStates: [ListRowKey: ListItemState]
 
     var body: some View {
         if let root = SceneNode(widget.root) {
@@ -586,6 +620,7 @@ struct HomeTileScene: View {
                     ? { itemID, done in model.checkHomeItem(widgetID: id, itemID: itemID, done: done) }
                     : nil)
                 .environment(\.sceneActionsEnabled, !shared)
+                .environment(\.sceneBusyActions, busyActions)
                 .environment(\.sceneListActions, demo && !shared)
                 .environment(\.sceneListLive, !shared && listsOffered && onGateway ? model.listLive(widgetID: id) : nil)
         }

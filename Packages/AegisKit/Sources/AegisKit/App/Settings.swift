@@ -154,6 +154,8 @@ public final class SettingsStore: @unchecked Sendable {
     }
 
     public func load() -> AppSettings {
+        // A test run never reads the saved settings (TestGateway).
+        if let test = TestGateway.current { return test.settings }
         guard let data = defaults.data(forKey: key),
               let settings = try? JSONDecoder().decode(AppSettings.self, from: data) else {
             return AppSettings()
@@ -162,6 +164,8 @@ public final class SettingsStore: @unchecked Sendable {
     }
 
     public func save(_ settings: AppSettings) {
+        // Nor writes them.
+        guard TestGateway.current == nil else { return }
         if let data = try? JSONEncoder().encode(settings) {
             defaults.set(data, forKey: key)
         }
@@ -188,6 +192,9 @@ public enum Keychain {
     }
 
     public static func read(_ secret: Secret) -> String? {
+        // A test run has its own token and no other secret; the Keychain
+        // is not asked (TestGateway).
+        if let test = TestGateway.current { return secret == .gatewayToken ? test.token : nil }
         var query = baseQuery(secret)
         query[kSecReturnData as String] = true
         query[kSecMatchLimit as String] = kSecMatchLimitOne
@@ -200,6 +207,7 @@ public enum Keychain {
     /// Stores `value`, or removes the item when `value` is nil or empty.
     @discardableResult
     public static func write(_ secret: Secret, _ value: String?) -> Bool {
+        guard TestGateway.current == nil else { return true }
         SecItemDelete(baseQuery(secret) as CFDictionary)
         guard let value, !value.isEmpty else { return true }
         var query = baseQuery(secret)

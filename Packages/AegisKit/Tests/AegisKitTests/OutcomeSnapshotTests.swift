@@ -21,7 +21,7 @@ private struct LiveTile: View {
         // Built from the states as they are now, as the app does.
         let live = SceneListLive(
             states: { [states = holder.states] _ in states }, undoable: { _ in nil }, notice: { _ in nil },
-            run: { _, _, _ in }, undo: { _ in })
+            run: { _, _, _, _, _ in }, undo: { _ in })
         ScrollView(.vertical) {
             SpanGridLayout(wanted: nil, minCell: 300, cap: 12, spacing: 14, spans: [1, 1]) {
                 HUDPanel(title: "Agent test", trailing: "now", padding: 12, fillHeight: true) {
@@ -67,7 +67,7 @@ final class OutcomeSnapshotTests: XCTestCase {
             "m3": ListItemState(pending: "triage"),
             "m4": ListItemState(failed: "file", reason: "Its chain needs your approval again"),
         ]
-        let live = SceneListLive(states: { _ in states }, undoable: { _ in nil }, notice: { _ in nil }, run: { _, _, _ in }, undo: { _ in })
+        let live = SceneListLive(states: { _ in states }, undoable: { _ in nil }, notice: { _ in nil }, run: { _, _, _, _, _ in }, undo: { _ in })
         func list(width: CGFloat) -> some View {
             ListNodeView(node: node)
                 .environment(\.sceneListLive, live)
@@ -84,7 +84,7 @@ final class OutcomeSnapshotTests: XCTestCase {
         let boxedNode = try XCTUnwrap(SceneNode(try JSONDecoder().decode(JSONValue.self, from: Data(boxedJSON.utf8))))
         let refused: [String: ListItemState] = ["m2": ListItemState(failed: "file", reason: ListOutbox.needsApprovalReason)]
         let asking = SceneListLive(
-            states: { _ in refused }, undoable: { _ in nil }, notice: { _ in nil }, run: { _, _, _ in }, undo: { _ in },
+            states: { _ in refused }, undoable: { _ in nil }, notice: { _ in nil }, run: { _, _, _, _, _ in }, undo: { _ in },
             askApproval: { _, _, _ in })
         func boxed(width: CGFloat) -> some View {
             VStack(alignment: .leading, spacing: 8) {

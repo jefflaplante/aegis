@@ -74,8 +74,20 @@ struct SceneAction: Equatable {
     }
 
     @MainActor
-    func callAsFunction(_ actionID: String) {
-        model.activate(actionID: actionID, widgetID: widgetID)
+    func callAsFunction(_ actionID: String, plugin: Bool = false) {
+        model.activate(actionID: actionID, widgetID: widgetID, plugin: plugin)
+    }
+}
+
+private struct SceneBusyActionsKey: EnvironmentKey {
+    static let defaultValue: Set<String> = []
+}
+
+extension EnvironmentValues {
+    /// The ids of this tile's buttons that wait on a plugin's tool.
+    var sceneBusyActions: Set<String> {
+        get { self[SceneBusyActionsKey.self] }
+        set { self[SceneBusyActionsKey.self] = newValue }
     }
 }
 
@@ -102,6 +114,11 @@ struct SceneNodeView: View, Equatable {
     static func hugs(_ node: SceneNode) -> Bool {
         (node.type == "icon" || node.type == "badge" || isPill(node))
             && node.number("grow") == nil && node.number("width") == nil
+    }
+
+    /// A small square button: one day of a tracker.
+    static func isSquare(_ node: SceneNode) -> Bool {
+        node.type == "action" && node.string("style") == "square"
     }
 
     /// A home device its scene asks to draw as a pill.
@@ -213,6 +230,11 @@ struct SceneNodeView: View, Equatable {
             if !node.children.isEmpty, node.children.allSatisfy({ SceneNodeView.isPill($0) }) {
                 // A strip of device pills: they keep their size and wrap
                 // onto another line when the row is full.
+                FlowLayout(spacing: gap) { children }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            } else if !node.children.isEmpty, node.children.allSatisfy({ SceneNodeView.isSquare($0) }) {
+                // A tracker's days: squares of one size that go onto
+                // another line when the tile is narrower than the row.
                 FlowLayout(spacing: gap) { children }
                     .frame(maxWidth: .infinity, alignment: .leading)
             } else if node.children.contains(where: { $0.number("grow") != nil }) {
@@ -910,31 +932,111 @@ private struct KeyValueView: View {
 // MARK: Interaction
 
 /// A control the agent placed on the surface. Activating it reports the
-/// action id to the gateway, which turns it into a user turn. Actions that
-/// carry a `confirm` text need a second, deliberate tap.
+/// action id to the gateway, which turns it into a user turn, or, for a
+/// button with a `plugin` call on a plugin's tile, runs that tool and
+/// answers: the button is busy until then. Actions that carry a `confirm`
+/// text need a second, deliberate tap; a plugin's button asks its question
+/// in the app's dialog instead (DecisionDialog). `style: "square"` is a small square
+/// that is filled in (`on`) or not: one day of a tracker.
 private struct ActionView: View {
     let node: SceneNode
 
     @Environment(\.sceneActionsEnabled) private var enabled
     @Environment(\.sceneAction) private var action
+    @Environment(\.sceneBusyActions) private var busyActions
+    @Environment(\.sceneListActions) private var demo
     @State private var armed = false
+    /// Whether a plugin's button is asking its `confirm` question.
+    @State private var asking = false
+    /// In the demo a square is flipped on this device only.
+    @State private var flipped = false
+
+    private var plugin: Bool { PluginButtons.isPlugin(node) }
+    private var busy: Bool { node.string("action_id").map(busyActions.contains) ?? false }
+
+    private func press() {
+        guard enabled, !busy, let actionID = node.string("action_id") else { return }
+        if node.string("confirm") != nil, plugin {
+            // A plugin's button asks in the app's own dialog.
+            asking = true
+            return
+        }
+        if node.string("confirm") != nil, !armed {
+            armed = true
+            Task {
+                try? await Task.sleep(nanoseconds: 4_000_000_000)
+                armed = false
+            }
+            return
+        }
+        armed = false
+        fire(actionID)
+    }
+
+    private func fire(_ actionID: String) {
+        if demo, plugin {
+            withAnimation(.easeInOut(duration: 0.15)) { flipped.toggle() }
+            return
+        }
+        action?(actionID, plugin: plugin)
+    }
+
+    /// The question a plugin's button with a `confirm` text asks first.
+    private var question: Decision? {
+        guard asking, let actionID = node.string("action_id"), let confirm = node.string("confirm") else { return nil }
+        let label = node.string("label") ?? "Run"
+        return Decision(
+            id: "action:\(actionID)",
+            // "Close the day · 2 left" is asked about as "Close the day".
+            label: label.components(separatedBy: " \u{00B7} ").first ?? label,
+            title: confirm,
+            confirmTitle: label.components(separatedBy: " \u{00B7} ").first ?? label,
+            confirm: { _ in
+                asking = false
+                if enabled, !busy { fire(actionID) }
+            },
+            cancel: { asking = false })
+    }
 
     var body: some View {
         let label = node.string("label") ?? "Run"
-        let confirm = node.string("confirm")
-        let tint = armed ? Theme.warn : Theme.mark(node.tone)
-        HUDButton(title: armed ? "Confirm: \(confirm ?? label)" : label, tint: tint, prominent: armed, enabled: enabled) {
-            guard enabled, let actionID = node.string("action_id") else { return }
-            if confirm != nil, !armed {
-                armed = true
-                Task {
-                    try? await Task.sleep(nanoseconds: 4_000_000_000)
-                    armed = false
-                }
-                return
-            }
-            armed = false
-            action?(actionID)
+        if node.string("style") == "square" {
+            square(label)
+        } else {
+            let confirm = node.string("confirm")
+            let tint = armed ? Theme.warn : Theme.mark(node.tone)
+            HUDButton(
+                title: armed ? "Confirm: \(confirm ?? label)" : label, tint: tint, prominent: armed,
+                enabled: enabled && !busy, action: press)
+                .opacity(busy ? 0.55 : 1)
+                .animation(.easeInOut(duration: 0.15), value: busy)
+                .decision(question)
         }
+    }
+
+    private func square(_ label: String) -> some View {
+        var on = false
+        if case .bool(let value)? = node.raw["on"] { on = value }
+        if flipped { on.toggle() }
+        let today = node.tone == .accent
+        let side = Theme.scaled(28)
+        return Button(action: press) {
+            Text(verbatim: label)
+                .font(Theme.mono(11))
+                .foregroundStyle(on ? Theme.void : (today ? Theme.accent : Theme.dim))
+                .frame(width: side, height: side)
+                .background {
+                    ChamferedRect(cut: 5).fill(on ? Theme.accent.opacity(today ? 1 : 0.8) : Theme.line.opacity(0.25))
+                    ChamferedRect(cut: 5).stroke(today ? Theme.accent : Theme.line, lineWidth: today ? 1.4 : 1)
+                }
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!enabled || busy)
+        .opacity(busy ? 0.45 : 1)
+        .animation(.easeInOut(duration: 0.15), value: busy)
+        .animation(.easeInOut(duration: 0.15), value: on)
+        .accessibilityLabel("\(label), \(on ? "marked" : "not marked")")
+        .accessibilityAddTraits(on ? .isSelected : [])
     }
 }

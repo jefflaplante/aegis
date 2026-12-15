@@ -39,6 +39,28 @@ enum ListGestureMode: String {
     static let holdSeconds: Double = 0.45
 }
 
+/// The drag of a row's bullet along the row (ListSlider): a drag that
+/// starts on the bullet and heads away from it is the slider's, not the
+/// row's swipe.
+struct ListRowSlide {
+    /// Where the bullet is, in the window.
+    let zone: () -> CGRect
+    /// Whether a drag starting out by (dx, dy) from the bullet is the
+    /// slider's.
+    let claims: (CGFloat, CGFloat) -> Bool
+    /// The drag's sideways travel so far.
+    let onDrag: (CGFloat) -> Void
+    /// The drag ended at this travel.
+    let onDrop: (CGFloat) -> Void
+
+    /// Whether a drag that started at `point` (in the window) heading
+    /// (dx, dy) is the slider's. The bullet is small, so a touch a little
+    /// outside it counts.
+    func takes(from point: CGPoint, dx: CGFloat, dy: CGFloat) -> Bool {
+        zone().insetBy(dx: -10, dy: -8).contains(point) && claims(dx, dy)
+    }
+}
+
 struct ListRowGestures: ViewModifier {
     /// Whether a drag starting out by (dx, dy) is the row's.
     let claims: (CGFloat, CGFloat) -> Bool
@@ -48,38 +70,99 @@ struct ListRowGestures: ViewModifier {
     let onDrop: (CGFloat, CGFloat) -> Void
     let onTap: () -> Void
     let onHold: () -> Void
+    /// Nil: the row's bullet is not dragged.
+    var slide: ListRowSlide?
 
-    #if os(iOS)
-    /// Whether the SwiftUI drag under way is the row's (nil: not decided).
+    /// Whether the drag under way is the slider's. A reference, so that
+    /// deciding it draws nothing again.
+    private final class Mode {
+        var sliding = false
+    }
+
+    @State private var mode = Mode()
+    /// Whether the SwiftUI drag under way is the row's or the slider's
+    /// (nil: not decided).
     @State private var mine: Bool?
-    #endif
 
     func body(content: Content) -> some View {
         #if os(iOS)
         if #available(iOS 18.0, *), ListGestureMode.current == .pan {
             content
                 .onTapGesture(perform: onTap)
-                .gesture(RowPanGesture(claims: claims, onDrag: onDrag, onDrop: onDrop))
+                .gesture(RowPanGesture(
+                    // Which of the two the drag is, is settled by where it
+                    // starts, so the second say decides.
+                    claims: { _, _ in true },
+                    allows: { pan in
+                        let speed = pan.velocity(in: pan.view)
+                        // Where the finger came down, not where it has
+                        // got to by the time the pan begins: a quick drag
+                        // is already off the bullet by then.
+                        let now = pan.location(in: nil)
+                        let moved = pan.translation(in: nil)
+                        let start = CGPoint(x: now.x - moved.x, y: now.y - moved.y)
+                        if let slide, slide.takes(from: start, dx: speed.x, dy: speed.y) {
+                            mode.sliding = true
+                            return true
+                        }
+                        mode.sliding = false
+                        return claims(speed.x, speed.y)
+                    },
+                    onDrag: { travel in
+                        if mode.sliding { slide?.onDrag(travel) } else { onDrag(travel) }
+                    },
+                    onDrop: { travel, velocity in
+                        if mode.sliding { slide?.onDrop(travel) } else { onDrop(travel, velocity) }
+                        mode.sliding = false
+                    }))
                 .gesture(RowHoldGesture(onHold: onHold))
         } else {
             swiftUIDrag(content)
                 .onLongPressGesture(minimumDuration: ListGestureMode.holdSeconds, perform: onHold)
         }
         #else
-        content.onTapGesture(perform: onTap)
+        // A click, and a press-and-drag that starts on the bullet. The
+        // row's swipe is two fingers on a trackpad (ListTrackpad).
+        content
+            .onTapGesture(perform: onTap)
+            .gesture(DragGesture(minimumDistance: 4, coordinateSpace: .global)
+                .onChanged { value in
+                    if mine == nil {
+                        mine = slide?.takes(
+                            from: value.startLocation, dx: value.translation.width, dy: value.translation.height) ?? false
+                    }
+                    if mine == true { slide?.onDrag(value.translation.width) }
+                }
+                .onEnded { value in
+                    if mine == true { slide?.onDrop(value.translation.width) }
+                    mine = nil
+                }, including: slide == nil ? .subviews : .all)
         #endif
     }
 
     #if os(iOS)
     private func swiftUIDrag(_ content: Content) -> some View {
-        let drag = DragGesture(minimumDistance: 12)
+        let drag = DragGesture(minimumDistance: 12, coordinateSpace: .global)
             .onChanged { value in
-                if mine == nil { mine = claims(value.translation.width, value.translation.height) }
-                if mine == true { onDrag(value.translation.width) }
+                if mine == nil {
+                    let dx = value.translation.width
+                    let dy = value.translation.height
+                    mode.sliding = slide?.takes(from: value.startLocation, dx: dx, dy: dy) ?? false
+                    mine = mode.sliding || claims(dx, dy)
+                }
+                guard mine == true else { return }
+                if mode.sliding { slide?.onDrag(value.translation.width) } else { onDrag(value.translation.width) }
             }
             .onEnded { value in
-                if mine == true { onDrop(value.translation.width, value.velocity.width) }
+                if mine == true {
+                    if mode.sliding {
+                        slide?.onDrop(value.translation.width)
+                    } else {
+                        onDrop(value.translation.width, value.velocity.width)
+                    }
+                }
                 mine = nil
+                mode.sliding = false
             }
         return content
             .onTapGesture(perform: onTap)

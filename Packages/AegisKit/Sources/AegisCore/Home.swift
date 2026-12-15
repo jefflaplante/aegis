@@ -47,6 +47,18 @@ public enum HomeBoard {
             minCell: minTileWidth * max(0.5, textScale), cap: 12, width: width, spacing: spacing)
     }
 
+    /// The most columns a page of tiles is laid out in. A page that holds
+    /// only one plugin's tiles (`plugin.<plugin>.<view>`, two or more) is
+    /// that plugin's app: it reads as a spread of two columns however wide
+    /// the window is. Nil for any other page, which takes as many as fit.
+    public static func maxColumns(tileIDs: [String]) -> Int? {
+        let plugins = Set(tileIDs.map { id -> String? in
+            let parts = id.split(separator: ".", omittingEmptySubsequences: false)
+            return parts.count == 3 && parts[0] == "plugin" && !parts[1].isEmpty ? String(parts[1]) : nil
+        })
+        return tileIDs.count >= 2 && plugins.count == 1 && plugins.first != .some(nil) ? 2 : nil
+    }
+
     public static let builtIns: [(id: String, title: String)] = [
         ("weather", "Weather"),
         ("calendar", "Calendar"),

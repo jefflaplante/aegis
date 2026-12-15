@@ -208,7 +208,8 @@ final class ListNodeTests: XCTestCase {
                      "star", "folder", "mute", "eye", "more", "undo"] {
             XCTAssertNotNil(ListIcon.symbol(name), name)
         }
-        XCTAssertEqual(ListIcon.symbols.count, 16)
+        // The sixteen mail icons and the ten of a journal (ListJournalTests).
+        XCTAssertEqual(ListIcon.symbols.count, 26)
         XCTAssertNil(ListIcon.symbol("rocket"))
         XCTAssertNil(ListIcon.symbol(nil))
     }

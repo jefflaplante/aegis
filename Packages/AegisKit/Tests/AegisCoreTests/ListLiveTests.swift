@@ -253,7 +253,7 @@ final class ListLiveTests: XCTestCase {
         // The connection drops before op-2 is answered; the snapshot after
         // the reconnect covers what the gateway had answered.
         outbox.gatewaySent(widgetID: nil)
-        XCTAssertEqual(outbox.unanswered(), [SurfaceItemActionOut(key: other, action: "remind", opID: "op-2")])
+        XCTAssertEqual(outbox.unanswered(), [.action(SurfaceItemActionOut(key: other, action: "remind", opID: "op-2"))])
         XCTAssertEqual(outbox.sent.map(\.opID), ["op-2"])
         XCTAssertEqual(outbox.states(widgetID: "inbox", nodeID: "rows", gateway: [:])["m2"]?.pending, "remind")
 

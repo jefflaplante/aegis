@@ -138,7 +138,7 @@ public struct MemberAccess: Codable, Equatable, Sendable {
             case Capability.surfaceHomePagesV1: return homePages
             case Capability.surfaceViewsV1: return savedViews
             // Row actions are the owner's home screen's.
-            case Capability.surfaceListV1: return false
+            case Capability.surfaceListV1, Capability.surfaceListV2: return false
             case Capability.entities: return entities
             // Declaring cameras.v1 is for the assistant's side, which is
             // the owner's. A member allowed to see cameras learns it
