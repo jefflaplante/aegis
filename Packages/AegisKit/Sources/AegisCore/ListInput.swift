@@ -94,14 +94,18 @@ public struct ListCapture: Equatable, Sendable {
     /// Reads the start of `text`. A bullet or a mark counts only as a word
     /// of its own with something typed after it (at least a space), so
     /// "order paper" stays a task.
-    public static func read(_ text: String) -> ListCapture {
-        var capture = ListCapture()
+    ///
+    /// `fixed` is the bullet of a line that has one already (a list whose
+    /// compose line names its `icon`): the marks are still read, and only
+    /// that bullet's own character is read as a bullet.
+    public static func read(_ text: String, fixed: String? = nil) -> ListCapture {
+        var capture = ListCapture(icon: fixed ?? "bujo-task")
         var words = text.split(whereSeparator: \.isWhitespace).map(String.init)
         // The last word is still being typed unless a space follows it.
         if let last = text.last, !last.isWhitespace, !words.isEmpty { words.removeLast() }
         var bullet = false
         for word in words {
-            if let icon = bullets[word], !bullet {
+            if let icon = bullets[word], !bullet, fixed == nil || icon == fixed {
                 capture.icon = icon
                 bullet = true
                 continue
@@ -112,6 +116,22 @@ public struct ListCapture: Equatable, Sendable {
         }
         capture.signifiers = Array(capture.signifiers.prefix(ListSpec.maxSignifiers))
         return capture
+    }
+
+    /// The words of `line` after the bullet and marks `read` finds at its
+    /// start: the row's title. The last word is always kept.
+    public static func words(_ line: String, fixed: String? = nil) -> String {
+        var words = line.split(whereSeparator: \.isWhitespace).map(String.init)
+        var bullet = false
+        while words.count > 1, let first = words.first {
+            if let icon = bullets[first], !bullet, fixed == nil || icon == fixed {
+                bullet = true
+            } else if !first.allSatisfy({ marks[$0] != nil }) {
+                break
+            }
+            words.removeFirst()
+        }
+        return words.joined(separator: " ")
     }
 }
 

@@ -1,7 +1,8 @@
 import SwiftUI
 
 // A question that has to be answered before something happens ("Move this
-// thread to Trash?", "Archive and stop the work?", a thread's new name).
+// thread to Trash?", "Archive and stop the work?", a thread's new name,
+// which of an action's options).
 // Drawn here, in the app's own frame and buttons, over the whole window:
 // never as a system alert or action sheet.
 
@@ -12,6 +13,15 @@ struct Decision: Identifiable {
     struct Field {
         var label: String
         var text: String
+    }
+
+    /// One of several ways to go ahead ("Next week", "January", "Someday").
+    struct Choice: Identifiable {
+        let id: Int
+        var label: String
+        /// An SF Symbol drawn before the label.
+        var symbol: String?
+        let pick: () -> Void
     }
 
     /// Names the question, so the same one is not put up twice.
@@ -27,6 +37,11 @@ struct Decision: Identifiable {
     /// and Return does not answer it.
     var destructive = false
     var field: Field?
+    /// The ways to go ahead, when there is more than the one: each is a
+    /// button, and the confirm button is not drawn.
+    var choices: [Choice] = []
+    /// The colour of the choices' buttons.
+    var choiceTint: Color = Theme.accent
     /// Going ahead, with the field's text ("" without a field).
     let confirm: (String) -> Void
     let cancel: () -> Void
@@ -186,7 +201,22 @@ struct DecisionCard: View {
             if let field = decision.field {
                 HUDField(label: field.label, text: $text, autofocus: true, onSubmit: go)
             }
-            ViewThatFits(in: .horizontal) {
+            if !decision.choices.isEmpty {
+                // Columns of one width, as in a row's details.
+                LazyVGrid(
+                    columns: [GridItem(.adaptive(minimum: Theme.scaled(124)), spacing: 8)], alignment: .leading, spacing: 8
+                ) {
+                    ForEach(decision.choices) { choice in
+                        HUDTileButton(
+                            title: choice.label, symbol: choice.symbol, tint: decision.choiceTint, action: choice.pick)
+                    }
+                }
+                HStack {
+                    Spacer(minLength: 0)
+                    cancelButton.fixedSize()
+                }
+            } else {
+              ViewThatFits(in: .horizontal) {
                 HStack(spacing: 10) {
                     Spacer(minLength: 0)
                     cancelButton.fixedSize()
@@ -198,6 +228,7 @@ struct DecisionCard: View {
                     cancelButton
                 }
                 .frame(maxWidth: .infinity, alignment: .trailing)
+              }
             }
         }
         .padding(20)
@@ -215,7 +246,7 @@ struct DecisionCard: View {
         .background {
             // Return goes ahead, unless that removes or stops something.
             // With a field, Return in the field does it.
-            if !decision.destructive, decision.field == nil {
+            if !decision.destructive, decision.field == nil, decision.choices.isEmpty {
                 Button(decision.confirmTitle, action: go)
                     .keyboardShortcut(.defaultAction)
                     .opacity(0)
@@ -236,4 +267,43 @@ struct DecisionCard: View {
     }
 
     private func go() { decision.confirm(text) }
+}
+
+/// A button as wide as its column: an icon and a name in capitals in a
+/// chamfered frame of its colour. The actions in a row's details and the
+/// choices of a question are these.
+struct HUDTileButton: View {
+    let title: String
+    /// An SF Symbol drawn before the title.
+    var symbol: String?
+    var tint: Color = Theme.accent
+    let action: () -> Void
+
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 7) {
+                if let symbol {
+                    Image(systemName: symbol)
+                        .font(.system(size: Theme.scaled(12), weight: .semibold))
+                        .accessibilityHidden(true)
+                }
+                Text(title.uppercased())
+                    .font(Theme.label(11))
+                    .tracking(1.4)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+            }
+            .foregroundStyle(tint)
+            .padding(.horizontal, 10)
+            .frame(maxWidth: .infinity, minHeight: max(Theme.minTarget, Theme.scaled(34)))
+            .background(ChamferedRect(cut: 7).fill(tint.opacity(hovering ? 0.18 : 0.06)))
+            .overlay(ChamferedRect(cut: 7).strokeBorder(tint.opacity(hovering ? 1 : 0.5), lineWidth: 1))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .accessibilityLabel(title)
+    }
 }

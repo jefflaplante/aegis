@@ -67,6 +67,29 @@ final class ListInputTests: XCTestCase {
         XCTAssertEqual(ListCapture.read("o - two ").icon, "bujo-event")
     }
 
+    func testALineWithItsOwnBulletStillTakesMarks() {
+        // The evening's line is a note whatever it starts with.
+        let note = "bujo-note"
+        XCTAssertEqual(ListCapture.read("Slow start", fixed: note), ListCapture(icon: note))
+        XCTAssertEqual(
+            ListCapture.read("* call Acme about the renewal", fixed: note),
+            ListCapture(icon: note, signifiers: ["bujo-priority"]))
+        XCTAssertEqual(ListCapture.read("!? - both", fixed: note).signifiers, ["bujo-inspiration", "bujo-explore"])
+        // Another bullet's character is a word of the line.
+        XCTAssertEqual(ListCapture.read("o what a day", fixed: note), ListCapture(icon: note))
+        XCTAssertEqual(ListCapture.read(". * no", fixed: note), ListCapture(icon: note))
+    }
+
+    func testTheWordsAreWhatFollowsTheBulletAndMarks() {
+        XCTAssertEqual(ListCapture.words("* . renew the Acme certificate"), "renew the Acme certificate")
+        XCTAssertEqual(ListCapture.words("o standup"), "standup")
+        XCTAssertEqual(ListCapture.words("order paper"), "order paper")
+        XCTAssertEqual(ListCapture.words("*"), "*")
+        XCTAssertEqual(ListCapture.words("* call Acme about the renewal", fixed: "bujo-note"), "call Acme about the renewal")
+        XCTAssertEqual(ListCapture.words("- ! the glyphs could morph", fixed: "bujo-note"), "the glyphs could morph")
+        XCTAssertEqual(ListCapture.words("o what a day", fixed: "bujo-note"), "o what a day")
+    }
+
     func testFramesCarryTheText() throws {
         func object(_ frame: some Encodable) throws -> [String: Any] {
             try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(frame)) as? [String: Any])

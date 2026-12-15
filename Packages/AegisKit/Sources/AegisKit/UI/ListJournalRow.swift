@@ -64,9 +64,10 @@ struct ListBullet: View {
     }
 }
 
-/// The track a row's bullet is dragged along: a thin line from where the
-/// bullet rests, a glyph at each stop, and the bullet itself, which takes
-/// the glyph of the stop it is nearest and grows.
+/// The track a row's bullet is dragged along, on ground of its own above
+/// the row's words: a glyph in a ring for the start and for each stop with
+/// its name under it, and under those a thin line with the thumb on it.
+/// The ring the thumb is nearest grows and takes its action's colour.
 struct ListSliderTrack: View {
     let slider: ListSlider
     /// How far the bullet has been dragged.
@@ -75,35 +76,75 @@ struct ListSliderTrack: View {
     /// The bullet as it is at rest: the start of the track.
     let rest: String?
 
+    /// What the start is called: letting go there runs nothing.
+    static let startLabel = "Leave"
+
+    static var ring: CGFloat { Theme.scaled(26) }
+    static var nearRing: CGFloat { Theme.scaled(34) }
+    static var thumb: CGFloat { Theme.scaled(12) }
+
     var body: some View {
         let offset = CGFloat(slider.offset(travel: Double(travel)))
         let near = slider.stop(travel: Double(travel))
         let action = near > 0 && near <= stops.count ? stops[near - 1] : nil
         let tint = action.map { Theme.mark($0.tone) } ?? Theme.dim
-        let side = ListBullet.box
-        ZStack(alignment: .leading) {
-            Rectangle().fill(Theme.line).frame(width: CGFloat(slider.track), height: 1)
-            Rectangle().fill(tint).frame(width: offset, height: 1.5)
-                .shadow(color: tint.opacity(0.6), radius: 3)
-            // The start: letting go here runs nothing.
-            Circle().strokeBorder(Theme.dim, lineWidth: 1)
-                .frame(width: 7, height: 7)
-                .offset(x: -3.5)
-                .opacity(near == 0 ? 0 : 1)
-            ForEach(Array(stops.enumerated()), id: \.element.id) { index, stop in
-                ListIconView(name: stop.icon, size: 14)
-                    .frame(width: side, height: side)
-                    .opacity(index + 1 == near ? 0 : 0.5)
-                    .offset(x: CGFloat(slider.position(index + 1)) - side / 2)
+        let track = CGFloat(slider.track)
+        // A name has the room between two stops, and no more than fits
+        // short of the row's end after the last.
+        let room = max(0, min(CGFloat(slider.gap) - 4, Theme.scaled(52)))
+        VStack(alignment: .leading, spacing: Theme.scaled(5)) {
+            ZStack(alignment: .leading) {
+                ring(icon: rest, tint: Theme.dim, near: near == 0).offset(x: -Self.nearRing / 2)
+                ForEach(Array(stops.enumerated()), id: \.element.id) { index, stop in
+                    ring(icon: stop.icon, tint: Theme.mark(stop.tone), near: index + 1 == near)
+                        .offset(x: CGFloat(slider.position(index + 1)) - Self.nearRing / 2)
+                }
             }
-            ListIconView(name: action?.icon ?? rest)
-                .frame(width: side, height: side)
-                .scaleEffect(near == 0 ? 1.15 : 1.55)
-                .shadow(color: tint.opacity(0.7), radius: 6)
-                .offset(x: offset - side / 2)
-                .animation(.snappy(duration: 0.15), value: near)
+            .frame(width: track, height: Self.nearRing, alignment: .leading)
+            ZStack(alignment: .leading) {
+                // The start's name begins where the row does.
+                name(Self.startLabel, tint: near == 0 ? Theme.text : Theme.faint)
+                    .frame(width: room / 2 + ListBullet.box / 2, alignment: .leading)
+                    .offset(x: -ListBullet.box / 2)
+                ForEach(Array(stops.enumerated()), id: \.element.id) { index, stop in
+                    name(stop.label, tint: index + 1 == near ? Theme.mark(stop.tone) : Theme.faint)
+                        .frame(width: room)
+                        .offset(x: CGFloat(slider.position(index + 1)) - room / 2)
+                }
+            }
+            .frame(width: track, alignment: .leading)
+            ZStack(alignment: .leading) {
+                Rectangle().fill(Theme.line).frame(width: track, height: 2)
+                Rectangle().fill(tint).frame(width: offset, height: 2)
+                    .shadow(color: tint.opacity(0.6), radius: 3)
+                Circle().fill(tint)
+                    .frame(width: Self.thumb, height: Self.thumb)
+                    .shadow(color: tint.opacity(0.7), radius: 5)
+                    .offset(x: offset - Self.thumb / 2)
+            }
+            .frame(width: track, height: Self.thumb, alignment: .leading)
         }
-        .frame(width: CGFloat(slider.track), height: side, alignment: .leading)
+        .animation(.snappy(duration: 0.15), value: near)
         .accessibilityHidden(true)
+    }
+
+    private func ring(icon: String?, tint: Color, near: Bool) -> some View {
+        let side = near ? Self.nearRing : Self.ring
+        return ListIconView(name: icon, size: near ? 20 : 14)
+            .frame(width: side, height: side)
+            .background(Circle().fill(near ? tint.opacity(0.13) : Color.clear))
+            .overlay(Circle().strokeBorder(near ? tint : Theme.line, lineWidth: 1))
+            .opacity(near ? 1 : 0.7)
+            .frame(width: Self.nearRing, height: Self.nearRing)
+    }
+
+    private func name(_ text: String, tint: Color) -> some View {
+        Text(verbatim: text)
+            .font(Theme.label(9))
+            .tracking(1)
+            .textCase(.uppercase)
+            .lineLimit(1)
+            .minimumScaleFactor(0.6)
+            .foregroundStyle(tint)
     }
 }

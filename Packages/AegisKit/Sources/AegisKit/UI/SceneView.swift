@@ -935,7 +935,8 @@ private struct KeyValueView: View {
 /// action id to the gateway, which turns it into a user turn, or, for a
 /// button with a `plugin` call on a plugin's tile, runs that tool and
 /// answers: the button is busy until then. Actions that carry a `confirm`
-/// text need a second, deliberate tap. `style: "square"` is a small square
+/// text need a second, deliberate tap; a plugin's button asks its question
+/// in the app's dialog instead (DecisionDialog). `style: "square"` is a small square
 /// that is filled in (`on`) or not: one day of a tracker.
 private struct ActionView: View {
     let node: SceneNode
@@ -945,6 +946,8 @@ private struct ActionView: View {
     @Environment(\.sceneBusyActions) private var busyActions
     @Environment(\.sceneListActions) private var demo
     @State private var armed = false
+    /// Whether a plugin's button is asking its `confirm` question.
+    @State private var asking = false
     /// In the demo a square is flipped on this device only.
     @State private var flipped = false
 
@@ -953,6 +956,11 @@ private struct ActionView: View {
 
     private func press() {
         guard enabled, !busy, let actionID = node.string("action_id") else { return }
+        if node.string("confirm") != nil, plugin {
+            // A plugin's button asks in the app's own dialog.
+            asking = true
+            return
+        }
         if node.string("confirm") != nil, !armed {
             armed = true
             Task {
@@ -962,11 +970,32 @@ private struct ActionView: View {
             return
         }
         armed = false
+        fire(actionID)
+    }
+
+    private func fire(_ actionID: String) {
         if demo, plugin {
             withAnimation(.easeInOut(duration: 0.15)) { flipped.toggle() }
             return
         }
         action?(actionID, plugin: plugin)
+    }
+
+    /// The question a plugin's button with a `confirm` text asks first.
+    private var question: Decision? {
+        guard asking, let actionID = node.string("action_id"), let confirm = node.string("confirm") else { return nil }
+        let label = node.string("label") ?? "Run"
+        return Decision(
+            id: "action:\(actionID)",
+            // "Close the day · 2 left" is asked about as "Close the day".
+            label: label.components(separatedBy: " \u{00B7} ").first ?? label,
+            title: confirm,
+            confirmTitle: label.components(separatedBy: " \u{00B7} ").first ?? label,
+            confirm: { _ in
+                asking = false
+                if enabled, !busy { fire(actionID) }
+            },
+            cancel: { asking = false })
     }
 
     var body: some View {
@@ -981,6 +1010,7 @@ private struct ActionView: View {
                 enabled: enabled && !busy, action: press)
                 .opacity(busy ? 0.55 : 1)
                 .animation(.easeInOut(duration: 0.15), value: busy)
+                .decision(question)
         }
     }
 

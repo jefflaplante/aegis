@@ -297,9 +297,24 @@ struct ListNodeView: View {
                 detail = nil
             }
         }
-        .decision(asking.map { question in
-            Decision(
-                id: "list:\(nodeID ?? ""):\(question.id)",
+        .decision(question(rows))
+        #if os(macOS)
+        .onAppear { bindTrackpad() }
+        .onChange(of: node) { _, _ in bindTrackpad() }
+        .onDisappear { trackpad.remove() }
+        #endif
+    }
+
+    // MARK: Questions
+
+    /// What the list is asking, if anything: a yes to an action, a line
+    /// for one, or which of its options. All three are drawn by the app
+    /// (DecisionDialog), never as a system alert or menu.
+    private func question(_ rows: [ListItem]) -> Decision? {
+        let scope = "list:\(nodeID ?? "")"
+        if let question = asking {
+            return Decision(
+                id: "\(scope):\(question.id)",
                 label: question.button,
                 title: question.title,
                 message: question.subject,
@@ -318,50 +333,46 @@ struct ListNodeView: View {
                     askingOption = nil
                     askingText = nil
                 })
-        })
-        .alert(
-            typing?.action.label ?? "",
-            isPresented: Binding(get: { typing != nil }, set: { if !$0 { typing = nil } }),
-            presenting: typing
-        ) { choice in
-            TextField(choice.action.input?.placeholder ?? "", text: $typed)
-            Button(choice.action.label) {
-                let line = ListInput.clean(typed)
-                typing = nil
-                typed = ""
-                if let line, let item = rows.first(where: { $0.id == choice.itemID }) {
-                    proceed(choice.action, on: item, option: nil, text: line)
-                }
-            }
-            Button("Cancel", role: .cancel) {
-                typing = nil
-                typed = ""
-            }
-        } message: { choice in
-            Text(verbatim: choice.subject)
         }
-        .confirmationDialog(
-            choosing?.action.label ?? "",
-            isPresented: Binding(get: { choosing != nil }, set: { if !$0 { choosing = nil } }),
-            titleVisibility: .visible, presenting: choosing
-        ) { choice in
-            ForEach(Array(choice.action.options.enumerated()), id: \.offset) { index, option in
-                Button(option.label.isEmpty ? "\(index + 1)" : option.label) {
-                    choosing = nil
-                    if let item = rows.first(where: { $0.id == choice.itemID }) {
-                        proceed(choice.action, on: item, option: index)
+        if let choice = typing {
+            return Decision(
+                id: "\(scope):\(choice.itemID)/\(choice.action.id)/input",
+                label: choice.action.label,
+                title: choice.subject,
+                confirmTitle: choice.action.label,
+                field: Decision.Field(label: choice.action.input?.placeholder ?? "", text: typed),
+                confirm: { text in
+                    let line = ListInput.clean(text)
+                    typing = nil
+                    typed = ""
+                    if let line, let item = rows.first(where: { $0.id == choice.itemID }) {
+                        proceed(choice.action, on: item, option: nil, text: line)
                     }
-                }
-            }
-            Button("Cancel", role: .cancel) { choosing = nil }
-        } message: { choice in
-            Text(verbatim: choice.subject)
+                },
+                cancel: {
+                    typing = nil
+                    typed = ""
+                })
         }
-        #if os(macOS)
-        .onAppear { bindTrackpad() }
-        .onChange(of: node) { _, _ in bindTrackpad() }
-        .onDisappear { trackpad.remove() }
-        #endif
+        if let choice = choosing {
+            return Decision(
+                id: "\(scope):\(choice.itemID)/\(choice.action.id)/options",
+                label: choice.action.label,
+                title: choice.subject,
+                confirmTitle: choice.action.label,
+                choices: choice.action.options.enumerated().map { index, option in
+                    Decision.Choice(id: index, label: option.label.isEmpty ? "\(index + 1)" : option.label) {
+                        choosing = nil
+                        if let item = rows.first(where: { $0.id == choice.itemID }) {
+                            proceed(choice.action, on: item, option: index)
+                        }
+                    }
+                },
+                choiceTint: Theme.mark(choice.action.tone),
+                confirm: { _ in },
+                cancel: { choosing = nil })
+        }
+        return nil
     }
 
     // MARK: Rows
@@ -559,8 +570,13 @@ struct ListNodeView: View {
         let stop = track.stop(travel: travel)
         if let slide, slide.id == item.id {
             if slide.stop != stop { Haptics.tick() }
-        } else if open != nil {
-            withAnimation(settleAnimation) { open = nil }
+        } else {
+            // The row opens for its track.
+            withAnimation(settleAnimation) {
+                open = nil
+                slide = ActiveSlide(id: item.id, travel: travel, stop: stop)
+            }
+            return
         }
         slide = ActiveSlide(id: item.id, travel: travel, stop: stop)
     }
@@ -616,18 +632,13 @@ struct ListNodeView: View {
     /// A line from the compose line in the demo: a row on this device.
     private func logLocally(_ text: String, icon: String?) -> Bool {
         guard let line = ListInput.clean(text) else { return false }
-        var capture = ListCapture.read(line + " ")
-        var words = line.split(separator: " ").map(String.init)
-        if let icon {
-            // The line as it is, under the bullet the list names.
-            capture = ListCapture(icon: icon)
-        } else {
-            while let first = words.first, words.count > 1,
-                  ListCapture.read(first + " ") != ListCapture() { words.removeFirst() }
-        }
+        // Read as the journal would: the bullet the list names, or the
+        // one the line starts with, and the marks before the words.
+        let capture = ListCapture.read(line + " ", fixed: icon)
+        let title = ListCapture.words(line, fixed: icon)
         withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.25)) {
             logged.append(ListItem(
-                id: "logged-\(logged.count + 1)", title: words.joined(separator: " "), icon: capture.icon,
+                id: "logged-\(logged.count + 1)", title: title, icon: capture.icon,
                 signifiers: capture.signifiers))
         }
         return true
@@ -870,6 +881,15 @@ private struct ListRowView: View {
     }
 
     private var content: some View {
+      VStack(alignment: .leading, spacing: Theme.scaled(8)) {
+        // The track has ground of its own, over the row's words: nothing
+        // of it is drawn across them.
+        if journal, let slideTravel {
+            ListSliderTrack(slider: slider, travel: slideTravel, stops: stops, rest: bullet)
+                .padding(.leading, ListBullet.center(indent: item.indent, slots: slots))
+                .padding(.top, 2)
+                .transition(.opacity)
+        }
         HStack(alignment: .top, spacing: 0) {
             if journal {
                 // The bullet's box is taller than the title's first line:
@@ -909,7 +929,17 @@ private struct ListRowView: View {
                             .font(.system(size: Theme.scaled(10)))
                             .foregroundStyle(Theme.warn)
                     }
-                    if let meta = item.meta {
+                    if slideTravel != nil {
+                        // What letting go now would do, where no finger
+                        // covers it.
+                        Text(verbatim: slideStop?.label ?? "Leave it")
+                            .font(Theme.label(10))
+                            .tracking(1.1)
+                            .textCase(.uppercase)
+                            .foregroundStyle(slideStop.map { Theme.mark($0.tone) } ?? Theme.dim)
+                            .lineLimit(1)
+                            .fixedSize()
+                    } else if let meta = item.meta {
                         Text(verbatim: meta).font(Theme.mono(11)).foregroundStyle(Theme.dim).lineLimit(1).fixedSize()
                     }
                 }
@@ -932,31 +962,11 @@ private struct ListRowView: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            // The text steps back while the bullet is out on its track.
-            .opacity(slideTravel == nil ? 1 : 0.12)
+            // The words step back, still readable, while the bullet is
+            // out on its track.
+            .opacity(slideTravel == nil ? 1 : 0.6)
         }
-        // Room under a row of one line for what letting go would do.
-        .frame(minHeight: slideTravel == nil ? nil : Theme.scaled(34), alignment: .topLeading)
-        .overlay(alignment: .topLeading) {
-            if journal, let slideTravel {
-                ListSliderTrack(slider: slider, travel: slideTravel, stops: stops, rest: bullet)
-                    .padding(.top, -Theme.scaled(2.5))
-                    .offset(x: ListBullet.center(indent: item.indent, slots: slots))
-                    .transition(.opacity)
-            }
-        }
-        .overlay(alignment: .topTrailing) {
-            // What letting go now would do.
-            if slideTravel != nil {
-                Text(verbatim: slideStop?.label ?? "Leave it")
-                    .font(Theme.label(10))
-                    .tracking(1.1)
-                    .textCase(.uppercase)
-                    .foregroundStyle(slideStop.map { Theme.mark($0.tone) } ?? Theme.dim)
-                    .padding(.top, Theme.scaled(20))
-                    .transition(.opacity)
-            }
-        }
+      }
         .padding(.vertical, journal ? 7 : 9)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(hovering ? Theme.accent.opacity(0.05) : Color.clear)
@@ -1132,7 +1142,9 @@ private struct ListDetailSheet: View {
                         spacing: 8
                     ) {
                         ForEach(actions) { action in
-                            ListSheetButton(action: action) { run(action) }
+                            HUDTileButton(
+                                title: action.label, symbol: ListIcon.symbol(action.icon), tint: Theme.mark(action.tone)
+                            ) { run(action) }
                         }
                     }
                     .padding(.top, 4)
@@ -1151,41 +1163,6 @@ private struct ListDetailSheet: View {
         #endif
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Details: \(item.title)")
-    }
-}
-
-/// An action in the detail sheet: icon and name, as wide as its column.
-private struct ListSheetButton: View {
-    let action: ListAction
-    let run: () -> Void
-
-    @State private var hovering = false
-
-    var body: some View {
-        let tint = Theme.mark(action.tone)
-        Button(action: run) {
-            HStack(spacing: 7) {
-                if let symbol = ListIcon.symbol(action.icon) {
-                    Image(systemName: symbol)
-                        .font(.system(size: Theme.scaled(12), weight: .semibold))
-                        .accessibilityHidden(true)
-                }
-                Text(action.label.uppercased())
-                    .font(Theme.label(11))
-                    .tracking(1.4)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.75)
-            }
-            .foregroundStyle(tint)
-            .padding(.horizontal, 10)
-            .frame(maxWidth: .infinity, minHeight: max(Theme.minTarget, Theme.scaled(34)))
-            .background(ChamferedRect(cut: 7).fill(tint.opacity(hovering ? 0.18 : 0.06)))
-            .overlay(ChamferedRect(cut: 7).strokeBorder(tint.opacity(hovering ? 1 : 0.5), lineWidth: 1))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .onHover { hovering = $0 }
-        .accessibilityLabel(action.label)
     }
 }
 

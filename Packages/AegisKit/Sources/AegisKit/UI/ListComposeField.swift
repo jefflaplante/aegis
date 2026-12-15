@@ -4,7 +4,8 @@ import SwiftUI
 // The line under a list's rows that the user types a new row into
 // (ListInput.swift). The bullet the line will get is drawn as it is typed:
 // `.` a task, `o` an event, `-` a note, with `*` `!` `?` before it as
-// marks. Return sends the line; it is shown on its way under the field and
+// marks. A list that names the bullet of its lines shows that one, with the
+// marks typed before the words. Return sends the line; it is shown on its way under the field and
 // is put back if it does not go through.
 
 struct ListComposeField: View {
@@ -34,17 +35,18 @@ struct ListComposeField: View {
     }
 
     var body: some View {
-        let capture = ListCapture.read(text)
+        let capture = ListCapture.read(text, fixed: icon)
         let count = text.count
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
                 HStack(spacing: 2) {
+                    // A line with a bullet of its own still takes marks.
+                    ForEach(Array(capture.signifiers.enumerated()), id: \.offset) { _, name in
+                        ListGlyphView(name: name, size: 13)
+                    }
                     if let icon {
                         ListIconView(name: icon, size: 18)
                     } else {
-                        ForEach(Array(capture.signifiers.enumerated()), id: \.offset) { _, name in
-                            ListGlyphView(name: name, size: 13)
-                        }
                         ListGlyphView(name: capture.icon, size: 18)
                     }
                 }

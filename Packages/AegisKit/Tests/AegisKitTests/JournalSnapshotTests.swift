@@ -50,7 +50,32 @@ final class JournalSnapshotTests: XCTestCase {
         .padding(30)
         .frame(width: 380, alignment: .leading)
         .background(Backdrop())
-        try writeHosted(tracks, size: CGSize(width: 380, height: 240), to: out.appendingPathComponent("journal-slider.png"))
+        try writeHosted(tracks, size: CGSize(width: 380, height: 420), to: out.appendingPathComponent("journal-slider.png"))
+
+        // What a journal action asks before it runs, in the app's own
+        // frame: which option, new words, a yes.
+        let later = try XCTUnwrap(spec.actions.first { !$0.options.isEmpty })
+        let questions: [Decision] = [
+            Decision(
+                id: "later", label: later.label, title: row.title, confirmTitle: later.label,
+                choices: later.options.enumerated().map { Decision.Choice(id: $0.offset, label: $0.element.label) {} },
+                choiceTint: Theme.mark(later.tone), confirm: { _ in }, cancel: {}),
+            Decision(
+                id: "rewrite", label: "Rewrite", title: "clear the left shelf of the shed", confirmTitle: "Rewrite",
+                field: Decision.Field(label: "New words", text: "clear the left shelf of the shed"),
+                confirm: { _ in }, cancel: {}),
+            Decision(
+                id: "close", label: "Close the day",
+                title: "Close the day with 2 tasks still open? They stay on today's page.",
+                confirmTitle: "Close the day", confirm: { _ in }, cancel: {}),
+        ]
+        let prompts = VStack(spacing: 20) {
+            ForEach(questions) { DecisionCard(decision: $0) }
+        }
+        .padding(24)
+        .frame(width: 390)
+        .background(Backdrop())
+        try writeHosted(prompts, size: CGSize(width: 390, height: 760), to: out.appendingPathComponent("journal-prompts.png"))
 
         // Every glyph, large, on the panel's ground.
         let glyphs = HStack(spacing: 14) {
