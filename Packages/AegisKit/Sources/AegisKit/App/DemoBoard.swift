@@ -105,12 +105,13 @@ enum DemoBoard {
         {"type":"action","action_id":"add","label":"Add a scheduled message"}]}},
     {"id":"plugin.vesta.jules","title":"Assistant may post","slot":"home","order":4,"page":"board","root":
       {"type":"stack","axis":"v","gap":8,"children":[
-        {"type":"action","action_id":"enabled","label":"Assistant may post","style":"square","on":true,"plugin":{"tool":"settings_set","args":{}}},
-        {"type":"action","action_id":"kind_brief","label":"Morning brief","style":"square","on":true,"plugin":{"tool":"settings_set","args":{}}},
-        {"type":"action","action_id":"kind_meeting","label":"Next meeting","style":"square","on":true,"plugin":{"tool":"settings_set","args":{}}},
-        {"type":"action","action_id":"kind_nudge","label":"Journal nudges","style":"square","on":false,"plugin":{"tool":"settings_set","args":{}}},
-        {"type":"action","action_id":"kind_alert","label":"Alerts","style":"square","on":true,"plugin":{"tool":"settings_set","args":{}}},
-        {"type":"action","action_id":"kind_idle","label":"Idle lines","style":"square","on":false,"plugin":{"tool":"settings_set","args":{}}},
+        {"type":"list","id":"limits","items":[
+          {"id":"enabled","title":"Assistant may post","meta":"On","icon":"check"},
+          {"id":"kind_brief","title":"Morning brief","meta":"On","icon":"check"},
+          {"id":"kind_meeting","title":"Next meeting","meta":"On","icon":"check"},
+          {"id":"kind_nudge","title":"Journal nudges","meta":"Off","tone":"muted"},
+          {"id":"kind_alert","title":"Alerts","meta":"On","icon":"check"},
+          {"id":"kind_idle","title":"Idle lines","meta":"Off","tone":"muted"}]},
         {"type":"text","style":"caption","value":"Quiet 10 PM to 7 AM. At most 2 an hour. Never over a held message."}]}},
     {"id":"plugin.vesta.history","title":"History","slot":"home","order":5,"page":"board","root":
       {"type":"list","id":"history","empty":"Nothing yet",

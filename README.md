@@ -812,6 +812,8 @@ independently, so a short change settles quickly and a long one rattles on.
   stays off until every field holds a value. A form with a kind of field
   this build does not know is not offered.
 
+A plain list row (one in a list with no journal bullets) whose `tap` names an action runs it on a tap anywhere on the row: the board plugin's switches are such rows.
+
 `--demo --demo-page=6` shows the Board page with invented content: a board going through three messages, and the board plugin's Compose, Up next, assistant limits and History tiles. Send in the demo's Compose tile writes what was typed on the demo board.
 
 ### Node types this app adds

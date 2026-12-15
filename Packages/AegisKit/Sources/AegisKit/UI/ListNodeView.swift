@@ -450,6 +450,10 @@ struct ListNodeView: View {
             onTap: {
                 if open != nil {
                     withAnimation(settleAnimation) { open = nil }
+                } else if !journal, enabled, let action = spec.tapAction(for: item) {
+                    // A plain row has no bullet to tap: a tap anywhere on
+                    // it runs the action its `tap` names (a switch).
+                    run(action, on: item)
                 } else {
                     #if os(macOS)
                     detail = item.id
