@@ -319,7 +319,11 @@ public actor HealthSyncEngine {
 
     /// When the newest added reading ended, for the screen.
     private func note(_ changes: HealthChanges, of type: HealthType, in seen: inout [String: Date]) {
-        guard let last = changes.span?.upperBound, last > (seen[type.name] ?? .distantPast) else { return }
+        // A stand hour ends at the end of its hour, which may not have come
+        // yet: nothing was seen later than now.
+        guard let end = changes.span?.upperBound else { return }
+        let last = Swift.min(end, now())
+        guard last > (seen[type.name] ?? .distantPast) else { return }
         seen[type.name] = last
     }
 
