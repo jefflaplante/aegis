@@ -1,0 +1,329 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Aegis</title>
+<meta name="description" content="Aegis is a native macOS, iOS and watchOS client for the Conduit agent gateway: conversation, a canvas the agent draws on, home controls, reached privately over an embedded tailnet.">
+<meta property="og:title" content="Aegis">
+<meta property="og:description" content="A native Swift client for the Conduit agent gateway.">
+<meta property="og:image" content="img/mac-canvas.png">
+<link rel="icon" type="image/png" href="img/icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* Layout idea: the app's own instrument panel. One dark world, thin
+   luminous lines, chamfered frames, monospaced small-caps labels.
+   Left-aligned text columns beside screenshots; color only carries state. */
+:root {
+  color-scheme: dark;
+  --void: #04070C;
+  --deep: #0A111B;
+  --line: #1D3346;
+  --text: #D9ECF7;
+  --dim: #8198AA;
+  --accent: #5BE1FF;
+  --ok: #4FF2B8;
+  --warn: #FFB85C;
+  --crit: #FF5A78;
+  --violet: #B58CFF;
+  --blue: #6FA8FF;
+  --pink: #FF8FD0;
+  --grey: #66809A;
+  --display: "Chakra Petch", "Avenir Next", "Segoe UI", sans-serif;
+  --body: "IBM Plex Sans", -apple-system, "Segoe UI", Roboto, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  --cut: 14px;
+  --page: 1160px;
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body {
+  margin: 0;
+  background: var(--void);
+  color: var(--text);
+  font: 400 17px/1.6 var(--body);
+  -webkit-font-smoothing: antialiased;
+}
+img { max-width: 100%; height: auto; display: block; }
+a { color: var(--accent); text-decoration: none; }
+a:hover { text-decoration: underline; text-underline-offset: 3px; }
+a:focus-visible, .btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+h1, h2, h3 { font-family: var(--display); font-weight: 600; text-wrap: balance; margin: 0; }
+h1 { font-size: clamp(2.3rem, 5.2vw, 3.9rem); line-height: 1.06; letter-spacing: -0.01em; }
+h2 { font-size: clamp(1.6rem, 3vw, 2.2rem); line-height: 1.15; }
+h3 { font-size: 1.12rem; font-weight: 500; }
+p { margin: 0; }
+code { font: 0.9em var(--mono); color: var(--accent); }
+.wrap { max-width: var(--page); margin: 0 auto; padding: 0 24px; }
+.label {
+  font: 500 0.72rem/1 var(--mono);
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--dim);
+}
+.chamfer {
+  clip-path: polygon(var(--cut) 0, 100% 0, 100% calc(100% - var(--cut)), calc(100% - var(--cut)) 100%, 0 100%, 0 var(--cut));
+}
+
+/* Header */
+.top { border-bottom: 1px solid var(--line); }
+.top .wrap { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; padding-top: 16px; padding-bottom: 16px; }
+.brand { display: flex; align-items: center; gap: 12px; font: 600 1.1rem var(--display); letter-spacing: 0.22em; color: var(--text); }
+.brand img { width: 30px; height: 30px; }
+.brand:hover { text-decoration: none; }
+.top nav { display: flex; gap: 24px; flex-wrap: wrap; }
+.top nav a { color: var(--dim); font: 500 0.75rem var(--mono); letter-spacing: 0.14em; text-transform: uppercase; }
+.top nav a:hover { color: var(--accent); text-decoration: none; }
+
+/* Hero */
+.hero { padding: 72px 0 40px; background: radial-gradient(900px 480px at 78% 30%, rgba(91, 225, 255, 0.10), transparent 70%); }
+.hero-text { display: flex; flex-direction: column; gap: 22px; max-width: 760px; }
+.hero-text p { color: var(--dim); font-size: 1.15rem; max-width: 62ch; }
+.hero-text p strong { color: var(--text); font-weight: 500; }
+.actions { display: flex; gap: 14px; flex-wrap: wrap; margin-top: 6px; }
+.btn {
+  display: inline-block; padding: 12px 22px;
+  font: 500 0.8rem var(--mono); letter-spacing: 0.12em; text-transform: uppercase;
+  background: var(--accent); color: var(--void);
+  clip-path: polygon(9px 0, 100% 0, 100% calc(100% - 9px), calc(100% - 9px) 100%, 0 100%, 0 9px);
+}
+.btn:hover { text-decoration: none; filter: brightness(1.12); }
+.btn.ghost { background: var(--line); color: var(--text); }
+.status { display: inline-flex; align-items: center; gap: 9px; }
+.status i { width: 8px; height: 8px; border-radius: 50%; background: var(--warn); box-shadow: 0 0 10px var(--warn); }
+
+/* Device composition */
+.devices { position: relative; margin-top: 56px; padding-bottom: 6%; }
+.shot { background: var(--line); padding: 1px; }
+.shot > img { width: 100%; }
+.shot.mac { width: 84%; }
+.shot.ipad { position: absolute; right: 0; bottom: 0; width: 40%; padding: 6px; background: #0d1620; border-radius: 18px; box-shadow: 0 0 0 1px var(--line), 0 30px 80px rgba(0, 0, 0, 0.7); }
+.shot.ipad > img { border-radius: 12px; }
+.shot.phone { position: absolute; right: 43%; bottom: 0; width: 15%; padding: 5px; background: #0d1620; border-radius: 22px; box-shadow: 0 0 0 1px var(--line), 0 30px 80px rgba(0, 0, 0, 0.7); }
+.shot.phone > img { border-radius: 17px; }
+.devices figcaption { margin-top: 18px; }
+
+/* Sections */
+section { padding: 88px 0 0; }
+.head { display: flex; flex-direction: column; gap: 14px; max-width: 720px; margin-bottom: 40px; }
+.head p { color: var(--dim); }
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 1px; background: var(--line); border: 1px solid var(--line); }
+.cell { background: var(--deep); padding: 28px; display: flex; flex-direction: column; gap: 10px; }
+.cell p { color: var(--dim); font-size: 0.98rem; }
+.cell .label { color: var(--accent); }
+
+/* Screens */
+.screens { display: grid; grid-template-columns: 1.9fr 1fr; gap: 28px; align-items: start; }
+.screens figure { margin: 0; display: flex; flex-direction: column; gap: 12px; }
+.screens .tall { padding: 5px; background: #0d1620; border-radius: 26px; box-shadow: 0 0 0 1px var(--line); max-width: 300px; }
+.screens .tall img { border-radius: 21px; }
+.screens .stack { display: flex; flex-direction: column; gap: 28px; }
+
+/* How it works */
+.flow { display: grid; grid-template-columns: 1fr auto 1fr auto 1fr; gap: 14px; align-items: stretch; }
+.node { background: var(--deep); border: 1px solid var(--line); padding: 22px; display: flex; flex-direction: column; gap: 10px; }
+.node.mid { border-color: var(--accent); }
+.node ul { margin: 0; padding: 0; list-style: none; color: var(--dim); font-size: 0.95rem; display: flex; flex-direction: column; gap: 4px; }
+.wire { display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 8px; min-width: 110px; text-align: center; }
+.wire::before { content: ""; width: 100%; height: 1px; background: linear-gradient(90deg, var(--line), var(--accent), var(--line)); }
+.wire span { font: 400 0.68rem/1.4 var(--mono); letter-spacing: 0.1em; text-transform: uppercase; color: var(--dim); }
+.points { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 32px; margin-top: 44px; }
+.points div { display: flex; flex-direction: column; gap: 8px; border-top: 1px solid var(--line); padding-top: 18px; }
+.points p { color: var(--dim); font-size: 0.98rem; }
+
+/* Avatar states */
+.states { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 1px; background: var(--line); border: 1px solid var(--line); }
+.state { background: var(--deep); padding: 18px 20px; display: flex; align-items: center; gap: 14px; }
+.state i { flex: none; width: 14px; height: 14px; border-radius: 50%; background: var(--c); box-shadow: 0 0 14px var(--c); }
+.state b { font: 500 0.95rem var(--body); display: block; }
+.state span { color: var(--dim); font-size: 0.85rem; }
+
+/* Get it */
+.get { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 24px; }
+.get .node { gap: 14px; }
+.get p { color: var(--dim); font-size: 0.98rem; }
+pre { margin: 0; padding: 14px 16px; background: var(--void); border: 1px solid var(--line); overflow-x: auto; font: 0.82rem/1.6 var(--mono); color: var(--text); }
+
+footer { margin-top: 96px; border-top: 1px solid var(--line); padding: 28px 0 40px; }
+footer .wrap { display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; color: var(--dim); font-size: 0.9rem; }
+
+@media (max-width: 820px) {
+  .flow { grid-template-columns: 1fr; }
+  .wire { flex-direction: row; min-width: 0; padding: 2px 0; }
+  .wire::before { width: 1px; height: 28px; background: linear-gradient(180deg, var(--line), var(--accent), var(--line)); }
+  .screens { grid-template-columns: 1fr; }
+  .shot.mac { width: 100%; }
+  .devices { padding-bottom: 0; display: grid; grid-template-columns: 2.6fr 1fr; gap: 16px; align-items: end; }
+  .devices .mac, .devices figcaption { grid-column: 1 / -1; }
+  .shot.ipad, .shot.phone { position: static; width: auto; }
+  .devices figcaption { margin-top: 0; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+</style>
+</head>
+<body>
+
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="#"><img src="img/icon.png" alt="">AEGIS</a>
+    <nav aria-label="Sections">
+      <a href="#what">What it does</a>
+      <a href="#how">How it works</a>
+      <a href="#get">Get it</a>
+      <a href="https://github.com/jefflaplante/aegis">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+<div class="hero">
+  <div class="wrap">
+    <div class="hero-text">
+      <span class="label">macOS · iPadOS · iOS · watchOS</span>
+      <h1>The native front end for your Conduit agent.</h1>
+      <p><strong>Aegis is the Swift client for the <a href="https://github.com/jefflaplante/conduit">Conduit</a> agent gateway.</strong> Talk or type to your assistant, watch it draw dashboards on a canvas, and run your home from tiles it lays out for you. Everything travels over a private tailnet built into the app.</p>
+      <div class="actions">
+        <a class="btn" href="https://github.com/jefflaplante/aegis/releases">Download for Mac</a>
+        <a class="btn ghost" href="https://github.com/jefflaplante/aegis">View the source</a>
+      </div>
+      <span class="label status"><i></i>Status: early. Pre-release builds.</span>
+    </div>
+
+    <figure class="devices" style="margin-left:0;margin-right:0">
+      <div class="shot mac"><img src="img/mac-canvas.png" alt="Aegis on a Mac: a conversation on the left and a canvas of gauges, charts and status lists drawn by the agent" width="1680" height="1050"></div>
+      <div class="shot ipad"><img src="img/ipad-home.png" alt="Aegis on an iPad: the home screen with the time and a board of tiles" width="1800" height="1241"></div>
+      <div class="shot phone"><img src="img/iphone-home.png" alt="Aegis on an iPhone: the home screen" width="840" height="1824"></div>
+      <figcaption class="label">Mac, iPad and iPhone in demo mode. All content shown is invented.</figcaption>
+    </figure>
+  </div>
+</div>
+
+<section id="what">
+  <div class="wrap">
+    <div class="head">
+      <span class="label">What it does</span>
+      <h2>One assistant, on every screen you own.</h2>
+      <p>Aegis gives a Conduit agent a place to speak, draw and act. The agent decides what to show. Aegis renders it natively, in one consistent style.</p>
+    </div>
+    <div class="grid">
+      <div class="cell"><span class="label">Conversation</span><h3>Text and voice</h3><p>Type, or speak and listen. Speech recognition and speech output each run on the device or on the gateway, your choice.</p></div>
+      <div class="cell"><span class="label">Canvas</span><h3>A surface the agent draws on</h3><p>Gauges, charts, status lists, topology graphs, timelines, logs and tables. A window opens when the agent draws and closes when it clears.</p></div>
+      <div class="cell"><span class="label">Home screen</span><h3>Shaped by asking</h3><p>The app opens on the time and a board of tiles: weather, calendar, markets, news, system. Ask the assistant to add, redesign or reorder them.</p></div>
+      <div class="cell"><span class="label">Home devices</span><h3>Lights, locks, climate, cameras</h3><p>Devices from Conduit's home integration appear as live rows. A tap goes to the gateway, which decides. Locks and the alarm ask first.</p></div>
+      <div class="cell"><span class="label">Threads</span><h3>Several conversations at once</h3><p>Each thread has its own session and runs alongside the others, so you never wait on one that is working. Threads stay in step across devices.</p></div>
+      <div class="cell"><span class="label">Household</span><h3>Members, notes and lists</h3><p>Give family members their own sign-in and home screen, share notes and lists, and relay messages between people.</p></div>
+    </div>
+  </div>
+</section>
+
+<section id="screens">
+  <div class="wrap">
+    <div class="head">
+      <span class="label">On each device</span>
+      <h2>The same app, sized to the screen.</h2>
+      <p>Everything lives in one Swift package. The Mac adds a menu bar conversation, the iPad can run as a wall kiosk, and the watch carries the essentials.</p>
+    </div>
+    <div class="screens">
+      <div class="stack">
+        <figure><div class="shot"><img src="img/mac-home.png" alt="The Mac home screen: the clock above a board of tiles filled by the agent" width="1680" height="1050"></div><figcaption class="label">Mac · home screen</figcaption></figure>
+        <figure><div class="shot"><img src="img/ipad-canvas.png" alt="The iPad showing a canvas dashboard" width="1800" height="1241"></div><figcaption class="label">iPad · canvas</figcaption></figure>
+      </div>
+      <figure><div class="tall"><img src="img/iphone-chat.png" alt="A conversation on the iPhone, with the avatar at the top and threads above the messages" width="840" height="1824"></div><figcaption class="label">iPhone · conversation</figcaption></figure>
+    </div>
+  </div>
+</section>
+
+<section id="how">
+  <div class="wrap">
+    <div class="head">
+      <span class="label">How it works</span>
+      <h2>A thin, native client. The agent lives on the gateway.</h2>
+      <p>Aegis holds no model and runs no tools. It connects to your Conduit gateway, sends what you say, and draws what comes back.</p>
+    </div>
+    <div class="flow">
+      <div class="node chamfer">
+        <span class="label">On your devices</span>
+        <h3>Aegis</h3>
+        <ul><li>Mac, iPad, iPhone, Watch</li><li>Conversation and voice</li><li>Canvas and home tiles</li><li>Device controls</li></ul>
+      </div>
+      <div class="wire"><span>Embedded tailnet<br>WireGuard</span></div>
+      <div class="node mid chamfer">
+        <span class="label">On your server</span>
+        <h3>Conduit gateway</h3>
+        <ul><li>Agent sessions and threads</li><li>Tools and sub-agents</li><li>Approvals and policy</li><li>Canvas and Widget tools</li></ul>
+      </div>
+      <div class="wire"><span>Gateway decides<br>what runs</span></div>
+      <div class="node chamfer">
+        <span class="label">Behind the gateway</span>
+        <h3>Models and your home</h3>
+        <ul><li>Language models</li><li>Home integration</li><li>Cameras and sensors</li><li>Your other services</li></ul>
+      </div>
+    </div>
+    <div class="points">
+      <div><h3>Private by construction</h3><p>The app is its own Tailscale node, using userspace WireGuard. No VPN profile and no system VPN slot. With Conduit set to tailnet-only, the gateway is not reachable from the internet at all.</p></div>
+      <div><h3>Data, never code</h3><p>The agent sends a declarative scene graph: what to show, its tone and its arrangement. It cannot send code, markup or colors. Aegis renders every node type itself.</p></div>
+      <div><h3>A drawn interface</h3><p>No stock buttons, lists or navigation chrome. Controls are drawn and gesture-driven, with accessibility traits added back by hand.</p></div>
+    </div>
+  </div>
+</section>
+
+<section id="avatar">
+  <div class="wrap">
+    <div class="head">
+      <span class="label">The avatar</span>
+      <h2>A ball of neurons that shows what the agent is doing.</h2>
+      <p>Its color and motion follow the assistant's state, and a line of text under it says the same in words.</p>
+    </div>
+    <div class="states">
+      <div class="state" style="--c:var(--grey)"><i></i><div><b>Offline</b><span>Grey, almost still</span></div></div>
+      <div class="state" style="--c:var(--accent)"><i></i><div><b>Ready</b><span>Cyan, slow</span></div></div>
+      <div class="state" style="--c:var(--ok)"><i></i><div><b>Listening</b><span>Green, swells with your voice</span></div></div>
+      <div class="state" style="--c:var(--violet)"><i></i><div><b>Thinking</b><span>Violet, cells firing in bursts</span></div></div>
+      <div class="state" style="--c:var(--warn)"><i></i><div><b>Working</b><span>Amber, a tool is running</span></div></div>
+      <div class="state" style="--c:var(--blue)"><i></i><div><b>Writing</b><span>Blue, rings rippling outward</span></div></div>
+      <div class="state" style="--c:var(--pink)"><i></i><div><b>Speaking</b><span>Pink, beating with the speech</span></div></div>
+      <div class="state" style="--c:var(--crit)"><i></i><div><b>Failed</b><span>Red, for a few seconds</span></div></div>
+    </div>
+  </div>
+</section>
+
+<section id="get">
+  <div class="wrap">
+    <div class="head">
+      <span class="label">Get it</span>
+      <h2>Try it without a gateway.</h2>
+      <p>Demo mode fills the app with invented content and makes no network connection. For real use you need a running Conduit gateway and a token.</p>
+    </div>
+    <div class="get">
+      <div class="node chamfer">
+        <h3>Download for Mac</h3>
+        <p>Grab the disk image from Releases, drag Aegis to Applications, then press <strong>Try the demo</strong> on the Config screen.</p>
+        <p><a href="https://github.com/jefflaplante/aegis/releases">Releases on GitHub</a></p>
+      </div>
+      <div class="node chamfer">
+        <h3>Build from source</h3>
+        <p>Needs Xcode 16.1 or later and XcodeGen. iPhone, iPad and Watch builds are from source for now.</p>
+        <pre>xcodegen generate
+open Aegis.xcodeproj</pre>
+      </div>
+      <div class="node chamfer">
+        <h3>Connect a gateway</h3>
+        <p>Open Config, enter your gateway address and a token. The README covers gateway setup and the tailnet on both ends.</p>
+        <p><a href="https://github.com/jefflaplante/aegis#gateway-setup">Gateway setup</a> · <a href="https://github.com/jefflaplante/conduit">Conduit</a></p>
+      </div>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>Aegis, a client for Conduit.</span>
+    <span><a href="https://github.com/jefflaplante/aegis">Source</a> · <a href="https://github.com/jefflaplante/aegis#readme">Documentation</a> · <a href="https://github.com/jefflaplante/aegis/releases">Releases</a></span>
+  </div>
+</footer>
+
+</body>
+</html>
