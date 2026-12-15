@@ -105,13 +105,14 @@ struct FlapComposeView: View {
             } else if state?.failed != nil {
                 note(state?.reason ?? "It did not go through", tint: Theme.warn)
             }
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: Theme.scaled(92)), spacing: 8)], alignment: .leading, spacing: 8) {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: Theme.scaled(130)), spacing: 8)], alignment: .leading, spacing: 8) {
                 ForEach(compose.actions) { action in
                     let ready = canAct && !action.unusable && (!action.usesText || (cleaned != nil && !tooLong))
                     HUDButton(
                         title: action.label, tint: action.primary ? Theme.accent : Theme.dim, prominent: action.primary,
                         enabled: ready
                     ) { press(action) }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     // A filled button looks the same switched off, so it is dimmed.
                     .opacity(sending == action.id ? 0.55 : (action.primary && !ready ? 0.35 : 1))
                 }
@@ -154,8 +155,8 @@ struct FlapComposeView: View {
 
     /// The color and heart keys, Left and Center, and the count.
     private func keys(layout: FlapLayout, tooLong: Bool) -> some View {
-        let side = Theme.scaled(22)
-        return HStack(spacing: 6) {
+        let side = Theme.scaled(20)
+        return HStack(spacing: 5) {
             ForEach(FlapComposeSpec.colorKeys, id: \.code) { color in
                 Button {
                     insert(color.escape)
@@ -189,6 +190,8 @@ struct FlapComposeView: View {
                 .font(Theme.mono(11))
                 .foregroundStyle(tooLong || layout.used > layout.capacity ? Theme.warn : Theme.faint)
                 .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
                 .accessibilityLabel("\(layout.used) of \(layout.capacity) flaps used")
         }
         .disabled(!enabled)
@@ -196,7 +199,7 @@ struct FlapComposeView: View {
 
     private func alignKey(_ value: FlapAlign, symbol: String, name: String) -> some View {
         let on = align == value
-        let side = Theme.scaled(22)
+        let side = Theme.scaled(20)
         return Button {
             align = value
         } label: {

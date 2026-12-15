@@ -26,6 +26,25 @@ final class FlapBoardTests: XCTestCase {
         XCTAssertTrue(DemoContent.homePages.contains(DemoBoard.page))
     }
 
+    /// The Board page has the plugin's five tiles, the board two columns
+    /// wide and first, and a Compose tile whose field can be read.
+    func testTheDemoBoardPage() throws {
+        let tiles = try XCTUnwrap(DemoContent.home(now: Date()).widgets).filter { $0.page == DemoBoard.page.id }
+            .sorted { ($0.order ?? 0) < ($1.order ?? 0) }
+        XCTAssertEqual(tiles.map(\.id), [
+            "plugin.vesta.board", "plugin.vesta.compose", "plugin.vesta.next", "plugin.vesta.jules", "plugin.vesta.history",
+        ])
+        XCTAssertEqual(tiles[0].span, 2)
+        for tile in tiles { XCTAssertNotNil(SceneNode(tile.root), tile.id) }
+        let compose = try XCTUnwrap(SceneNode(tiles[1].root)?.children.first)
+        let spec = try XCTUnwrap(FlapComposeSpec(compose))
+        XCTAssertEqual(spec.actions.map(\.id), ["send", "save", "later", "discard"])
+        XCTAssertFalse(spec.actions.contains(where: \.unusable))
+        // What Send puts on the demo board is the board tile again.
+        let sent = DemoBoard.widget(cells: FlapWrap.layOut("hi", rows: 3, cols: 15, align: .left).cells.flatMap { $0 }, caption: "You")
+        XCTAssertEqual(FlapBoardSpec(try XCTUnwrap(SceneNode(sent.root)))?.cells.prefix(3), [8, 9, 0])
+    }
+
     /// The setting is this device's, on unless switched off, and a
     /// settings file from before it existed still loads.
     func testTheFlapSoundSetting() throws {
