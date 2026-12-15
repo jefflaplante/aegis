@@ -193,6 +193,10 @@ public struct SurfaceState: Equatable, Sendable {
     public private(set) var rev: UInt64 = 0
     public private(set) var canvas: SurfaceCanvas?
     public private(set) var widgets: [SurfaceWidget] = []
+    /// Home scope: the sheets this device holds open (ListSheet.swift).
+    /// They arrive as widgets and are kept apart from them: a sheet is
+    /// never a tile, is on no page and is not kept for the next launch.
+    public private(set) var sheets: [SurfaceWidget] = []
     /// Home scope: the pages the gateway sent, in order. Nil for a gateway
     /// without pages (and for a session's surface): one page.
     public private(set) var pages: [HomePage]?
@@ -211,6 +215,23 @@ public struct SurfaceState: Equatable, Sendable {
 
     public var isEmpty: Bool { canvas?.root == nil && widgets.isEmpty }
 
+    /// Home scope: keeps a sheet the gateway answered with, as its
+    /// `widget.put` would. The revision is the gateway's and stays.
+    public mutating func hold(sheet widget: SurfaceWidget, itemStates states: [ListItemState]?) {
+        guard PluginSheet.isSheet(widget.id) else { return }
+        sheets.removeAll { $0.id == widget.id }
+        sheets.append(widget)
+        itemStates = itemStates.filter { $0.key.widgetID != widget.id }
+        itemStates.merge(ListItemState.table(states)) { _, new in new }
+    }
+
+    /// Home scope: lets go of a sheet this device closed.
+    public mutating func drop(sheet id: String) {
+        guard PluginSheet.isSheet(id) else { return }
+        sheets.removeAll { $0.id == id }
+        itemStates = itemStates.filter { $0.key.widgetID != id }
+    }
+
     public mutating func reset() { self = SurfaceState() }
 
     @discardableResult
@@ -218,7 +239,9 @@ public struct SurfaceState: Equatable, Sendable {
         if op.op == "snapshot" {
             rev = op.rev
             canvas = op.canvas?.root == nil ? nil : op.canvas
-            widgets = (op.widgets ?? []).sorted { $0.id < $1.id }
+            let all = op.widgets ?? []
+            widgets = all.filter { !PluginSheet.isSheet($0.id) }.sorted { $0.id < $1.id }
+            sheets = op.scope == HomeBoard.slot ? all.filter { PluginSheet.isSheet($0.id) } : []
             pages = op.pages
             itemStates = ListItemState.table(op.itemStates)
             return .applied
@@ -239,6 +262,10 @@ public struct SurfaceState: Equatable, Sendable {
             canvas = nil
         case "widget.put":
             guard var widget = op.widget else { return .needsSync }
+            if op.scope == HomeBoard.slot, PluginSheet.isSheet(widget.id) {
+                hold(sheet: widget, itemStates: op.itemStates)
+                break
+            }
             if op.scope == HomeBoard.slot, widget.isPlacementOnly,
                let held = widgets.first(where: { $0.id == widget.id }), !held.isPlacementOnly {
                 // A placement for a tile that has content. For a built-in
@@ -260,16 +287,24 @@ public struct SurfaceState: Equatable, Sendable {
             itemStates = itemStates.filter { $0.key.widgetID != widget.id }
             itemStates.merge(ListItemState.table(op.itemStates)) { _, new in new }
         case "widget.patch":
-            guard let widgetID = op.widgetID, let nodeID = op.nodeID, let node = op.node,
-                  let index = widgets.firstIndex(where: { $0.id == widgetID }),
+            guard let widgetID = op.widgetID, let nodeID = op.nodeID, let node = op.node else { return .needsSync }
+            if let index = sheets.firstIndex(where: { $0.id == widgetID }) {
+                guard let updated = SceneTree.replacing(nodeID: nodeID, in: sheets[index].root, with: node)
+                else { return .needsSync }
+                sheets[index].root = updated
+                break
+            }
+            guard let index = widgets.firstIndex(where: { $0.id == widgetID }),
                   let updated = SceneTree.replacing(nodeID: nodeID, in: widgets[index].root, with: node)
             else { return .needsSync }
             widgets[index].root = updated
         case "widget.remove":
             widgets.removeAll { $0.id == op.widgetID }
+            sheets.removeAll { $0.id == op.widgetID }
             itemStates = itemStates.filter { $0.key.widgetID != op.widgetID }
         case "widget.clear":
             widgets = []
+            sheets = []
             itemStates = [:]
         case "item.state":
             guard let widgetID = op.widgetID, let nodeID = op.nodeID, let itemID = op.itemID else { return .needsSync }
@@ -277,6 +312,8 @@ public struct SurfaceState: Equatable, Sendable {
             if state.commit, let index = widgets.firstIndex(where: { $0.id == widgetID }) {
                 // The gateway wrote this into its tile; so does this copy.
                 widgets[index].root = ListTree.committing(state, nodeID: nodeID, itemID: itemID, in: widgets[index].root)
+            } else if state.commit, let index = sheets.firstIndex(where: { $0.id == widgetID }) {
+                sheets[index].root = ListTree.committing(state, nodeID: nodeID, itemID: itemID, in: sheets[index].root)
             }
             state.commit = false
             (state.widgetID, state.nodeID, state.itemID) = (widgetID, nodeID, itemID)

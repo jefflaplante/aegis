@@ -21,6 +21,8 @@ struct Decision: Identifiable {
         var label: String
         /// An SF Symbol drawn before the label.
         var symbol: String?
+        /// This choice's own colour; nil is the question's `choiceTint`.
+        var tint: Color?
         let pick: () -> Void
     }
 
@@ -208,7 +210,8 @@ struct DecisionCard: View {
                 ) {
                     ForEach(decision.choices) { choice in
                         HUDTileButton(
-                            title: choice.label, symbol: choice.symbol, tint: decision.choiceTint, action: choice.pick)
+                            title: choice.label, symbol: choice.symbol, tint: choice.tint ?? decision.choiceTint,
+                            action: choice.pick)
                     }
                 }
                 HStack {

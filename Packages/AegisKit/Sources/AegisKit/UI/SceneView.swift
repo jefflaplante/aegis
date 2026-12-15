@@ -49,6 +49,20 @@ extension EnvironmentValues {
     }
 }
 
+private struct SceneListInSheetKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    /// Whether a `list` node is drawn in a sheet (PluginSheetView): every
+    /// row is on show, the sheet scrolls, and the sheet shows the Undo
+    /// strip where it stays in view.
+    var sceneListInSheet: Bool {
+        get { self[SceneListInSheetKey.self] }
+        set { self[SceneListInSheetKey.self] = newValue }
+    }
+}
+
 private struct SceneMaxColumnsKey: EnvironmentKey {
     static let defaultValue = 6
 }

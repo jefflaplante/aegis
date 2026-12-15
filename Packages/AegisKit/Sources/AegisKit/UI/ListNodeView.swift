@@ -40,6 +40,8 @@ struct ListNodeView: View {
     @Environment(\.sceneListActions) private var listActions
     @Environment(\.sceneListLive) private var liveContext
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.sceneListInSheet) private var inSheet
+    @Environment(\.decisionCenter) private var decisionCenter
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var sizeClass
     #endif
@@ -124,6 +126,8 @@ struct ListNodeView: View {
     @State private var undoTimer: Task<Void, Never>?
     /// The row whose bullet is out on its track.
     @State private var slide: ActiveSlide?
+    /// The row whose menu is up: its actions, drawn by the app.
+    @State private var menu: String?
     /// The action waiting for one of its options to be picked.
     @State private var choosing: ListChoice?
     /// The same, picked in the details sheet: asked once the sheet is gone.
@@ -196,7 +200,7 @@ struct ListNodeView: View {
             // A node with its own `height` is boxed and scrolled by the
             // layout; a second box inside that one would be one too many.
             let fixed = node.number("height") != nil
-            let box = !fixed
+            let box = !fixed && !inSheet
                 ? ListSpec.boxHeight(rowHeights: rows.map { Double(heights[$0.id] ?? 0) }, maxRows: spec.rowLimit(narrow: narrow))
                 : nil
             ScrollView(.vertical, showsIndicators: false) {
@@ -225,7 +229,9 @@ struct ListNodeView: View {
         // list is as tall with it as without, so nothing below moves when
         // it comes or goes and a tap aimed there never lands elsewhere.
         .overlay(alignment: .bottom) {
-            if let live, let nodeID {
+            if inSheet {
+                // The sheet shows it, where it stays in view.
+            } else if let live, let nodeID {
                 if let sent = live.undoable(nodeID) {
                     bar(action: sent.action, text: "\(sent.action.label): \(sent.itemTitle)", button: "Undo") {
                         live.undo(sent.opID)
@@ -271,7 +277,7 @@ struct ListNodeView: View {
                 choosing = chooseAfterDetail
                 chooseAfterDetail = nil
                 if let next = typeAfterDetail {
-                    typed = next.subject
+                    typed = rows.first { $0.id == next.itemID }?.inputText ?? next.subject
                     typing = next
                     typeAfterDetail = nil
                 }
@@ -312,6 +318,37 @@ struct ListNodeView: View {
     /// (DecisionDialog), never as a system alert or menu.
     private func question(_ rows: [ListItem]) -> Decision? {
         let scope = "list:\(nodeID ?? "")"
+        if let id = menu, let item = rows.first(where: { $0.id == id }) {
+            let spec = ListSpec(node)
+            let actions = enabled ? spec.allActions(for: item) : []
+            var choices = actions.enumerated().map { index, action in
+                Decision.Choice(
+                    id: index, label: action.label, symbol: ListIcon.symbol(action.icon), tint: Theme.mark(action.tone)
+                ) {
+                    menu = nil
+                    run(action, on: item)
+                }
+            }
+            if opens(item) {
+                choices.insert(Decision.Choice(id: -2, label: "Open", symbol: "rectangle.portrait.on.rectangle.portrait") {
+                    menu = nil
+                    openSheet(item)
+                }, at: 0)
+            }
+            choices.append(Decision.Choice(id: -1, label: "Details", symbol: "info.circle", tint: Theme.dim) {
+                menu = nil
+                detail = item.id
+            })
+            return Decision(
+                id: "\(scope):\(item.id)/menu",
+                label: "Row",
+                title: item.title,
+                message: item.subtitle,
+                confirmTitle: "",
+                choices: choices,
+                confirm: { _ in },
+                cancel: { menu = nil })
+        }
         if let question = asking {
             return Decision(
                 id: "\(scope):\(question.id)",
@@ -433,9 +470,18 @@ struct ListNodeView: View {
             },
             onDrag: { dragChanged(item, spec: spec, translation: Double($0)) },
             onDrop: { dragEnded(item, spec: spec, translation: Double($0), velocity: Double($1)) },
+            opens: opens(item),
             onTap: {
                 if open != nil {
                     withAnimation(settleAnimation) { open = nil }
+                } else if opens(item) {
+                    openSheet(item)
+                } else if all.count == 1, let only = all.first,
+                          only.input != nil || !only.options.isEmpty || only.confirmation(for: item) != nil {
+                    // A row whose one action asks before it does anything
+                    // (a line to type, a choice, a confirmation) is a
+                    // button for it: the card it opens can be cancelled.
+                    run(only, on: item)
                 } else {
                     #if os(macOS)
                     detail = item.id
@@ -444,8 +490,7 @@ struct ListNodeView: View {
             },
             onHold: {
                 Haptics.thump()
-                withAnimation(settleAnimation) { open = nil }
-                detail = item.id
+                showMenu(item, actions: all)
             },
             onHover: { over in
                 #if os(macOS)
@@ -453,7 +498,8 @@ struct ListNodeView: View {
                 #endif
             },
             run: { run($0, on: item) },
-            showDetail: { detail = item.id })
+            showDetail: { detail = item.id },
+            openSheet: opens(item) ? { openSheet(item) } : nil)
           if let failed {
               failedBar(failed, reason: states[item.id]?.reason, on: item, divider: !last)
           } else if let done {
@@ -593,6 +639,29 @@ struct ListNodeView: View {
 
     // MARK: Actions
 
+    /// Whether a tap on the row opens its sheet: the row has one and the
+    /// gateway opens them. Otherwise the row is as any other.
+    private func opens(_ item: ListItem) -> Bool {
+        item.opensSheet && sceneEnabled && live?.openSheet != nil
+    }
+
+    private func openSheet(_ item: ListItem) {
+        guard let live, let nodeID, let open = live.openSheet else { return }
+        open(nodeID, item)
+    }
+
+    /// A held row, or one clicked with the secondary button: its actions
+    /// as a card of the app's own, never a system menu. A row with nothing
+    /// to do shows its details.
+    private func showMenu(_ item: ListItem, actions: [ListAction]) {
+        withAnimation(settleAnimation) { open = nil }
+        if actions.isEmpty, !opens(item) {
+            detail = item.id
+        } else {
+            menu = item.id
+        }
+    }
+
     /// Every way of running an action comes through here: a swipe, a full
     /// swipe, a button under the pointer, the row's menu, the details
     /// sheet, Retry. An action with a `confirm` text asks first; the row
@@ -609,7 +678,7 @@ struct ListNodeView: View {
         // the row's own words.
         if action.input != nil {
             withAnimation(settleAnimation) { if open?.id == item.id { open = nil } }
-            typed = item.title
+            typed = item.inputText ?? item.title
             typing = ListChoice(itemID: item.id, subject: item.title, action: action)
             return
         }
@@ -670,6 +739,48 @@ struct ListNodeView: View {
     /// The strip under the list: the last action with its Undo, or a word
     /// about one that was not taken.
     private func bar(action: ListAction?, text: String, button: String?, perform: @escaping () -> Void) -> some View {
+        ListStrip(action: action, text: text, button: button, perform: perform)
+    }
+
+    // MARK: Trackpad (Mac)
+
+    #if os(macOS)
+    /// Two fingers sideways on a row swipe it, as a finger does on a phone.
+    /// The handlers read the node as it is now, so they are set again when
+    /// it changes.
+    private func bindTrackpad() {
+        let spec = ListSpec(node)
+        func item(_ id: String) -> ListItem? { visible(spec).first { $0.id == id } }
+        trackpad.claims = { id, dx, dy in
+            guard let item = item(id), detail == nil else { return false }
+            return metrics(item, spec: spec).claims(dx: Double(dx), dy: Double(dy), start: rest(item, spec: spec))
+        }
+        trackpad.onChanged = { id, total in
+            if let item = item(id) { dragChanged(item, spec: spec, translation: Double(total)) }
+        }
+        trackpad.onEnded = { id, total in
+            if let item = item(id) { dragEnded(item, spec: spec, translation: Double(total), velocity: 0) }
+        }
+        // The secondary button on a row: its menu, drawn by the app.
+        trackpad.onSecondary = { id in
+            guard let item = item(id), detail == nil, decisionCenter?.current == nil else { return false }
+            showMenu(item, actions: enabled ? spec.allActions(for: item) : [])
+            return true
+        }
+        trackpad.install()
+    }
+    #endif
+}
+
+/// The strip over the bottom of a list: the last action with its Undo, or
+/// a word about one that was not taken.
+struct ListStrip: View {
+    let action: ListAction?
+    let text: String
+    let button: String?
+    let perform: () -> Void
+
+    var body: some View {
         HStack(spacing: 10) {
             if let action {
                 ListIconView(name: action.icon, tint: Theme.mark(action.tone), size: 16)
@@ -693,29 +804,6 @@ struct ListNodeView: View {
         .transition(.opacity)
         .accessibilityElement(children: .contain)
     }
-
-    // MARK: Trackpad (Mac)
-
-    #if os(macOS)
-    /// Two fingers sideways on a row swipe it, as a finger does on a phone.
-    /// The handlers read the node as it is now, so they are set again when
-    /// it changes.
-    private func bindTrackpad() {
-        let spec = ListSpec(node)
-        func item(_ id: String) -> ListItem? { visible(spec).first { $0.id == id } }
-        trackpad.claims = { id, dx, dy in
-            guard let item = item(id), detail == nil else { return false }
-            return metrics(item, spec: spec).claims(dx: Double(dx), dy: Double(dy), start: rest(item, spec: spec))
-        }
-        trackpad.onChanged = { id, total in
-            if let item = item(id) { dragChanged(item, spec: spec, translation: Double(total)) }
-        }
-        trackpad.onEnded = { id, total in
-            if let item = item(id) { dragEnded(item, spec: spec, translation: Double(total), velocity: 0) }
-        }
-        trackpad.install()
-    }
-    #endif
 }
 
 // MARK: One row
@@ -754,11 +842,15 @@ private struct ListRowView: View {
     let claims: (CGFloat, CGFloat) -> Bool
     let onDrag: (CGFloat) -> Void
     let onDrop: (CGFloat, CGFloat) -> Void
+    /// Whether a tap opens the row's sheet: drawn with a chevron.
+    var opens = false
     let onTap: () -> Void
     let onHold: () -> Void
     let onHover: (Bool) -> Void
     let run: (ListAction) -> Void
     let showDetail: () -> Void
+    /// Opens the row's sheet; nil for a row without one.
+    var openSheet: (() -> Void)?
 
     @State private var hovering = false
     /// The width the buttons under the pointer take.
@@ -820,19 +912,8 @@ private struct ListRowView: View {
             .overlay(alignment: .trailing) {
                 if showsHoverButtons { hoverButtons }
             }
-            .contextMenu {
-                ForEach(all) { action in
-                    Button { run(action) } label: {
-                        if let symbol = ListIcon.symbol(action.icon) {
-                            Label(action.label, systemImage: symbol)
-                        } else {
-                            Text(action.label)
-                        }
-                    }
-                }
-                if !all.isEmpty { Divider() }
-                Button("Show details", action: showDetail)
-            }
+            // The secondary button is taken by the list (ListTrackpad) and
+            // answered with a card of the app's own: no system menu here.
             #endif
             .onHover { over in
                 hovering = over
@@ -847,8 +928,9 @@ private struct ListRowView: View {
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(spoken)
             .accessibilityAddTraits(.isButton)
-            .accessibilityHint("Shows the details")
-            .accessibilityAction(.default, showDetail)
+            .accessibilityHint(openSheet == nil ? "Shows the details" : "Opens it")
+            .accessibilityAction(.default, openSheet ?? showDetail)
+            .accessibilityAction(named: "Details", showDetail)
             .accessibilityActions {
                 ForEach(all) { action in
                     Button(action.label) { run(action) }
@@ -941,6 +1023,12 @@ private struct ListRowView: View {
                             .fixedSize()
                     } else if let meta = item.meta {
                         Text(verbatim: meta).font(Theme.mono(11)).foregroundStyle(Theme.dim).lineLimit(1).fixedSize()
+                    }
+                    if opens, slideTravel == nil {
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: Theme.scaled(10), weight: .semibold))
+                            .foregroundStyle(Theme.faint)
+                            .accessibilityHidden(true)
                     }
                 }
                 if item.subtitle != nil || item.badge != nil || pending != nil {

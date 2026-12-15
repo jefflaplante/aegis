@@ -1,0 +1,113 @@
+import AegisCore
+import SwiftUI
+
+// The sheet a plugin draws for one of its tile's rows (`surface.sheet.v1`,
+// AppModel+Sheets): a panel over the window, in the app's own frame, with
+// the sheet's scene drawn as a tile's is. Its lists show every row and
+// scroll with the panel; a row's actions, its menu, the questions they ask
+// and Undo are the same as on a tile.
+
+struct PluginSheetView: View {
+    @ObservedObject var model: AppModel
+
+    var body: some View {
+        let sheet = model.openSheet
+        let widget = model.sheetWidget(sheet?.sheetID)
+        let title = widget?.title.flatMap { $0.isEmpty ? nil : $0 } ?? sheet?.title ?? ""
+        ZStack {
+            Theme.void.opacity(0.82)
+                .ignoresSafeArea()
+                .contentShape(Rectangle())
+                .onTapGesture { model.closeSheet() }
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    Rectangle().fill(Theme.accent).frame(width: 3, height: 12)
+                    Text(verbatim: title)
+                        .font(Theme.heading(18))
+                        .foregroundStyle(Theme.text)
+                        .lineLimit(2)
+                        .accessibilityAddTraits(.isHeader)
+                    Spacer(minLength: 8)
+                    if sheet?.next != nil {
+                        ProgressView().controlSize(.small).tint(Theme.dim)
+                    }
+                    HUDButton(title: "Close", tint: Theme.dim) { model.closeSheet() }
+                        .fixedSize()
+                }
+                .padding(.horizontal, 18)
+                .padding(.top, 16)
+                .padding(.bottom, 12)
+                Rectangle().fill(Theme.line).frame(height: 1)
+                ScrollView(.vertical, showsIndicators: false) {
+                    VStack(alignment: .leading, spacing: 10) {
+                        if let id = sheet?.sheetID, let notice = model.tileNotices[id] {
+                            Text(verbatim: notice)
+                                .font(Theme.body(12))
+                                .foregroundStyle(Theme.warn)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .transition(.opacity)
+                        }
+                        if let failure = sheet?.failure {
+                            Text(verbatim: failure)
+                                .font(Theme.body(13))
+                                .foregroundStyle(Theme.crit)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .frame(maxWidth: .infinity, minHeight: 80, alignment: .topLeading)
+                        } else if let widget {
+                            HomeTileScene(
+                                model: model, widget: widget, shared: false, demo: false, onGateway: true,
+                                listsOffered: model.listActionsOffered,
+                                busyActions: Set(model.pluginButtons.waiting.values
+                                    .filter { $0.widgetID == widget.id }.map(\.actionID)),
+                                lists: model.listOutbox, itemStates: model.home.itemStates)
+                                .environment(\.sceneListInSheet, true)
+                        } else {
+                            Text("Opening\u{2026}")
+                                .font(Theme.body(13))
+                                .foregroundStyle(Theme.dim)
+                                .frame(maxWidth: .infinity, minHeight: 80, alignment: .topLeading)
+                        }
+                    }
+                    .padding(18)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                if let id = sheet?.sheetID { strip(id) }
+            }
+            .frame(maxWidth: 640, maxHeight: 760)
+            .background(ChamferedRect(cut: 12).fill(Theme.deep))
+            .overlay(ChamferedRect(cut: 12).strokeBorder(Theme.accent.opacity(0.55), lineWidth: 1.5))
+            .shadow(color: .black.opacity(0.6), radius: 30, y: 10)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 20)
+            .accessibilityElement(children: .contain)
+            .accessibilityAddTraits(.isModal)
+            .accessibilityLabel(title)
+            // Escape closes it.
+            .background(
+                Button("Close") { model.closeSheet() }
+                    .keyboardShortcut(.cancelAction)
+                    .opacity(0)
+                    .frame(width: 0, height: 0)
+                    .accessibilityHidden(true))
+        }
+        .transition(.opacity)
+    }
+
+    /// The last action with its Undo, or a word about one that was not
+    /// taken: under the rows, where it stays in view however long they are.
+    @ViewBuilder
+    private func strip(_ id: String) -> some View {
+        if let sent = model.listOutbox.undoable(widgetID: id, now: Date()) {
+            ListStrip(action: sent.action, text: "\(sent.action.label): \(sent.itemTitle)", button: "Undo") {
+                model.undoListAction(opID: sent.opID)
+            }
+            .padding(.horizontal, 12)
+            .padding(.bottom, 10)
+        } else if let notice = model.listOutbox.notice, notice.key.widgetID == id {
+            ListStrip(action: nil, text: notice.text, button: nil) {}
+                .padding(.horizontal, 12)
+                .padding(.bottom, 10)
+        }
+    }
+}

@@ -39,6 +39,12 @@ extension AppModel {
             },
             composing: { [listOutbox] nodeID in listOutbox.composing(widgetID: widgetID, nodeID: nodeID) },
             undo: { [weak self] opID in self?.undoListAction(opID: opID) },
+            openSheet: sheetsOffered
+                ? { [weak self] nodeID, item in
+                    self?.openListSheet(
+                        ListRowKey(widgetID: widgetID, nodeID: nodeID, itemID: item.id), title: item.title)
+                }
+                : nil,
             askApproval: { [weak self] nodeID, item, action in
                 self?.askListApproval(ListRowKey(widgetID: widgetID, nodeID: nodeID, itemID: item.id), action: action)
             })
@@ -160,6 +166,7 @@ extension AppModel {
     /// guesses, and after a snapshot (a reconnect, a resync) every action
     /// it never answered is sent again under the same id.
     func listStatesChanged(by op: SurfaceOp) {
+        if op.op == "snapshot" { sheetAfterSnapshot() }
         guard !listOutbox.sent.isEmpty else { return }
         switch op.op {
         case "item.state":
@@ -211,6 +218,9 @@ struct SceneListLive {
     var composing: (String) -> String? = { _ in nil }
     /// Takes back the action with this op id.
     var undo: (String) -> Void
+    /// Opens the sheet of a row that has one. Nil where the gateway opens
+    /// none: such a row shows its details, as any row does.
+    var openSheet: ((String, ListItem) -> Void)?
     /// Asks the assistant to get the action's chain approved again. Nil
     /// where nothing can be asked.
     var askApproval: ((String, ListItem, ListAction) -> Void)?

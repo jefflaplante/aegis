@@ -379,10 +379,23 @@ private struct RowHoldGesture: UIGestureRecognizerRepresentable {
 @MainActor
 final class ListTrackpad {
     /// The row under the pointer.
-    var hovered: String?
+    var hovered: String? {
+        didSet {
+            guard hovered != nil, hovered != oldValue else { return }
+            let number = NSWindow.windowNumber(at: NSEvent.mouseLocation, belowWindowWithWindowNumber: 0)
+            hoveredWindow = NSApp.window(withWindowNumber: number)
+        }
+    }
     var claims: (String, CGFloat, CGFloat) -> Bool = { _, _, _ in false }
     var onChanged: (String, CGFloat) -> Void = { _, _ in }
     var onEnded: (String, CGFloat) -> Void = { _, _ in }
+    /// The secondary button (or a click with Control) on the row under the
+    /// pointer; false leaves the click to whatever else wants it.
+    var onSecondary: (String) -> Bool = { _ in false }
+    private var clickMonitor: Any?
+    /// The window the hovered row is in: a click in another one (a sheet
+    /// over it) is not the row's.
+    private weak var hoveredWindow: NSWindow?
 
     /// Set on a watcher for something around lists (the conversation): a
     /// swipe that a row of another watcher claims is left to that row.
@@ -414,6 +427,15 @@ final class ListTrackpad {
             let taken = MainActor.assumeIsolated { self?.take(scroll) ?? false }
             return taken ? nil : event
         }
+        clickMonitor = NSEvent.addLocalMonitorForEvents(matching: [.rightMouseDown, .leftMouseDown]) { [weak self] event in
+            guard event.type == .rightMouseDown || event.modifierFlags.contains(.control) else { return event }
+            let number = event.windowNumber
+            let taken = MainActor.assumeIsolated { () -> Bool in
+                guard let self, let hovered = self.hovered, self.hoveredWindow?.windowNumber == number else { return false }
+                return self.onSecondary(hovered)
+            }
+            return taken ? nil : event
+        }
     }
 
     /// What is read from one scroll event.
@@ -426,6 +448,8 @@ final class ListTrackpad {
 
     func remove() {
         if let monitor { NSEvent.removeMonitor(monitor) }
+        if let clickMonitor { NSEvent.removeMonitor(clickMonitor) }
+        clickMonitor = nil
         monitor = nil
         active = nil
         Self.installed.remove(self)
