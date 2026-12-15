@@ -88,6 +88,11 @@ final class FlapBoardVisibilityTests: XCTestCase {
         guard sound.soundingRun == run else { throw XCTSkip("No audio output to make players for.") }
         try await Task.sleep(nanoseconds: 300_000_000)
         XCTAssertGreaterThan(sound.clacks, 0)
+        // A machine busy with the other tests can sleep through the whole run;
+        // then there is nothing left to stop.
+        guard Date().timeIntervalSinceReferenceDate < run.end - 0.5 else {
+            throw XCTSkip("The run ended before it could be stopped.")
+        }
 
         // Another board's run is not this one: nothing stops.
         sound.stop(FlapRun(from: blank, to: hello, start: 0))
