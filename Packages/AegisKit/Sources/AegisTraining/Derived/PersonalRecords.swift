@@ -199,14 +199,23 @@ public enum Records {
         }
     }
 
-    /// Records beaten since `since`, newest first. Reps at a weight are
-    /// left out: there are many and the other three say more.
+    /// Records beaten since `since`, newest first: one line for an
+    /// exercise in a session, the one that says most (a heavier weight,
+    /// else a better estimated maximum, else more volume). Reps at a
+    /// weight are left out: there are many and the others say more.
     public static func recent(in snapshot: TrainingSnapshot, since: Date, limit: Int = 6) -> [PR] {
-        let ids = Set(snapshot.sets.map(\.exerciseID))
-        let all = ids.flatMap { events(exerciseID: $0, in: snapshot) }
-            .filter { $0.at >= since && $0.kind != .reps }
-            .sorted { $0.at > $1.at }
-        return Array(all.prefix(limit))
+        let order: [PRKind] = [.weight, .oneRM, .volume]
+        var best: [String: PR] = [:]
+        for exerciseID in Set(snapshot.sets.map(\.exerciseID)) {
+            for pr in events(exerciseID: exerciseID, in: snapshot) where pr.at >= since {
+                guard let rank = order.firstIndex(of: pr.kind) else { continue }
+                let key = "\(pr.exerciseID)/\(pr.sessionID)"
+                if let held = best[key], let heldRank = order.firstIndex(of: held.kind), heldRank <= rank { continue }
+                best[key] = pr
+            }
+        }
+        let sorted = best.values.sorted { ($0.at, $1.exerciseID) > ($1.at, $0.exerciseID) }
+        return Array(sorted.prefix(limit))
     }
 
     /// Each session's best estimated maximum, oldest first, in `unit`.

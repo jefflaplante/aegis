@@ -106,7 +106,8 @@ final class RecordsTests: XCTestCase {
         // 200 x 7 = 246.67 beats 205 x 5 = 239.17.
         XCTAssertEqual(third.first { $0.kind == .oneRM }?.reps, 7)
         let recent = Records.recent(in: snapshot, since: Fixture.at(5))
-        XCTAssertEqual(Set(recent.map(\.kind)), [.weight, .oneRM, .volume])
+        XCTAssertEqual(recent.map(\.kind), [.weight], "one line for an exercise in a session")
+        XCTAssertEqual(Records.recent(in: snapshot, since: Fixture.at(7)), [])
     }
 
     func testWeightsAreComparedAcrossUnits() {

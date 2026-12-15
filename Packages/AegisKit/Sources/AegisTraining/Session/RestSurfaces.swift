@@ -82,28 +82,42 @@ public final class RestActivityController: RestSurface {
         self.sessionID = sessionID
     }
 
+    /// The work in hand. Each change waits for the one before it, so
+    /// two sets logged close together leave the later one showing.
+    private var chain: Task<Void, Never>?
+
+    private func enqueue(_ work: @escaping @MainActor () async -> Void) {
+        let previous = chain
+        chain = Task { @MainActor in
+            await previous?.value
+            await work()
+        }
+    }
+
     public func restStarted(_ timer: RestTimer, exercise: String, next: String?) {
         guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
         let state = RestActivityAttributes.ContentState(
             startedAt: timer.startedAt, endAt: timer.endAt, exercise: exercise, next: next)
         // Past the end it is stale: the view then says the rest is over.
         let content = ActivityContent(state: state, staleDate: timer.endAt)
-        if let activity, activity.activityState == .active || activity.activityState == .stale {
-            Task { await activity.update(content) }
-            return
+        let attributes = RestActivityAttributes(sessionID: sessionID())
+        enqueue { [self] in
+            if let activity, activity.activityState == .active || activity.activityState == .stale {
+                await activity.update(content)
+                return
+            }
+            // One left by an earlier launch of the app.
+            for stray in Activity<RestActivityAttributes>.activities {
+                await stray.end(nil, dismissalPolicy: .immediate)
+            }
+            activity = try? Activity.request(attributes: attributes, content: content, pushType: nil)
         }
-        // One left by an earlier launch of the app.
-        for stray in Activity<RestActivityAttributes>.activities {
-            Task { await stray.end(nil, dismissalPolicy: .immediate) }
-        }
-        activity = try? Activity.request(
-            attributes: RestActivityAttributes(sessionID: sessionID()), content: content, pushType: nil)
     }
 
     public func restEnded() {
-        let ending = activity
-        activity = nil
-        Task {
+        enqueue { [self] in
+            let ending = activity
+            activity = nil
             await ending?.end(nil, dismissalPolicy: .immediate)
             for stray in Activity<RestActivityAttributes>.activities {
                 await stray.end(nil, dismissalPolicy: .immediate)
