@@ -1290,12 +1290,15 @@ and the app only ever asks to read: it never writes to Health.
   one on opens the iOS permission sheet for just that category's types.
   iOS does not tell an app what you answered, so a type that is on but
   shows "Nothing received" under **Last sample seen** was probably not
-  allowed in the Health app.
+  allowed in the Health app. Check it in iOS Settings > Health > Data
+  Access & Devices > Aegis; once allowed there, its history is sent the
+  next time Aegis comes to the front.
 - **History** is how far back the first upload goes: 30 days, 1 year or
   everything iOS lets the app see. Daily figures for the range, hourly
   figures for the last 400 days.
 - **Last upload**, how many types are **waiting** to catch up, and
-  **Upload now**.
+  **Upload now**. Upload now also asks iOS again for the categories that
+  are on, which brings up its sheet for any type it has not asked about.
 - **Last uploads** lists the last three runs with how long the tailnet
   connection took to come up and how long the upload took.
 
@@ -1321,7 +1324,9 @@ it touches, and posts one batch to `POST /api/plugins/vitals/ingest` with
 the gateway token, over the same path as everything else (the embedded
 tailnet when it is on, the pinned certificate either way). It also reads
 when it comes to the front. History is sent newest first, only while the
-app is in front or the phone is charging, and resumes where it stopped.
+app is in front or the phone is charging. Hourly and daily figures resume
+where they stopped. The first read of sleep, workouts and body readings
+is one piece: cut off, it starts again (nothing is lost or sent twice).
 
 **Locked phone.** iOS does not let an app read Health while the phone is
 locked. A type that could not be read is counted under Waiting and read as
@@ -2380,16 +2385,16 @@ view compile and have not been looked at in Instruments or on a device.
 ### Not yet verified on a device
 
 **Rings, spans and range charts** have been seen in the iPhone simulator
-only, on the demo's Health page and against a test gateway. Not on a Mac,
-an iPad or a device.
+and on an iPhone against a test gateway (the rings, the sleep lanes and a
+chart's reference line). Not on a Mac or an iPad.
 
-**Health sync** has run in the simulator only: against a test gateway
-with invented readings, and against the simulator's own Health store with
-a step count typed into the Health app (the permission sheet, the read and
-the upload). Not yet seen on an iPhone: a background wake and how long the
-tailnet takes to come up inside it, what happens while the phone is
-locked and after it is unlocked, whether wakes survive a restart of the
-phone, and a first upload of years of real history.
+**Health sync** has run in the simulator and on one iPhone against a test
+gateway on the local network, with the tailnet off. Seen there: a first
+upload of years of history in all six categories, the readings from a
+walk with the phone locked arriving after it was unlocked, and an upload
+on coming back to the front. Not yet seen: a background wake, how long
+the tailnet takes to come up inside one, a force-quit app, Background App
+Refresh switched off, and whether wakes survive a restart of the phone.
 
 Everything from home pages onward (pull requests #31 to #36) was written
 without a Swift toolchain. CI compiled it for macOS, iOS and the watch
