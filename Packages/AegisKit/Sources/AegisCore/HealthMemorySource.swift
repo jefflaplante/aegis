@@ -18,6 +18,10 @@ public final class HealthMemorySource: HealthSource, @unchecked Sendable {
     private var sequence = 0
     private var serial = 0
 
+    /// False to answer as the iPhone's health store does: totals that do
+    /// not say when their newest reading was.
+    public var reportsLatest = true
+
     /// Types that answer as a locked phone does.
     public var locked: Set<String> = []
     /// The types asked for, in order.
@@ -106,7 +110,7 @@ public final class HealthMemorySource: HealthSource, @unchecked Sendable {
                 return HealthBucket(
                     start: key, sum: values.reduce(0, +), min: values.min(),
                     avg: values.isEmpty ? nil : values.reduce(0, +) / Double(values.count), max: values.max(),
-                    latest: readings.map(\.end).max())
+                    latest: reportsLatest ? readings.map(\.end).max() : nil)
             }
         }
     }

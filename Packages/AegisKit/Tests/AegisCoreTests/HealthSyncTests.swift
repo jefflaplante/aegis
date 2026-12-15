@@ -327,6 +327,27 @@ final class HealthSyncTests: XCTestCase {
         XCTAssertNil(status.state.lastError)
     }
 
+    /// The iPhone's totals carry no "newest reading" time: today's figure
+    /// is stamped with the newest reading the run saw, on the first sync
+    /// and on a later one.
+    func testTodaysFigureIsStampedWithTheNewestReadingSeen() async {
+        let source = FakeSource(), uploader = FakeUploader(), store = HealthStateMemory()
+        source.reportsLatest = false
+        source.add("steps", local(6, 9), value: 400)
+        let engine = await engine(source, uploader, store, categories: [.activity])
+        _ = await engine.sync(HealthSyncOptions(backfill: true))
+        func stamp() -> String? {
+            uploader.bodies.last.flatMap { ($0["daily"] as? [[String: Any]])?.last { $0["type"] as? String == "steps" } }?["at"] as? String
+        }
+        let first = stamp()
+        XCTAssertNotNil(first)
+        XCTAssertTrue(first?.contains("T09:") ?? false, first ?? "nil")
+
+        source.add("steps", local(6, 11), value: 100)
+        _ = await engine.sync(HealthSyncOptions(backfill: true))
+        XCTAssertTrue(stamp()?.contains("T11:") ?? false, stamp() ?? "nil")
+    }
+
     /// iOS answers a type it was not allowed to read with "nothing", so an
     /// empty first read keeps no anchor: one would hide the history once
     /// reading is allowed.

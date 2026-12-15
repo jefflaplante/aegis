@@ -261,8 +261,9 @@ public actor HealthSyncEngine {
                     var from = calendar.startOfDay(for: current.addingTimeInterval(-86_400))
                     if floor > from { from = floor }
                     let changes = try await source.changes(of: type, since: nil, from: from)
-                    try await aggregate(type, from: from, to: current, clears: false, into: &batch, seen: &seen)
+                    // Noted first: today's figure is stamped with it.
                     note(changes, of: type, in: &seen)
+                    try await aggregate(type, from: from, to: current, clears: false, into: &batch, seen: &seen)
                     anchors[type.name] = changes.anchor ?? Data()
                     cursors[type.name] = from
                     if type.category == .activity { ringsFrom = Swift.min(ringsFrom ?? from, from) }
@@ -370,6 +371,13 @@ public actor HealthSyncEngine {
             if let latest = bucket.latest {
                 record.at = HealthStamp.string(latest, offsetSeconds: zone.secondsFromGMT(for: latest))
                 if latest > (seen[type.name] ?? .distantPast) { seen[type.name] = latest }
+            } else if let newest = seen[type.name], newest >= bucket.start,
+                      calendar.isDate(newest, inSameDayAs: bucket.start) {
+                // The health store's totals do not say when their newest
+                // reading was. For the day that reading fell in, it is the
+                // one this run just saw: without it a tile's "as of" would
+                // fall back to the start of the hour.
+                record.at = HealthStamp.string(newest, offsetSeconds: zone.secondsFromGMT(for: newest))
             }
             days.insert(record.day)
             batch.daily.append(record)
