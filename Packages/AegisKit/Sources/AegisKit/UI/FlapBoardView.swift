@@ -9,6 +9,22 @@ import SwiftUI
 struct FlapBoardNodeView: View {
     let node: SceneNode
 
+    var body: some View {
+        if let spec = FlapBoardSpec(node) {
+            // A board to write on (FlapComposeView.swift).
+            if let compose = FlapComposeSpec(node), let nodeID = node.string("id"), !nodeID.isEmpty {
+                FlapComposeView(spec: spec, compose: compose, nodeID: nodeID)
+            } else {
+                FlapBoardLive(spec: spec)
+            }
+        }
+    }
+}
+
+/// A board that flips to the cells it is given, with its caption.
+struct FlapBoardLive: View {
+    let spec: FlapBoardSpec
+
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.homePageInView) private var pageInView
     @Environment(\.windowInView) private var windowInView
@@ -20,7 +36,7 @@ struct FlapBoardNodeView: View {
     @State private var detailOpen = false
 
     var body: some View {
-        if let spec = FlapBoardSpec(node) {
+        Group {
             let inView = pageInView && windowInView
             VStack(alignment: .leading, spacing: 8) {
                 FlapBoardView(

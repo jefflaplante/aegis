@@ -193,17 +193,24 @@ public struct SurfaceItemActionOut: Encodable, Equatable, Sendable {
     public var option: Int?
     /// The line the user typed, for an action that asks for one.
     public var text: String?
+    /// The values of the action's form (ActionForm.swift), for an action
+    /// that asks for one.
+    public var form: [String: String]?
 
     enum CodingKeys: String, CodingKey {
-        case type, scope, action, option, text
+        case type, scope, action, option, text, form
         case widgetID = "widget_id"
         case nodeID = "node_id"
         case itemID = "item_id"
         case opID = "op_id"
     }
 
-    public init(key: ListRowKey, action: String, opID: String, option: Int? = nil, text: String? = nil) {
+    public init(
+        key: ListRowKey, action: String, opID: String, option: Int? = nil, text: String? = nil,
+        form: [String: String]? = nil
+    ) {
         self.text = text
+        self.form = form
         widgetID = key.widgetID
         nodeID = key.nodeID
         itemID = key.itemID
@@ -307,6 +314,11 @@ public struct ListOutbox: Equatable, Sendable {
         public var option: Int?
         /// The line typed for it: an action's input, or a compose line.
         public var text: String?
+        /// The values of the action's form, if it asked for one.
+        public var form: [String: String]?
+        /// For a button under a board's compose field: the alignment
+        /// chosen. Nil for everything else.
+        public var boardAlign: FlapAlign?
         /// The gateway has answered.
         public var answered = false
         /// The gateway has said how the row stands since this was sent, so
@@ -320,11 +332,17 @@ public struct ListOutbox: Equatable, Sendable {
         var isCompose: Bool { key.itemID == ListInput.composeItemID }
 
         var frame: ListFrame {
+            if let boardAlign {
+                return .board(SurfaceBoardActionOut(
+                    widgetID: key.widgetID, nodeID: key.nodeID, action: action.id, text: text, align: boardAlign,
+                    form: form, opID: opID))
+            }
             if isCompose {
                 return .compose(SurfaceComposeOut(
                     widgetID: key.widgetID, nodeID: key.nodeID, text: text ?? "", opID: opID))
             }
-            return .action(SurfaceItemActionOut(key: key, action: action.id, opID: opID, option: option, text: text))
+            return .action(SurfaceItemActionOut(
+                key: key, action: action.id, opID: opID, option: option, text: text, form: form))
         }
 
         var guess: ListItemState {
@@ -382,12 +400,38 @@ public struct ListOutbox: Equatable, Sendable {
     /// Records a new gesture and returns its frame.
     public mutating func begin(
         opID: String, key: ListRowKey, action: ListAction, itemTitle: String, option: Int? = nil,
-        text: String? = nil
+        text: String? = nil, form: [String: String]? = nil
     ) -> SurfaceItemActionOut {
         if notice?.key == key { notice = nil }
         refused[key] = nil // the new action is the retry
-        sent.append(Sent(opID: opID, key: key, action: action, itemTitle: itemTitle, option: option, text: text))
-        return SurfaceItemActionOut(key: key, action: action.id, opID: opID, option: option, text: text)
+        sent.append(Sent(
+            opID: opID, key: key, action: action, itemTitle: itemTitle, option: option, text: text, form: form))
+        return SurfaceItemActionOut(key: key, action: action.id, opID: opID, option: option, text: text, form: form)
+    }
+
+    /// Records a press of a button under a board's compose field and
+    /// returns its frame. It is kept like a compose line: the field shows
+    /// it on its way and says why if it fails.
+    public mutating func board(
+        opID: String, widgetID: String, nodeID: String, action: String, label: String, text: String?,
+        align: FlapAlign, form: [String: String]? = nil
+    ) -> SurfaceBoardActionOut {
+        let key = ListRowKey(widgetID: widgetID, nodeID: nodeID, itemID: ListInput.composeItemID)
+        if notice?.key == key { notice = nil }
+        refused[key] = nil
+        sent.append(Sent(
+            opID: opID, key: key, action: ListAction(id: action, label: label, effect: .keep), itemTitle: text ?? "",
+            text: text, form: form, boardAlign: align))
+        return SurfaceBoardActionOut(
+            widgetID: widgetID, nodeID: nodeID, action: action, text: text, align: align, form: form, opID: opID)
+    }
+
+    /// The button under a board's compose field that is on its way: its
+    /// action id.
+    public func boardSending(widgetID: String, nodeID: String) -> String? {
+        sent.last {
+            $0.boardAlign != nil && !$0.confirmed && $0.key.widgetID == widgetID && $0.key.nodeID == nodeID
+        }?.action.id
     }
 
     /// Records a line sent from a list's compose line and returns its

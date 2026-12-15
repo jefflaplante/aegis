@@ -139,6 +139,11 @@ struct ListNodeView: View {
     /// waiting for a yes.
     @State private var askingText: String?
     @State private var askingOption: Int?
+    @State private var askingForm: [String: String]?
+    /// The form an action asks for before it runs (ActionFormSheet), and
+    /// the same picked in the details sheet.
+    @State private var formAsk: ActionFormAsk?
+    @State private var formAfterDetail: ListChoice?
     /// The action waiting for a yes, and the row it is for.
     @State private var asking: ListConfirmation?
     /// An action picked in the details sheet that needs a yes: it is asked
@@ -275,6 +280,10 @@ struct ListNodeView: View {
                     typing = next
                     typeAfterDetail = nil
                 }
+                if let next = formAfterDetail {
+                    formAfterDetail = nil
+                    if let item = rows.first(where: { $0.id == next.itemID }) { askForm(next.action, on: item) }
+                }
             }
         ) { item in
             ListDetailSheet(
@@ -287,6 +296,8 @@ struct ListNodeView: View {
                     chooseAfterDetail = ListChoice(itemID: item.id, subject: item.title, action: action)
                 } else if action.input != nil, enabled {
                     typeAfterDetail = ListChoice(itemID: item.id, subject: item.title, action: action)
+                } else if action.form != nil, enabled {
+                    formAfterDetail = ListChoice(itemID: item.id, subject: item.title, action: action)
                 } else if let question = action.confirmation(for: item), enabled {
                     askingOption = nil
                     askAfterDetail = question
@@ -298,6 +309,7 @@ struct ListNodeView: View {
             }
         }
         .decision(question(rows))
+        .sheet(item: $formAsk) { ActionFormSheet(ask: $0) }
         #if os(macOS)
         .onAppear { bindTrackpad() }
         .onChange(of: node) { _, _ in bindTrackpad() }
@@ -323,15 +335,17 @@ struct ListNodeView: View {
                 confirm: { _ in
                     asking = nil
                     if let item = rows.first(where: { $0.id == question.itemID }) {
-                        send(question.action, on: item, option: askingOption, text: askingText)
+                        send(question.action, on: item, option: askingOption, text: askingText, form: askingForm)
                     }
                     askingOption = nil
                     askingText = nil
+                    askingForm = nil
                 },
                 cancel: {
                     asking = nil
                     askingOption = nil
                     askingText = nil
+                    askingForm = nil
                 })
         }
         if let choice = typing {
@@ -613,20 +627,39 @@ struct ListNodeView: View {
             typing = ListChoice(itemID: item.id, subject: item.title, action: action)
             return
         }
+        // An action with a form asks for it on a sheet first.
+        if action.form != nil {
+            withAnimation(settleAnimation) { if open?.id == item.id { open = nil } }
+            askForm(action, on: item)
+            return
+        }
         proceed(action, on: item, option: nil)
     }
 
-    /// The action with its option picked or its line typed, if it has any.
-    private func proceed(_ action: ListAction, on item: ListItem, option: Int?, text: String? = nil) {
+    private func askForm(_ action: ListAction, on item: ListItem) {
+        guard let form = action.form else { return }
+        formAsk = ActionFormAsk(
+            id: "\(nodeID ?? ""):\(item.id)/\(action.id)", form: form, title: action.label, button: action.label
+        ) { values in
+            proceed(action, on: item, option: nil, form: values)
+        }
+    }
+
+    /// The action with its option picked, its line typed or its form
+    /// filled in, if it has any.
+    private func proceed(
+        _ action: ListAction, on item: ListItem, option: Int?, text: String? = nil, form: [String: String]? = nil
+    ) {
         guard enabled else { return }
         if let question = action.confirmation(for: item) {
             withAnimation(settleAnimation) { if open?.id == item.id { open = nil } }
             askingOption = option
             askingText = text
+            askingForm = form
             asking = question
             return
         }
-        send(action, on: item, option: option, text: text)
+        send(action, on: item, option: option, text: text, form: form)
     }
 
     /// A line from the compose line in the demo: a row on this device.
@@ -645,13 +678,15 @@ struct ListNodeView: View {
     }
 
     /// Runs an action, asked about or not.
-    private func send(_ action: ListAction, on item: ListItem, option: Int? = nil, text: String? = nil) {
+    private func send(
+        _ action: ListAction, on item: ListItem, option: Int? = nil, text: String? = nil, form: [String: String]? = nil
+    ) {
         guard enabled else { return }
         if let live, let nodeID {
             // The gateway's: the row closes, and what it shows next is the
             // model's to say (at once when sent, unchanged when offline).
             withAnimation(settleAnimation) { if open?.id == item.id { open = nil } }
-            live.run(nodeID, item, action, option, text)
+            live.run(nodeID, item, action, option, text, form)
             return
         }
         withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.25)) {
@@ -918,7 +953,10 @@ private struct ListRowView: View {
                             .accessibilityHidden(true)
                     }
                     Text(verbatim: item.title)
-                        .font(.system(size: Theme.scaled(14), weight: item.unread ? .bold : (journal ? .medium : .semibold)))
+                        .font(.system(
+                            size: Theme.scaled(item.mono ? 13 : 14),
+                            weight: item.unread ? .bold : (journal ? .medium : .semibold),
+                            design: item.mono ? .monospaced : .default))
                         .strikethrough(item.struck, color: Theme.faint)
                         .foregroundStyle(
                             item.struck ? Theme.faint : Theme.text.opacity(item.unread ? 1 : (decided ? 0.5 : 0.82)))

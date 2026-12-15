@@ -1284,7 +1284,7 @@ public final class AppModel: ObservableObject {
     /// The user activated an `action` node on the canvas or in a widget.
     /// `plugin` says the node calls a plugin's tool: the gateway answers
     /// the tap itself and the button is busy until it has.
-    public func activate(actionID: String, widgetID: String?, plugin: Bool = false) {
+    public func activate(actionID: String, widgetID: String?, plugin: Bool = false, form: [String: String]? = nil) {
         guard connection == .online else {
             if plugin, let widgetID { showTileNotice("Not connected. Nothing was sent", on: widgetID) }
             return
@@ -1298,7 +1298,8 @@ public final class AppModel: ObservableObject {
         own(requestID)
         let key = sessionKey
         Task { [gateway] in
-            try? await gateway?.send(SurfaceEventOut(sessionKey: key, requestID: requestID, actionID: actionID, widgetID: widgetID))
+            try? await gateway?.send(SurfaceEventOut(
+                sessionKey: key, requestID: requestID, actionID: actionID, widgetID: widgetID, form: form))
         }
     }
 

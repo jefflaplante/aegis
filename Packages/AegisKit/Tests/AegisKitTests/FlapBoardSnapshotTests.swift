@@ -107,6 +107,51 @@ final class FlapBoardTests: XCTestCase {
         try writeHosted(flipping, size: CGSize(width: 520, height: 260), wait: 1.0, to: out.appendingPathComponent("flap-tile-flipping.png"))
     }
 
+    /// Renders a board to write on, empty, with a draft and too long, and
+    /// the sheet of a form. Skipped unless AEGIS_SNAPSHOT_DIR names a
+    /// directory.
+    @MainActor
+    func testRenderCompose() throws {
+        guard let directory = ProcessInfo.processInfo.environment["AEGIS_SNAPSHOT_DIR"], !directory.isEmpty else {
+            throw XCTSkip("Set AEGIS_SNAPSHOT_DIR to render compose snapshots.")
+        }
+        let out = URL(fileURLWithPath: directory, isDirectory: true)
+        try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
+        FlapSound.shared.enabled = false
+        let blank = Array(repeating: "[" + Array(repeating: "0", count: 15).joined(separator: ",") + "]", count: 3).joined(separator: ",")
+        let json = """
+        {"type":"flapboard","id":"draft","rows":3,"cols":15,"device":"note","cells":[\(blank)],
+         "compose":{"placeholder":"Write a message: 3 lines of 15","text":"","align":"left","rev":1,"actions":[
+           {"id":"send","label":"Send","style":"primary","plugin":{"tool":"send","args":{"text":"{{input.text}}"}}},
+           {"id":"save","label":"Save","plugin":{"tool":"saved_add","args":{"text":"{{input.text}}"}}},
+           {"id":"later","label":"Schedule","form":{"title":"Schedule this message","fields":[
+              {"name":"at","label":"Time","kind":"time","default":"07:00"},
+              {"name":"repeat","label":"Repeat","kind":"choice","default":"daily","options":[
+                {"value":"once","label":"Once"},{"value":"daily","label":"Every day"},
+                {"value":"weekdays","label":"Weekdays"},{"value":"weekends","label":"Weekends"}]}]},
+            "plugin":{"tool":"schedule_add","args":{"text":"{{input.text}}","at":"{{form.at}}","repeat":"{{form.repeat}}"}}},
+           {"id":"discard","label":"Discard","plugin":{"tool":"draft_set","args":{"text":""}}}]}}
+        """
+        let node = try XCTUnwrap(SceneNode(try JSONDecoder().decode(JSONValue.self, from: Data(json.utf8))))
+        let compose = try XCTUnwrap(FlapComposeSpec(node))
+        for (name, text, align) in [
+            ("empty", "", FlapAlign.left), ("draft", "taco <3 night\n{red}{orange}{yellow} at 7", .center),
+            ("too-long", "this is far too long a message to ever fit on the small board", .left),
+        ] {
+            FlapDrafts.shared.keep(.init(text: text, align: align, rev: compose.rev), for: "/draft")
+            let tile = HUDPanel(title: "Compose", padding: 12) { FlapBoardNodeView(node: node) }
+                .environment(\.sceneBoardDemo, SceneBoardDemo { _, _ in })
+                .padding(16)
+                .frame(width: 520)
+                .background(Backdrop())
+            try writeHosted(tile, size: CGSize(width: 520, height: 400), wait: 3.0, to: out.appendingPathComponent("compose-\(name).png"))
+        }
+        let form = try XCTUnwrap(compose.actions[2].form)
+        let sheet = ActionFormSheet(ask: ActionFormAsk(id: "f", form: form, title: "Schedule", button: "Schedule") { _ in })
+            .frame(width: 380, height: 300)
+        try writeHosted(sheet, size: CGSize(width: 380, height: 300), wait: 0.5, to: out.appendingPathComponent("form-sheet.png"))
+    }
+
     @MainActor
     private func writeHosted<Content: View>(_ view: Content, size: CGSize, wait: TimeInterval = 4.5, to url: URL) throws {
         let host = NSHostingView(rootView: view.environment(\.colorScheme, .dark))
