@@ -153,6 +153,14 @@ struct ListNodeView: View {
     @State private var trackpad = ListTrackpad()
     #endif
 
+    /// The height the list last measured, and whether that was a box of
+    /// its first rows.
+    private struct HeldHeight: Equatable {
+        var height: CGFloat
+        var boxed: Bool
+    }
+    @State private var held: HeldHeight?
+
     private struct OpenRow: Equatable {
         var id: String
         var edge: ListEdge
@@ -204,6 +212,13 @@ struct ListNodeView: View {
             let box = !fixed
                 ? ListSpec.boxHeight(rowHeights: rows.map { Double(heights[$0.id] ?? 0) }, maxRows: spec.rowLimit(narrow: narrow))
                 : nil
+            // A row that has just arrived is not measured yet. For that
+            // one pass the list keeps the height it had: left to its own
+            // ideal height it was every row tall for a frame, and the page
+            // it is on jumped.
+            let known = box.map { CGFloat($0) } ?? (fixed ? nil : measured(rows))
+            let height = known ?? (fixed || rows.isEmpty ? nil : held?.height)
+            let boxed = box != nil || (known == nil && height != nil && held?.boxed == true)
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(Array(rows.enumerated()), id: \.element.id) { index, item in
@@ -215,15 +230,18 @@ struct ListNodeView: View {
             }
             // With every row on show there is nothing to scroll, and a drag
             // goes straight to the page.
-            .scrollDisabled(box == nil)
+            .scrollDisabled(!boxed)
             // Unboxed, the list is as tall as its rows measure, and that
             // sum is given outright once it is known. Left to the scroll
             // view's own ideal height, a tile was seen a few points short
             // after a line about an action appeared under a row, with its
             // last row cut at the border.
-            .frame(height: box.map { CGFloat($0) } ?? (fixed ? nil : measured(rows)))
-            .fixedSize(horizontal: false, vertical: box == nil && (fixed || measured(rows) == nil))
-            .modifier(ListEdgeFade(active: box != nil))
+            .frame(height: height)
+            .fixedSize(horizontal: false, vertical: !boxed && (fixed || height == nil))
+            .modifier(ListEdgeFade(active: boxed))
+            .onChange(of: HeldHeight(height: known ?? 0, boxed: box != nil), initial: true) { _, now in
+                if now.height > 0 { held = now }
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         // The Undo strip lies over the bottom of the list's own box: the

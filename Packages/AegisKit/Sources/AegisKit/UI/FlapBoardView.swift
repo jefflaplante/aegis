@@ -21,27 +21,82 @@ struct FlapBoardNodeView: View {
     }
 }
 
+/// What a board shows and the flip it is in the middle of, kept apart from
+/// the view so that it can be tested.
+struct FlapBoardState: Equatable {
+    /// What the board shows when nothing is moving. Nil before it has
+    /// shown anything: the first board flips in from blank.
+    var shown: [Int]?
+    var run: FlapRun?
+
+    /// Brings the board to `cells`, which only happens in view: out of
+    /// view the board stays as it was and the change is flipped to when it
+    /// comes back. Returns the run to sound, when one starts.
+    mutating func sync(to cells: [Int], inView: Bool, reduceMotion: Bool, now: Double) -> FlapRun? {
+        guard inView else { return nil }
+        // Already turning to these cells.
+        if let run, run.to == cells { return nil }
+        let blank = [Int](repeating: FlapCode.blank, count: cells.count)
+        var current = run?.codes(at: now) ?? shown ?? blank
+        // Another size of board: nothing of the old one carries over.
+        if current.count != cells.count { current = blank }
+        guard current != cells else {
+            if shown != cells { shown = cells }
+            return nil
+        }
+        if reduceMotion {
+            run = nil
+            shown = cells
+            return nil
+        }
+        let next = FlapRun(from: current, to: cells, start: now)
+        shown = current
+        run = next
+        return next
+    }
+
+    /// The board went out of view in the middle of a flip: the flip is
+    /// over, and the board is what it was turning to. Returns the run that
+    /// ended, whose sound must stop.
+    mutating func leave() -> FlapRun? {
+        guard let ended = run else { return nil }
+        shown = ended.to
+        run = nil
+        return ended
+    }
+
+    /// `ended` ran to its end.
+    mutating func finish(_ ended: FlapRun) {
+        guard run == ended else { return }
+        shown = ended.to
+        run = nil
+    }
+}
+
 /// A board that flips to the cells it is given, with its caption.
+///
+/// It moves and sounds only where it is being looked at: on the home page
+/// in view, in a window that can be seen and is the one in use, with
+/// nothing drawn over it. Anywhere else a flip under way ends at once and
+/// silently, and a change waits to be flipped to.
 struct FlapBoardLive: View {
     let spec: FlapBoardSpec
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.homePageInView) private var pageInView
     @Environment(\.windowInView) private var windowInView
+    @Environment(\.windowFocused) private var windowFocused
 
-    /// What the board shows when nothing is moving. Nil before it has
-    /// shown anything: the first board flips in from blank.
-    @State private var shown: [Int]?
-    @State private var run: FlapRun?
+    @State private var board = FlapBoardState()
     @State private var detailOpen = false
 
     var body: some View {
         Group {
-            let inView = pageInView && windowInView
+            let inView = pageInView && windowInView && windowFocused
             VStack(alignment: .leading, spacing: 8) {
                 FlapBoardView(
                     rows: spec.rows, cols: spec.cols, device: spec.device,
-                    cells: shown ?? FlapBoardView.blank(spec), run: inView ? run : nil)
+                    cells: board.shown ?? FlapBoardView.blank(spec), run: inView ? board.run : nil)
                     .frame(maxWidth: .infinity)
                     .accessibilityElement()
                     .accessibilityLabel("Board, \(spec.rows) rows of \(spec.cols)")
@@ -68,44 +123,36 @@ struct FlapBoardLive: View {
             .onAppear { sync(spec, inView: inView) }
             .onChange(of: spec.cells) { _, _ in sync(spec, inView: inView) }
             .onChange(of: inView) { _, now in
-                if now { sync(spec, inView: true) } else if let run { FlapSound.shared.stop(run) }
+                if now { sync(spec, inView: true) } else { leave() }
             }
             // The run is over: the board is what it was turning to.
-            .task(id: run) {
-                guard let run else { return }
+            .task(id: board.run) {
+                guard let run = board.run else { return }
                 let wait = run.end - Date().timeIntervalSinceReferenceDate
                 if wait > 0 {
                     do { try await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000)) } catch { return }
                 }
-                shown = run.to
-                self.run = nil
+                board.finish(run)
             }
-            .onDisappear { if let run { FlapSound.shared.stop(run) } }
+            .onDisappear { leave() }
         }
     }
 
     /// Brings the board to the node's cells, flipping when it can be seen.
     private func sync(_ spec: FlapBoardSpec, inView: Bool) {
-        // Out of view the board stays as it was; the change is flipped to
-        // when it comes back.
-        guard inView else { return }
-        let now = Date().timeIntervalSinceReferenceDate
-        var current = run?.codes(at: now) ?? shown ?? FlapBoardView.blank(spec)
-        // Another size of board: nothing of the old one carries over.
-        if current.count != spec.cells.count { current = FlapBoardView.blank(spec) }
-        guard current != spec.cells else {
-            if shown != spec.cells { shown = spec.cells }
-            return
-        }
+        var next = board
+        let run = next.sync(
+            to: spec.cells, inView: inView, reduceMotion: reduceMotion, now: Date().timeIntervalSinceReferenceDate)
         if reduceMotion {
-            run = nil
-            withAnimation(.easeInOut(duration: 0.35)) { shown = spec.cells }
-            return
+            withAnimation(.easeInOut(duration: 0.35)) { board = next }
+        } else {
+            board = next
         }
-        let next = FlapRun(from: current, to: spec.cells, start: now)
-        shown = current
-        run = next
-        FlapSound.shared.play(next)
+        if let run { FlapSound.shared.play(run) }
+    }
+
+    private func leave() {
+        if let ended = board.leave() { FlapSound.shared.stop(ended) }
     }
 }
 
