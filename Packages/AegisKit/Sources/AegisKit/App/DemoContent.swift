@@ -40,6 +40,8 @@ enum DemoContent {
         widgets += (try? JSONDecoder().decode([SurfaceWidget].self, from: Data("[\(DemoEntityStyles.widgets)]".utf8))) ?? []
         // The Journal page: the bujo plugin's tiles (DemoJournal).
         widgets += (try? JSONDecoder().decode([SurfaceWidget].self, from: Data("[\(DemoJournal.widgets)]".utf8))) ?? []
+        // The Health page: the vitals plugin's tiles (DemoHealth).
+        widgets += (try? JSONDecoder().decode([SurfaceWidget].self, from: Data("[\(DemoHealth.widgets)]".utf8))) ?? []
         let ages: [String: TimeInterval] = ["weather": 12 * 60, "inbox": 90, "calendar": 40, "markets": 4 * 60, "news": 3 * 3600]
         let formatter = ISO8601DateFormatter()
         let stamped = widgets.map { widget -> SurfaceWidget in
@@ -50,7 +52,7 @@ enum DemoContent {
         return SurfaceOp(scope: HomeBoard.slot, op: "snapshot", rev: 12, widgets: stamped, pages: homePages)
     }
 
-    /// Five home pages, so paging can be seen without a gateway. The
+    /// Six home pages, so paging can be seen without a gateway. The
     /// built-in System tile is on none and so on the first page.
     static let homePages = [
         HomePage(id: "main", name: "Home"),
@@ -58,6 +60,7 @@ enum DemoContent {
         HomePage(id: "desk", name: "Desk"),
         DemoEntityStyles.page,
         DemoJournal.page,
+        DemoHealth.page,
     ]
 
     private static let homeJSON = #"""

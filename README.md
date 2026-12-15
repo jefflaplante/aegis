@@ -1165,6 +1165,12 @@ token the app is set up with. Only a loopback address is accepted. In the
 iOS Simulator pass the token as `SIMCTL_CHILD_AEGIS_TEST_TOKEN` to
 `xcrun simctl launch`.
 
+Add `--health-fixture` in the iOS Simulator to try
+[Health sync](#health-sync-iphone) there: the app then uploads three days
+of invented readings in place of the simulator's empty Health store. It is
+taken only together with a test gateway, so made-up figures can never
+reach the gateway the app is really set up with.
+
 **Demo.** `--demo` shows invented devices that answer a tap after 150 ms,
 without a gateway:
 
@@ -1245,6 +1251,72 @@ live view plays through a small proxy inside the app
 (`Net/CameraStreamProxy.swift`). It listens on 127.0.0.1 on a port the
 system picks, answers only under a random path, and exists for as long as
 one live view is open.
+
+## Health sync (iPhone)
+
+Aegis on an iPhone can read Apple Health and upload it to your own Conduit
+server, where the [vitals](https://github.com/jefflaplante/vitals) plugin
+keeps it and draws a Health page of tiles. It is off until you switch it on,
+and the app only ever asks to read: it never writes to Health.
+
+**Config > Health sync** (iPhone only; an iPad and a Mac do not have it):
+
+- **Send health data to Conduit** is the master switch.
+- **Categories**: Activity, Heart, Sleep, Workouts, Body, Vitals. Turning
+  one on opens the iOS permission sheet for just that category's types.
+  iOS does not tell an app what you answered, so a type that is on but
+  shows "Nothing received" under **Last sample seen** was probably not
+  allowed in the Health app.
+- **History** is how far back the first upload goes: 30 days, 1 year or
+  everything iOS lets the app see. Daily figures for the range, hourly
+  figures for the last 400 days.
+- **Last upload**, how many types are **waiting** to catch up, and
+  **Upload now**.
+- **Last uploads** lists the last three runs with how long the tailnet
+  connection took to come up and how long the upload took.
+
+What is sent, in the units the plugin stores (metres, kilograms, kcal,
+minutes, bpm, ms, percent, degrees Celsius):
+
+| Category | Sent as |
+|---|---|
+| Activity | Hourly and daily sums of steps, distance, flights, active energy, exercise minutes and stand hours; the three rings with their goals |
+| Heart | Heart rate low, average and high by hour and by day; one daily average each of resting and walking heart rate, variability and VO2 max |
+| Sleep | Each stage span, with whether a watch or the phone recorded it |
+| Workouts | Activity, start, end, duration, energy, distance, average and highest heart rate. No route |
+| Body | Each weight and body fat reading |
+| Vitals | Daily averages of blood oxygen, respiratory rate and wrist temperature; each blood pressure reading |
+
+Never sent: a device's name (a reading says watch, phone or other),
+locations, or any type that is not in the table.
+
+**When it uploads.** iOS wakes the app when a type that is on changes: at
+once for a night, a workout or a weighing, at most hourly for the rest.
+The app then reads what changed since last time, totals the hours and days
+it touches, and posts one batch to `POST /api/plugins/vitals/ingest` with
+the gateway token, over the same path as everything else (the embedded
+tailnet when it is on, the pinned certificate either way). It also reads
+when it comes to the front. History is sent newest first, only while the
+app is in front or the phone is charging, and resumes where it stopped.
+
+**Locked phone.** iOS does not let an app read Health while the phone is
+locked. A type that could not be read is counted under Waiting and read as
+soon as the phone is unlocked.
+
+**What the server can change.** Its answer to each upload says which
+categories it takes and carries the store's id. A category switched off on
+the server (the Sync and privacy tile) is no longer read on the phone. A
+different store id, or a category wiped on the server, sends that history
+again: Health on the phone stays the source of truth.
+
+Where each type's next read starts is saved only after the server has
+acknowledged the upload, so a failed upload is simply read again. No
+reading is written to disk on the phone, and nothing in the app's log
+carries one: only counts, sizes and seconds.
+
+iOS background delivery needs **Background App Refresh** on for Aegis
+(Settings > General), and does not run for an app you have force-quit
+until you open it again.
 
 ## Replies, notifications and the menu bar
 
@@ -1840,8 +1912,9 @@ are saved) fills the app with invented content, makes no network
 connection and lasts until the app is quit. It is there on the Mac, iPhone
 and iPad. The `--demo` launch argument does the same from the start. Add `--demo-home` for the home screen alone,
 `--demo-canvas` to open the canvas window, or `--demo-chat` for the
-conversation on a narrow layout. The demo home screen has four pages
-(Home, House, Desk, Styles); `--demo-page=2` opens on the second. Moving a tile to
+conversation on a narrow layout. The demo home screen has six pages
+(Home, House, Desk, Styles, Journal, Health); `--demo-page=2` opens on the
+second, and `--demo-health` opens Config > Health sync on an iPhone. Moving a tile to
 another page works in the demo without a gateway. The demo also lists
 three saved canvas views (capacity, on-call, service-alpha) under Views and
 Control-Command-1 to 3; opening one replaces the demo canvas.
@@ -1957,6 +2030,7 @@ reads it from `supports`.
 | `surface.home.v1` | The saved [home screen](#home-screen) | Not tested. Every Conduit with a home screen has it; Aegis 0.2.0, which did not ask for it, showed its tiles empty |
 | `surface.home.pages.v1` | [Pages](#home-screen) | One page, no strip, no Move to page |
 | `surface.views.v1` (wire revision 2, owner token) | [Saved views](#home-screen) | No saved views on the Canvas button, menu entries or keys |
+| The vitals plugin with `ingest` set (`POST /api/plugins/vitals/ingest`, owner token) | [Health sync](#health-sync-iphone) | The Health sync screen says the gateway takes no health uploads; nothing is marked as sent |
 | `session.info.v1` | [Model list, command list, context meter](#commands-model-and-context) | Typed commands work, the menu has a built-in list, the meter appears after the first reply |
 | `entities` and Conduit's `home` section | [Home devices](#home-devices), live values | Device rows show as unavailable; a bound node shows its own value, dimmed |
 | `gateway_info.principal` and `features` | [Member mode](#signed-in-as-a-member) | The connection is the owner's, as before members |
@@ -2164,6 +2238,14 @@ a fresh home screen, which replaces the cached one. There is no command
 in the app that only empties the home screen cache. On the iPhone,
 deleting the app removes both.
 
+**Health sync** (iPhone) keeps one small file with your switches, where
+each type's next read starts, and the times of the last uploads:
+
+    ~/Library/Application Support/Aegis/health/state.json
+
+It holds no reading. It is left out of backups, and stays readable after
+the first unlock so an upload can run while the phone is locked again.
+
 ## Security model
 
 - **Two gates.** A device must be an allowed tailnet peer (WhoIs against
@@ -2176,6 +2258,9 @@ deleting the app removes both.
   its exact fingerprint, shown for comparison before first use. If the
   gateway later presents a different certificate, Aegis stops and says so
   rather than connecting.
+- **Health data** is read only, category by category, after you switch
+  it on, and goes to your own gateway only. See
+  [Health sync](#health-sync-iphone).
 - **No cleartext tokens.** The app refuses to connect over plain `http://`
   unless the host is loopback or the hop is inside the tailnet.
 - **The canvas is data, not code.** Scene nodes are validated on the gateway
@@ -2267,6 +2352,14 @@ percentiles, the export and the gateway-clock arithmetic are unit-tested
 view compile and have not been looked at in Instruments or on a device.
 
 ### Not yet verified on a device
+
+**Health sync** has run in the simulator only: against a test gateway
+with invented readings, and against the simulator's own Health store with
+a step count typed into the Health app (the permission sheet, the read and
+the upload). Not yet seen on an iPhone: a background wake and how long the
+tailnet takes to come up inside it, what happens while the phone is
+locked and after it is unlocked, whether wakes survive a restart of the
+phone, and a first upload of years of real history.
 
 Everything from home pages onward (pull requests #31 to #36) was written
 without a Swift toolchain. CI compiled it for macOS, iOS and the watch

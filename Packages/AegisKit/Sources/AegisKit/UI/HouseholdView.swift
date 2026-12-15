@@ -380,7 +380,7 @@ struct RelayBanner: View {
     @ObservedObject var model: AppModel
 
     var body: some View {
-        if model.relayAvailable, !model.householdOpen, !model.showSettings, let notice = model.relayInbox.banner {
+        if model.relayAvailable, !model.householdOpen, !model.showSettings, !model.showHealthSync, let notice = model.relayInbox.banner {
             RelayNoticeCard(model: model, notice: notice, onClose: { model.dismissRelayBanner(notice.id) }, showsOpen: true)
                 // As tall as its text: laid over the window, the card's bar
                 // would otherwise stretch it to the window's height.
