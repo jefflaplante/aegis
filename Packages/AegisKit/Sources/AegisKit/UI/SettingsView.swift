@@ -1,4 +1,5 @@
 import AegisCore
+import AegisDesign
 import SwiftUI
 
 /// Configuration overlay. Secrets are write-only here: a stored token or
@@ -7,6 +8,8 @@ struct SettingsView: View {
     @ObservedObject var model: AppModel
 
     @State private var draft: AppSettings
+    /// Stored at once, outside the draft: see the Avatar panel.
+    @AppStorage("aegis.avatar.canvas") private var canvasAvatar = false
     @State private var token = ""
     @State private var authKey = ""
     @Environment(\.openURL) private var openURL
@@ -173,6 +176,17 @@ struct SettingsView: View {
                             .font(Theme.body(11)).foregroundStyle(Theme.dim)
                             .fixedSize(horizontal: false, vertical: true)
                     }
+
+                    #if canImport(Metal) && !os(watchOS)
+                    if CoreMetalAvatar.available {
+                        HUDPanel(title: "Avatar") {
+                            HUDSwitch(title: "Draw the avatar the old way (canvas)", isOn: $canvasAvatar)
+                            Text("The avatar is drawn by the graphics processor, which leaves the app free for everything else. Turn this on if it looks wrong or does not appear. It applies at once and is not part of what Save stores.")
+                                .font(Theme.body(11)).foregroundStyle(Theme.dim)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    #endif
 
                     HUDPanel(title: "Diagnostics") {
                         Text("How long the app's own work takes: connecting, reading frames, streaming a reply, drawing it, loading pictures. Kept in memory since launch, on this device only.")

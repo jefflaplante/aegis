@@ -28,7 +28,11 @@ final class TranscriptTests: XCTestCase {
         ]
         var published = 0
         var told = 0
-        let watching = transcript.objectWillChange.sink { published += 1 }
+        // Told to the row the text belongs to (`live`), not to whoever
+        // watches the rows.
+        var rows = 0
+        let watchingRows = transcript.objectWillChange.sink { rows += 1 }
+        let watching = transcript.live.objectWillChange.sink { published += 1 }
         transcript.onRowsChange = { told += 1 }
 
         let first = transcript.appendStreamed("Hel", to: "req-1")
@@ -40,8 +44,10 @@ final class TranscriptTests: XCTestCase {
         XCTAssertEqual(second?.started, false)
         XCTAssertEqual(transcript.items.map(\.text), ["question", "Hello"])
         XCTAssertEqual(published, 2)
+        XCTAssertEqual(rows, 0)
         XCTAssertEqual(told, 0)
         watching.cancel()
+        watchingRows.cancel()
     }
 
     func testStreamedTextForARowThatIsNotThereIsDropped() {

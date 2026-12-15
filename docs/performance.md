@@ -147,13 +147,110 @@ to standard output every 30 seconds. On the machine this was fixed on, in
 30 seconds of that: 54 hitches (median 198 ms, longest 452 ms), the main
 thread busy all of the time and 254 flushes of text before; no hitch, the
 longest pass 47 ms, the main thread busy 55% of the time and 704 flushes
-after. A change of a home tile is still one pass of about a quarter of a
-second at that size: all of it is built and laid out.
+after.
+
+A tile is a view of its own as well (`HomeTileView`), compared by what it
+shows (`HomeTileInputs`): a tile that reads something new of the model's
+must have it added there. Before that, one tile's change built all 91
+tiles of that home screen again in one pass of 250 to 310 ms; now it
+builds the tiles that differ (two to four) and the longest pass in a
+minute of the same demo is 56 ms.
 
 A hitch of `main_hitch_streaming_ms` is counted while any reply streams,
 in any thread; a turn's line under Last turns counts its own. Diagnostics
 lists the replies still streaming with their hitches so far, and the two
 add up with those.
+
+### A hitch for every line of a reply, in a long conversation
+
+Hitches of 75 to 100 ms a few times a second while a reply streams, with
+`stream_flush_apply_ms` under a millisecond and few `view_bodies_total`,
+are layout: the time is in the system's own layout code, not in any view's
+body. A sample of the main thread shows it (`sample Aegis 10`): stack
+layout under the conversation's scroll view, many levels deep.
+
+The conversation was one stack of every row. Each line the reply grew by
+changed the height of the last row, and the stack then asked every row
+where its leading edge was, which a row answers by laying itself out again
+down to its last paragraph. The cost grew with the length of the
+conversation, so the short demo never showed it. Now:
+
+- the conversation is a lazy stack: rows are built and laid out near what
+  is in view, not all of them;
+- streamed text is told to the one row it belongs to (`LiveText`), not to
+  the transcript, so a flush does not have the rows compared;
+- the column is built again when its rows change, not for each thing the
+  model says (a tool call).
+
+The load demo opens with 160 earlier messages (headings, lists, a table,
+code) so that this is measured. 30 seconds on one Mac, a delta every 37 ms
+and a tool call about every half second:
+
+| | One stack of every row | Lazy rows, live text |
+|---|---|---|
+| `main_hitch_ms` count | 105 | 3 |
+| `main_hitch_ms` p50 | 75 ms | under 50 ms for all but 3 passes |
+| `main_pass_ms` sum of 30 s | 30.1 s | 17.1 s |
+| flushes that reached the screen | 460 | 693 |
+
+A view that is compared before it is built again (`.equatable()`) must
+not also watch an object. The conversation column did both: a message
+sent tells the model and the transcript at once, the comparison found the
+column the same, and the rows built for the transcript's sake were
+dropped, so the message showed only when the thread was shown again. The
+compared views now watch nothing and hand what they are given to a view
+below that does the watching. With rows reaching the screen as they
+should, the load demo counts 6 stretches of 50 ms or more in 30 seconds
+(longest 73 ms), not the 0 to 3 measured while some were being dropped.
+
+### The avatar's share of the main thread
+
+Sitting still, the app spends part of every frame on the avatar. A sample
+shows two parts: its drawing code and the view update around it, and under
+`-[RBLayer display]` the turning of its stroked curves into pixels. The
+second part is now done off the main thread (the canvas renders
+asynchronously); the drawing code still runs on the main thread, where its
+clocks are kept. Plain demo, 10 seconds sampled, one Mac: the main thread
+was busy 21 to 24% of the time before and 18% after, with the process's
+whole CPU use about the same (24 to 26% before, 26 to 29% after). On a
+larger avatar at work the pixel part was 14% of the main thread.
+
+### The avatar drawn by the GPU
+
+On the Mac, the iPhone and the iPad the avatar is drawn with Metal
+(`CoreMetalAvatar`): the tangle's shape is given to the GPU once, a frame
+costs the app the cells' positions and a handful of numbers, and those are
+worked out on a thread of the avatar's own when the display asks for a
+frame. The canvas avatar is still what the watch, stills and tests draw,
+and what is drawn where Metal cannot be set up or its shaders do not
+compile. To go back to it: `Aegis --canvas-avatar` at launch, or Config >
+Avatar, which applies at once.
+
+It draws everything the canvas avatar draws, by the same numbers: halo and
+inner glow, fibres, dendrites, cells and flares, the fibres a firing cell
+lights and the signals along them, a phase's arcs, ripples or dashed ring,
+the motes for work elsewhere and an event's ring, with round line ends.
+What glows is drawn a second time into a picture of its own, blurred
+across and down, and laid under the sharp drawing.
+
+Plain demo sitting still, 10 seconds sampled, one Mac:
+
+| | Canvas | Metal |
+|---|---|---|
+| main thread busy | 16% | 1 to 2% |
+| the process's CPU | 26 to 28% | 13% |
+
+Under the load demo the main thread is about as busy either way (some 15 s
+of 30): there the conversation is most of the work.
+
+To compare the two by eye, `AEGIS_SNAPSHOT_DIR=<folder> swift test --filter
+testRenderBothAvatarsSideBySide` writes every phase at one instant, canvas
+on the left and Metal on the right, at 280 and at 44 points. What still
+differs: one blur width serves every glow (the canvas uses a width per
+kind of thing, 2.5 to 4 hairlines), so an event's ring glows a little
+tighter and a cell's a little wider; a firing cell's flare is a soft disc
+worked out in the shader, not a blurred one; and the halo's gradient is
+not dithered.
 
 ### Reading the stream's waits
 

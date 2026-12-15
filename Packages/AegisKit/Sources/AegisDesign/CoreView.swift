@@ -36,6 +36,10 @@ public struct CoreView: View {
 
     /// Set by the view that hosts the avatar when nobody can see it.
     @Environment(\.coreViewPaused) private var paused
+    /// Config's switch back to the canvas avatar. The key is
+    /// `CoreMetalAvatar.canvasKey`, spelled out for the watch, which has
+    /// no such type.
+    @AppStorage("aegis.avatar.canvas") private var canvasChosen = false
     @State private var motion = CoreMotion()
 
     public init(
@@ -54,7 +58,9 @@ public struct CoreView: View {
         // drawing code: the clocks must be the same object every frame.
         let clocks = motion
         return Group {
-            if let frozenTime {
+            if frozenTime == nil, let metal = metalAvatar {
+                metal
+            } else if let frozenTime {
                 Canvas { context, size in
                     draw(in: &context, size: size, date: frozenTime, clocks: clocks)
                 }
@@ -66,7 +72,10 @@ public struct CoreView: View {
                 // faster still, which half the frames would show as steps.
                 TimelineView(.animation(minimumInterval: Self.frameInterval, paused: paused)) { timeline in
                     let date = timeline.date.timeIntervalSinceReferenceDate
-                    Canvas { context, size in
+                    // Its lines are turned into pixels off the main
+                    // thread: a few hundred stroked curves a frame took
+                    // about a third of the main thread, all the time.
+                    Canvas(rendersAsynchronously: true) { context, size in
                         draw(in: &context, size: size, date: date, clocks: clocks)
                     }
                 }
@@ -76,6 +85,18 @@ public struct CoreView: View {
         .accessibilityElement()
         .accessibilityLabel("Assistant status")
         .accessibilityValue(phase.statusText)
+    }
+
+    /// The avatar drawn by the GPU, where the device can and nobody asked
+    /// for the canvas (`CoreMetalAvatar.available`, Config's switch). Nil
+    /// draws the canvas.
+    private var metalAvatar: AnyView? {
+        #if canImport(Metal) && !os(watchOS)
+        guard !canvasChosen, CoreMetalAvatar.available else { return nil }
+        return AnyView(CoreMetalAvatar(phase: phase, level: level, satellites: satellites, pulse: pulse, paused: paused))
+        #else
+        return nil
+        #endif
     }
 
     /// The watch draws the same tangle at half the frame rate.
@@ -610,7 +631,7 @@ struct CoreLook: Equatable {
 
 /// Fixed geometry for the avatar, grown once from a fixed seed so every
 /// device shows the same tangle.
-private enum NeuralGeometry {
+enum NeuralGeometry {
     struct Vec3 {
         var x: Double
         var y: Double

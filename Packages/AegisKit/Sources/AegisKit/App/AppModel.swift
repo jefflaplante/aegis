@@ -1170,40 +1170,44 @@ public final class AppModel: ObservableObject {
         // remembers whether to open it; nothing on screen changes.
         guard scopeIsActive else {
             var next = surface
-            if next.apply(op) == .needsSync { return } // synced when the thread is opened
-            surface = next
-            switch op.op {
-            case "canvas.set": threads[scopeIndex].canvasOpen = true
-            case "canvas.clear": threads[scopeIndex].canvasOpen = false
-            default: break
+            if next.apply(op) == .needsSync {
+                // Synced when the thread is opened; a drawing that could
+                // not be taken opens the window then.
+                if op.op == "canvas.set" { threads[scopeIndex].canvasDrawPending = true }
+                return
             }
+            surface = next
+            switch CanvasWindow.after(op.op, hasCanvas: next.canvas != nil, drawPending: threads[scopeIndex].canvasDrawPending) {
+            case .open: threads[scopeIndex].canvasOpen = true
+            case .close: threads[scopeIndex].canvasOpen = false
+            case .asIs: break
+            }
+            if CanvasWindow.settlesDraw(op.op) { threads[scopeIndex].canvasDrawPending = false }
             return
         }
-        let hadCanvas = surface.canvas != nil
         var next = surface
         if next.apply(op) == .needsSync {
+            // The snapshot asked for stands in for this drawing.
+            if op.op == "canvas.set" { threads[scopeIndex].canvasDrawPending = true }
             requestSurfaceSync(force: false)
             return
         }
         withAnimation(.easeInOut(duration: 0.25)) { surface = next }
 
         // Drawing on the canvas opens its window; clearing it closes it. A
-        // snapshot opens it only when a canvas appears that was not there.
-        switch op.op {
-        case "canvas.set":
+        // snapshot brings the canvas back as it was left, closed (at
+        // launch, on a new connection, on opening a thread), unless it
+        // stands in for a drawing that could not be taken (`CanvasWindow`).
+        switch CanvasWindow.after(op.op, hasCanvas: next.canvas != nil, drawPending: threads[scopeIndex].canvasDrawPending) {
+        case .open:
             canvasPresented = true
             pulse(.draw)
-        case "canvas.clear":
+        case .close:
             canvasPresented = false
-        case "snapshot":
-            if next.canvas == nil {
-                canvasPresented = false
-            } else if !hadCanvas {
-                canvasPresented = true
-            }
-        default:
+        case .asIs:
             break
         }
+        if CanvasWindow.settlesDraw(op.op) { threads[scopeIndex].canvasDrawPending = false }
         if op.op.hasPrefix("canvas.") || op.op == "snapshot" { scheduleCanvasAutoClose() }
     }
 

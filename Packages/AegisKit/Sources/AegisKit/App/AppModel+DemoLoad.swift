@@ -34,6 +34,9 @@ extension AppModel {
         var board = SurfaceState()
         board.apply(op)
         home = board
+        // A conversation as long as a working day's: every change that
+        // builds the conversation again goes over all of it.
+        items = Self.demoLoadHistory(messages: Self.demoLoadMessages)
         // What was measured goes to standard output every half minute,
         // from after the window has settled: a run from a terminal or a
         // script reads it there. All of it is the demo's own.
@@ -90,6 +93,42 @@ extension AppModel {
         }
         let content = text.replacingOccurrences(of: "\n", with: "\\n")
         feedDemo(#"{"type":"stream_end","session_key":"\#(key)","request_id":"\#(request)","content":"\#(content)","message_id":"demo-load-m\#(turn)"}"#)
+    }
+
+    /// How many earlier messages the conversation opens with.
+    static let demoLoadMessages = 160
+
+    /// Questions and answers with what answers have: headings, lists,
+    /// a table, code. Invented, the same every time.
+    static func demoLoadHistory(messages: Int) -> [ChatItem] {
+        (0..<messages).map { index in
+            if index % 2 == 0 {
+                return ChatItem(role: .user, text: "Question \(index / 2 + 1): how is service alpha doing, and what changed since the last look?")
+            }
+            let n = index / 2 + 1
+            let answer = """
+            ## Answer \(n)
+
+            Mostly healthy. **p99** is at \(150 + n) ms and the `worker` pod restarted \(n % 5) times.
+
+            1. Deploy v2.\(n).1 went out at 19:\(String(format: "%02d", n % 60))
+            2. The cache was resized
+               - about \(600 + n) Mi at start
+               - evictions fell
+
+            | Option | Risk |
+            | --- | --- |
+            | Roll back | Low |
+            | Raise the limit | Medium |
+
+            ```bash
+            kubectl rollout undo deploy/worker --to-revision=\(n)
+            ```
+
+            > Rolling back clears it; raising the limit keeps the release.
+            """
+            return ChatItem(role: .assistant, text: answer)
+        }
     }
 
     private func feedDemo(_ json: String) {

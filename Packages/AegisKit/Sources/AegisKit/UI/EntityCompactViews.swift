@@ -56,10 +56,11 @@ struct EntityDenseRow: View {
             }
             Spacer(minLength: 4)
             if state, !stateWords.isEmpty {
-                HUDLabel(text: stateWords, color: face.statusColor, size: 9)
-                    .lineLimit(1)
-                    .fixedSize()
-                    .modifier(PendingPulse(active: face.pulsing))
+                PendingBreath(active: face.pulsing) {
+                    HUDLabel(text: stateWords, color: face.statusColor, size: 9)
+                        .lineLimit(1)
+                        .fixedSize()
+                }
             }
         }
     }
@@ -315,13 +316,14 @@ struct EntityPill: View {
                     .frame(width: name == .short ? Theme.scaled(30) : nil, alignment: .leading)
             }
             if !face.shortValue.isEmpty {
-                Text(face.notice == nil ? face.shortValue : "!")
-                    .font(Theme.mono(10))
-                    .monospacedDigit()
-                    .foregroundStyle(face.notice == nil ? (lit ? face.tint : Theme.dim) : Theme.warn)
-                    .lineLimit(1)
-                    .fixedSize()
-                    .modifier(PendingPulse(active: face.pulsing))
+                PendingBreath(active: face.pulsing) {
+                    Text(face.notice == nil ? face.shortValue : "!")
+                        .font(Theme.mono(10))
+                        .monospacedDigit()
+                        .foregroundStyle(face.notice == nil ? (lit ? face.tint : Theme.dim) : Theme.warn)
+                        .lineLimit(1)
+                        .fixedSize()
+                }
             }
         }
     }
