@@ -188,21 +188,25 @@ public struct SurfaceItemActionOut: Encodable, Equatable, Sendable {
     /// A UUID made for this one gesture. Sending the frame again with the
     /// same id (after a reconnect) never runs the action twice.
     public var opID: String
+    /// The place of the choice the user picked among the action's
+    /// `options`; left out for an action that has none.
+    public var option: Int?
 
     enum CodingKeys: String, CodingKey {
-        case type, scope, action
+        case type, scope, action, option
         case widgetID = "widget_id"
         case nodeID = "node_id"
         case itemID = "item_id"
         case opID = "op_id"
     }
 
-    public init(key: ListRowKey, action: String, opID: String) {
+    public init(key: ListRowKey, action: String, opID: String, option: Int? = nil) {
         widgetID = key.widgetID
         nodeID = key.nodeID
         itemID = key.itemID
         self.action = action
         self.opID = opID
+        self.option = option
     }
 }
 
@@ -269,7 +273,7 @@ public struct SurfaceItemResultIn: Decodable, Equatable, Sendable {
         case "rate_limited": return "Too many at once. Try again in a moment"
         case "draining": return "The gateway is restarting. Try again in a moment"
         case "unknown_item": return "That row is no longer there"
-        case "unknown_action", "not_offered": return "That row no longer offers this"
+        case "unknown_action", "not_offered", "bad_option": return "That row no longer offers this"
         case "too_late": return "Too late to undo"
         case "unknown_op": return "Nothing to undo"
         case "forbidden": return "Not available on this connection"
@@ -295,6 +299,8 @@ public struct ListOutbox: Equatable, Sendable {
         /// The action as the row offered it (a `set` already resolved).
         public var action: ListAction
         public var itemTitle: String
+        /// The choice picked among the action's options, if it has any.
+        public var option: Int?
         /// The gateway has answered.
         public var answered = false
         /// The gateway has said how the row stands since this was sent, so
@@ -359,12 +365,12 @@ public struct ListOutbox: Equatable, Sendable {
 
     /// Records a new gesture and returns its frame.
     public mutating func begin(
-        opID: String, key: ListRowKey, action: ListAction, itemTitle: String
+        opID: String, key: ListRowKey, action: ListAction, itemTitle: String, option: Int? = nil
     ) -> SurfaceItemActionOut {
         if notice?.key == key { notice = nil }
         refused[key] = nil // the new action is the retry
-        sent.append(Sent(opID: opID, key: key, action: action, itemTitle: itemTitle))
-        return SurfaceItemActionOut(key: key, action: action.id, opID: opID)
+        sent.append(Sent(opID: opID, key: key, action: action, itemTitle: itemTitle, option: option))
+        return SurfaceItemActionOut(key: key, action: action.id, opID: opID, option: option)
     }
 
     /// Says something about a row without sending anything (offline).
@@ -458,7 +464,9 @@ public struct ListOutbox: Equatable, Sendable {
     /// The frames to send again after a reconnect: every action the
     /// gateway has not answered, oldest first, under its first id.
     public func unanswered() -> [SurfaceItemActionOut] {
-        sent.filter { !$0.answered }.map { SurfaceItemActionOut(key: $0.key, action: $0.action.id, opID: $0.opID) }
+        sent.filter { !$0.answered }.map {
+            SurfaceItemActionOut(key: $0.key, action: $0.action.id, opID: $0.opID, option: $0.option)
+        }
     }
 
     /// The action that can be undone now in one list: the latest.

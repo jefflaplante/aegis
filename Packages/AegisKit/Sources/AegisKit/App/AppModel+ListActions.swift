@@ -29,8 +29,10 @@ extension AppModel {
                 else { return nil }
                 return notice.text
             },
-            run: { [weak self] nodeID, item, action in
-                self?.runListAction(ListRowKey(widgetID: widgetID, nodeID: nodeID, itemID: item.id), item: item, action: action)
+            run: { [weak self] nodeID, item, action, option in
+                self?.runListAction(
+                    ListRowKey(widgetID: widgetID, nodeID: nodeID, itemID: item.id), item: item, action: action,
+                    option: option)
             },
             undo: { [weak self] opID in self?.undoListAction(opID: opID) },
             askApproval: { [weak self] nodeID, item, action in
@@ -58,7 +60,7 @@ extension AppModel {
 
     /// Sends one action on one row. Offline nothing is sent or shown as
     /// done: the row stays as it is and the list says why.
-    func runListAction(_ key: ListRowKey, item: ListItem, action: ListAction) {
+    func runListAction(_ key: ListRowKey, item: ListItem, action: ListAction, option: Int? = nil) {
         guard listActionsOffered else { return }
         guard connection == .online, let gateway else {
             withAnimation(.easeInOut(duration: 0.2)) {
@@ -69,7 +71,8 @@ extension AppModel {
         }
         var frame: SurfaceItemActionOut?
         withAnimation(.easeInOut(duration: 0.25)) {
-            frame = listOutbox.begin(opID: UUID().uuidString.lowercased(), key: key, action: action, itemTitle: item.title)
+            frame = listOutbox.begin(
+                opID: UUID().uuidString.lowercased(), key: key, action: action, itemTitle: item.title, option: option)
         }
         guard let frame else { return }
         Task { try? await gateway.send(frame) }
@@ -131,7 +134,9 @@ struct SceneListLive {
     var undoable: (String) -> ListOutbox.Sent?
     /// Something to tell the user about the last action.
     var notice: (String) -> String?
-    var run: (String, ListItem, ListAction) -> Void
+    /// Runs an action on a row, with the place of the option picked when
+    /// the action has any.
+    var run: (String, ListItem, ListAction, Int?) -> Void
     /// Takes back the action with this op id.
     var undo: (String) -> Void
     /// Asks the assistant to get the action's chain approved again. Nil

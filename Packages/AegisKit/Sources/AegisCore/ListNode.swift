@@ -39,10 +39,17 @@ public struct ListAction: Identifiable, Equatable, Sendable {
     /// What to ask before the action runs ("Delete this message?"). An
     /// action that has one is never run by a gesture alone.
     public var confirm: String?
+    /// For `keep`: the icon the row shows in place of its own while the
+    /// action waits and runs.
+    public var pendingIcon: String?
+    /// Choices the user is given before the action is sent; empty for an
+    /// action that asks nothing.
+    public var options: [ListOption]
 
     public init(
         id: String, label: String, icon: String? = nil, tone: Tone? = nil, effect: ListEffect = .keep,
-        set: [String: Bool] = [:], altLabel: String? = nil, altIcon: String? = nil, confirm: String? = nil
+        set: [String: Bool] = [:], altLabel: String? = nil, altIcon: String? = nil, confirm: String? = nil,
+        pendingIcon: String? = nil, options: [ListOption] = []
     ) {
         self.id = id
         self.label = label
@@ -53,6 +60,8 @@ public struct ListAction: Identifiable, Equatable, Sendable {
         self.altLabel = altLabel
         self.altIcon = altIcon
         self.confirm = confirm
+        self.pendingIcon = pendingIcon
+        self.options = options
     }
 
     /// The question to put before running this action on `item`, or nil
@@ -126,12 +135,24 @@ public struct ListItem: Identifiable, Equatable, Sendable {
     /// Action ids for this row only; nil means the list's own.
     public var leading: [String]?
     public var trailing: [String]?
+    /// The action a tap on the row's icon runs.
+    public var tap: String?
+    /// Action ids the held row's menu adds, for this row only; nil means
+    /// the list's own.
+    public var menu: [String]?
+    /// Icons drawn before the row's own (a journal's signifiers).
+    public var signifiers: [String]
+    /// A line through the title.
+    public var struck: Bool
+    /// How deep the row is nested, 0 to `ListSpec.maxIndent`.
+    public var indent: Int
 
     public init(
         id: String, title: String, subtitle: String? = nil, preview: String? = nil, meta: String? = nil,
         unread: Bool = false, flagged: Bool = false, badge: String? = nil, icon: String? = nil,
         tone: Tone? = nil, href: String? = nil, detail: String? = nil, ref: String? = nil,
-        leading: [String]? = nil, trailing: [String]? = nil
+        leading: [String]? = nil, trailing: [String]? = nil, tap: String? = nil, menu: [String]? = nil,
+        signifiers: [String] = [], struck: Bool = false, indent: Int = 0
     ) {
         self.id = id
         self.title = title
@@ -148,6 +169,11 @@ public struct ListItem: Identifiable, Equatable, Sendable {
         self.ref = ref
         self.leading = leading
         self.trailing = trailing
+        self.tap = tap
+        self.menu = menu
+        self.signifiers = Array(signifiers.prefix(ListSpec.maxSignifiers))
+        self.struck = struck
+        self.indent = min(max(indent, 0), ListSpec.maxIndent)
     }
 }
 
@@ -178,10 +204,14 @@ public struct ListSpec: Equatable, Sendable {
     /// The rows shown at once, as the node gives them (`max_rows`, kept
     /// within `maxRowsRange`); nil when it does not say. See `rowLimit`.
     public var maxRows: Int?
+    /// Action ids a held row's menu adds to those of its sides.
+    public var menu: [String]
+    /// The stops of the rows' slider, in order (ListJournal.swift).
+    public var slider: [String]
 
     public init(
         actions: [ListAction] = [], leading: [String] = [], trailing: [String] = [], items: [ListItem] = [],
-        empty: String? = nil, maxRows: Int? = nil
+        empty: String? = nil, maxRows: Int? = nil, menu: [String] = [], slider: [String] = []
     ) {
         self.maxRows = maxRows.map { min(max($0, Self.maxRowsRange.lowerBound), Self.maxRowsRange.upperBound) }
         self.actions = actions
@@ -189,6 +219,8 @@ public struct ListSpec: Equatable, Sendable {
         self.trailing = trailing
         self.items = items
         self.empty = empty
+        self.menu = menu
+        self.slider = slider
     }
 
     /// Reads a node. Entries without an id are dropped (an action or a row
@@ -207,7 +239,12 @@ public struct ListSpec: Equatable, Sendable {
                 tone: raw["tone"]?.stringValue.flatMap(Tone.init(rawValue:)),
                 effect: raw["effect"]?.stringValue.flatMap(ListEffect.init(rawValue:)) ?? .keep, set: set,
                 altLabel: raw["alt_label"]?.stringValue, altIcon: raw["alt_icon"]?.stringValue,
-                confirm: raw["confirm"]?.stringValue)
+                confirm: raw["confirm"]?.stringValue, pendingIcon: raw["pending_icon"]?.stringValue,
+                // Every choice is kept, labelled or not: the gateway is
+                // sent its place in the list.
+                options: (raw["options"]?.arrayValue ?? []).map {
+                    ListOption(label: $0.objectValue?["label"]?.stringValue ?? "")
+                })
         }
         leading = node.strings("leading")
         // A list that declares actions and names neither side would offer
@@ -228,9 +265,13 @@ public struct ListSpec: Equatable, Sendable {
                 id: id, title: raw["title"]?.stringValue ?? "", subtitle: text("subtitle"), preview: text("preview"),
                 meta: text("meta"), unread: flag("unread"), flagged: flag("flagged"), badge: text("badge"),
                 icon: text("icon"), tone: text("tone").flatMap(Tone.init(rawValue:)), href: text("href"),
-                detail: text("detail"), ref: text("ref"), leading: ids("leading"), trailing: ids("trailing"))
+                detail: text("detail"), ref: text("ref"), leading: ids("leading"), trailing: ids("trailing"),
+                tap: text("tap"), menu: ids("menu"), signifiers: ids("signifiers") ?? [], struck: flag("struck"),
+                indent: raw["indent"]?.numberValue.map { Int($0.rounded()) } ?? 0)
         }
         empty = node.string("empty")
+        menu = node.strings("menu")
+        slider = node.strings("slider")
         maxRows = node.number("max_rows").map {
             min(max(Int($0.rounded()), Self.maxRowsRange.lowerBound), Self.maxRowsRange.upperBound)
         }
@@ -272,12 +313,13 @@ public struct ListSpec: Equatable, Sendable {
         return found
     }
 
-    /// Every action a row offers, for the detail sheet and the menus:
-    /// trailing first (the side a mail list swipes to), then leading, each
-    /// once.
+    /// Every action a row offers, for the detail sheet and the menus: the
+    /// one its tap runs, then trailing (the side a mail list swipes to),
+    /// then leading, then what its hold menu adds, each once.
     public func allActions(for item: ListItem) -> [ListAction] {
         var seen = Set<String>()
-        return (actions(for: item, edge: .trailing) + actions(for: item, edge: .leading))
+        let tap = tapAction(for: item).map { [$0] } ?? []
+        return (tap + actions(for: item, edge: .trailing) + actions(for: item, edge: .leading) + menuActions(for: item))
             .filter { seen.insert($0.id).inserted }
     }
 }
@@ -302,6 +344,18 @@ public enum ListIcon {
         "eye": "eye.fill",
         "more": "ellipsis",
         "undo": "arrow.uturn.backward",
+        // A journal's icons are drawn as glyphs where there is room
+        // (ListGlyph); these stand in for them in menus and small buttons.
+        "bujo-task": "circle.fill",
+        "bujo-done": "xmark",
+        "bujo-migrated": "chevron.right",
+        "bujo-scheduled": "chevron.left",
+        "bujo-struck": "strikethrough",
+        "bujo-event": "circle",
+        "bujo-note": "minus",
+        "bujo-priority": "asterisk",
+        "bujo-inspiration": "exclamationmark",
+        "bujo-explore": "eye",
     ]
 
     /// Nil for a name this build does not know: the button then shows its
@@ -368,6 +422,7 @@ public struct ListLocalState: Equatable, Sendable {
         var unread: Bool?
         var flagged: Bool?
         var pending: String?
+        var marked: String?
     }
 
     public private(set) var removed: Set<String> = []
@@ -375,6 +430,9 @@ public struct ListLocalState: Equatable, Sendable {
     public private(set) var flagged: [String: Bool] = [:]
     /// Row id -> the label of the action it waits on.
     public private(set) var pending: [String: String] = [:]
+    /// Row id -> the icon a `keep` action with a `pending_icon` left it
+    /// with. With no gateway to draw the list again, the mark stays.
+    public private(set) var marked: [String: String] = [:]
     public private(set) var undo: Undo?
 
     public init() {}
@@ -386,6 +444,12 @@ public struct ListLocalState: Equatable, Sendable {
             var shown = item
             shown.unread = unread[item.id] ?? item.unread
             shown.flagged = flagged[item.id] ?? item.flagged
+            if let icon = marked[item.id] {
+                shown.icon = icon
+                shown.struck = icon == "bujo-struck"
+                // A marked bullet is decided: tapping it again does nothing.
+                shown.tap = nil
+            }
             return shown
         }
     }
@@ -396,12 +460,12 @@ public struct ListLocalState: Equatable, Sendable {
     public mutating func apply(_ action: ListAction, to item: ListItem) {
         let before = Snapshot(
             removed: removed.contains(item.id), unread: unread[item.id], flagged: flagged[item.id],
-            pending: pending[item.id])
+            pending: pending[item.id], marked: marked[item.id])
         switch action.effect {
         case .remove:
             removed.insert(item.id)
         case .keep:
-            pending[item.id] = action.label
+            if let icon = action.pendingIcon { marked[item.id] = icon } else { pending[item.id] = action.label }
         case .set:
             let current = ["unread": item.unread, "flagged": item.flagged]
             let alreadySo = action.set.allSatisfy { current[$0.key] == $0.value }
@@ -421,6 +485,7 @@ public struct ListLocalState: Equatable, Sendable {
         unread[id] = undo.before.unread
         flagged[id] = undo.before.flagged
         pending[id] = undo.before.pending
+        marked[id] = undo.before.marked
         self.undo = nil
     }
 
