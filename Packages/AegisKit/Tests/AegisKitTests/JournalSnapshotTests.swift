@@ -25,7 +25,7 @@ final class JournalSnapshotTests: XCTestCase {
         // The second row waits on "tomorrow": its bullet is that action's.
         let states: [String: ListItemState] = ["e2": ListItemState(pending: "tomorrow")]
         let live = SceneListLive(
-            states: { _ in states }, undoable: { _ in nil }, notice: { _ in nil }, run: { _, _, _, _, _ in }, undo: { _ in })
+            states: { _ in states }, undoable: { _ in nil }, notice: { _ in nil }, run: { _, _, _, _, _, _ in }, undo: { _ in })
         func tile(width: CGFloat) -> some View {
             HUDPanel(title: "Today", trailing: "Tue 15", padding: 12) {
                 ListNodeView(node: node).environment(\.sceneListLive, live)

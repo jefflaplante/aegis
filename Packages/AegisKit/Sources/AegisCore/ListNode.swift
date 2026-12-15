@@ -48,13 +48,18 @@ public struct ListAction: Identifiable, Equatable, Sendable {
     /// A line of text the user is asked for before the action is sent
     /// (ListInput.swift); nil for an action that asks for none.
     public var input: ListInputAsk?
+    /// Fields the user fills in before the action is sent
+    /// (ActionForm.swift); nil for an action that asks for none.
+    public var form: ActionForm?
 
     public init(
         id: String, label: String, icon: String? = nil, tone: Tone? = nil, effect: ListEffect = .keep,
         set: [String: Bool] = [:], altLabel: String? = nil, altIcon: String? = nil, confirm: String? = nil,
-        pendingIcon: String? = nil, options: [ListOption] = [], input: ListInputAsk? = nil
+        pendingIcon: String? = nil, options: [ListOption] = [], input: ListInputAsk? = nil,
+        form: ActionForm? = nil
     ) {
         self.input = input
+        self.form = form
         self.id = id
         self.label = label
         self.icon = icon
@@ -148,6 +153,8 @@ public struct ListItem: Identifiable, Equatable, Sendable {
     public var signifiers: [String]
     /// A line through the title.
     public var struck: Bool
+    /// The title is board text: drawn in the monospaced face.
+    public var mono: Bool
     /// How deep the row is nested, 0 to `ListSpec.maxIndent`.
     public var indent: Int
 
@@ -156,8 +163,9 @@ public struct ListItem: Identifiable, Equatable, Sendable {
         unread: Bool = false, flagged: Bool = false, badge: String? = nil, icon: String? = nil,
         tone: Tone? = nil, href: String? = nil, detail: String? = nil, ref: String? = nil,
         leading: [String]? = nil, trailing: [String]? = nil, tap: String? = nil, menu: [String]? = nil,
-        signifiers: [String] = [], struck: Bool = false, indent: Int = 0
+        signifiers: [String] = [], struck: Bool = false, indent: Int = 0, mono: Bool = false
     ) {
+        self.mono = mono
         self.id = id
         self.title = title
         self.subtitle = subtitle
@@ -239,6 +247,9 @@ public struct ListSpec: Equatable, Sendable {
         var seenActions = Set<String>()
         actions = node.objects("actions").compactMap { raw in
             guard let id = raw["id"]?.stringValue, !id.isEmpty, seenActions.insert(id).inserted else { return nil }
+            // A form this build cannot show: the gateway would refuse the
+            // action without its values, so it is not offered.
+            if raw["form"] != nil, ActionForm(raw["form"]) == nil { return nil }
             var set: [String: Bool] = [:]
             for (key, value) in raw["set"]?.objectValue ?? [:] where ListLocalState.fields.contains(key) {
                 if case .bool(let flag) = value { set[key] = flag }
@@ -253,7 +264,7 @@ public struct ListSpec: Equatable, Sendable {
                 // sent its place in the list.
                 options: (raw["options"]?.arrayValue ?? []).map {
                     ListOption(label: $0.objectValue?["label"]?.stringValue ?? "")
-                }, input: ListInputAsk(raw["input"]))
+                }, input: ListInputAsk(raw["input"]), form: ActionForm(raw["form"]))
         }
         leading = node.strings("leading")
         // A list that declares actions and names neither side would offer
@@ -276,7 +287,8 @@ public struct ListSpec: Equatable, Sendable {
                 icon: text("icon"), tone: text("tone").flatMap(Tone.init(rawValue:)), href: text("href"),
                 detail: text("detail"), ref: text("ref"), leading: ids("leading"), trailing: ids("trailing"),
                 tap: text("tap"), menu: ids("menu"), signifiers: ids("signifiers") ?? [], struck: flag("struck"),
-                indent: raw["indent"]?.numberValue.map { Int($0.rounded()) } ?? 0)
+                indent: raw["indent"]?.numberValue.map { Int($0.rounded()) } ?? 0,
+                mono: raw["title_style"]?.stringValue == "mono")
         }
         empty = node.string("empty")
         menu = node.strings("menu")

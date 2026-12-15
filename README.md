@@ -796,6 +796,22 @@ independently, so a short change settles quickly and a long one rattles on.
 - The app declares `surface.flap.v1`. A gateway that does not know the
   capability never sends the node.
 
+- A board with a `compose` field is one to write on. The board is laid out
+  again from what you type and flips to it. The row under the field has a
+  key for each color flap and the heart (each adds its code, such as
+  `{red}` or `<3`, to the end of the text), Left and Center, and how many
+  flaps the message uses. A message with more lines than the board has
+  rows reads "Too long" and the buttons that send text switch off. The
+  layout is the plugin's own rules, ported and checked against the
+  plugin's test vectors (`Tests/AegisCoreTests/Fixtures/wrap_vectors.json`);
+  the plugin still lays the message out itself, and when it refuses one
+  its reason shows under the field. What you type is kept on this device
+  until the plugin's draft changes.
+- A button, a row action or a compose button with a `form` opens a sheet
+  first: a time picker, chips for a choice, a field for text. Its button
+  stays off until every field holds a value. A form with a kind of field
+  this build does not know is not offered.
+
 `--demo --demo-page=6` shows a board going through three invented messages.
 
 ### Node types this app adds
