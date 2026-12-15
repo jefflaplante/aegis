@@ -335,10 +335,13 @@ struct ListNodeView: View {
                     openSheet(item)
                 }, at: 0)
             }
-            choices.append(Decision.Choice(id: -1, label: "Details", symbol: "info.circle", tint: Theme.dim) {
-                menu = nil
-                detail = item.id
-            })
+            // Only when the details say more than this card does.
+            if item.hasMoreToShow {
+                choices.append(Decision.Choice(id: -1, label: "Details", symbol: "info.circle", tint: Theme.dim) {
+                    menu = nil
+                    detail = item.id
+                })
+            }
             return Decision(
                 id: "\(scope):\(item.id)/menu",
                 label: "Row",

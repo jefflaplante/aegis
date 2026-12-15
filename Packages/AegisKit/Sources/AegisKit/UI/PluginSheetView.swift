@@ -6,15 +6,39 @@ import SwiftUI
 // the sheet's scene drawn as a tile's is. Its lists show every row and
 // scroll with the panel; a row's actions, its menu, the questions they ask
 // and Undo are the same as on a tile.
+//
+// The panel is as tall as what it shows, up to the room it has, and scrolls
+// past that. On a screen as narrow as a phone's it hangs from the top, so
+// its title and Close stay where they are when rows come and go or the
+// keyboard rises; on a wider one it sits in the middle.
 
 struct PluginSheetView: View {
     @ObservedObject var model: AppModel
+
+    /// The most height the rows take under the title, where the window has
+    /// more: with the title, a panel of about 760 points.
+    private static let maxRowsHeight: CGFloat = 690
+
+    /// How tall the sheet's content is drawn, once measured.
+    @State private var contentHeight: CGFloat?
+    #if os(iOS)
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    #endif
+
+    /// A screen as narrow as a phone's.
+    private var narrow: Bool {
+        #if os(iOS)
+        sizeClass == .compact
+        #else
+        false
+        #endif
+    }
 
     var body: some View {
         let sheet = model.openSheet
         let widget = model.sheetWidget(sheet?.sheetID)
         let title = widget?.title.flatMap { $0.isEmpty ? nil : $0 } ?? sheet?.title ?? ""
-        ZStack {
+        ZStack(alignment: narrow ? .top : .center) {
             Theme.void.opacity(0.82)
                 .ignoresSafeArea()
                 .contentShape(Rectangle())
@@ -71,10 +95,18 @@ struct PluginSheetView: View {
                     }
                     .padding(18)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
                 }
+                // No taller than its content: a short collection leaves no
+                // empty card under it. Until the content is measured it is
+                // given the least, so the panel grows into place. The limit
+                // is on the rows and not on the panel, which would take
+                // that height whatever it held.
+                .frame(maxHeight: min(contentHeight ?? 80, Self.maxRowsHeight))
+                .scrollBounceBehavior(.basedOnSize)
                 if let id = sheet?.sheetID { strip(id) }
             }
-            .frame(maxWidth: 640, maxHeight: 760)
+            .frame(maxWidth: 640)
             .background(ChamferedRect(cut: 12).fill(Theme.deep))
             .overlay(ChamferedRect(cut: 12).strokeBorder(Theme.accent.opacity(0.55), lineWidth: 1.5))
             .shadow(color: .black.opacity(0.6), radius: 30, y: 10)

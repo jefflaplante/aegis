@@ -188,6 +188,14 @@ public struct ListItem: Identifiable, Equatable, Sendable {
         self.opensSheet = opensSheet
         self.inputText = inputText
     }
+
+    /// Whether the row's details say more than the row and its menu do: it
+    /// has text of its own for them, a page to open, or a preview the row
+    /// may have cut short. A row's menu offers Details only then; its
+    /// title and subtitle are on the menu itself, in full.
+    public var hasMoreToShow: Bool {
+        detail != nil || href != nil || preview != nil
+    }
 }
 
 /// The side of a row that actions sit on. A swipe to the right uncovers

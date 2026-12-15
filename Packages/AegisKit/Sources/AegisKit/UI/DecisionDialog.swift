@@ -204,10 +204,9 @@ struct DecisionCard: View {
                 HUDField(label: field.label, text: $text, autofocus: true, onSubmit: go)
             }
             if !decision.choices.isEmpty {
-                // Columns of one width, as in a row's details.
-                LazyVGrid(
-                    columns: [GridItem(.adaptive(minimum: Theme.scaled(124)), spacing: 8)], alignment: .leading, spacing: 8
-                ) {
+                // Columns of one width, as in a row's details, but a short
+                // last row is spread over the card's width: no gap beside it.
+                FilledRows(minimum: Theme.scaled(124), spacing: 8) {
                     ForEach(decision.choices) { choice in
                         HUDTileButton(
                             title: choice.label, symbol: choice.symbol, tint: choice.tint ?? decision.choiceTint,
@@ -270,6 +269,57 @@ struct DecisionCard: View {
     }
 
     private func go() { decision.confirm(text) }
+}
+
+/// Rows of buttons that fill the width: as many columns as fit at
+/// `minimum` each, every row but the last full, and the last row's buttons
+/// widened to take the whole row.
+struct FilledRows: Layout {
+    var minimum: CGFloat
+    var spacing: CGFloat
+
+    /// How many buttons each row holds, for `count` buttons in `width`.
+    static func rows(count: Int, width: CGFloat, minimum: CGFloat, spacing: CGFloat) -> [Int] {
+        guard count > 0 else { return [] }
+        let fit = max(1, Int(((width + spacing) / (minimum + spacing)).rounded(.down)))
+        let columns = min(fit, count)
+        var rows = Array(repeating: columns, count: count / columns)
+        if count % columns > 0 { rows.append(count % columns) }
+        return rows
+    }
+
+    private func frames(_ subviews: Subviews, width: CGFloat) -> (frames: [CGRect], height: CGFloat) {
+        var frames: [CGRect] = []
+        var y: CGFloat = 0
+        var index = 0
+        for (row, count) in Self.rows(count: subviews.count, width: width, minimum: minimum, spacing: spacing).enumerated() {
+            let cell = (width - spacing * CGFloat(count - 1)) / CGFloat(count)
+            let members = subviews[index..<(index + count)]
+            let height = members.map { $0.sizeThatFits(ProposedViewSize(width: cell, height: nil)).height }.max() ?? 0
+            if row > 0 { y += spacing }
+            for column in 0..<count {
+                frames.append(CGRect(x: CGFloat(column) * (cell + spacing), y: y, width: cell, height: height))
+            }
+            y += height
+            index += count
+        }
+        return (frames, y)
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width ?? (minimum * 2 + spacing)
+        guard width.isFinite else { return CGSize(width: minimum * 2 + spacing, height: 0) }
+        return CGSize(width: width, height: frames(subviews, width: width).height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let frames = frames(subviews, width: bounds.width).frames
+        for (subview, frame) in zip(subviews, frames) {
+            subview.place(
+                at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY),
+                proposal: ProposedViewSize(width: frame.width, height: frame.height))
+        }
+    }
 }
 
 /// A button as wide as its column: an icon and a name in capitals in a

@@ -432,4 +432,18 @@ final class ListNodeTests: XCTestCase {
         // A row beyond the box need not be.
         XCTAssertEqual(ListSpec.boxHeight(rowHeights: [60, 70, 0], maxRows: 2), 130)
     }
+
+    /// A row's menu offers Details only when they say more than the row.
+    func testARowHasMoreToShowOnlyWithTextOfItsOwn() throws {
+        let spec = ListSpec(try node("""
+        {"type": "list", "items": [
+          {"id": "plain", "title": "Acme Paper", "subtitle": "contact: Rex", "meta": "9:41", "badge": "2"},
+          {"id": "detail", "title": "Acme Tools", "detail": "**Acme Tools**"},
+          {"id": "link", "title": "Acme Freight", "href": "https://example.com/freight"},
+          {"id": "preview", "title": "Acme Ink", "preview": "A long line the row may cut short."},
+          {"id": "empty", "title": "Acme Glue", "detail": ""}
+        ]}
+        """))
+        XCTAssertEqual(spec.items.map(\.hasMoreToShow), [false, true, true, true, false])
+    }
 }
