@@ -1154,6 +1154,17 @@ cards: a confirmation needs only a touch; a code needs a keyboard, the
 on-screen one on iPad and iPhone. On a Mac wall display, attach a keyboard,
 or leave code-protected devices off that screen.
 
+**A test gateway.** To try a build against a Conduit sandbox on the same
+machine, launch it with the sandbox's address and token:
+
+    AEGIS_TEST_TOKEN=<token> Aegis --test-gateway=http://localhost:18990
+
+The run uses that gateway and token only. It neither reads nor writes the
+saved settings or the Keychain, so it cannot change or use the address and
+token the app is set up with. Only a loopback address is accepted. In the
+iOS Simulator pass the token as `SIMCTL_CHILD_AEGIS_TEST_TOKEN` to
+`xcrun simctl launch`.
+
 **Demo.** `--demo` shows invented devices that answer a tap after 150 ms,
 without a gateway:
 

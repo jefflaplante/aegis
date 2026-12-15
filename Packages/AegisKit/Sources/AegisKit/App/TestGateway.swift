@@ -1,0 +1,42 @@
+import Foundation
+
+/// A gateway on this machine to test a build against, given at launch:
+///
+///     AEGIS_TEST_TOKEN=<token> Aegis --test-gateway=http://localhost:18990
+///
+/// With both set, the app talks to that gateway with that token and
+/// nothing else: the saved settings are neither read nor written and the
+/// Keychain is not touched, so a test run can never change or use the
+/// address and token the app is really set up with. Only a loopback
+/// address is taken, since the token goes over plain HTTP; anything else
+/// is ignored and the app starts as usual.
+public struct TestGateway: Equatable, Sendable {
+    public var baseURL: String
+    public var token: String
+
+    public static let flag = "--test-gateway="
+    public static let tokenVariable = "AEGIS_TEST_TOKEN"
+
+    /// What this process was launched with, read once.
+    public static let current = parse(
+        arguments: ProcessInfo.processInfo.arguments, environment: ProcessInfo.processInfo.environment)
+
+    public static func parse(arguments: [String], environment: [String: String]) -> TestGateway? {
+        guard let argument = arguments.first(where: { $0.hasPrefix(flag) }) else { return nil }
+        let address = String(argument.dropFirst(flag.count))
+        let token = (environment[tokenVariable] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !token.isEmpty, let url = URL(string: address), let scheme = url.scheme?.lowercased(),
+              scheme == "http" || scheme == "https",
+              let host = url.host?.lowercased(), ["localhost", "127.0.0.1", "::1"].contains(host)
+        else { return nil }
+        return TestGateway(baseURL: address, token: token)
+    }
+
+    /// The settings a test run starts from: defaults, with the test
+    /// gateway dialled directly.
+    public var settings: AppSettings {
+        var settings = AppSettings()
+        settings.endpoint = Endpoint(baseURL: baseURL, useTailnet: false)
+        return settings
+    }
+}
