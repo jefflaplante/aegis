@@ -1,0 +1,308 @@
+import Foundation
+
+/// One set of the session that is running: planned until it is logged.
+public struct PlanSet: Codable, Equatable, Identifiable, Sendable {
+    /// The id the set record takes when it is logged.
+    public var id: String
+    public var kind: SetKind
+    /// What the routine asked for ("5", "8-12"); empty for a set added today.
+    public var target: String
+    public var weight: Double
+    public var unit: WeightUnit
+    /// Reps, or seconds for a timed exercise.
+    public var reps: Int
+    public var rpe: Double?
+    public var loggedAt: Date?
+
+    public var isLogged: Bool { loggedAt != nil }
+}
+
+/// One exercise of the session that is running.
+public struct PlanItem: Codable, Equatable, Identifiable, Sendable {
+    public var id: String
+    public var exerciseID: String
+    /// The exercise the routine named, when another was done in its place today.
+    public var swappedFrom: String?
+    public var skipped: Bool
+    public var sets: [PlanSet]
+    public var restS: Int
+    public var group: String?
+    public var note: String?
+
+    public var logged: Int { sets.filter(\.isLogged).count }
+    public var isDone: Bool { !sets.isEmpty && sets.allSatisfy(\.isLogged) }
+    /// Still has something to do.
+    public var isOpen: Bool { !skipped && sets.contains { !$0.isLogged } }
+    public var nextSetIndex: Int? { sets.firstIndex { !$0.isLogged } }
+}
+
+/// The session that is running: the routine as it is being done today
+/// (jumps, skips, swaps and additions do not touch the routine itself) and
+/// the rest timer. Kept on this device so a session survives the app
+/// being closed; only the logged sets become records.
+public struct SessionPlan: Codable, Equatable, Sendable {
+    public var sessionID: String
+    public var routineID: String?
+    public var routineName: String
+    public var startedAt: Date
+    public var items: [PlanItem]
+    /// The exercise in hand. Nil: the first with something left.
+    public var currentItemID: String?
+    public var rest: RestTimer?
+    /// When the last set was logged, for `rest_before_s`.
+    public var lastLoggedAt: Date?
+
+    // MARK: Building
+
+    public static func start(
+        routine: Routine?, sessionID: String = TrainingID.make(), in snapshot: TrainingSnapshot, now: Date
+    ) -> SessionPlan {
+        var plan = SessionPlan(
+            sessionID: sessionID, routineID: routine?.id, routineName: routine?.name ?? "Open session", startedAt: now,
+            items: [])
+        for item in routine?.items ?? [] {
+            guard let exercise = snapshot.exercise(item.exerciseID) else { continue }
+            plan.items.append(Self.item(for: exercise, targets: item.sets, routineItem: item, in: snapshot, sessionID: sessionID))
+        }
+        return plan
+    }
+
+    /// Three work sets, for an exercise the routine does not have.
+    static let adHocTargets = [SetTarget](repeating: SetTarget(kind: .work), count: 3)
+
+    static func item(
+        for exercise: Exercise, targets: [SetTarget], routineItem: RoutineItem?, in snapshot: TrainingSnapshot,
+        sessionID: String
+    ) -> PlanItem {
+        let last = Programme.lastSets(exerciseID: exercise.id, in: snapshot, excluding: sessionID)
+        let best = Records.records(exerciseID: exercise.id, in: snapshot).best1RM
+        let bestKg = best.map { $0.value * $0.unit.kilograms }
+        var counts: [SetKind: Int] = [:]
+        let sets = targets.map { target -> PlanSet in
+            let index = counts[target.kind, default: 0]
+            counts[target.kind] = index + 1
+            let fill = Programme.prefill(
+                target: target, index: index, exercise: exercise, last: last, best1RMKg: bestKg, settings: snapshot.settings)
+            let reps = exercise.kind == .timed ? (last.first { $0.kind == target.kind }?.seconds ?? max(fill.reps, 30)) : fill.reps
+            return PlanSet(
+                id: TrainingID.make(), kind: target.kind, target: routineItem == nil ? "" : target.repsText,
+                weight: fill.weight, unit: fill.unit, reps: reps)
+        }
+        return PlanItem(
+            id: TrainingID.make(), exerciseID: exercise.id, skipped: false, sets: sets,
+            restS: routineItem?.restS ?? exercise.defaultRestS ?? snapshot.settings.defaultRestS,
+            group: routineItem?.group, note: routineItem?.note)
+    }
+
+    // MARK: Where things stand
+
+    /// The exercise and set in hand.
+    public var current: (item: Int, set: Int)? {
+        if let id = currentItemID, let index = items.firstIndex(where: { $0.id == id }), items[index].isOpen,
+           let set = items[index].nextSetIndex {
+            return (index, set)
+        }
+        guard let index = items.firstIndex(where: \.isOpen), let set = items[index].nextSetIndex else { return nil }
+        return (index, set)
+    }
+
+    public var loggedCount: Int { items.reduce(0) { $0 + $1.logged } }
+
+    /// Sets to do today: skipped exercises count only what was logged.
+    public var plannedCount: Int { items.reduce(0) { $0 + ($1.skipped ? $1.logged : $1.sets.count) } }
+
+    public var progress: Double {
+        plannedCount == 0 ? 0 : Double(loggedCount) / Double(plannedCount)
+    }
+
+    /// Exercises still to come after the one in hand, in the order they
+    /// will be done.
+    public var upNext: [PlanItem] {
+        guard let current else { return [] }
+        let after = items[(current.item + 1)...].filter(\.isOpen)
+        let before = items[..<current.item].filter(\.isOpen)
+        return Array(after + before)
+    }
+
+    /// "Row, set 2 of 3" for what comes after the set in hand is logged.
+    public func nextLine(in snapshot: TrainingSnapshot) -> String? {
+        guard let current else { return nil }
+        let item = items[current.item]
+        let set = item.sets[current.set]
+        let name = snapshot.exerciseName(item.exerciseID)
+        let weight = set.weight > 0 ? "\(Fmt.weight(set.weight, set.unit)) x \(set.reps)" : "x \(set.reps)"
+        return "\(name), set \(current.set + 1) of \(item.sets.count): \(weight)"
+    }
+
+    // MARK: Changing the set in hand
+
+    /// Moves the weight of the set in hand by `steps` steps. The sets
+    /// after it that had the same weight follow.
+    public mutating func stepWeight(_ steps: Int, step: Double) {
+        guard let current else { return }
+        let old = items[current.item].sets[current.set].weight
+        // Off the step's grid (187 with a step of 5), the first press
+        // goes to the grid: up to 190, down to 185.
+        let ratio = step > 0 ? old / step : old
+        let unitStep = step > 0 ? step : 1
+        let onGrid = abs(ratio - ratio.rounded()) < 1e-6
+        let places: Double
+        if onGrid {
+            places = ratio.rounded() + Double(steps)
+        } else if steps > 0 {
+            places = ratio.rounded(.up) + Double(steps - 1)
+        } else {
+            places = ratio.rounded(.down) + Double(steps + 1)
+        }
+        let new = max(0, places * unitStep)
+        let kind = items[current.item].sets[current.set].kind
+        for index in items[current.item].sets.indices[current.set...] {
+            let set = items[current.item].sets[index]
+            if !set.isLogged, set.kind == kind, set.weight == old { items[current.item].sets[index].weight = new }
+        }
+    }
+
+    public mutating func stepReps(_ steps: Int) {
+        guard let current else { return }
+        items[current.item].sets[current.set].reps = max(0, items[current.item].sets[current.set].reps + steps)
+    }
+
+    /// Tapping the chip that is lit clears it.
+    public mutating func setRPE(_ rpe: Double?) {
+        guard let current else { return }
+        let now = items[current.item].sets[current.set].rpe
+        items[current.item].sets[current.set].rpe = now == rpe ? nil : rpe
+    }
+
+    // MARK: Logging
+
+    public struct Logged: Equatable, Sendable {
+        public var record: SetRecord
+        /// Seconds of rest that started, 0 for none (mid superset, or the
+        /// session is done).
+        public var restS: Int
+    }
+
+    /// Logs the set in hand as it stands and moves on. The rest timer
+    /// that was running is replaced.
+    public mutating func log(exercise: Exercise?, now: Date) -> Logged? {
+        guard let current else { return nil }
+        var item = items[current.item]
+        var set = item.sets[current.set]
+        set.loggedAt = now
+        item.sets[current.set] = set
+        items[current.item] = item
+
+        let timed = exercise?.kind == .timed
+        let record = SetRecord(
+            id: set.id, sessionID: sessionID, exerciseID: item.exerciseID,
+            ord: current.set + 1, kind: set.kind, weight: set.weight, unit: set.unit,
+            reps: timed ? nil : set.reps, seconds: timed ? set.reps : nil, rpe: set.rpe,
+            doneAt: TrainingTime.string(now),
+            restBeforeS: lastLoggedAt.map { max(0, Int(now.timeIntervalSince($0).rounded())) })
+        lastLoggedAt = now
+
+        // In a superset, a set of each exercise in turn; the rest comes
+        // when the round is over.
+        var restS = item.restS
+        var next: Int?
+        if let group = item.group, !group.isEmpty {
+            let members = items.indices.filter { items[$0].group == group && items[$0].isOpen }
+            if let after = members.first(where: { $0 > current.item }) {
+                next = after
+                restS = 0
+            } else if let first = members.first {
+                next = first
+            }
+        } else if item.isOpen {
+            next = current.item
+        }
+        if next == nil {
+            next = items.indices.first { $0 > current.item && items[$0].isOpen } ?? items.indices.first { items[$0].isOpen }
+        }
+        currentItemID = next.map { items[$0].id }
+        if next == nil { restS = 0 }
+        rest = RestTimer.start(seconds: restS, now: now)
+        return Logged(record: record, restS: rest == nil ? 0 : restS)
+    }
+
+    // MARK: Today's changes
+
+    public mutating func jump(to itemID: String) {
+        guard let index = items.firstIndex(where: { $0.id == itemID }) else { return }
+        items[index].skipped = false
+        currentItemID = itemID
+    }
+
+    /// Leaves an exercise out today. What was logged of it stays.
+    public mutating func skip(_ itemID: String) {
+        guard let index = items.firstIndex(where: { $0.id == itemID }) else { return }
+        items[index].skipped = true
+        if currentItemID == itemID { currentItemID = nil }
+    }
+
+    /// One more set of an exercise, like its last.
+    public mutating func addSet(to itemID: String) {
+        guard let index = items.firstIndex(where: { $0.id == itemID }) else { return }
+        let template = items[index].sets.last
+        items[index].sets.append(PlanSet(
+            id: TrainingID.make(), kind: template?.kind == .warmup ? .work : (template?.kind ?? .work), target: "",
+            weight: template?.weight ?? 0, unit: template?.unit ?? .lb, reps: template?.reps ?? 0))
+        items[index].skipped = false
+    }
+
+    /// An exercise the routine does not have, after the one in hand.
+    public mutating func add(_ exercise: Exercise, in snapshot: TrainingSnapshot) {
+        var item = Self.item(for: exercise, targets: Self.adHocTargets, routineItem: nil, in: snapshot, sessionID: sessionID)
+        if item.sets.allSatisfy({ $0.reps == 0 }), exercise.kind != .timed {
+            for index in item.sets.indices { item.sets[index].reps = 10 }
+        }
+        let place = current.map { $0.item + 1 } ?? items.count
+        items.insert(item, at: place)
+        if current == nil || items.count == 1 { currentItemID = item.id }
+    }
+
+    /// Another exercise in this one's place, today only. Sets already
+    /// logged stay with the exercise they were done on.
+    public mutating func swap(_ itemID: String, to exercise: Exercise, in snapshot: TrainingSnapshot) {
+        guard let index = items.firstIndex(where: { $0.id == itemID }) else { return }
+        let old = items[index]
+        guard old.exerciseID != exercise.id else { return }
+        let open = old.sets.filter { !$0.isLogged }
+        let targets = open.map { SetTarget(kind: $0.kind) }
+        var new = Self.item(
+            for: exercise, targets: targets.isEmpty ? Self.adHocTargets : targets, routineItem: nil, in: snapshot,
+            sessionID: sessionID)
+        new.swappedFrom = old.swappedFrom ?? old.exerciseID
+        new.restS = old.restS
+        new.group = old.group
+        for (offset, set) in open.enumerated() where new.sets.indices.contains(offset) {
+            new.sets[offset].target = set.target
+            if new.sets[offset].reps == 0 { new.sets[offset].reps = set.reps }
+        }
+        if old.logged == 0 {
+            items[index] = new
+        } else {
+            items[index].sets = old.sets.filter(\.isLogged)
+            items.insert(new, at: index + 1)
+        }
+        if currentItemID == itemID || currentItemID == nil { currentItemID = new.id }
+    }
+
+    /// A logged set was corrected: the plan shows the same figures.
+    public mutating func reflect(_ record: SetRecord) {
+        for i in items.indices {
+            guard let j = items[i].sets.firstIndex(where: { $0.id == record.id }) else { continue }
+            items[i].sets[j].weight = record.weight ?? 0
+            items[i].sets[j].unit = record.unit
+            items[i].sets[j].reps = record.reps ?? record.seconds ?? 0
+            items[i].sets[j].rpe = record.rpe
+            items[i].sets[j].kind = record.kind
+        }
+    }
+
+    /// A logged set was removed: it leaves the plan too.
+    public mutating func forget(setID: String) {
+        for i in items.indices { items[i].sets.removeAll { $0.id == setID } }
+    }
+}
