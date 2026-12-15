@@ -95,6 +95,8 @@ targets:
         product: AegisKit
       # The watch app ships inside the iPhone app.
       - target: AegisWatch
+      # The rest timer's Live Activity (Training).
+      - target: AegisWidgets
     info:
       path: Apps/iOS/Info.plist
       properties:
@@ -117,11 +119,40 @@ targets:
         NSSpeechRecognitionUsageDescription: Aegis turns what you say into text on this device.
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
+        # Training's rest timer on the Lock Screen and in the Dynamic Island.
+        NSSupportsLiveActivities: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(AEGIS_IOS_BUNDLE_PREFIX).ios
         PRODUCT_NAME: Aegis
         TARGETED_DEVICE_FAMILY: "1,2"
+  # The iPhone app's widget extension: the rest timer's Live Activity and
+  # nothing else. The views are in AegisTraining; this is the bundle.
+  AegisWidgets:
+    type: app-extension
+    platform: iOS
+    sources:
+      - Apps/iOSWidgets
+    dependencies:
+      - package: AegisKit
+        product: AegisTraining
+    info:
+      path: Apps/iOSWidgets/Info.plist
+      properties:
+        CFBundleDisplayName: Aegis
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        # Must be prefixed by the iPhone app's bundle identifier.
+        PRODUCT_BUNDLE_IDENTIFIER: $(AEGIS_IOS_BUNDLE_PREFIX).ios.widgets
+        PRODUCT_NAME: AegisWidgets
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SKIP_INSTALL: YES
+        # No icon of its own: it has no asset catalog.
+        ASSETCATALOG_COMPILER_APPICON_NAME: ""
   AegisWatch:
     type: application
     platform: watchOS
