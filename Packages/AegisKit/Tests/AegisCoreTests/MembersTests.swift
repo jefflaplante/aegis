@@ -156,14 +156,14 @@ final class MembersTests: XCTestCase {
         // same way as for the owner: no feature flag gates them.
         XCTAssertEqual(
             member(GatewayFeatures()).capabilities(),
-            [Capability.surfaceV1, Capability.sessionInfoV1, Capability.threadsV1])
+            [Capability.surfaceV1, Capability.sessionInfoV1, Capability.threadsV1, Capability.surfaceFlapV1])
         XCTAssertEqual(
             member(GatewayFeatures(homeScreen: true, entities: true, sharedSpace: true, relay: true)).capabilities(),
             [Capability.surfaceV1, Capability.surfaceHomeV1, Capability.sessionInfoV1, Capability.entities,
-             Capability.sharedV1, Capability.threadsV1])
+             Capability.sharedV1, Capability.threadsV1, Capability.surfaceFlapV1])
         XCTAssertEqual(
             member(GatewayFeatures(relay: true)).capabilities(),
-            [Capability.surfaceV1, Capability.sessionInfoV1, Capability.sharedV1, Capability.threadsV1],
+            [Capability.surfaceV1, Capability.sessionInfoV1, Capability.sharedV1, Capability.threadsV1, Capability.surfaceFlapV1],
             "relay notices come with shared.v1")
     }
 

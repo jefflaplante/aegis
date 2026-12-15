@@ -774,6 +774,30 @@ without involving the agent, and every device showing the home screen
 follows. The agent writes the list and reads it back when it next updates
 the tile. On the canvas a checklist is shown but cannot be ticked.
 
+### Split-flap boards
+
+A `flapboard` node is a split-flap message board: a dark housing and a grid
+of flaps, up to 6 rows of 22. The gateway sends the character code of every
+flap, so the app draws exactly what the board shows. When the codes change,
+each flap that differs steps up through the characters, one about every
+55 ms, wrapping after the last, until it shows its new one; flaps stop
+independently, so a short change settles quickly and a long one rattles on.
+
+- A board flips only where you can see it. A change that arrives while its
+  home page is scrolled away, or the window is out of view, flips when you
+  next look. The first time a board appears it flips in from blank.
+- With Reduce Motion the board cross-fades to its new state instead.
+- Each step makes a soft clack, a few at once at most. The speaker in the
+  header of a tile with a board on it turns the sound off and on, as does
+  **Config > Split-flap boards**; the setting is this device's. The sound
+  mixes with other audio and never interrupts it, an iPhone or iPad set to
+  silent stays silent, and there is none for a board you cannot see or
+  under Reduce Motion. The clack is made in the app; no sound file ships.
+- The app declares `surface.flap.v1`. A gateway that does not know the
+  capability never sends the node.
+
+`--demo --demo-page=6` shows a board going through three invented messages.
+
 ### Node types this app adds
 
 Most node types are built into Conduit. A purely presentational one can live
@@ -1841,7 +1865,7 @@ connection and lasts until the app is quit. It is there on the Mac, iPhone
 and iPad. The `--demo` launch argument does the same from the start. Add `--demo-home` for the home screen alone,
 `--demo-canvas` to open the canvas window, or `--demo-chat` for the
 conversation on a narrow layout. The demo home screen has four pages
-(Home, House, Desk, Styles); `--demo-page=2` opens on the second. Moving a tile to
+(Home, House, Desk, Styles, Journal, Board); `--demo-page=2` opens on the second. Moving a tile to
 another page works in the demo without a gateway. The demo also lists
 three saved canvas views (capacity, on-call, service-alpha) under Views and
 Control-Command-1 to 3; opening one replaces the demo canvas.

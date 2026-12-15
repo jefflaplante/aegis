@@ -148,6 +148,8 @@ struct HUDPanel<Content: View>: View {
     /// touch screen the header's only (long press), so that holding a
     /// slider or a button in the content never opens it.
     var menu: PanelMenu?
+    /// A small control in the header, before the x.
+    var accessory: PanelAccessory?
     @ViewBuilder var content: () -> Content
 
     var body: some View {
@@ -172,6 +174,7 @@ struct HUDPanel<Content: View>: View {
                     #if !os(macOS)
                     .modifier(PanelMenuModifier(menu: menu))
                     #endif
+                    if let accessory { PanelAccessoryMark(accessory: accessory) }
                     if let onClose { PanelCloseMark(name: title ?? "tile", action: onClose) }
                 }
             }
@@ -197,6 +200,35 @@ struct HUDPanel<Content: View>: View {
         #if os(macOS)
         .modifier(PanelMenuModifier(menu: menu))
         #endif
+    }
+}
+
+/// A control in a panel's header: a symbol that does one thing.
+struct PanelAccessory {
+    /// An SF Symbol.
+    var symbol: String
+    /// What it does, for the tooltip and a screen reader.
+    var label: String
+    var action: () -> Void
+}
+
+struct PanelAccessoryMark: View {
+    let accessory: PanelAccessory
+
+    @State private var hovering = false
+
+    var body: some View {
+        Image(systemName: accessory.symbol)
+            .font(.system(size: 11, weight: .medium))
+            .foregroundStyle(hovering ? Theme.accent : Theme.faint)
+            .frame(minWidth: Theme.minTarget > 30 ? Theme.minTarget : 18, minHeight: Theme.minTarget > 30 ? Theme.minTarget : 14)
+            .contentShape(Rectangle())
+            .onHover { hovering = $0 }
+            .onTapGesture(perform: accessory.action)
+            .help(accessory.label)
+            .accessibilityElement()
+            .accessibilityLabel(accessory.label)
+            .accessibilityAddTraits(.isButton)
     }
 }
 
