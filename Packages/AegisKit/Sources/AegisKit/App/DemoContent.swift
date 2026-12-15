@@ -42,6 +42,7 @@ enum DemoContent {
         widgets += (try? JSONDecoder().decode([SurfaceWidget].self, from: Data("[\(DemoJournal.widgets)]".utf8))) ?? []
         // The Board page: a split-flap board that changes (DemoBoard).
         widgets.append(DemoBoard.widget(showing: 0))
+        widgets += (try? JSONDecoder().decode([SurfaceWidget].self, from: Data("[\(DemoBoard.widgets)]".utf8))) ?? []
         let ages: [String: TimeInterval] = ["weather": 12 * 60, "inbox": 90, "calendar": 40, "markets": 4 * 60, "news": 3 * 3600]
         let formatter = ISO8601DateFormatter()
         let stamped = widgets.map { widget -> SurfaceWidget in

@@ -3,7 +3,9 @@ import Foundation
 
 // The demo's Board page (`--demo`, `--demo-page=6`): a split-flap board
 // that goes through three invented messages, so the flip can be seen
-// without a gateway or a board.
+// without a gateway or a board, and the board plugin's other tiles with
+// invented content: Compose (Send writes on the demo board), Up next,
+// the assistant's limits and History.
 
 enum DemoBoard {
     static let page = HomePage(id: "board", name: "Board")
@@ -39,20 +41,101 @@ enum DemoBoard {
 
     static func widget(showing index: Int) -> SurfaceWidget {
         let message = messages[index % messages.count]
-        let cells = (0..<rows).map { row in
-            JSONValue.array(self.row(row < message.lines.count ? message.lines[row] : "").map { .number(Double($0)) })
+        let cells = (0..<rows).map { row in self.row(row < message.lines.count ? message.lines[row] : "") }
+        return widget(cells: cells.flatMap { $0 }, caption: message.caption)
+    }
+
+    /// The board tile showing `cells` (rows × cols codes).
+    static func widget(cells: [Int], caption: String) -> SurfaceWidget {
+        let grid = (0..<rows).map { row in
+            JSONValue.array((0..<cols).map { col in
+                let at = row * cols + col
+                return .number(Double(at < cells.count ? cells[at] : FlapCode.blank))
+            })
         }
         let board: JSONValue = .object([
             "type": .string(FlapBoardSpec.nodeType), "id": .string("board"),
             "rows": .number(Double(rows)), "cols": .number(Double(cols)), "device": .string("note"),
-            "cells": .array(cells), "caption": .string(message.caption),
+            "cells": .array(grid), "caption": .string(caption),
         ])
         return SurfaceWidget(
             id: widgetID, title: "On the board", slot: HomeBoard.slot, order: 1, span: 2, page: page.id, root: board)
     }
+
+    private static let blankRow = "[" + [String](repeating: "0", count: cols).joined(separator: ",") + "]"
+
+    private static let scheduleForm = """
+    {"title":"Schedule this message","fields":[
+      {"name":"at","label":"Time","kind":"time","default":"07:00"},
+      {"name":"repeat","label":"Repeat","kind":"choice","default":"daily","options":[
+        {"value":"once","label":"Once"},{"value":"daily","label":"Every day"},
+        {"value":"weekdays","label":"Weekdays"},{"value":"weekends","label":"Weekends"}]}]}
+    """
+
+    /// The page's other tiles, as the board plugin draws them.
+    static let widgets = """
+    {"id":"plugin.vesta.compose","title":"Compose","slot":"home","order":2,"page":"board","root":
+      {"type":"stack","axis":"v","gap":8,"children":[
+        {"type":"flapboard","id":"draft","rows":3,"cols":15,"device":"note","cells":[\(blankRow),\(blankRow),\(blankRow)],
+         "compose":{"placeholder":"Write a message: 3 lines of 15","text":"","align":"left","rev":1,"actions":[
+           {"id":"send","label":"Send","style":"primary","plugin":{"tool":"send","args":{"text":"{{input.text}}","align":"{{input.align}}"}}},
+           {"id":"save","label":"Save","plugin":{"tool":"saved_add","args":{"text":"{{input.text}}","align":"{{input.align}}"}}},
+           {"id":"later","label":"Schedule","form":\(scheduleForm),
+            "plugin":{"tool":"schedule_add","args":{"text":"{{input.text}}","align":"{{input.align}}","at":"{{form.at}}","repeat":"{{form.repeat}}"}}},
+           {"id":"discard","label":"Discard","plugin":{"tool":"draft_set","args":{"text":""}}}]}},
+        {"type":"list","id":"saved","empty":"Nothing saved",
+         "actions":[{"id":"show","label":"Show now","icon":"eye","tone":"accent","effect":"keep","local":true},
+                    {"id":"remove","label":"Remove","icon":"trash","tone":"crit","effect":"remove","local":true}],
+         "leading":["show"],"trailing":["remove"],
+         "items":[{"id":"s1","title":"BACK IN 10","title_style":"mono","subtitle":"Saved"},
+                  {"id":"s2","title":"DO NOT DISTURB","title_style":"mono","subtitle":"Saved"},
+                  {"id":"s3","title":"MOVIE NIGHT ♥","title_style":"mono","subtitle":"Saved"}]}]}},
+    {"id":"plugin.vesta.next","title":"Up next","slot":"home","order":3,"page":"board","root":
+      {"type":"stack","axis":"v","gap":8,"children":[
+        {"type":"list","id":"schedule","empty":"Nothing scheduled",
+         "actions":[{"id":"show","label":"Show now","icon":"eye","tone":"accent","effect":"keep","local":true},
+                    {"id":"retime","label":"Change time","icon":"clock","tone":"info","effect":"keep","local":true,
+                     "form":{"title":"Change the time","fields":[{"name":"at","label":"Time","kind":"time","default":"07:00"}]}},
+                    {"id":"skip","label":"Skip next","icon":"mute","tone":"warn","effect":"keep","local":true},
+                    {"id":"remove","label":"Remove","icon":"trash","tone":"crit","effect":"remove","local":true,"confirm":"Remove this scheduled message?"}],
+         "leading":["show"],"trailing":["remove","skip"],"menu":["retime"],
+         "items":[{"id":"n1","title":"GOOD MORNING","title_style":"mono","subtitle":"Every day","meta":"7:00 AM","icon":"clock"},
+                  {"id":"n2","title":"TRASH DAY","title_style":"mono","subtitle":"Once · Thursday","meta":"6:30 AM","icon":"clock"},
+                  {"id":"n3","title":"LIGHTS OUT","title_style":"mono","subtitle":"Weekdays","meta":"10:00 PM","icon":"clock"}]},
+        {"type":"action","action_id":"add","label":"Add a scheduled message"}]}},
+    {"id":"plugin.vesta.jules","title":"Assistant may post","slot":"home","order":4,"page":"board","root":
+      {"type":"stack","axis":"v","gap":8,"children":[
+        {"type":"action","action_id":"enabled","label":"Assistant may post","style":"square","on":true,"plugin":{"tool":"settings_set","args":{}}},
+        {"type":"action","action_id":"kind_brief","label":"Morning brief","style":"square","on":true,"plugin":{"tool":"settings_set","args":{}}},
+        {"type":"action","action_id":"kind_meeting","label":"Next meeting","style":"square","on":true,"plugin":{"tool":"settings_set","args":{}}},
+        {"type":"action","action_id":"kind_nudge","label":"Journal nudges","style":"square","on":false,"plugin":{"tool":"settings_set","args":{}}},
+        {"type":"action","action_id":"kind_alert","label":"Alerts","style":"square","on":true,"plugin":{"tool":"settings_set","args":{}}},
+        {"type":"action","action_id":"kind_idle","label":"Idle lines","style":"square","on":false,"plugin":{"tool":"settings_set","args":{}}},
+        {"type":"text","style":"caption","value":"Quiet 10 PM to 7 AM. At most 2 an hour. Never over a held message."}]}},
+    {"id":"plugin.vesta.history","title":"History","slot":"home","order":5,"page":"board","root":
+      {"type":"list","id":"history","empty":"Nothing yet",
+       "actions":[{"id":"show","label":"Show now","icon":"eye","tone":"accent","effect":"keep","local":true}],
+       "trailing":["show"],
+       "items":[{"id":"h1","title":"GOOD MORNING","title_style":"mono","subtitle":"You · Shown","meta":"7:02 AM","icon":"check"},
+                {"id":"h2","title":"STANDUP AT 9:30","title_style":"mono","subtitle":"Assistant · Next meeting · Shown","meta":"9:15 AM","icon":"check"},
+                {"id":"h3","title":"STRETCH","title_style":"mono","subtitle":"Assistant · Journal nudges · Refused: nudges are off","meta":"11:40 AM","icon":"trash","tone":"muted"},
+                {"id":"h4","title":"DINNER AT 6:30","title_style":"mono","subtitle":"You · Shown","meta":"4:15 PM","icon":"check"}]}}
+    """
 }
 
 extension AppModel {
+    /// Demo only: a button under the Compose tile's field. Send puts what
+    /// was typed on the demo board, which then stops going through its
+    /// own messages; the other buttons change nothing.
+    func demoBoardAction(_ action: String, cells: [Int]) {
+        guard demoActive, action == "send" else { return }
+        demoBoardTicker?.cancel()
+        demoBoardTicker = nil
+        _ = home.apply(SurfaceOp(
+            scope: HomeBoard.slot, op: "widget.put", rev: home.rev + 1,
+            widget: DemoBoard.widget(cells: cells, caption: "You · just now")))
+    }
+
     /// Demo only: the next message every few seconds.
     func startDemoBoard() {
         demoBoardTicker?.cancel()
