@@ -191,16 +191,19 @@ public struct SurfaceItemActionOut: Encodable, Equatable, Sendable {
     /// The place of the choice the user picked among the action's
     /// `options`; left out for an action that has none.
     public var option: Int?
+    /// The line the user typed, for an action that asks for one.
+    public var text: String?
 
     enum CodingKeys: String, CodingKey {
-        case type, scope, action, option
+        case type, scope, action, option, text
         case widgetID = "widget_id"
         case nodeID = "node_id"
         case itemID = "item_id"
         case opID = "op_id"
     }
 
-    public init(key: ListRowKey, action: String, opID: String, option: Int? = nil) {
+    public init(key: ListRowKey, action: String, opID: String, option: Int? = nil, text: String? = nil) {
+        self.text = text
         widgetID = key.widgetID
         nodeID = key.nodeID
         itemID = key.itemID
@@ -274,6 +277,7 @@ public struct SurfaceItemResultIn: Decodable, Equatable, Sendable {
         case "draining": return "The gateway is restarting. Try again in a moment"
         case "unknown_item": return "That row is no longer there"
         case "unknown_action", "not_offered", "bad_option": return "That row no longer offers this"
+        case "bad_input": return "That text cannot be sent: it is empty or too long"
         case "too_late": return "Too late to undo"
         case "unknown_op": return "Nothing to undo"
         case "forbidden": return "Not available on this connection"
@@ -301,6 +305,8 @@ public struct ListOutbox: Equatable, Sendable {
         public var itemTitle: String
         /// The choice picked among the action's options, if it has any.
         public var option: Int?
+        /// The line typed for it: an action's input, or a compose line.
+        public var text: String?
         /// The gateway has answered.
         public var answered = false
         /// The gateway has said how the row stands since this was sent, so
@@ -311,6 +317,16 @@ public struct ListOutbox: Equatable, Sendable {
         public var undoUntil: Date?
 
         /// How the row looks while only this device knows.
+        var isCompose: Bool { key.itemID == ListInput.composeItemID }
+
+        var frame: ListFrame {
+            if isCompose {
+                return .compose(SurfaceComposeOut(
+                    widgetID: key.widgetID, nodeID: key.nodeID, text: text ?? "", opID: opID))
+            }
+            return .action(SurfaceItemActionOut(key: key, action: action.id, opID: opID, option: option, text: text))
+        }
+
         var guess: ListItemState {
             switch action.effect {
             case .remove: return ListItemState(hidden: true)
@@ -365,12 +381,31 @@ public struct ListOutbox: Equatable, Sendable {
 
     /// Records a new gesture and returns its frame.
     public mutating func begin(
-        opID: String, key: ListRowKey, action: ListAction, itemTitle: String, option: Int? = nil
+        opID: String, key: ListRowKey, action: ListAction, itemTitle: String, option: Int? = nil,
+        text: String? = nil
     ) -> SurfaceItemActionOut {
         if notice?.key == key { notice = nil }
         refused[key] = nil // the new action is the retry
-        sent.append(Sent(opID: opID, key: key, action: action, itemTitle: itemTitle, option: option))
-        return SurfaceItemActionOut(key: key, action: action.id, opID: opID, option: option)
+        sent.append(Sent(opID: opID, key: key, action: action, itemTitle: itemTitle, option: option, text: text))
+        return SurfaceItemActionOut(key: key, action: action.id, opID: opID, option: option, text: text)
+    }
+
+    /// Records a line sent from a list's compose line and returns its
+    /// frame. The line is kept until the gateway has spoken of it: the
+    /// field shows it on its way, and has it back if it fails.
+    public mutating func compose(opID: String, widgetID: String, nodeID: String, text: String) -> SurfaceComposeOut {
+        let key = ListRowKey(widgetID: widgetID, nodeID: nodeID, itemID: ListInput.composeItemID)
+        if notice?.key == key { notice = nil }
+        refused[key] = nil
+        sent.append(Sent(opID: opID, key: key, action: ListInput.composeListAction, itemTitle: text, text: text))
+        return SurfaceComposeOut(widgetID: widgetID, nodeID: nodeID, text: text, opID: opID)
+    }
+
+    /// The compose line of a list that is on its way: its text.
+    public func composing(widgetID: String, nodeID: String) -> String? {
+        sent.last {
+            $0.isCompose && !$0.confirmed && $0.key.widgetID == widgetID && $0.key.nodeID == nodeID
+        }?.text
     }
 
     /// Says something about a row without sending anything (offline).
@@ -390,8 +425,11 @@ public struct ListOutbox: Equatable, Sendable {
             } else {
                 // Refused: the row goes back to how the gateway has it.
                 let action = sent[index].action.id
+                let lasting = Self.lastingCodes.contains(result.code ?? "") || sent[index].isCompose
                 sent.remove(at: index)
-                if Self.lastingCodes.contains(result.code ?? "") {
+                // A refused compose line stays said under its field, where
+                // the text was put back, until the next one is sent.
+                if lasting {
                     refused[key] = Refusal(action: action, reason: SurfaceItemResultIn.reason(code: result.code))
                     if notice?.key == key { notice = nil }
                     return
@@ -463,10 +501,8 @@ public struct ListOutbox: Equatable, Sendable {
 
     /// The frames to send again after a reconnect: every action the
     /// gateway has not answered, oldest first, under its first id.
-    public func unanswered() -> [SurfaceItemActionOut] {
-        sent.filter { !$0.answered }.map {
-            SurfaceItemActionOut(key: $0.key, action: $0.action.id, opID: $0.opID, option: $0.option)
-        }
+    public func unanswered() -> [ListFrame] {
+        sent.filter { !$0.answered }.map(\.frame)
     }
 
     /// The action that can be undone now in one list: the latest.

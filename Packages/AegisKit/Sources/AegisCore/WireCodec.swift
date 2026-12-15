@@ -18,7 +18,7 @@ extension Inbound {
         case .gatewayInfo, .clientCall, .entityState, .entityResult, .surfaceViews, .surfaceViewShown, .system,
              .healthCheck, .unknown, .sharedItems, .sharedItem, .sharedResult, .sharedChanged, .relayNotice, .relayMutes,
              .threadOp, .threadAck, .threadArchived, .threadSettings, .threadHistory, .threadMessageGet, .threadMemos,
-             .threadMemoGet, .surfaceItemResult:
+             .threadMemoGet, .surfaceItemResult, .surfaceAck:
             return nil
         }
     }
@@ -73,6 +73,7 @@ public enum WireCodec {
             case "entity_state": inbound = .entityState(try EntityStateIn(from: decoder))
             case "entity_result": inbound = .entityResult(try EntityResultIn(from: decoder))
             case "surface_item_result": inbound = .surfaceItemResult(try SurfaceItemResultIn(from: decoder))
+            case "surface_ack": inbound = .surfaceAck(try SurfaceAckIn(from: decoder))
             case "surface_views": inbound = .surfaceViews(try SurfaceViewsIn(from: decoder))
             case "surface_view_shown": inbound = .surfaceViewShown(try SurfaceViewShownIn(from: decoder))
             case "shared_items": inbound = .sharedItems(try SharedItemsIn(from: decoder))

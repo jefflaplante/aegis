@@ -45,12 +45,16 @@ public struct ListAction: Identifiable, Equatable, Sendable {
     /// Choices the user is given before the action is sent; empty for an
     /// action that asks nothing.
     public var options: [ListOption]
+    /// A line of text the user is asked for before the action is sent
+    /// (ListInput.swift); nil for an action that asks for none.
+    public var input: ListInputAsk?
 
     public init(
         id: String, label: String, icon: String? = nil, tone: Tone? = nil, effect: ListEffect = .keep,
         set: [String: Bool] = [:], altLabel: String? = nil, altIcon: String? = nil, confirm: String? = nil,
-        pendingIcon: String? = nil, options: [ListOption] = []
+        pendingIcon: String? = nil, options: [ListOption] = [], input: ListInputAsk? = nil
     ) {
+        self.input = input
         self.id = id
         self.label = label
         self.icon = icon
@@ -208,11 +212,16 @@ public struct ListSpec: Equatable, Sendable {
     public var menu: [String]
     /// The stops of the rows' slider, in order (ListJournal.swift).
     public var slider: [String]
+    /// The line the user types into under the rows, on a plugin's tile
+    /// (ListInput.swift); nil for a list without one.
+    public var compose: ListInputAsk?
 
     public init(
         actions: [ListAction] = [], leading: [String] = [], trailing: [String] = [], items: [ListItem] = [],
-        empty: String? = nil, maxRows: Int? = nil, menu: [String] = [], slider: [String] = []
+        empty: String? = nil, maxRows: Int? = nil, menu: [String] = [], slider: [String] = [],
+        compose: ListInputAsk? = nil
     ) {
+        self.compose = compose
         self.maxRows = maxRows.map { min(max($0, Self.maxRowsRange.lowerBound), Self.maxRowsRange.upperBound) }
         self.actions = actions
         self.leading = leading
@@ -244,7 +253,7 @@ public struct ListSpec: Equatable, Sendable {
                 // sent its place in the list.
                 options: (raw["options"]?.arrayValue ?? []).map {
                     ListOption(label: $0.objectValue?["label"]?.stringValue ?? "")
-                })
+                }, input: ListInputAsk(raw["input"]))
         }
         leading = node.strings("leading")
         // A list that declares actions and names neither side would offer
@@ -272,6 +281,9 @@ public struct ListSpec: Equatable, Sendable {
         empty = node.string("empty")
         menu = node.strings("menu")
         slider = node.strings("slider")
+        // The gateway holds the tool the line goes to; without one named
+        // there is nothing to send it to.
+        compose = node.raw["compose"]?.objectValue?["plugin"] == nil ? nil : ListInputAsk(node.raw["compose"])
         maxRows = node.number("max_rows").map {
             min(max(Int($0.rounded()), Self.maxRowsRange.lowerBound), Self.maxRowsRange.upperBound)
         }

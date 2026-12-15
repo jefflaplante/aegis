@@ -144,7 +144,7 @@ struct HomeView: View, Equatable {
                 // every tile is as tall as the tallest in its row.
                 SpanGridLayout(
                     wanted: nil, minCell: Theme.scaled(CGFloat(HomeBoard.minTileWidth)), cap: 12, spacing: 14,
-                    spans: tiles.map { Optional($0.span) }
+                    spans: tiles.map { Optional($0.span) }, maxColumns: HomeBoard.maxColumns(tileIDs: tiles.map(\.id))
                 ) {
                     ForEach(tiles) { tile in
                         HomeTileView(model: model, inputs: tileInputs(tile, now: now, targets: targets))
@@ -586,6 +586,8 @@ struct HomeTileScene: View {
                     ? { itemID, done in model.checkHomeItem(widgetID: id, itemID: itemID, done: done) }
                     : nil)
                 .environment(\.sceneActionsEnabled, !shared)
+                .environment(\.sceneBusyActions, Set(
+                    model.pluginButtons.waiting.values.filter { $0.widgetID == id }.map(\.actionID)))
                 .environment(\.sceneListActions, demo && !shared)
                 .environment(\.sceneListLive, !shared && listsOffered && onGateway ? model.listLive(widgetID: id) : nil)
         }

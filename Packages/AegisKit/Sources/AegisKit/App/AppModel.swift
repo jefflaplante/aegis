@@ -298,6 +298,9 @@ public final class AppModel: ObservableObject {
     @Published var gatewaySupports: [String]?
     /// Row actions this device sent and has not seen settled (AppModel+ListActions).
     @Published var listOutbox = ListOutbox()
+    /// Buttons of plugin tiles tapped and not yet answered.
+    @Published var pluginButtons = PluginButtons()
+    var pluginButtonExpiry: Task<Void, Never>?
     var listExpiry: Task<Void, Never>?
     var homeCloseTimers: [String: Task<Void, Never>] = [:]
     public internal(set) var busy: Bool {
@@ -799,6 +802,7 @@ public final class AppModel: ObservableObject {
                 entitiesWentOffline()
                 // A view being opened gets no answer now.
                 savedViewsWentOffline()
+                pluginButtons.reset()
                 householdWentOffline()
                 threadSyncWentOffline()
                 if busy, !wasLive { onTurnError?("The connection to the gateway dropped.") }
@@ -956,6 +960,9 @@ public final class AppModel: ObservableObject {
 
         case .surfaceItemResult(let result):
             handleSurfaceItemResult(result)
+
+        case .surfaceAck:
+            break // taken before routing (AppModel+ListActions)
 
         case .surfaceViews(let list):
             handleSurfaceViews(list)
@@ -1259,9 +1266,19 @@ public final class AppModel: ObservableObject {
     }
 
     /// The user activated an `action` node on the canvas or in a widget.
-    public func activate(actionID: String, widgetID: String?) {
-        guard connection == .online else { return }
+    /// `plugin` says the node calls a plugin's tool: the gateway answers
+    /// the tap itself and the button is busy until it has.
+    public func activate(actionID: String, widgetID: String?, plugin: Bool = false) {
+        guard connection == .online else {
+            if plugin, let widgetID { showTileNotice("Not connected. Nothing was sent", on: widgetID) }
+            return
+        }
         let requestID = "act_\(UUID().uuidString)"
+        if plugin, let widgetID {
+            guard pluginButtons.begin(requestID: requestID, widgetID: widgetID, actionID: actionID, now: Date())
+            else { return }
+            schedulePluginButtonExpiry()
+        }
         own(requestID)
         let key = sessionKey
         Task { [gateway] in

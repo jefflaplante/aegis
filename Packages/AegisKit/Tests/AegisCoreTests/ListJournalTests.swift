@@ -96,7 +96,7 @@ final class ListJournalTests: XCTestCase {
         XCTAssertEqual(sent?["option"] as? Int, 1)
         XCTAssertEqual(sent?["action"] as? String, "later")
         // After a reconnect the same choice goes out under the same id.
-        XCTAssertEqual(outbox.unanswered(), [frame])
+        XCTAssertEqual(outbox.unanswered(), [.action(frame)])
         // Until the gateway speaks, the row waits on the action.
         let states = outbox.states(widgetID: key.widgetID, nodeID: key.nodeID, gateway: [:])
         XCTAssertEqual(states["e1"]?.pending, "later")

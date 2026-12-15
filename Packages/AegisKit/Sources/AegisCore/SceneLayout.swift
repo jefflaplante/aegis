@@ -65,10 +65,12 @@ public enum SceneLayoutMath {
     ///   used spans; a plain uniform grid keeps its empty cells.
     public static func grid(
         spans: [Int?], wanted: Int?, minCell: Double?, cap: Int, width: Double, spacing: Double,
-        stretchShortRows: Bool = true
+        stretchShortRows: Bool = true, maxColumns: Int? = nil
     ) -> [Cell] {
         let width = usable(width)
-        let base = requestedColumns(wanted: wanted, minCell: minCell, width: width, spacing: spacing)
+        var base = requestedColumns(wanted: wanted, minCell: minCell, width: width, spacing: spacing)
+        // A board that is never wider than `maxColumns`, however many fit.
+        if let maxColumns { base = min(base, max(1, maxColumns)) }
         let columns = minCell != nil ? base : max(1, min(base, max(1, cap)))
         let usesSpans = spans.contains { $0 != nil }
 

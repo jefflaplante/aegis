@@ -60,7 +60,7 @@ struct ListNodeView: View {
     }
 
     private func visible(_ spec: ListSpec) -> [ListItem] {
-        live == nil ? local.visible(spec.items) : ListItemState.visible(spec.items, states: states)
+        live == nil ? local.visible(spec.items + logged) : ListItemState.visible(spec.items, states: states)
     }
 
     /// The label of the action a row waits on. Nil when the action shows
@@ -128,7 +128,16 @@ struct ListNodeView: View {
     @State private var choosing: ListChoice?
     /// The same, picked in the details sheet: asked once the sheet is gone.
     @State private var chooseAfterDetail: ListChoice?
-    /// The option picked for the action that is waiting for a yes.
+    /// The action waiting for a line of text, and what is typed so far.
+    @State private var typing: ListChoice?
+    @State private var typed = ""
+    /// The same, picked in the details sheet.
+    @State private var typeAfterDetail: ListChoice?
+    /// Rows logged from the compose line in the demo, on this device only.
+    @State private var logged: [ListItem] = []
+    /// The option picked, and the line typed, for the action that is
+    /// waiting for a yes.
+    @State private var askingText: String?
     @State private var askingOption: Int?
     /// The action waiting for a yes, and the row it is for.
     @State private var asking: ListConfirmation?
@@ -173,7 +182,10 @@ struct ListNodeView: View {
         let journal = spec.isJournal
         let slots = rows.map(\.signifiers.count).max() ?? 0
         VStack(alignment: .leading, spacing: 0) {
-            if rows.isEmpty {
+          VStack(alignment: .leading, spacing: 0) {
+            // A list that is only a line to type into says nothing of its
+            // being empty unless the node gives the words.
+            if rows.isEmpty, spec.compose == nil || spec.empty != nil || !enabled {
                 Text(spec.empty ?? "Nothing here.")
                     .font(Theme.body(12))
                     .foregroundStyle(Theme.faint)
@@ -228,6 +240,19 @@ struct ListNodeView: View {
                 }
             }
         }
+          if let compose = spec.compose, enabled, let nodeID {
+              let state = states[ListInput.composeItemID]
+              ListComposeField(
+                  placeholder: compose.placeholder ?? "Log a task",
+                  sending: live?.composing(nodeID),
+                  failed: state?.failed == nil ? nil : (state?.reason ?? "It did not go through")
+              ) { text in
+                  if let live { return live.compose(nodeID, text) }
+                  return logLocally(text)
+              }
+              .padding(.top, 8)
+          }
+        }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         // What the gateway sends is the truth: drop what was done here.
         .onChange(of: node.raw["items"]) { _, _ in
@@ -244,6 +269,11 @@ struct ListNodeView: View {
                 askAfterDetail = nil
                 choosing = chooseAfterDetail
                 chooseAfterDetail = nil
+                if let next = typeAfterDetail {
+                    typed = next.subject
+                    typing = next
+                    typeAfterDetail = nil
+                }
             }
         ) { item in
             ListDetailSheet(
@@ -254,6 +284,8 @@ struct ListNodeView: View {
                 detail = nil
                 if !action.options.isEmpty, enabled {
                     chooseAfterDetail = ListChoice(itemID: item.id, subject: item.title, action: action)
+                } else if action.input != nil, enabled {
+                    typeAfterDetail = ListChoice(itemID: item.id, subject: item.title, action: action)
                 } else if let question = action.confirmation(for: item), enabled {
                     askingOption = nil
                     askAfterDetail = question
@@ -275,15 +307,38 @@ struct ListNodeView: View {
                 confirm: { _ in
                     asking = nil
                     if let item = rows.first(where: { $0.id == question.itemID }) {
-                        send(question.action, on: item, option: askingOption)
+                        send(question.action, on: item, option: askingOption, text: askingText)
                     }
                     askingOption = nil
+                    askingText = nil
                 },
                 cancel: {
                     asking = nil
                     askingOption = nil
+                    askingText = nil
                 })
         })
+        .alert(
+            typing?.action.label ?? "",
+            isPresented: Binding(get: { typing != nil }, set: { if !$0 { typing = nil } }),
+            presenting: typing
+        ) { choice in
+            TextField(choice.action.input?.placeholder ?? "", text: $typed)
+            Button(choice.action.label) {
+                let line = ListInput.clean(typed)
+                typing = nil
+                typed = ""
+                if let line, let item = rows.first(where: { $0.id == choice.itemID }) {
+                    proceed(choice.action, on: item, option: nil, text: line)
+                }
+            }
+            Button("Cancel", role: .cancel) {
+                typing = nil
+                typed = ""
+            }
+        } message: { choice in
+            Text(verbatim: choice.subject)
+        }
         .confirmationDialog(
             choosing?.action.label ?? "",
             isPresented: Binding(get: { choosing != nil }, set: { if !$0 { choosing = nil } }),
@@ -533,29 +588,53 @@ struct ListNodeView: View {
             choosing = ListChoice(itemID: item.id, subject: item.title, action: action)
             return
         }
+        // An action with an input asks for its line first, starting from
+        // the row's own words.
+        if action.input != nil {
+            withAnimation(settleAnimation) { if open?.id == item.id { open = nil } }
+            typed = item.title
+            typing = ListChoice(itemID: item.id, subject: item.title, action: action)
+            return
+        }
         proceed(action, on: item, option: nil)
     }
 
-    /// The action with its option picked, if it has any.
-    private func proceed(_ action: ListAction, on item: ListItem, option: Int?) {
+    /// The action with its option picked or its line typed, if it has any.
+    private func proceed(_ action: ListAction, on item: ListItem, option: Int?, text: String? = nil) {
         guard enabled else { return }
         if let question = action.confirmation(for: item) {
             withAnimation(settleAnimation) { if open?.id == item.id { open = nil } }
             askingOption = option
+            askingText = text
             asking = question
             return
         }
-        send(action, on: item, option: option)
+        send(action, on: item, option: option, text: text)
+    }
+
+    /// A line from the compose line in the demo: a row on this device.
+    private func logLocally(_ text: String) -> Bool {
+        guard let line = ListInput.clean(text) else { return false }
+        let capture = ListCapture.read(line + " ")
+        var words = line.split(separator: " ").map(String.init)
+        while let first = words.first, words.count > 1,
+              ListCapture.read(first + " ") != ListCapture() { words.removeFirst() }
+        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.25)) {
+            logged.append(ListItem(
+                id: "logged-\(logged.count + 1)", title: words.joined(separator: " "), icon: capture.icon,
+                signifiers: capture.signifiers))
+        }
+        return true
     }
 
     /// Runs an action, asked about or not.
-    private func send(_ action: ListAction, on item: ListItem, option: Int? = nil) {
+    private func send(_ action: ListAction, on item: ListItem, option: Int? = nil, text: String? = nil) {
         guard enabled else { return }
         if let live, let nodeID {
             // The gateway's: the row closes, and what it shows next is the
             // model's to say (at once when sent, unchanged when offline).
             withAnimation(settleAnimation) { if open?.id == item.id { open = nil } }
-            live.run(nodeID, item, action, option)
+            live.run(nodeID, item, action, option, text)
             return
         }
         withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.25)) {

@@ -25,7 +25,7 @@ final class JournalSnapshotTests: XCTestCase {
         // The second row waits on "tomorrow": its bullet is that action's.
         let states: [String: ListItemState] = ["e2": ListItemState(pending: "tomorrow")]
         let live = SceneListLive(
-            states: { _ in states }, undoable: { _ in nil }, notice: { _ in nil }, run: { _, _, _, _ in }, undo: { _ in })
+            states: { _ in states }, undoable: { _ in nil }, notice: { _ in nil }, run: { _, _, _, _, _ in }, undo: { _ in })
         func tile(width: CGFloat) -> some View {
             HUDPanel(title: "Today", trailing: "Tue 15", padding: 12) {
                 ListNodeView(node: node).environment(\.sceneListLive, live)
@@ -61,6 +61,78 @@ final class JournalSnapshotTests: XCTestCase {
         .padding(20)
         .background(Backdrop())
         try writeHosted(glyphs, size: CGSize(width: 560, height: 80), to: out.appendingPathComponent("journal-glyphs.png"))
+    }
+
+    /// The demo's Journal page: the plugin's eight tiles in ritual order,
+    /// every scene readable, every list icon one this build draws.
+    func testTheDemoJournalPageIsTheEightTilesInRitualOrder() throws {
+        let widgets = try JSONDecoder().decode([SurfaceWidget].self, from: Data("[\(DemoJournal.widgets)]".utf8))
+        XCTAssertEqual(
+            widgets.map(\.id),
+            ["ritual", "today", "month", "future", "migration", "trackers", "collections", "stale"]
+                .map { "plugin.bujo.\($0)" })
+        XCTAssertEqual(HomeBoard.maxColumns(tileIDs: widgets.map(\.id)), 2)
+        var lists = 0, squares = 0, composes = 0
+        func walk(_ node: SceneNode) {
+            if node.type == ListSpec.nodeType {
+                lists += 1
+                let spec = ListSpec(node)
+                if spec.compose != nil { composes += 1 }
+                for item in spec.items {
+                    XCTAssertTrue(
+                        ListGlyph.named(item.icon) != nil || ListIcon.symbol(item.icon) != nil,
+                        "\(item.id): \(item.icon ?? "no icon")")
+                }
+            }
+            if node.type == "action", node.string("style") == "square" {
+                squares += 1
+                XCTAssertTrue(PluginButtons.isPlugin(node))
+            }
+            for child in node.children { walk(child) }
+        }
+        for widget in widgets {
+            XCTAssertEqual(widget.page, DemoJournal.page.id)
+            walk(try XCTUnwrap(SceneNode(widget.root), widget.id))
+        }
+        XCTAssertGreaterThanOrEqual(lists, 6)
+        XCTAssertGreaterThanOrEqual(composes, 1)
+        XCTAssertEqual(squares, 30, "two trackers of fifteen days")
+    }
+
+    /// The demo's Journal page as a wide window and a phone show it.
+    @MainActor
+    func testRenderJournalPage() throws {
+        guard let directory = ProcessInfo.processInfo.environment["AEGIS_SNAPSHOT_DIR"], !directory.isEmpty else {
+            throw XCTSkip("Set AEGIS_SNAPSHOT_DIR to render journal snapshots.")
+        }
+        let out = URL(fileURLWithPath: directory, isDirectory: true)
+        try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
+        let widgets = try JSONDecoder().decode([SurfaceWidget].self, from: Data("[\(DemoJournal.widgets)]".utf8))
+        func page(width: CGFloat, only: [String]? = nil) -> some View {
+            let shown = widgets.filter { only == nil || only!.contains($0.id) }
+            return SpanGridLayout(
+                wanted: nil, minCell: CGFloat(HomeBoard.minTileWidth), cap: 12, spacing: 14,
+                spans: shown.map { _ in 1 }, maxColumns: HomeBoard.maxColumns(tileIDs: widgets.map(\.id))
+            ) {
+                ForEach(shown, id: \.id) { widget in
+                    HUDPanel(title: widget.title ?? "", padding: 12) {
+                        if let root = SceneNode(widget.root) {
+                            SceneNodeView(node: root).environment(\.sceneListActions, true)
+                        }
+                    }
+                }
+            }
+            .padding(16)
+            .frame(width: width, alignment: .top)
+            .background(Backdrop())
+        }
+        try writeHosted(page(width: 1100), size: CGSize(width: 1100, height: 1900), to: out.appendingPathComponent("journal-page-wide.png"))
+        try writeHosted(
+            page(width: 390, only: ["plugin.bujo.ritual", "plugin.bujo.today"]), size: CGSize(width: 390, height: 1100),
+            to: out.appendingPathComponent("journal-page-phone.png"))
+        try writeHosted(
+            page(width: 390, only: ["plugin.bujo.trackers", "plugin.bujo.collections", "plugin.bujo.stale"]),
+            size: CGSize(width: 390, height: 900), to: out.appendingPathComponent("journal-page-phone-2.png"))
     }
 
     @MainActor
