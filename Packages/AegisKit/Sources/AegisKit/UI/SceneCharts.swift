@@ -82,6 +82,8 @@ struct ChartView: View {
         let name: String?
         let values: [Double]
         let tint: Color
+        /// A "range" chart's low to high by point (HealthScene.swift).
+        var band = ChartHealth.Band(low: [], high: [], middle: [])
     }
 
     private var series: [Series] {
@@ -91,7 +93,8 @@ struct ChartView: View {
             return Series(
                 name: raw["name"]?.stringValue,
                 values: raw["values"]?.arrayValue?.compactMap(\.numberValue) ?? [],
-                tint: tone == nil ? palette[index % palette.count] : Theme.mark(tone))
+                tint: tone == nil ? palette[index % palette.count] : Theme.mark(tone),
+                band: ChartHealth.band(raw))
         }
     }
 
@@ -99,7 +102,10 @@ struct ChartView: View {
         let all = series
         let kind = node.string("kind") ?? "line"
         let labels = node.strings("x_labels")
-        let range = bounds(of: all.map(\.values))
+        let ranged = kind == "range"
+        let reference = ChartHealth.reference(node)
+        let range = ChartHealth.scale(
+            bands: ranged ? all.map(\.band) : [], lines: ranged ? [] : all.map(\.values), reference: reference)
         // Bars read from zero; lines read from their own range.
         let low = kind == "bar" ? min(0, range.low) : range.low
         let high = range.high
@@ -134,7 +140,41 @@ struct ChartView: View {
                     }
                     context.stroke(rules, with: .color(Theme.line.opacity(0.7)), style: StrokeStyle(lineWidth: 0.5, dash: [2, 4]))
 
-                    if kind == "bar" {
+                    // The reference line, over the marks whichever way they
+                    // were drawn: dashed, edge to edge.
+                    defer {
+                        if let reference, high > low {
+                            let y = rect.maxY - CGFloat((reference.value - low) / (high - low)) * rect.height
+                            var rule = Path()
+                            rule.move(to: CGPoint(x: rect.minX, y: y))
+                            rule.addLine(to: CGPoint(x: rect.maxX, y: y))
+                            context.stroke(rule, with: .color(Theme.text.opacity(0.7)), style: StrokeStyle(lineWidth: 1, dash: [5, 4]))
+                        }
+                    }
+
+                    if ranged {
+                        // One bar per point from its low to its high, and
+                        // a dot at the middle.
+                        let points = all.map(\.band.low.count).max() ?? 0
+                        guard points > 0, high > low else { return }
+                        let slot = rect.width / CGFloat(points)
+                        let width = max(2, min(8, slot * 0.5 / CGFloat(max(1, all.count))))
+                        func y(_ value: Double) -> CGFloat { rect.maxY - CGFloat((value - low) / (high - low)) * rect.height }
+                        for (seriesIndex, item) in all.enumerated() {
+                            for index in item.band.low.indices {
+                                let x = rect.minX + (CGFloat(index) + 0.5) * slot
+                                    + (CGFloat(seriesIndex) - CGFloat(all.count - 1) / 2) * (width + 1)
+                                let top = y(item.band.high[index]), bottom = y(item.band.low[index])
+                                // A point whose low is its high still shows.
+                                let bar = CGRect(x: x - width / 2, y: top, width: width, height: max(2, bottom - top))
+                                context.fill(Path(roundedRect: bar, cornerRadius: width / 2), with: .color(item.tint.opacity(0.45)))
+                                if index < item.band.middle.count {
+                                    let dot = CGRect(x: x - width / 2 - 0.5, y: y(item.band.middle[index]) - width / 2 - 0.5, width: width + 1, height: width + 1)
+                                    context.fill(Path(ellipseIn: dot), with: .color(item.tint))
+                                }
+                            }
+                        }
+                    } else if kind == "bar" {
                         let groups = all.map(\.values.count).max() ?? 0
                         guard groups > 0, high > low else { return }
                         let groupWidth = rect.width / CGFloat(groups)
@@ -167,6 +207,13 @@ struct ChartView: View {
                 }
                 .frame(minHeight: 120, idealHeight: 160, maxHeight: 220)
             }
+            if let label = reference?.label {
+                HStack(spacing: 5) {
+                    Rectangle().fill(Theme.text.opacity(0.55)).frame(width: 10, height: 1)
+                    HUDLabel(text: label, size: 9)
+                }
+                .padding(.leading, 40)
+            }
             if !labels.isEmpty {
                 HStack {
                     ForEach(Array(thinned(labels).enumerated()), id: \.offset) { index, label in
@@ -179,7 +226,9 @@ struct ChartView: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(node.string("title") ?? "Chart")
-        .accessibilityValue("\(all.count) series, from \(sceneNumber(low)) to \(sceneNumber(high))")
+        .accessibilityValue(
+            "\(all.count) series, from \(sceneNumber(low)) to \(sceneNumber(high))"
+                + (reference.map { ". \($0.label ?? "Reference") at \(sceneNumber($0.value))" } ?? ""))
     }
 
     /// Keeps at most seven evenly spaced axis labels.

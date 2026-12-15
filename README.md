@@ -774,6 +774,30 @@ without involving the agent, and every device showing the home screen
 follows. The agent writes the list and reads it back when it next updates
 the tile. On the canvas a checklist is shown but cannot be ticked.
 
+### Rings, spans and range charts
+
+Three things Conduit added for health pages, which any scene may use.
+Aegis says it draws them by declaring `surface.health.v1`; without that
+the gateway sends gauges, key and value pairs and line charts instead.
+
+- **`rings`**: one to three concentric rings, outermost first, each a
+  value against its goal, with a legend beside them ("394 of 600 kcal").
+  A ring past its goal goes round a second time as a thin bright line,
+  and stops at twice the goal. `size` `s` draws a small dial with no
+  legend.
+- **`spans`**: stretches of time on up to six labelled lanes, such as a
+  night's sleep stages. A span that runs past the axis is cut to it, and
+  one too short to see is still drawn as a sliver. The `ticks` are spread
+  evenly under the axis, the first at its start and the last at its end.
+  Nothing in it can be tapped.
+- **`chart`** with `kind` `range`: one bar per point from its low to its
+  high, and a dot at the middle value where the series gives one.
+- **`reference`** on a chart of any kind: a dashed line across it at that
+  value, with its label under the chart.
+
+VoiceOver reads the rings as figures and percentages, the lanes as the
+time on each, and a chart's reference with its value.
+
 ### Node types this app adds
 
 Most node types are built into Conduit. A purely presentational one can live
@@ -2017,7 +2041,8 @@ Aegis asks for features by name in `client_hello` and uses only what the
 gateway takes up, so one build works against an older Conduit with less.
 The current Conduit `main` has all of these. This build declares
 `surface.v1`, `surface.home.v1`, `surface.home.pages.v1`,
-`surface.views.v1`, `session.info.v1`, `entities`, `shared.v1`,
+`surface.views.v1`, `surface.list.v1`, `surface.list.v2`,
+`surface.health.v1`, `session.info.v1`, `entities`, `shared.v1`,
 `threads.v1` and `cameras.v1` (`Capability.declared`, `AegisCore/Entities.swift`); a household
 member's connection declares fewer (see [Household](#household)).
 `threads.live.v1` is asked for only when the gateway lists it in
@@ -2031,6 +2056,7 @@ reads it from `supports`.
 | `surface.home.pages.v1` | [Pages](#home-screen) | One page, no strip, no Move to page |
 | `surface.views.v1` (wire revision 2, owner token) | [Saved views](#home-screen) | No saved views on the Canvas button, menu entries or keys |
 | The vitals plugin with `ingest` set (`POST /api/plugins/vitals/ingest`, owner token) | [Health sync](#health-sync-iphone) | The Health sync screen says the gateway takes no health uploads; nothing is marked as sent |
+| `surface.health.v1` | [Rings, spans and range charts](#rings-spans-and-range-charts) | An older gateway refuses a scene that uses them, so none arrives; nothing else changes |
 | `session.info.v1` | [Model list, command list, context meter](#commands-model-and-context) | Typed commands work, the menu has a built-in list, the meter appears after the first reply |
 | `entities` and Conduit's `home` section | [Home devices](#home-devices), live values | Device rows show as unavailable; a bound node shows its own value, dimmed |
 | `gateway_info.principal` and `features` | [Member mode](#signed-in-as-a-member) | The connection is the owner's, as before members |
@@ -2352,6 +2378,10 @@ percentiles, the export and the gateway-clock arithmetic are unit-tested
 view compile and have not been looked at in Instruments or on a device.
 
 ### Not yet verified on a device
+
+**Rings, spans and range charts** have been seen in the iPhone simulator
+only, on the demo's Health page and against a test gateway. Not on a Mac,
+an iPad or a device.
 
 **Health sync** has run in the simulator only: against a test gateway
 with invented readings, and against the simulator's own Health store with
