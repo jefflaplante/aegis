@@ -95,7 +95,13 @@ struct ListRowGestures: ViewModifier {
                     claims: { _, _ in true },
                     allows: { pan in
                         let speed = pan.velocity(in: pan.view)
-                        if let slide, slide.takes(from: pan.location(in: nil), dx: speed.x, dy: speed.y) {
+                        // Where the finger came down, not where it has
+                        // got to by the time the pan begins: a quick drag
+                        // is already off the bullet by then.
+                        let now = pan.location(in: nil)
+                        let moved = pan.translation(in: nil)
+                        let start = CGPoint(x: now.x - moved.x, y: now.y - moved.y)
+                        if let slide, slide.takes(from: start, dx: speed.x, dy: speed.y) {
                             mode.sliding = true
                             return true
                         }

@@ -38,16 +38,20 @@ final class RedrawSourceTests: XCTestCase {
 
     /// One tile's change leaves the other tiles equal, so they are skipped.
     func testATileIsTheSameUntilWhatItShowsChanges() {
-        func inputs(_ title: String, age: String? = "now", folded: Bool = false) -> HomeTileInputs {
+        func inputs(
+            _ title: String, age: String? = "now", folded: Bool = false, busy: Set<String> = []
+        ) -> HomeTileInputs {
             HomeTileInputs(
                 tile: HomeBoard.tiles(widgets: [SurfaceWidget(id: "rain-card", title: title, slot: HomeBoard.slot, root: .object(["type": .string("text"), "text": .string("Rain")]))]).first { $0.id == "rain-card" }!,
                 freshness: age, folded: folded, kiosk: false, shared: false, notice: nil,
-                targets: [HomeTileInputs.Target(id: "p2", label: "2  House")], assistant: "Aegis", demo: true,
+                busyActions: busy, targets: [HomeTileInputs.Target(id: "p2", label: "2  House")], assistant: "Aegis", demo: true,
                 onGateway: true, listsOffered: false, lists: ListOutbox(), itemStates: [:])
         }
         let model = AppModel()
         XCTAssertEqual(HomeTileView(model: model, inputs: inputs("Weather")), HomeTileView(model: model, inputs: inputs("Weather")))
         XCTAssertNotEqual(inputs("Weather"), inputs("Forecast"))
+        // A button that is answered is drawn again, not left busy.
+        XCTAssertNotEqual(inputs("Weather", busy: ["trk.read.2026-12-14"]), inputs("Weather"))
         // The minute's tick changes a tile whose age text changed.
         XCTAssertNotEqual(inputs("Weather"), inputs("Weather", age: "1 min ago"))
         XCTAssertNotEqual(inputs("Weather"), inputs("Weather", folded: true))

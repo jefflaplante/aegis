@@ -20,6 +20,16 @@ final class ListInputTests: XCTestCase {
          "items": [{"id": "e1", "title": "Renew the Acme certificate"}]}
         """#))
         XCTAssertEqual(spec.compose?.placeholder, "Log a task")
+        XCTAssertNil(spec.compose?.icon)
+        // A line that is always a note says so; an icon this build does
+        // not know is left out, and the bullet is read from the line.
+        func composeIcon(_ name: String) throws -> String? {
+            ListSpec(try node(
+                #"{"type": "list", "compose": {"icon": "\#(name)", "plugin": {"tool": "reflect", "args": {}}}, "items": []}"#
+            )).compose?.icon
+        }
+        XCTAssertEqual(try composeIcon("bujo-note"), "bujo-note")
+        XCTAssertNil(try composeIcon("sparkle-pony"))
         XCTAssertEqual(spec.actions.first?.input, ListInputAsk(placeholder: "Write it out again"))
         XCTAssertNil(spec.actions.last?.input)
         // A compose line with no tool named is not offered.

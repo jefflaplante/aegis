@@ -244,11 +244,12 @@ struct ListNodeView: View {
               let state = states[ListInput.composeItemID]
               ListComposeField(
                   placeholder: compose.placeholder ?? "Log a task",
+                  icon: compose.icon,
                   sending: live?.composing(nodeID),
                   failed: state?.failed == nil ? nil : (state?.reason ?? "It did not go through")
               ) { text in
                   if let live { return live.compose(nodeID, text) }
-                  return logLocally(text)
+                  return logLocally(text, icon: compose.icon)
               }
               .padding(.top, 8)
           }
@@ -613,12 +614,17 @@ struct ListNodeView: View {
     }
 
     /// A line from the compose line in the demo: a row on this device.
-    private func logLocally(_ text: String) -> Bool {
+    private func logLocally(_ text: String, icon: String?) -> Bool {
         guard let line = ListInput.clean(text) else { return false }
-        let capture = ListCapture.read(line + " ")
+        var capture = ListCapture.read(line + " ")
         var words = line.split(separator: " ").map(String.init)
-        while let first = words.first, words.count > 1,
-              ListCapture.read(first + " ") != ListCapture() { words.removeFirst() }
+        if let icon {
+            // The line as it is, under the bullet the list names.
+            capture = ListCapture(icon: icon)
+        } else {
+            while let first = words.first, words.count > 1,
+                  ListCapture.read(first + " ") != ListCapture() { words.removeFirst() }
+        }
         withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.25)) {
             logged.append(ListItem(
                 id: "logged-\(logged.count + 1)", title: words.joined(separator: " "), icon: capture.icon,
@@ -929,6 +935,8 @@ private struct ListRowView: View {
             // The text steps back while the bullet is out on its track.
             .opacity(slideTravel == nil ? 1 : 0.12)
         }
+        // Room under a row of one line for what letting go would do.
+        .frame(minHeight: slideTravel == nil ? nil : Theme.scaled(34), alignment: .topLeading)
         .overlay(alignment: .topLeading) {
             if journal, let slideTravel {
                 ListSliderTrack(slider: slider, travel: slideTravel, stops: stops, rest: bullet)
@@ -981,7 +989,7 @@ private struct ListRowView: View {
                 Button { run(action) } label: {
                     Theme.mark(action.tone)
                         .overlay(alignment: full ? (edge == .leading ? .trailing : .leading) : .center) {
-                            face(action).frame(width: buttonWidth).fixedSize()
+                            face(action).frame(width: buttonWidth).fixedSize(horizontal: true, vertical: false)
                         }
                         .frame(maxWidth: full && !first ? 0 : .infinity, maxHeight: .infinity)
                         .clipped()
@@ -993,14 +1001,24 @@ private struct ListRowView: View {
         }
     }
 
-    /// Icon over label, dark on the tone's color.
+    /// Icon over label, dark on the tone's color. A row of one line (a
+    /// journal bullet) is too low for both: there the icon alone, or the
+    /// label when the action has no icon.
     private func face(_ action: ListAction) -> some View {
-        VStack(spacing: 4) {
-            ListIconView(name: action.icon, tint: Theme.void, size: 24)
-            Text(verbatim: action.label)
-                .font(.system(size: Theme.scaled(10), weight: .semibold))
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
+        let label = Text(verbatim: action.label)
+            .font(.system(size: Theme.scaled(10), weight: .semibold))
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
+        return ViewThatFits(in: .vertical) {
+            VStack(spacing: 4) {
+                ListIconView(name: action.icon, tint: Theme.void, size: 24)
+                label
+            }
+            if ListGlyph.named(action.icon) != nil || ListIcon.symbol(action.icon) != nil {
+                ListIconView(name: action.icon, tint: Theme.void, size: 20)
+            } else {
+                label
+            }
         }
         .foregroundStyle(Theme.void)
         .padding(.horizontal, 4)

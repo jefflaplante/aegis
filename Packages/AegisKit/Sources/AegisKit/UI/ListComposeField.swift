@@ -9,6 +9,8 @@ import SwiftUI
 
 struct ListComposeField: View {
     let placeholder: String
+    /// The bullet every line becomes; nil to read it from the line.
+    var icon: String?
     /// The line on its way to the gateway.
     let sending: String?
     /// Why the last line did not go through.
@@ -37,10 +39,14 @@ struct ListComposeField: View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
                 HStack(spacing: 2) {
-                    ForEach(Array(capture.signifiers.enumerated()), id: \.offset) { _, name in
-                        ListGlyphView(name: name, size: 13)
+                    if let icon {
+                        ListIconView(name: icon, size: 18)
+                    } else {
+                        ForEach(Array(capture.signifiers.enumerated()), id: \.offset) { _, name in
+                            ListGlyphView(name: name, size: 13)
+                        }
+                        ListGlyphView(name: capture.icon, size: 18)
                     }
-                    ListGlyphView(name: capture.icon, size: 18)
                 }
                 .opacity(text.isEmpty ? 0.45 : 1)
                 .animation(.easeOut(duration: 0.15), value: capture)

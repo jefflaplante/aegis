@@ -15,13 +15,21 @@ extension Capability {
 /// A line of text an action or a list asks for.
 public struct ListInputAsk: Equatable, Sendable {
     public var placeholder: String?
+    /// A compose line's `icon`: the bullet every line typed there becomes.
+    /// Nil when the bullet is read from how the line starts.
+    public var icon: String?
 
-    public init(placeholder: String? = nil) { self.placeholder = placeholder }
+    public init(placeholder: String? = nil, icon: String? = nil) {
+        self.placeholder = placeholder
+        self.icon = icon
+    }
 
     init?(_ raw: JSONValue?) {
         guard let object = raw?.objectValue else { return nil }
         let text = object["placeholder"]?.stringValue
         placeholder = text?.isEmpty == false ? text : nil
+        let name = object["icon"]?.stringValue
+        icon = ListGlyph.named(name) != nil || ListIcon.symbol(name) != nil ? name : nil
     }
 }
 
