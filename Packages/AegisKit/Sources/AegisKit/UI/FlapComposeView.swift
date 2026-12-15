@@ -253,6 +253,9 @@ struct FlapComposeView: View {
     private func send(_ action: FlapComposeSpec.Action, form: [String: String]?) {
         let cleaned = FlapComposeSpec.clean(text)
         if action.usesText, cleaned == nil { return }
+        // The field gives up the keyboard: a focused field is kept on
+        // screen by the page, which then moves under the next tap.
+        focused = false
         if let live {
             _ = live.board(nodeID, action, action.usesText ? cleaned : nil, align, form)
         } else if let demo {

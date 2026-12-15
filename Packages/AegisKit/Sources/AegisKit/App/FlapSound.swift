@@ -55,9 +55,17 @@ final class FlapSound {
         rattle?.cancel()
         rattle = nil
         sounding = nil
+        // A clack already started, or set to start a few milliseconds on.
+        for player in players { player.stop() }
     }
 
+    /// The run that is sounding, and how many clacks have been asked for:
+    /// for tests.
+    var soundingRun: FlapRun? { sounding }
+    private(set) var clacks = 0
+
     private func clack(voices: Int) {
+        clacks += 1
         guard !players.isEmpty else { return }
         for voice in 0..<voices {
             let player = players[next % players.count]

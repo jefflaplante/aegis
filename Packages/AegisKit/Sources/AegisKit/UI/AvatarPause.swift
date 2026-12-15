@@ -25,9 +25,14 @@ struct AvatarPause: ViewModifier {
 /// The state is kept here and not in the view this is applied to, so a
 /// window coming back into view redraws what reads the value and nothing
 /// else.
+///
+/// It sets `windowFocused` as well: whether the window is also the one
+/// being used. That is for what should not go on beside other work, the
+/// flipping and the sound of a split-flap board.
 struct WindowInViewWatch: ViewModifier {
     #if os(macOS)
     @State private var windowInView = true
+    @State private var windowFocused = true
     #else
     @Environment(\.scenePhase) private var scenePhase
     #endif
@@ -36,11 +41,14 @@ struct WindowInViewWatch: ViewModifier {
         #if os(macOS)
         content
             .environment(\.windowInView, windowInView)
-            .background(WindowInView { windowInView = $0 })
+            .environment(\.windowFocused, windowInView && windowFocused)
+            .background(WindowInView(report: { windowInView = $0 }, focus: { windowFocused = $0 }))
         #else
         // Inactive is still on the display (the app switcher, a sheet of
         // the system's over the app): only the background counts.
-        content.environment(\.windowInView, scenePhase != .background)
+        content
+            .environment(\.windowInView, scenePhase != .background)
+            .environment(\.windowFocused, scenePhase == .active)
         #endif
     }
 }
@@ -56,6 +64,35 @@ extension EnvironmentValues {
     var windowInView: Bool {
         get { self[WindowInViewKey.self] }
         set { self[WindowInViewKey.self] = newValue }
+    }
+}
+
+private struct WindowFocusedKey: EnvironmentKey {
+    static let defaultValue = true
+}
+
+extension EnvironmentValues {
+    /// Whether the window a view is in is the one in use: on the Mac the
+    /// app is in front and the window is its main or key window, on the
+    /// iPhone and iPad the app is active. Never true where `windowInView`
+    /// is false. True where nothing set it.
+    var windowFocused: Bool {
+        get { self[WindowFocusedKey.self] }
+        set { self[WindowFocusedKey.self] = newValue }
+    }
+}
+
+/// Puts what is under the canvas out of view: the home screen stays in the
+/// window with the canvas drawn over it.
+struct CoveredByCanvas: ViewModifier {
+    let covered: Bool
+    @Environment(\.windowInView) private var windowInView
+    @Environment(\.windowFocused) private var windowFocused
+
+    func body(content: Content) -> some View {
+        content
+            .environment(\.windowInView, windowInView && !covered)
+            .environment(\.windowFocused, windowFocused && !covered)
     }
 }
 
@@ -78,21 +115,27 @@ enum AppShowing {
 /// changes. A view with no window yet reports nothing.
 private struct WindowInView: NSViewRepresentable {
     let report: (Bool) -> Void
+    /// Told whether the window is the one in use.
+    let focus: (Bool) -> Void
 
     func makeNSView(context: Context) -> Probe {
         let probe = Probe()
         probe.report = report
+        probe.focus = focus
         return probe
     }
 
     func updateNSView(_ probe: Probe, context: Context) {
         probe.report = report
+        probe.focus = focus
     }
 
     final class Probe: NSView {
         var report: ((Bool) -> Void)?
+        var focus: ((Bool) -> Void)?
         private var watching: [NSObjectProtocol] = []
         private var reported: Bool?
+        private var focused: Bool?
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
@@ -109,6 +152,21 @@ private struct WindowInView: NSViewRepresentable {
                     MainActor.assumeIsolated { self?.look() }
                 })
             }
+            // In use: the app in front and this its main or key window.
+            let windowNames = [
+                NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification,
+                NSWindow.didBecomeMainNotification, NSWindow.didResignMainNotification,
+            ]
+            for name in windowNames {
+                watching.append(center.addObserver(forName: name, object: window, queue: .main) { [weak self] _ in
+                    MainActor.assumeIsolated { self?.look() }
+                })
+            }
+            for name in [NSApplication.didBecomeActiveNotification, NSApplication.didResignActiveNotification] {
+                watching.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                    MainActor.assumeIsolated { self?.look() }
+                })
+            }
             // This is called while the views are being laid out, where
             // state must not change: look on the next turn of the run loop.
             DispatchQueue.main.async { [weak self] in self?.look() }
@@ -120,6 +178,11 @@ private struct WindowInView: NSViewRepresentable {
             // app all lose `.visible`; one going into the Dock is asked
             // about as well, because its picture there is not a view.
             let inView = window.occlusionState.contains(.visible) && !window.isMiniaturized
+            let inUse = NSApp.isActive && (window.isKeyWindow || window.isMainWindow)
+            if inUse != focused {
+                focused = inUse
+                focus?(inUse)
+            }
             guard inView != reported else { return }
             reported = inView
             report?(inView)
