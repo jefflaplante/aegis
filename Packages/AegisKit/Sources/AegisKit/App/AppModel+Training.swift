@@ -20,7 +20,10 @@ extension AppModel {
     /// logs a few sets and leaves a rest running; `summary` shows the
     /// last finished session.
     func openDemoTraining(screen: String?) {
-        guard demoMode, let screen else { return }
+        guard demoMode else { return }
+        // The demo's relay banner would cover the pane tabs.
+        relayInbox.remove("demo-relay")
+        guard let screen else { return }
         let training = training()
         switch screen {
         case "session":
