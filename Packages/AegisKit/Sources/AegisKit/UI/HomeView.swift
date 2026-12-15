@@ -639,7 +639,9 @@ struct HomeTileScene: View {
                 .environment(\.sceneListActions, demo && !shared)
                 // In the demo a board's compose field writes on the demo board.
                 .environment(\.sceneBoardDemo, demo && !shared
-                    ? SceneBoardDemo { action, cells in model.demoBoardAction(action, cells: cells) }
+                    ? SceneBoardDemo { action, cells, text, form in
+                        model.demoBoardAction(action, cells: cells, text: text, form: form)
+                    }
                     : nil)
                 .environment(\.sceneListLive, !shared && listsOffered && onGateway ? model.listLive(widgetID: id) : nil)
         }

@@ -22,9 +22,10 @@ final class FlapDrafts {
 }
 
 /// What a board's compose field does in the demo, where there is no
-/// gateway: given the action and the board as laid out.
+/// gateway: given the action, the board as laid out, what was typed and
+/// what the action's form was filled with.
 struct SceneBoardDemo {
-    var run: (String, [Int]) -> Void
+    var run: (String, [Int], String, [String: String]) -> Void
 }
 
 private struct SceneBoardDemoKey: EnvironmentKey {
@@ -256,7 +257,7 @@ struct FlapComposeView: View {
             _ = live.board(nodeID, action, action.usesText ? cleaned : nil, align, form)
         } else if let demo {
             let layout = FlapWrap.layOut(text, rows: spec.rows, cols: spec.cols, align: align)
-            demo.run(action.id, layout.cells.flatMap { $0 })
+            demo.run(action.id, layout.cells.flatMap { $0 }, cleaned ?? "", form ?? [:])
             if !action.usesText || action.primary { text = "" }
         }
     }

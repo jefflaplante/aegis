@@ -62,6 +62,44 @@ enum DemoBoard {
             id: widgetID, title: "On the board", slot: HomeBoard.slot, order: 1, span: 2, page: page.id, root: board)
     }
 
+    static let repeats = ["once": "Once", "daily": "Every day", "weekdays": "Weekdays", "weekends": "Weekends"]
+
+    /// A message as a list row: its lines on one, in the board's letters.
+    static func row(_ text: String, subtitle: String, meta: String? = nil, icon: String? = nil) -> JSONValue {
+        let title = text.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces).uppercased() }
+            .filter { !$0.isEmpty }.joined(separator: " / ")
+        var row: [String: JSONValue] = [
+            "id": .string("demo-\(UUID().uuidString.prefix(8))"), "title": .string(title),
+            "title_style": .string("mono"), "subtitle": .string(subtitle),
+        ]
+        if let meta { row["meta"] = .string(meta) }
+        if let icon { row["icon"] = .string(icon) }
+        return .object(row)
+    }
+
+    /// "07:30" as "7:30 AM"; anything else as it is.
+    static func clock(_ time: String) -> String {
+        let parts = time.split(separator: ":").compactMap { Int($0) }
+        guard parts.count == 2, (0..<24).contains(parts[0]), (0..<60).contains(parts[1]) else { return time }
+        let hour = parts[0] % 12 == 0 ? 12 : parts[0] % 12
+        return String(format: "%d:%02d %@", hour, parts[1], parts[0] < 12 ? "AM" : "PM")
+    }
+
+    /// `node` with `row` first in the list whose id is `list`.
+    static func adding(_ row: JSONValue, toList list: String, in node: JSONValue) -> JSONValue {
+        guard case .object(var object) = node else { return node }
+        if object["type"] == .string("list"), object["id"] == .string(list) {
+            var items: [JSONValue] = []
+            if case .array(let old)? = object["items"] { items = old }
+            object["items"] = .array([row] + items)
+            return .object(object)
+        }
+        if case .array(let children)? = object["children"] {
+            object["children"] = .array(children.map { adding(row, toList: list, in: $0) })
+        }
+        return .object(object)
+    }
+
     private static let blankRow = "[" + [String](repeating: "0", count: cols).joined(separator: ",") + "]"
 
     private static let scheduleForm = """
@@ -127,14 +165,36 @@ enum DemoBoard {
 extension AppModel {
     /// Demo only: a button under the Compose tile's field. Send puts what
     /// was typed on the demo board, which then stops going through its
-    /// own messages; the other buttons change nothing.
-    func demoBoardAction(_ action: String, cells: [Int]) {
-        guard demoActive, action == "send" else { return }
-        demoBoardTicker?.cancel()
-        demoBoardTicker = nil
-        _ = home.apply(SurfaceOp(
-            scope: HomeBoard.slot, op: "widget.put", rev: home.rev + 1,
-            widget: DemoBoard.widget(cells: cells, caption: "You · just now")))
+    /// own messages. Save adds it to the saved messages under the field
+    /// and Schedule to Up next, on this device only.
+    func demoBoardAction(_ action: String, cells: [Int], text: String, form: [String: String]) {
+        guard demoActive else { return }
+        switch action {
+        case "send":
+            demoBoardTicker?.cancel()
+            demoBoardTicker = nil
+            demoPut(DemoBoard.widget(cells: cells, caption: "You · just now"))
+        case "save":
+            demoAddRow(DemoBoard.row(text, subtitle: "Saved"), toList: "saved", in: "plugin.vesta.compose")
+        case "later":
+            let row = DemoBoard.row(
+                text, subtitle: DemoBoard.repeats[form["repeat"] ?? ""] ?? "Once",
+                meta: DemoBoard.clock(form["at"] ?? ""), icon: "clock")
+            demoAddRow(row, toList: "schedule", in: "plugin.vesta.next")
+        default:
+            break
+        }
+    }
+
+    private func demoPut(_ widget: SurfaceWidget) {
+        _ = home.apply(SurfaceOp(scope: HomeBoard.slot, op: "widget.put", rev: home.rev + 1, widget: widget))
+    }
+
+    /// Adds a row to the top of the list called `list` in a demo tile.
+    private func demoAddRow(_ row: JSONValue, toList list: String, in widgetID: String) {
+        guard var widget = home.widgets.first(where: { $0.id == widgetID }) else { return }
+        widget.root = DemoBoard.adding(row, toList: list, in: widget.root)
+        demoPut(widget)
     }
 
     /// Demo only: the next message every few seconds.
