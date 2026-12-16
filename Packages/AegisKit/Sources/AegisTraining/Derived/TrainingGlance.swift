@@ -5,7 +5,8 @@ import Foundation
 public struct TrainingGlance: Codable, Equatable, Sendable {
     public static let file = "training.json"
 
-    /// The next routine of the rotation. Nil when the rotation is empty.
+    /// The routine that comes up next: the one pinned to the weekday the
+    /// glance was written on, else the rotation's. Nil when there is none.
     public var next: String?
     /// How many exercises it has.
     public var exercises: Int
@@ -18,8 +19,8 @@ public struct TrainingGlance: Codable, Equatable, Sendable {
         self.last = last
     }
 
-    public init(_ snapshot: TrainingSnapshot) {
-        let routine = Programme.nextRoutine(in: snapshot)
+    public init(_ snapshot: TrainingSnapshot, now: Date = Date(), calendar: Calendar = .current) {
+        let routine = Programme.nextRoutine(in: snapshot, now: now, calendar: calendar)
         self.init(next: routine?.name, exercises: routine?.items.count ?? 0, last: snapshot.finished.first?.started)
     }
 

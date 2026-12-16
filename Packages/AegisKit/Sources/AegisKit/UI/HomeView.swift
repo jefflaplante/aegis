@@ -123,13 +123,27 @@ struct HomeView: View, Equatable {
                         .accessibilityElement(children: .contain)
                         .accessibilityLabel(entry.spokenName)
                         #if os(iOS)
-                        // The Nutrition page has the food log's way in.
-                        .overlay(alignment: .bottomTrailing) {
+                        // The Nutrition page has the food log's way in. It
+                        // takes its own strip under the tiles, which scroll
+                        // clear of it: floating over them it hid the corner
+                        // of whichever tile was last.
+                        .safeAreaInset(edge: .bottom, alignment: .trailing, spacing: 0) {
                             if entry.page.name.caseInsensitiveCompare("Nutrition") == .orderedSame, !model.kiosk {
-                                HUDButton(title: "Log", prominent: true) { model.openFoodLog() }
-                                    .fixedSize()
-                                    .padding(.bottom, 16)
-                                    .accessibilityLabel("Log food")
+                                // A bar across the page with its own ground:
+                                // tiles pass behind it and are never half
+                                // covered by a button floating on them.
+                                HStack {
+                                    Spacer(minLength: 0)
+                                    HUDButton(title: "Log food", prominent: true) { model.openFoodLog() }
+                                        .fixedSize()
+                                        .accessibilityLabel("Log food")
+                                }
+                                .padding(.top, 8)
+                                .padding(.bottom, 10)
+                                .padding(.trailing, 12)
+                                .frame(maxWidth: .infinity)
+                                .background(Theme.void)
+                                .overlay(alignment: .top) { Rectangle().fill(Theme.line).frame(height: 1) }
                             }
                         }
                         #endif

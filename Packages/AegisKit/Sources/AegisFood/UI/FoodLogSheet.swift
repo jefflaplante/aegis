@@ -5,11 +5,21 @@ import SwiftUI
 /// repeat an earlier one.
 public enum FoodLogTab: String, CaseIterable, Sendable {
     case copy, meals, search, scan, quick
+
+    var symbol: String {
+        switch self {
+        case .copy: return "doc.on.doc"
+        case .meals: return "fork.knife"
+        case .search: return "magnifyingglass"
+        case .scan: return "barcode.viewfinder"
+        case .quick: return "bolt"
+        }
+    }
 }
 
 /// A screen to open on top of the log sheet at once (screenshots).
 public enum FoodDemoRoute: String, Sendable {
-    case goal, mealBuilder, supplements, supplementEditor, reminders, day, drinkBuilder, foodSettings
+    case goal, mealBuilder, supplements, supplementEditor, reminders, day, drinkBuilder, foodSettings, foods, body, target
 }
 
 /// Where the log sheet can go.
@@ -25,6 +35,14 @@ enum FoodRoute: Hashable {
     case reminders
     case drinkBuilder
     case settings
+    /// The owner's foods: the library.
+    case foods
+    /// Weight and waist typed in by hand.
+    case body
+    /// The daily target set by hand.
+    case target
+    /// Scan a barcode into the owner's foods.
+    case scanFood
 }
 
 /// The log sheet: what is due and where today stands, then Copy, Meals,
@@ -52,6 +70,9 @@ public struct FoodLogSheet: View {
         case .day: first = [.day(model.today)]
         case .drinkBuilder: first = [.drinkBuilder]
         case .foodSettings: first = [.settings]
+        case .foods: first = [.foods]
+        case .body: first = [.body]
+        case .target: first = [.goal, .target]
         case nil: break
         }
         _path = State(initialValue: first)
@@ -60,11 +81,11 @@ public struct FoodLogSheet: View {
     public var body: some View {
         NavigationStack(path: $path) {
             FScreen(model: model, title: "Log food", root: true) {
-                if let checkin = model.snapshot.checkin { FoodCheckinCard(model: model, checkin: checkin) }
-                FoodDueCard(model: model)
-                // Logging comes before the day's summary: it is what the sheet
-                // is opened for.
-                FSegments(options: FoodLogTab.allCases.map { (value: $0, label: $0.rawValue) }, selection: $tab)
+                // Logging comes first: it is what the sheet is opened for.
+                // The check-in, the supplements due and the day follow.
+                FSegments(
+                    options: FoodLogTab.allCases.map { (value: $0, label: $0.rawValue) }, selection: $tab,
+                    symbols: Dictionary(uniqueKeysWithValues: FoodLogTab.allCases.map { ($0, $0.symbol) }))
                 switch tab {
                 case .copy: FoodCopyTab(model: model)
                 case .meals: FoodMealsTab(model: model)
@@ -72,7 +93,10 @@ public struct FoodLogSheet: View {
                 case .scan: FoodScanTab(model: model, libraryOnly: $libraryOnly)
                 case .quick: FoodQuickTab(model: model, text: $quickText)
                 }
+                if let checkin = model.snapshot.checkin { FoodCheckinCard(model: model, checkin: checkin) }
+                FoodDueCard(model: model)
                 FoodTodayCard(model: model)
+                FoodMoreCard(model: model)
             }
             .safeAreaInset(edge: .bottom, spacing: 0) { FoodPlateView(model: model) }
             .navigationDestination(for: FoodRoute.self) { route in
@@ -89,11 +113,16 @@ public struct FoodLogSheet: View {
                     FScreen(model: model, title: "Reminders") { FoodRemindersPanel(model: model) }
                 case .drinkBuilder: FoodDrinkBuilder(model: model)
                 case .settings: FoodSettingsView(model: model)
+                case .foods: FoodLibraryView(model: model)
+                case .body: FoodBodyView(model: model)
+                case .target: FoodTargetEditor(model: model)
+                case .scanFood: FoodScanIntoLibrary(model: model)
                 }
             }
         }
         .tint(Palette.accent)
         .preferredColorScheme(.dark)
+        .onDisappear { model.forgetRemoved() }
     }
 }
 
@@ -106,22 +135,22 @@ struct FoodCheckinCard: View {
     var body: some View {
         let p = checkin.proposed
         let units = model.units
-        FPanel(title: "Check-in", trailing: "Week of \(FoodUI.day(checkin.weekStart))") {
+        FPanel(title: "Check-in", trailing: "Week of \(FoodUI.day(checkin.weekStart))", symbol: "calendar.badge.clock", tint: Palette.violet) {
             Grid(alignment: .leading, horizontalSpacing: 18, verticalSpacing: 6) {
                 GridRow {
                     Text("")
                     FLabel("Current", size: 9)
                     FLabel("Proposed", size: 9)
                 }
-                row("Energy", "\(FoodFormat.whole(p.was.avgKcal)) kcal", "\(FoodFormat.whole(p.now.avgKcal)) kcal")
+                row("Energy", "\(FoodFormat.whole(p.was.avgKcal)) kcal", "\(FoodFormat.whole(p.now.avgKcal)) kcal", FMacroTint.kcal)
                 if p.was.trainingKcal != nil || p.now.trainingKcal != nil {
                     row("Training day", kcal(p.was.trainingKcal), kcal(p.now.trainingKcal))
                 }
                 if p.was.restKcal != nil || p.now.restKcal != nil {
                     row("Rest day", kcal(p.was.restKcal), kcal(p.now.restKcal))
                 }
-                row("Protein", "\(FoodFormat.whole(p.was.proteinG)) g", "\(FoodFormat.whole(p.now.proteinG)) g")
-                row("Fat", "\(FoodFormat.whole(p.was.fatG)) g", "\(FoodFormat.whole(p.now.fatG)) g")
+                row("Protein", "\(FoodFormat.whole(p.was.proteinG)) g", "\(FoodFormat.whole(p.now.proteinG)) g", FMacroTint.protein)
+                row("Fat", "\(FoodFormat.whole(p.was.fatG)) g", "\(FoodFormat.whole(p.now.fatG)) g", FMacroTint.fat)
             }
             FNote("Expenditure \(FoodFormat.whole(p.expenditure)) kcal a day\(p.provisional ? ", provisional" : "").")
             if let held = p.held, !held.isEmpty { FNote(held) }
@@ -137,11 +166,12 @@ struct FoodCheckinCard: View {
 
     private func kcal(_ v: Double?) -> String { v.map { "\(FoodFormat.whole($0)) kcal" } ?? "none" }
 
-    private func row(_ label: String, _ was: String, _ now: String) -> some View {
+    private func row(_ label: String, _ was: String, _ now: String, _ tint: Color = Palette.text) -> some View {
         GridRow {
             Text(label).font(FoodStyle.body(13)).foregroundStyle(Palette.dim)
             Text(was).font(FoodStyle.mono(13)).foregroundStyle(Palette.text)
-            Text(now).font(FoodStyle.mono(13)).foregroundStyle(Palette.text)
+            // What would change is in the figure's own colour.
+            Text(now).font(FoodStyle.mono(13)).foregroundStyle(was == now ? Palette.text : tint)
         }
     }
 }
@@ -156,9 +186,9 @@ struct FoodDueRow: View {
             if line.taken { model.undo(line) } else { model.take(line) }
         } label: {
             HStack(spacing: 10) {
-                Image(systemName: line.taken ? "checkmark.square" : "square")
+                Image(systemName: line.taken ? "checkmark.square.fill" : "square")
                     .font(.system(size: FoodStyle.scaled(18)))
-                    .foregroundStyle(line.taken ? Palette.dim : Palette.accent)
+                    .foregroundStyle(line.taken ? Palette.ok : Palette.violet)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(line.supplement.name).font(FoodStyle.body(14)).foregroundStyle(line.taken ? Palette.dim : Palette.text)
                     Text(detail).font(FoodStyle.mono(11)).foregroundStyle(Palette.dim)
@@ -205,13 +235,15 @@ struct FoodDueCard: View {
 
     var body: some View {
         let lines = model.dueNow
-        FPanel(title: "Supplements", trailing: lines.isEmpty ? nil : "due now") {
+        FPanel(title: "Supplements", trailing: lines.isEmpty ? nil : "due now", symbol: "pills", tint: Palette.violet) {
             if !lines.isEmpty {
                 FoodDueLines(model: model, lines: lines)
                 FRule()
             }
             NavigationLink(value: FoodRoute.supplements) {
-                FRow(title: "Supplements", detail: FoodUI.count(model.snapshot.supplements.count, "supplement", "supplements"))
+                FRow(
+                    title: "Supplements", detail: FoodUI.count(model.snapshot.supplements.count, "supplement", "supplements"),
+                    symbol: "pills", tint: Palette.violet)
             }
             .buttonStyle(.plain)
         }
@@ -231,9 +263,9 @@ struct FoodTodayCard: View {
         let target = model.todayTarget
         let alcohol = model.todayDrinks
         let room = model.todayRoom
-        FPanel(title: "Today", trailing: target.map { $0.training ? "training day" : "rest day" }) {
+        FPanel(title: "Today", trailing: target.map { $0.training ? "training day" : "rest day" }, symbol: "flame") {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text(FoodFormat.whole(n.kcal)).font(FoodStyle.display(30)).foregroundStyle(Palette.text).monospacedDigit()
+                Text(FoodFormat.whole(n.kcal)).font(FoodStyle.display(30)).foregroundStyle(FMacroTint.kcal).monospacedDigit()
                 Text(target.map { "of \(FoodFormat.whole($0.kcal)) kcal" } ?? "kcal").font(FoodStyle.mono(12)).foregroundStyle(Palette.dim)
                 Spacer(minLength: 8)
                 if let target {
@@ -241,26 +273,49 @@ struct FoodTodayCard: View {
                 }
             }
             if let target, target.kcal > 0 { FBar(fraction: n.kcal / target.kcal) }
-            FoodMacroBar(label: "Protein", have: n.protein, goal: target?.proteinG)
-            FoodMacroBar(label: "Carbs", have: n.carbs, goal: room?.carbsG ?? target?.carbsG)
-            FoodMacroBar(label: "Fat", have: n.fat, goal: room?.fatG ?? target?.fatG)
+            FoodMacroBar(label: "Protein", have: n.protein, goal: target?.proteinG, tint: FMacroTint.protein)
+            FoodMacroBar(label: "Carbs", have: n.carbs, goal: room?.carbsG ?? target?.carbsG, tint: FMacroTint.carbs)
+            FoodMacroBar(label: "Fat", have: n.fat, goal: room?.fatG ?? target?.fatG, tint: FMacroTint.fat)
             if alcohol.alcoholG > 0 {
                 FoodAlcoholLine(alcohol: alcohol, stdDrinkG: model.snapshot.settings.standardDrinkG, room: room)
             }
             FoodFloorNote(share: totals.microShare, of: "today's")
             FRule()
             NavigationLink(value: FoodRoute.day(model.today)) {
-                FRow(title: "Today's entries", value: "\(totals.entries)")
+                FRow(title: "Today's entries", detail: "Change an amount or a time, remove, log again", value: "\(totals.entries)", symbol: "list.bullet")
+            }
+            .buttonStyle(.plain)
+        }
+    }
+}
+
+/// The rest of what the sheet reaches: the goal, the library, the body
+/// readings and the settings.
+struct FoodMoreCard: View {
+    @ObservedObject var model: FoodModel
+
+    var body: some View {
+        let foods = model.snapshot.foods.values.filter { !($0.archived ?? false) }.count
+        FPanel(title: "More", symbol: "square.grid.2x2") {
+            NavigationLink(value: FoodRoute.goal) {
+                FRow(
+                    title: "Goal", detail: model.snapshot.phase.map { $0.kind.capitalized } ?? "No phase set", symbol: "target",
+                    tint: Palette.ok)
             }
             .buttonStyle(.plain)
             FRule()
-            NavigationLink(value: FoodRoute.goal) {
-                FRow(title: "Goal", detail: model.snapshot.phase.map { $0.kind.capitalized } ?? "No phase set")
+            NavigationLink(value: FoodRoute.foods) {
+                FRow(title: "Your foods", detail: "\(FoodUI.count(foods, "food", "foods")) to change or archive", symbol: "leaf", tint: Palette.ok)
+            }
+            .buttonStyle(.plain)
+            FRule()
+            NavigationLink(value: FoodRoute.body) {
+                FRow(title: "Weight and waist", detail: "Type a reading in, or take one back", symbol: "scalemass", tint: Palette.blue)
             }
             .buttonStyle(.plain)
             FRule()
             NavigationLink(value: FoodRoute.settings) {
-                FRow(title: "Settings", detail: "Drinks, when a day ends, the assistant")
+                FRow(title: "Settings", detail: "Drinks, when a day ends, the assistant", symbol: "gearshape", tint: Palette.dim)
             }
             .buttonStyle(.plain)
         }
@@ -277,7 +332,8 @@ struct FoodAlcoholLine: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            HStack {
+            HStack(spacing: 6) {
+                Rectangle().fill(FMacroTint.alcohol).frame(width: 6, height: 6)
                 FLabel("Alcohol", size: 9)
                 Spacer()
                 Text(FoodUI.alcohol(alcohol, stdDrinkG: stdDrinkG)).font(FoodStyle.mono(11)).foregroundStyle(Palette.dim)
@@ -293,15 +349,17 @@ struct FoodMacroBar: View {
     let label: String
     let have: Double
     let goal: Double?
+    var tint: Color = Palette.accent
 
     var body: some View {
         VStack(spacing: 4) {
-            HStack {
-                FLabel(label, size: 9)
+            HStack(spacing: 6) {
+                Rectangle().fill(tint).frame(width: 6, height: 6)
+                FLabel(label, color: tint, size: 9)
                 Spacer()
-                Text(words).font(FoodStyle.mono(11)).foregroundStyle(Palette.dim)
+                Text(words).font(FoodStyle.mono(11)).foregroundStyle(Palette.dim).lineLimit(1).minimumScaleFactor(0.75)
             }
-            if let goal, goal > 0 { FBar(fraction: have / goal) }
+            if let goal, goal > 0 { FBar(fraction: have / goal, tint: tint) }
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(label), \(words)")

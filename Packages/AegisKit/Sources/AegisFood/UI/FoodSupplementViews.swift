@@ -8,24 +8,22 @@ struct FoodSupplementsView: View {
     var body: some View {
         let lines = model.dueToday
         FScreen(model: model, title: "Supplements") {
-            FPanel(title: "Today") {
+            FPanel(title: "Today", symbol: "checklist", tint: Palette.violet) {
                 if lines.isEmpty { FNote("Nothing is due today.") }
                 ForEach(Slot.all.filter { slot in lines.contains { $0.slot == slot } }, id: \.self) { slot in
                     FLabel(Slot.label(slot), size: 9)
                     FoodDueLines(model: model, lines: lines.filter { $0.slot == slot })
                 }
             }
-            FPanel(title: "Your supplements", trailing: "\(model.snapshot.supplements.count)") {
+            FPanel(title: "Your supplements", trailing: "\(model.snapshot.supplements.count)", symbol: "pills", tint: Palette.violet) {
                 FRows(data: model.snapshot.supplements) { s in
                     NavigationLink(value: FoodRoute.supplementEditor(s.id)) {
-                        FRow(title: s.name, detail: Self.detail(s))
+                        FRow(title: s.name, detail: Self.detail(s), symbol: "pills", tint: Palette.violet)
                     }
                     .buttonStyle(.plain)
                 }
                 NavigationLink(value: FoodRoute.supplementEditor(nil)) {
-                    FLabel("New supplement", color: Palette.accent, size: 11)
-                        .frame(maxWidth: .infinity, minHeight: FoodStyle.minTarget)
-                        .overlay(FChamfer(cut: 7).strokeBorder(Palette.accent.opacity(0.5), lineWidth: 1))
+                    FAddLabel("New supplement", tint: Palette.violet)
                 }
                 .buttonStyle(.plain)
             }
@@ -51,7 +49,7 @@ struct FoodRemindersPanel: View {
     @ObservedObject var model: FoodModel
 
     var body: some View {
-        FPanel(title: "Reminders") {
+        FPanel(title: "Reminders", symbol: "bell", tint: Palette.warn) {
             ForEach(Slot.all, id: \.self) { slot in
                 let time = model.reminders.time(slot)
                 HStack(spacing: 10) {
@@ -101,6 +99,7 @@ struct FoodSupplementEditor: View {
     /// What a dose carries: nutrient keys in the order added, and what is typed.
     @State private var keys: [String]
     @State private var adding = false
+    @State private var asking = false
     @State private var amounts: [String: String]
 
     private static let week = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
@@ -128,12 +127,12 @@ struct FoodSupplementEditor: View {
 
     var body: some View {
         FScreen(model: model, title: original == nil ? "New supplement" : "Supplement") {
-            FPanel(title: "Supplement") {
+            FPanel(title: "Supplement", symbol: "pills", tint: Palette.violet) {
                 FField(label: "Name", placeholder: "Acme vitamin D3", text: $name)
                 FField(label: "Brand", placeholder: "Acme", text: $brand)
                 FField(label: "Dose", placeholder: "1 softgel", text: $doseLabel)
             }
-            FPanel(title: "When") {
+            FPanel(title: "When", symbol: "clock", tint: Palette.blue) {
                 FLabel("Slots", size: 9)
                 HStack(spacing: 4) {
                     ForEach(Slot.all, id: \.self) { slot in
@@ -153,7 +152,7 @@ struct FoodSupplementEditor: View {
                     }
                 }
             }
-            FPanel(title: "A dose carries") {
+            FPanel(title: "A dose carries", symbol: "list.bullet", tint: Palette.ok) {
                 if keys.isEmpty { FNote("Nothing yet. Add what the label lists, or leave it empty.") }
                 ForEach(keys, id: \.self) { key in
                     let info = NutrientInfo.info(key)
@@ -204,11 +203,17 @@ struct FoodSupplementEditor: View {
             }
             FButton("Save", prominent: true, wide: true) { save() }.disabled(!canSave)
             if original != nil {
-                FButton("Archive", tint: Palette.dim, wide: true) {
-                    if let original { model.archive(original) }
-                    dismiss()
+                if asking {
+                    FConfirm(
+                        question: "Archive \(original?.name ?? "this supplement")? Doses already recorded stay; it is no longer due.",
+                        action: "Archive", onCancel: { asking = false },
+                        onConfirm: {
+                            if let original { model.archive(original) }
+                            dismiss()
+                        })
+                } else {
+                    FButton("Archive", tint: Palette.crit, wide: true) { asking = true }
                 }
-                FNote("An archived supplement keeps the doses already recorded and is no longer due.", color: Palette.faint)
             }
         }
     }

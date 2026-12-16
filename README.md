@@ -1519,6 +1519,14 @@ it, works out your targets and draws the Nutrition page.
   time, in pages, then what changes. Your trend, goal and weekly
   check-in are worked from it. iOS decides how much history an app may
   read.
+- **Sex, height and birth year.** With either of those on, the app
+  also reads your sex, your most recent height and your date of birth
+  from Apple Health and sends fuel the sex, the height and the year
+  only, for its first estimate of what you burn. They go when fuel has
+  nothing for them and again when they change in Health. A figure you
+  set in fuel yourself is kept. If Health has no value, or you did not
+  allow one to be read, nothing is sent for it and the app does not ask
+  again.
 - **Apple Health.** Config > Health sync > **Food and supplements** is
   off until you switch it on. On, the nutrients of what you log here are
   written to Health (one amount for each nutrient, replaced when you

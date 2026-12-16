@@ -351,4 +351,200 @@ final class SessionTests: XCTestCase {
         model.save(TrainingSettings(units: .kg, defaultRestS: 90))
         XCTAssertEqual(model.settings, TrainingSettings(units: .kg, defaultRestS: 90))
     }
+
+    // MARK: Fixed days
+
+    /// The schedule record as the next sync would send it.
+    private func sent(_ type: String, _ model: TrainingModel) throws -> [[String: Any]] {
+        let batch = try model.store.syncBatch(device: "phone", limit: 50)
+        let request = try XCTUnwrap(JSONSerialization.jsonObject(with: batch.body) as? [String: Any])
+        let records = try XCTUnwrap(request["records"] as? [[String: Any]])
+        return records.filter { $0["type"] as? String == type }
+    }
+
+    func testFixingADayIsStoredAndQueuedInTheScheduleRecord() throws {
+        let model = try model()
+        model.setPin("sat", routineID: "r2")
+        XCTAssertEqual(model.snapshot.schedule.pins, ["sat": "r2"])
+        XCTAssertEqual(model.snapshot.schedule.rotation, ["r1", "r2"], "the rotation is left as it was")
+        XCTAssertEqual(try model.store.outbox().map { "\($0.type.rawValue):\($0.recordID)" }, ["schedule:schedule"])
+
+        // The record in the shape the server takes: its id, the revision
+        // it was changed on, the rotation, and pins keyed by weekday.
+        let record = try XCTUnwrap(sent("schedule", model).first)
+        XCTAssertEqual(record["id"] as? String, "schedule")
+        XCTAssertEqual(record["base_rev"] as? Int, 0)
+        XCTAssertEqual(record["rotation"] as? [String], ["r1", "r2"])
+        XCTAssertEqual(record["pins"] as? [String: String], ["sat": "r2"])
+        XCTAssertEqual(Set(record.keys), ["type", "id", "base_rev", "rotation", "pins", "rev"], "the server refuses a field it does not know")
+    }
+
+    func testAFixedDayCanBeChangedAndCleared() throws {
+        let model = try model()
+        model.setPin("sat", routineID: "r2")
+        model.setPin("mon", routineID: "r1")
+        model.setPin("sat", routineID: "r1")
+        XCTAssertEqual(model.snapshot.schedule.pins, ["sat": "r1", "mon": "r1"])
+        XCTAssertEqual(try model.store.outbox().count, 1, "one schedule record, sent as it stands")
+        XCTAssertEqual(try sent("schedule", model).first?["pins"] as? [String: String], ["sat": "r1", "mon": "r1"])
+
+        // Cleared: the day has no key at all. The server refuses a pin
+        // that names no routine.
+        model.setPin("sat", routineID: nil)
+        model.setPin("mon", routineID: "")
+        XCTAssertEqual(model.snapshot.schedule.pins, [:])
+        let pins = try XCTUnwrap(try sent("schedule", model).first?["pins"] as? [String: Any])
+        XCTAssertTrue(pins.isEmpty, "an empty object, not left out")
+    }
+
+    func testAFixedDayThatChangesNothingIsNotQueued() throws {
+        let model = try model()
+        model.setPin("sat", routineID: nil)
+        model.setPin("someday", routineID: "r1")
+        // A routine that is not here: the server would refuse the whole
+        // schedule, the rotation with it.
+        model.setPin("sat", routineID: "r-gone")
+        XCTAssertEqual(model.snapshot.schedule.pins, [:])
+        XCTAssertEqual(try model.store.outbox(), [])
+        model.setPin("sat", routineID: "r2")
+        let rev = model.snapshot.schedule.rev
+        model.setPin("sat", routineID: "r2")
+        XCTAssertEqual(model.snapshot.schedule.rev, rev)
+    }
+
+    func testTodaysFixedRoutineIsTheNextOne() throws {
+        let model = try model()
+        XCTAssertEqual(model.next?.why, .rotation)
+        XCTAssertEqual(model.nextRoutine?.id, "r1")
+        // Whatever weekday the test's clock falls on where it runs.
+        let today = Schedule.weekday(of: clock.now)
+        model.setPin(today, routineID: "r2")
+        XCTAssertEqual(model.next, Programme.Next(routine: try XCTUnwrap(model.snapshot.routine("r2")), why: .pin))
+        // Archived, it is passed over: the rotation decides again.
+        var routine = try XCTUnwrap(model.snapshot.routine("r2"))
+        routine.archived = true
+        model.save(routine)
+        XCTAssertEqual(model.snapshot.schedule.pins, [today: "r2"], "the pin is kept for when the routine is restored")
+        XCTAssertEqual(model.next?.why, .rotation)
+        XCTAssertEqual(model.nextRoutine?.id, "r1")
+        model.setPin(today, routineID: nil)
+        XCTAssertEqual(model.nextRoutine?.id, "r1")
+    }
+
+    // MARK: A finished session's times and routine
+
+    func testChangingAFinishedSessionsTimesIsStoredAndQueued() throws {
+        let model = try model()
+        let before = try XCTUnwrap(model.snapshot.session("old"))
+        let sets = model.snapshot.sets(in: "old")
+        // It began at 18:00 and ended at 19:00 on the 2nd; it really ran
+        // from 17:30 to 18:40.
+        XCTAssertNil(model.editSession("old", started: Fixture.at(2, 17, 30), ended: Fixture.at(2, 18, 40), routineID: "r2"))
+        let after = try XCTUnwrap(model.snapshot.session("old"))
+        XCTAssertEqual(after.started, Fixture.at(2, 17, 30))
+        XCTAssertEqual(after.ended, Fixture.at(2, 18, 40))
+        XCTAssertEqual(after.routineID, "r2")
+        XCTAssertEqual(after.routineRev, before.routineRev)
+        XCTAssertEqual(
+            Set(try model.store.outbox().map { "\($0.type.rawValue):\($0.recordID)" }),
+            Set(["session:old"] + sets.map { "set:\($0.id)" }))
+        XCTAssertEqual(
+            model.snapshot.sets(in: "old").map(\.done), sets.map { $0.done?.addingTimeInterval(-1800) },
+            "the sets start half an hour earlier too")
+
+        // The whole record under its own id, as the server takes it.
+        let record = try XCTUnwrap(sent("session", model).first)
+        XCTAssertEqual(record["id"] as? String, "old")
+        XCTAssertEqual((record["started_at"] as? String).flatMap(TrainingTime.date), Fixture.at(2, 17, 30))
+        XCTAssertEqual((record["ended_at"] as? String).flatMap(TrainingTime.date), Fixture.at(2, 18, 40))
+        XCTAssertEqual(record["routine_id"] as? String, "r2")
+        XCTAssertEqual(record["deleted"] as? Bool, false)
+    }
+
+    func testATimeThatDidNotMoveKeepsItsText() throws {
+        let model = try model()
+        let before = try XCTUnwrap(model.snapshot.session("old"))
+        XCTAssertNil(model.editSession("old", started: before.started, ended: Fixture.at(2, 19, 30), routineID: "r2"))
+        let after = try XCTUnwrap(model.snapshot.session("old"))
+        XCTAssertEqual(after.startedAt, before.startedAt)
+        XCTAssertEqual(after.ended, Fixture.at(2, 19, 30))
+        // Saved again with nothing changed: nothing more is queued.
+        let queued = try model.store.outbox()
+        XCTAssertNil(model.editSession("old", started: after.started, ended: Fixture.at(2, 19, 30), routineID: "r2"))
+        XCTAssertEqual(try model.store.outbox(), queued)
+    }
+
+    func testChangingAFinishedSessionsRoutineMovesTheRotation() throws {
+        let model = try model()
+        let old = try XCTUnwrap(model.snapshot.session("old"))
+        let started = old.started
+        let ended = try XCTUnwrap(old.ended)
+        XCTAssertEqual(model.nextRoutine?.id, "r1", "after Day two")
+        // It was Day one that was done.
+        XCTAssertNil(model.editSession("old", started: started, ended: ended, routineID: "r1"))
+        XCTAssertEqual(model.snapshot.session("old")?.routineID, "r1")
+        XCTAssertEqual(model.snapshot.session("old")?.routineRev, 1)
+        XCTAssertEqual(model.nextRoutine?.id, "r2")
+
+        // No routine: the session names none, and the record carries none
+        // (the server reads a missing routine_id as no routine).
+        XCTAssertNil(model.editSession("old", started: started, ended: ended, routineID: nil))
+        XCTAssertNil(model.snapshot.session("old")?.routineID)
+        XCTAssertNil(model.snapshot.session("old")?.routineRev)
+        let record = try XCTUnwrap(sent("session", model).first)
+        XCTAssertNil(record["routine_id"])
+        XCTAssertNil(record["routine_rev"])
+        XCTAssertEqual(model.nextRoutine?.id, "r1", "nothing says where the rotation stands")
+    }
+
+    func testASessionEditThatMakesNoSenseIsNotSaved() throws {
+        let model = try model()
+        let before = try XCTUnwrap(model.snapshot.session("old"))
+        // The clock stands at 18:00 on the 9th.
+        XCTAssertEqual(
+            model.editSession("old", started: Fixture.at(2, 19), ended: Fixture.at(2, 18), routineID: "r2"), "The end is not after the start.")
+        XCTAssertEqual(
+            model.editSession("old", started: Fixture.at(9, 17), ended: Fixture.at(9, 19), routineID: "r2"), "The end is in the future.")
+        XCTAssertEqual(
+            model.editSession("old", started: before.started, ended: Fixture.at(2, 19), routineID: "r-gone"), "That routine is no longer here.")
+        XCTAssertNotNil(model.editSession("nothing", started: Fixture.at(2, 17), ended: Fixture.at(2, 18), routineID: nil))
+        XCTAssertEqual(model.snapshot.session("old"), before)
+        XCTAssertEqual(try model.store.outbox(), [])
+    }
+
+    func testTheRunningSessionsTimesAreNotChangedFromHistory() throws {
+        let model = try model()
+        model.start(model.nextRoutine)
+        let running = try XCTUnwrap(model.plan).sessionID
+        let before = try XCTUnwrap(model.snapshot.session(running))
+        XCTAssertNotNil(model.editSession(running, started: Fixture.at(9, 16), ended: Fixture.at(9, 17), routineID: nil))
+        XCTAssertEqual(model.snapshot.session(running), before)
+    }
+
+    func testASessionMovedToAnotherTimeTakesItsSetsAlong() throws {
+        let model = try model()
+        let before = try XCTUnwrap(model.snapshot.session("old"))
+        let sets = model.snapshot.sets(in: "old")
+        XCTAssertFalse(sets.isEmpty)
+        let shift: TimeInterval = -26 * 3600
+        XCTAssertNil(model.editSession(
+            "old", started: before.started.addingTimeInterval(shift),
+            ended: try XCTUnwrap(before.ended).addingTimeInterval(shift), routineID: before.routineID))
+        for set in sets {
+            let was = try XCTUnwrap(set.done)
+            XCTAssertEqual(model.snapshot.sets(in: "old").first { $0.id == set.id }?.done, was.addingTimeInterval(shift))
+        }
+        // Every set is sent again, with the session.
+        XCTAssertEqual(Set(try model.store.outbox().map(\.recordID)), Set(["old"] + sets.map(\.id)))
+    }
+
+    func testOnlyAnEndOrARoutineChangedLeavesTheSetsAlone() throws {
+        let model = try model()
+        let before = try XCTUnwrap(model.snapshot.session("old"))
+        let sets = model.snapshot.sets(in: "old")
+        XCTAssertNil(model.editSession(
+            "old", started: before.started, ended: try XCTUnwrap(before.ended).addingTimeInterval(600), routineID: before.routineID))
+        XCTAssertEqual(model.snapshot.sets(in: "old").map(\.doneAt), sets.map(\.doneAt))
+        XCTAssertEqual(try model.store.outbox().map(\.recordID), ["old"])
+    }
 }

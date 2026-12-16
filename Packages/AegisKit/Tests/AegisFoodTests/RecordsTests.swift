@@ -231,6 +231,7 @@ final class RecordsTests: XCTestCase {
             keys: [
                 "units", "diet", "tz", "sex", "height_cm", "birth_year", "activity", "training_days", "checkin_weekday",
                 "protein_g_per_kg", "std_drink_g", "alcohol_room", "day_end", "agent_read_drinks", "agent_mention_drinks",
+                "agent_read", "agent_log", "unattended",
             ],
             minimal: #"{"type":"settings","units":"us","diet":"pescatarian"}"#,
             minimalKeys: ["units", "diet"])
@@ -239,6 +240,9 @@ final class RecordsTests: XCTestCase {
         XCTAssertEqual(settings.proteinGPerKg, 1.8)
         XCTAssertEqual(settings.heightCm, 180)
         XCTAssertEqual(settings.birthYear, 1990)
+        XCTAssertEqual(settings.agentRead, true)
+        XCTAssertEqual(settings.agentLog, true)
+        XCTAssertEqual(settings.unattended, false)
         XCTAssertEqual(settings.avoided, ["meat", "shellfish", "fish", "gelatin"])
         XCTAssertNil(small.trainingDays)
         XCTAssertEqual(small.avoided, ["meat", "shellfish", "gelatin"])
@@ -328,5 +332,22 @@ final class RecordsTests: XCTestCase {
         XCTAssertEqual(FoodTime.weekday("2026-03-08", zone: Fixture.la), "sun")
         XCTAssertEqual(FoodTime.addDays("2026-03-01", -1, zone: Fixture.utc), "2026-02-28")
         XCTAssertEqual(FoodTime.addDays("2026-03-07", 2, zone: Fixture.la), "2026-03-09")
+    }
+
+    func testATargetsCarbsAreWhatTheEnergyLeavesOnTheAverageDay() {
+        var target = Target(avgKcal: 2400, proteinG: 150, fatG: 70)
+        // 2400 - 600 - 630 = 1170 kcal, 292.5 g.
+        XCTAssertEqual(target.carbsAverageG, 293)
+        XCTAssertEqual(target.carbs(atKcal: 2550), 330)
+        XCTAssertEqual(target.carbs(atKcal: 1000), 0, "never below nothing")
+        XCTAssertFalse(target.splitsDays)
+        target.trainingKcal = 2400
+        target.restKcal = 2400
+        XCTAssertFalse(target.splitsDays, "the same energy every day is not a split")
+        target.trainingKcal = 2550
+        target.restKcal = 2288
+        XCTAssertTrue(target.splitsDays)
+        target.restKcal = nil
+        XCTAssertFalse(target.splitsDays)
     }
 }

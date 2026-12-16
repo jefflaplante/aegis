@@ -183,7 +183,7 @@ final class StoreTests: XCTestCase {
         try TrainingDemo.load(into: store, now: now, calendar: Fixture.utc)
         let snapshot = try store.snapshot()
         XCTAssertEqual(snapshot.outboxCount, 0)
-        XCTAssertNotNil(Programme.nextRoutine(in: snapshot))
+        XCTAssertNotNil(Programme.nextRoutine(in: snapshot, now: Date()))
         XCTAssertFalse(Records.recent(in: snapshot, since: now.addingTimeInterval(-30 * 86400)).isEmpty)
     }
 }

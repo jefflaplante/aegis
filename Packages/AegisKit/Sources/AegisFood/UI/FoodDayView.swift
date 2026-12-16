@@ -10,6 +10,11 @@ struct FoodDayView: View {
     @State private var editing: String?
     @State private var acting: String?
     @State private var amount = 1.0
+    /// The entry whose time or name is being changed.
+    @State private var timing: String?
+    @State private var time = Date()
+    @State private var naming: String?
+    @State private var name = ""
 
     var body: some View {
         let entries = model.snapshot.entries(on: day)
@@ -17,18 +22,31 @@ struct FoodDayView: View {
         let alcohol = model.snapshot.drinks(on: day)
         let isToday = day == model.today
         FScreen(model: model, title: isToday ? "Today" : FoodUI.day(day)) {
-            FPanel(title: "Entries", trailing: "\(entries.count)") {
+            if let removed = model.lastRemoved {
+                HStack(spacing: 10) {
+                    FSymbol("trash", tint: Palette.crit)
+                    FNote("Removed \(removed.name).", color: Palette.text)
+                    Spacer(minLength: 6)
+                    FButton("Undo", tint: Palette.warn) { model.undoRemove() }
+                }
+                .padding(10)
+                .overlay(FChamfer(cut: 7).strokeBorder(Palette.warn.opacity(0.5), lineWidth: 1))
+            }
+            FPanel(title: "Entries", trailing: "\(entries.count)", symbol: "list.bullet") {
                 if entries.isEmpty { FNote("Nothing logged on this day.") }
                 FRows(data: entries) { entry in row(entry) }
                 FRule()
                 FSwitch(title: "Day complete", isOn: Binding(get: { model.isComplete(day) }, set: { model.setComplete($0, day: day) }))
             }
-            FPanel(title: "Totals") {
-                figure("Energy", totals.totals.kcal, "kcal")
-                figure("Protein", totals.totals.protein, "g")
-                figure("Carbohydrate", totals.totals.carbs, "g")
-                figure("Fat", totals.totals.fat, "g")
-                if let fiber = totals.totals["fiber"] { figure("Fiber", fiber, "g") }
+            FPanel(title: "Totals", symbol: "sum") {
+                HStack(alignment: .top) {
+                    FFigure(label: "Energy", value: FoodFormat.whole(totals.totals.kcal), unit: "kcal", tint: FMacroTint.kcal)
+                    FFigure(label: "Protein", value: FoodFormat.whole(totals.totals.protein), unit: "g", tint: FMacroTint.protein)
+                    FFigure(label: "Carbs", value: FoodFormat.whole(totals.totals.carbs), unit: "g", tint: FMacroTint.carbs)
+                    FFigure(label: "Fat", value: FoodFormat.whole(totals.totals.fat), unit: "g", tint: FMacroTint.fat)
+                }
+                if !MacroShare.of(totals.totals).isEmpty { FMacroSplit(nutrients: totals.totals) }
+                if let fiber = totals.totals["fiber"] { figure("Fiber", fiber, "g", FMacroTint.fiber) }
                 if alcohol.alcoholG > 0 {
                     FRule()
                     FoodAlcoholLine(
@@ -47,8 +65,9 @@ struct FoodDayView: View {
         }
     }
 
-    private func figure(_ label: String, _ value: Double, _ unit: String) -> some View {
-        HStack {
+    private func figure(_ label: String, _ value: Double, _ unit: String, _ tint: Color? = nil) -> some View {
+        HStack(spacing: 6) {
+            if let tint { Rectangle().fill(tint).frame(width: 6, height: 6) }
             Text(label).font(FoodStyle.body(13)).foregroundStyle(Palette.dim)
             Spacer()
             Text("\(value >= 100 ? FoodFormat.whole(value) : FoodFormat.num(value)) \(unit)")
@@ -69,10 +88,11 @@ struct FoodDayView: View {
         let was = measure(entry)
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
+                FSymbol(FoodUI.symbol(entry), tint: entry.isDrink ? FMacroTint.alcohol : Palette.accent)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(entry.name).font(FoodStyle.body(14)).foregroundStyle(Palette.text).lineLimit(2)
-                    Text("\(FoodUI.clock(entry.at))  \(FoodUI.line(entry))")
-                        .font(FoodStyle.mono(11)).foregroundStyle(Palette.dim).lineLimit(1).minimumScaleFactor(0.8)
+                    (Text("\(FoodUI.clock(entry.at))  ").foregroundColor(Palette.dim) + FoodUI.figures(entry))
+                        .font(FoodStyle.mono(11)).lineLimit(1).minimumScaleFactor(0.8)
                 }
                 Spacer(minLength: 6)
                 FIconButton(
@@ -82,25 +102,62 @@ struct FoodDayView: View {
             }
             if acting == entry.id {
                 // The app's own row of actions where the system's menu would be.
-                HStack(spacing: 8) {
-                    FButton("Again", wide: true) {
-                        model.again(entry)
-                        acting = nil
+                VStack(spacing: 6) {
+                    HStack(spacing: 6) {
+                        FButton("Again", tint: Palette.ok, wide: true) {
+                            model.again(entry)
+                            acting = nil
+                        }
+                        FButton("Amount", wide: true) {
+                            amount = was.value
+                            editing = entry.id
+                            acting = nil
+                        }
+                        FButton("Time", wide: true) {
+                            time = FoodTime.date(stamp: entry.at) ?? Date()
+                            timing = entry.id
+                            acting = nil
+                        }
                     }
-                    FButton("Amount", wide: true) {
-                        amount = was.value
-                        editing = entry.id
-                        acting = nil
+                    HStack(spacing: 6) {
+                        FButton("Rename", wide: true) {
+                            name = entry.name
+                            naming = entry.id
+                            acting = nil
+                        }
+                        // No question first: the Undo above the list puts it back.
+                        FButton("Remove", tint: Palette.crit, wide: true) {
+                            model.remove(entry)
+                            acting = nil
+                        }
                     }
-                    FButton("Remove", tint: Palette.dim, wide: true) {
-                        model.remove(entry)
-                        acting = nil
+                }
+            }
+            if timing == entry.id {
+                VStack(alignment: .leading, spacing: 6) {
+                    FTimeStepper(date: $time, step: 15, showsDay: true, label: "Eaten")
+                    HStack(spacing: 8) {
+                        FButton("Set", wide: true) {
+                            model.setTime(entry, at: time)
+                            timing = nil
+                        }
+                        FButton("Cancel", tint: Palette.dim) { timing = nil }
                     }
+                }
+            }
+            if naming == entry.id {
+                HStack(alignment: .bottom, spacing: 8) {
+                    FField(label: "", placeholder: "Name", text: $name)
+                    FButton("Set") {
+                        model.rename(entry, to: name)
+                        naming = nil
+                    }
+                    FButton("Cancel", tint: Palette.dim) { naming = nil }
                 }
             }
             if entry.isEstimate {
                 HStack(spacing: 8) {
-                    FLabel("Estimate", color: Palette.text, size: 9)
+                    FBadge("Estimate", tint: Palette.warn)
                     Spacer()
                     FButton("Confirm") { model.confirm(entry) }
                 }

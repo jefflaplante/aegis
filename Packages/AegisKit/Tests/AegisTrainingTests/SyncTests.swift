@@ -248,6 +248,34 @@ final class SyncTests: XCTestCase {
         }
     }
 
+    // MARK: Time zone
+
+    func testEveryRequestNamesTheDevicesTimeZone() async throws {
+        let store = try store()
+        try logSession(store)
+        let server = FakeServer()
+        let zone = try XCTUnwrap(TimeZone(identifier: "Pacific/Auckland"))
+        let sync = TrainingSync(
+            store: store, transport: server, device: "phone", batchSize: 4, autoRetry: false,
+            now: { Fixture.at(2, 20) }, timeZone: { zone })
+
+        _ = await sync.sync()
+        // Nothing left to send: the request still says where the device is.
+        _ = await sync.sync()
+
+        XCTAssertEqual(server.requests.count, 3)
+        XCTAssertEqual(server.requests.map { $0["tz"] as? String }, Array(repeating: "Pacific/Auckland", count: 3))
+        XCTAssertEqual(server.requests.first?["device"] as? String, "phone")
+        XCTAssertNotNil(server.requests.first?["have"] as? [String: Any])
+    }
+
+    func testTheRequestUsesTheCurrentZoneUnlessToldOtherwise() throws {
+        let store = try store()
+        let batch = try store.syncBatch(device: "phone", limit: 10)
+        let request = try XCTUnwrap(JSONSerialization.jsonObject(with: batch.body) as? [String: Any])
+        XCTAssertEqual(request["tz"] as? String, TimeZone.current.identifier)
+    }
+
     // MARK: Draining
 
     func testTheOutboxDrainsInBatchesAndNothingIsSentTwice() async throws {

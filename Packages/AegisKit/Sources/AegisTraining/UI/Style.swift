@@ -33,12 +33,101 @@ public enum TrainingStyle {
         .system(size: scaled(size), weight: .semibold, design: .default)
     }
 
+    /// A symbol beside text of `size`: it grows with the text.
+    static func icon(_ size: CGFloat = 11, weight: Font.Weight = .semibold) -> Font {
+        .system(size: scaled(size), weight: weight)
+    }
+
     /// Smallest comfortable control height on a touch screen.
     #if os(iOS)
     static let minTarget: CGFloat = 44
     #else
     static let minTarget: CGFloat = 28
     #endif
+}
+
+/// What each colour of the pane means. A figure, a chip or a mark takes
+/// its colour from here and nowhere else, so a colour says one thing on
+/// every screen. Each also has a symbol (`TrainingIcon`): nothing is told
+/// by colour alone.
+enum TrainingTint {
+    /// Load: weights, volume, the set in hand. Also what can be pressed.
+    static let load = Palette.accent
+    /// Done, saved, sent.
+    static let done = Palette.ok
+    /// A personal record, and the estimated maximum it is read from.
+    static let record = Palette.warn
+    /// Heart rate.
+    static let heart = Palette.crit
+    /// Rest, and supersets (which share one).
+    static let rest = Palette.info
+    /// Effort (RPE).
+    static let effort = Palette.pink
+    /// The assistant's hand: a change it or the server made to the programme.
+    static let assistant = Palette.violet
+    /// The owner's own: an exercise of theirs, a revision they wrote. The
+    /// colour of load, which is theirs too.
+    static let yours = Palette.accent
+    /// Warm-ups and whatever else does not count toward the figures.
+    static let warmup = Palette.dim
+    /// Needs a look: refused, crossed, not saved. Always with a triangle,
+    /// which is what tells it from a record.
+    static let caution = Palette.warn
+    /// Removes something. A control's colour, never a figure's.
+    static let danger = Palette.crit
+
+    static func set(_ kind: SetKind) -> Color { kind == .warmup ? warmup : load }
+
+    /// Who wrote a routine last.
+    static func writer(_ by: UpdatedBy) -> Color { by == .device ? yours : assistant }
+}
+
+/// The symbol that goes with each meaning, and with each screen.
+enum TrainingIcon {
+    static let load = "scalemass.fill"
+    static let volume = "chart.bar.fill"
+    static let done = "checkmark"
+    static let record = "trophy.fill"
+    static let heart = "heart.fill"
+    static let rest = "timer"
+    static let effort = "bolt.fill"
+    static let assistant = "sparkles"
+    static let warmup = "flame"
+    static let caution = "exclamationmark.triangle.fill"
+    static let danger = "trash"
+    static let superset = "link"
+    static let time = "clock"
+    static let sets = "square.stack.3d.up.fill"
+    static let session = "figure.strengthtraining.traditional"
+    static let exercise = "dumbbell.fill"
+    static let history = "calendar"
+    static let programme = "list.bullet.rectangle"
+    static let rotation = "arrow.triangle.2.circlepath"
+    /// A routine fixed to a weekday.
+    static let pin = "pin.fill"
+    static let note = "note.text"
+    static let saved = "externaldrive.fill"
+    static let revision = "clock.arrow.circlepath"
+    static let yours = "person.fill"
+    static let standard = "books.vertical.fill"
+
+    static func equipment(_ equipment: Equipment) -> String {
+        switch equipment {
+        case .barbell, .dumbbell: return "dumbbell.fill"
+        case .machine: return "gearshape.fill"
+        case .cable: return "cable.connector"
+        case .bodyweight: return "figure.strengthtraining.functional"
+        case .other: return "circle.grid.2x2.fill"
+        }
+    }
+
+    static func writer(_ by: UpdatedBy) -> String {
+        switch by {
+        case .device: return "iphone"
+        case .agent: return assistant
+        case .cli: return "terminal.fill"
+        }
+    }
 }
 
 /// A rectangle with two opposite corners cut: the app's frame shape.
@@ -89,6 +178,8 @@ struct TLabel: View {
 /// The standard frame with its title bar.
 struct TPanel<Content: View>: View {
     var title: String?
+    /// A symbol before the title, in the panel's colour.
+    var icon: String?
     var trailing: String?
     var tint: Color = Palette.accent
     var padding: CGFloat = 14
@@ -99,7 +190,11 @@ struct TPanel<Content: View>: View {
             if title != nil || trailing != nil {
                 HStack(spacing: 8) {
                     Rectangle().fill(tint).frame(width: 3, height: 10)
-                    if let title { TLabel(title, color: tint.opacity(0.9)) }
+                    if let icon {
+                        Image(systemName: icon).font(TrainingStyle.icon(10)).foregroundStyle(tint)
+                            .accessibilityHidden(true)
+                    }
+                    if let title { TLabel(title, color: tint.opacity(0.9)).accessibilityAddTraits(.isHeader) }
                     Spacer(minLength: 8)
                     if let trailing { TLabel(trailing, color: Palette.faint, size: 9) }
                 }
@@ -151,24 +246,35 @@ struct TButton: View {
     var wide = false
     /// The one big button of a screen.
     var big = false
+    /// A symbol before the title.
+    var icon: String?
     let action: () -> Void
 
-    init(_ title: String, tint: Color = Palette.accent, prominent: Bool = false, wide: Bool = false, big: Bool = false, action: @escaping () -> Void) {
+    init(
+        _ title: String, tint: Color = Palette.accent, prominent: Bool = false, wide: Bool = false, big: Bool = false,
+        icon: String? = nil, action: @escaping () -> Void
+    ) {
         self.title = title
         self.tint = tint
         self.prominent = prominent
         self.wide = wide
         self.big = big
+        self.icon = icon
         self.action = action
     }
 
     var body: some View {
         Button(action: action) {
-            Text(title.uppercased())
-                .font(TrainingStyle.label(big ? 15 : 11))
-                .tracking(1.8)
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
+            HStack(spacing: 6) {
+                if let icon {
+                    Image(systemName: icon).font(TrainingStyle.icon(big ? 14 : 10)).accessibilityHidden(true)
+                }
+                Text(title.uppercased())
+                    .font(TrainingStyle.label(big ? 15 : 11))
+                    .tracking(1.8)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+            }
                 .padding(.horizontal, big ? 20 : 14)
                 .padding(.vertical, big ? 16 : 9)
                 .frame(maxWidth: wide || big ? .infinity : nil, minHeight: big ? 58 : TrainingStyle.minTarget)
@@ -350,21 +456,33 @@ struct TRow: View {
     var detail: String?
     var value: String?
     var tint: Color = Palette.text
+    /// A symbol in a small frame before the title.
+    var icon: String?
+    var iconTint: Color = Palette.accent
+    /// A small chip after the title ("Yours").
+    var badge: String?
+    var badgeTint: Color = Palette.accent
+    var badgeIcon: String?
+    var valueTint: Color = Palette.dim
     var chevron = true
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
             HStack(spacing: 10) {
+                if let icon { TIconTile(symbol: icon, tint: iconTint) }
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(title).font(TrainingStyle.body(14)).foregroundStyle(tint).lineLimit(1)
+                    HStack(spacing: 6) {
+                        Text(title).font(TrainingStyle.body(14)).foregroundStyle(tint).lineLimit(1)
+                        if let badge { TBadge(badge, tint: badgeTint, icon: badgeIcon) }
+                    }
                     if let detail {
                         Text(detail).font(TrainingStyle.mono(11)).foregroundStyle(Palette.dim).lineLimit(1)
                     }
                 }
                 Spacer(minLength: 8)
                 if let value {
-                    Text(value).font(TrainingStyle.mono(12)).foregroundStyle(Palette.dim).lineLimit(1)
+                    Text(value).font(TrainingStyle.mono(12)).foregroundStyle(valueTint).lineLimit(1)
                 }
                 if chevron {
                     Image(systemName: "chevron.right")
@@ -391,11 +509,19 @@ struct TRule: View {
 struct TMetric<Value: View>: View {
     let label: String
     var color: Color = Palette.text
+    /// A symbol before the label, in the figure's colour.
+    var icon: String?
     @ViewBuilder var value: () -> Value
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            TLabel(label, size: 9)
+            HStack(spacing: 4) {
+                if let icon {
+                    Image(systemName: icon).font(TrainingStyle.icon(9)).foregroundStyle(color == Palette.text ? Palette.dim : color)
+                        .accessibilityHidden(true)
+                }
+                TLabel(label, size: 9)
+            }
             value()
                 .font(TrainingStyle.display(22))
                 .foregroundStyle(color)
@@ -404,6 +530,71 @@ struct TMetric<Value: View>: View {
                 .minimumScaleFactor(0.6)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// A symbol in a small cut frame: what a row is about, at a glance.
+struct TIconTile: View {
+    let symbol: String
+    var tint: Color = Palette.accent
+    var size: CGFloat = 26
+
+    var body: some View {
+        Image(systemName: symbol)
+            .font(TrainingStyle.icon(11))
+            .foregroundStyle(tint)
+            .frame(width: TrainingStyle.scaled(size), height: TrainingStyle.scaled(size))
+            .background(Chamfer(cut: 5).fill(tint.opacity(0.10)))
+            .overlay(Chamfer(cut: 5).strokeBorder(tint.opacity(0.45), lineWidth: 1))
+            .accessibilityHidden(true)
+    }
+}
+
+/// A word in a small lit frame, with its symbol: "Yours", "PR", "RPE 8".
+/// It only says something; it cannot be pressed.
+struct TBadge: View {
+    let text: String
+    var tint: Color = Palette.accent
+    var icon: String?
+
+    init(_ text: String, tint: Color = Palette.accent, icon: String? = nil) {
+        self.text = text
+        self.tint = tint
+        self.icon = icon
+    }
+
+    var body: some View {
+        HStack(spacing: 3) {
+            if let icon {
+                Image(systemName: icon).font(TrainingStyle.icon(8)).accessibilityHidden(true)
+            }
+            Text(text.uppercased()).font(TrainingStyle.label(9)).tracking(1).lineLimit(1)
+        }
+        .foregroundStyle(tint)
+        .padding(.horizontal, 5)
+        .padding(.vertical, 2)
+        .background(Chamfer(cut: 3).fill(tint.opacity(0.12)))
+        .overlay(Chamfer(cut: 3).strokeBorder(tint.opacity(0.5), lineWidth: 1))
+        .fixedSize()
+        .accessibilityLabel(text)
+    }
+}
+
+/// A figure with its symbol, in the colour of what it measures
+/// ("heart 142", "rest 2:30").
+struct TFigure: View {
+    let symbol: String
+    let text: String
+    var tint: Color = Palette.text
+    var size: CGFloat = 12
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Image(systemName: symbol).font(TrainingStyle.icon(size - 2)).accessibilityHidden(true)
+            Text(text).font(TrainingStyle.mono(size)).monospacedDigit().lineLimit(1)
+        }
+        .foregroundStyle(tint)
     }
 }
 

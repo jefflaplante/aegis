@@ -57,7 +57,7 @@ struct FoodPlateView: View {
                 }
                 FMacroSplit(nutrients: total)
                 HStack(spacing: 10) {
-                    Text(FoodUI.line(total)).font(FoodStyle.mono(12)).foregroundStyle(Palette.text).lineLimit(1).minimumScaleFactor(0.7)
+                    FoodUI.figures(total).font(FoodStyle.mono(12)).lineLimit(1).minimumScaleFactor(0.7)
                     Spacer(minLength: 8)
                     FButton("Log", prominent: true) {
                         model.logPlate(at: at)
@@ -92,7 +92,7 @@ struct FoodPlateView: View {
         HStack(spacing: 8) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(item.name).font(FoodStyle.body(14)).foregroundStyle(Palette.text).lineLimit(1)
-                Text(FoodUI.line(item.nutrients)).font(FoodStyle.mono(11)).foregroundStyle(Palette.dim).lineLimit(1)
+                FoodUI.figures(item.nutrients).font(FoodStyle.mono(11)).lineLimit(1)
                 if item.isChanged(foods: foods) { FLabel("changed for this entry", color: Palette.text, size: 9) }
             }
             Spacer(minLength: 6)

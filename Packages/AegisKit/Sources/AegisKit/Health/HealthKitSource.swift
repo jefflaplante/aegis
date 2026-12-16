@@ -53,7 +53,11 @@ enum HealthKitTypes {
         var types = Set<HKObjectType>(HealthCatalog.types(in: category).compactMap { sampleType($0) })
         if category == .activity { types.insert(HKObjectType.activitySummaryType()) }
         // The waist goes to the food log's goals, not to the Health page.
-        if category == .body { types.insert(FoodHealthKit.waistType) }
+        // and so do sex, date of birth and height, for its estimate.
+        if category == .body {
+            types.insert(FoodHealthKit.waistType)
+            types.formUnion(FoodHealthKit.bodyFactTypes)
+        }
         return types
     }
 

@@ -34,10 +34,11 @@ struct FoodDrinksPanel: View {
 
     var body: some View {
         let recent = model.recentDrinks
-        FPanel(title: "Drinks", trailing: recent.isEmpty ? nil : "today") {
+        FPanel(title: "Drinks", trailing: recent.isEmpty ? nil : "today", symbol: "wineglass", tint: FMacroTint.alcohol) {
             if recent.isEmpty { FNote("No drinks are on this phone yet.") }
             FRows(data: recent) { drink in
                 HStack(spacing: 8) {
+                    FSymbol("wineglass", tint: FMacroTint.alcohol)
                     VStack(alignment: .leading, spacing: 3) {
                         Text(drink.entry.name).font(FoodStyle.body(14)).foregroundStyle(Palette.text).lineLimit(2)
                         Text(detail(drink.entry)).font(FoodStyle.mono(11)).foregroundStyle(Palette.dim).lineLimit(2)
@@ -55,7 +56,7 @@ struct FoodDrinksPanel: View {
             }
             if !recent.isEmpty { FRule() }
             NavigationLink(value: FoodRoute.drinkBuilder) {
-                FRow(title: "Build a drink", detail: "Beer, wine, spirit or cider, by glass or by weight")
+                FRow(title: "Build a drink", detail: "Beer, wine, spirit or cider, by glass or by weight", symbol: "plus", tint: FMacroTint.alcohol)
             }
             .buttonStyle(.plain)
         }
@@ -88,7 +89,7 @@ struct FoodDrinkBuilder: View {
         let pour = draft.pour
         let std = model.snapshot.settings.standardDrinkG
         FScreen(model: model, title: "Drink") {
-            FPanel(title: "Kind") {
+            FPanel(title: "Kind", symbol: "wineglass", tint: FMacroTint.alcohol) {
                 FSegments(
                     options: DrinkKind.allCases.map { (value: $0, label: $0.label) },
                     selection: Binding(
@@ -100,7 +101,7 @@ struct FoodDrinkBuilder: View {
                         }))
                 FField(label: "Name", placeholder: draft.title, text: $draft.name)
             }
-            FPanel(title: "Pour") {
+            FPanel(title: "Pour", symbol: "drop", tint: Palette.blue) {
                 FSegments(
                     options: [(value: false, label: "By glass"), (value: true, label: "By weight (g)")],
                     selection: Binding(
@@ -136,7 +137,7 @@ struct FoodDrinkBuilder: View {
                     FNote("With no carbohydrate figure it is counted as 0 and the food is marked partial.", color: Palette.faint)
                 }
             }
-            FPanel(title: "This pour", trailing: pour.map { "\(FoodFormat.num($0.ml)) ml, \(FoodFormat.num($0.grams)) g" }) {
+            FPanel(title: "This pour", trailing: pour.map { "\(FoodFormat.num($0.ml)) ml, \(FoodFormat.num($0.grams)) g" }, symbol: "chart.pie", tint: FMacroTint.kcal) {
                 if let pour {
                     HStack(alignment: .top) {
                         figure("Alcohol", "\(FoodFormat.num(pour.alcoholG)) g")
@@ -191,7 +192,19 @@ struct FoodSettingsView: View {
         let std = settings.standardDrinkG
         let end = settings.dayEndMinutes
         FScreen(model: model, title: "Settings") {
-            FPanel(title: "Standard drink") {
+            FPanel(title: "Drinks", symbol: "wineglass", tint: FMacroTint.alcohol) {
+                FSwitch(
+                    title: "Copying a day takes its drinks along",
+                    isOn: Binding(get: { model.copyIncludesDrinks }, set: { model.setCopyIncludesDrinks($0) }))
+                FNote("Off, a copy leaves drinks out unless \"Include drinks\" is switched on for that copy. A choice of this phone's. Drinks are tracked whenever one is logged; there is nothing to switch on.", color: Palette.faint)
+            }
+            if let health = model.healthSwitch {
+                FPanel(title: "Apple Health", symbol: "heart", tint: Palette.pink) {
+                    FSwitch(title: "Write what is logged to Apple Health", isOn: Binding(get: { health.isOn() }, set: { health.set($0) }))
+                    FNote("Energy, the macros, caffeine and the vitamins and minerals of each entry; a drink's alcohol too. Weight, height, sex and birth year are only read.", color: Palette.faint)
+                }
+            }
+            FPanel(title: "Standard drink", symbol: "drop", tint: FMacroTint.alcohol) {
                 HStack(spacing: 10) {
                     FStepper(
                         value: "\(FoodFormat.num(std)) g", less: "A smaller standard drink", more: "A larger standard drink",
@@ -202,13 +215,13 @@ struct FoodSettingsView: View {
                 }
                 FNote("What counts as one standard drink, from 5 to 30 g. 14 g is the US figure; 10 g and 8 g are used elsewhere.")
             }
-            FPanel(title: "Make room") {
+            FPanel(title: "Make room", symbol: "arrow.left.arrow.right", tint: FMacroTint.carbs) {
                 FSwitch(
                     title: "On a day with alcohol, show the carbs target lower by its energy",
                     isOn: Binding(get: { settings.makesRoom }, set: { model.setMakesRoom($0) }))
                 FNote("What carbs cannot give comes off the fat target, down to the phase's fat floor. Energy and protein do not move, and the stored target is unchanged.")
             }
-            FPanel(title: "A day ends at") {
+            FPanel(title: "A day ends at", symbol: "moon") {
                 HStack(spacing: 10) {
                     FStepper(
                         value: Self.clock(end), less: "The day ends \(Self.dayEndStep) minutes earlier",
@@ -219,7 +232,19 @@ struct FoodSettingsView: View {
                 }
                 FNote("Food, supplements and drinks logged earlier than this on the clock count toward the day before. Days already logged stay where they are. Weight and waist keep their calendar date.")
             }
-            FPanel(title: "Assistant") {
+            FPanel(title: "Assistant", symbol: "sparkles", tint: Palette.violet) {
+                FSwitch(
+                    title: "The assistant may read the log",
+                    isOn: Binding(get: { settings.agentRead ?? false }, set: { model.setAgentRead($0) }))
+                FRule()
+                FSwitch(
+                    title: "The assistant may add to the log, drinks included",
+                    isOn: Binding(get: { settings.agentLog ?? false }, set: { model.setAgentLog($0) }))
+                FRule()
+                FSwitch(
+                    title: "It may read in turns nobody is watching",
+                    isOn: Binding(get: { settings.unattended ?? false }, set: { model.setUnattended($0) }))
+                FRule()
                 FSwitch(
                     title: "What the assistant reads includes drinks",
                     isOn: Binding(get: { settings.agentReadsDrinks }, set: { model.setAgentReadDrinks($0) }))
@@ -227,7 +252,7 @@ struct FoodSettingsView: View {
                 FSwitch(
                     title: "The assistant may bring up drinks without being asked",
                     isOn: Binding(get: { settings.agentMentionDrinks ?? false }, set: { model.setAgentMentionDrinks($0) }))
-                FNote("With reading off, the assistant is answered as if no drink had been logged. It can still log one when you ask.")
+                FNote("With reading drinks off, the assistant is answered as if no drink had been logged. What it adds is marked an estimate until you confirm it. It never changes a goal or a target: it can only describe a check-in's proposal, and accepting is yours.")
             }
             if model.snapshot.outboxCount > 0 { FNote("The change reaches the server at the next sync.") }
         }

@@ -20,20 +20,17 @@ struct SessionView: View {
             if let plan = model.plan {
                 VStack(spacing: 8) {
                     TScreenHeader(title: plan.routineName, backLabel: "Training", onBack: model.home) {
-                        TButton("Finish", tint: Palette.ok) { sheet = .finish }
+                        TButton("Finish", tint: TrainingTint.done, icon: TrainingIcon.done) { sheet = .finish }
                     }
                     TScreen {
                         header(plan)
-                        // Always here, running or not, so that Log set
-                        // stays where it is when a rest starts and ends.
-                        RestTile(model: model, rest: plan.rest, planned: plan.current.map { plan.items[$0.item].restS })
                         if let current = plan.current {
                             exercise(plan, current.item, current.set)
                         } else {
                             done(plan)
                         }
                         upNext(plan)
-                        TButton("Add exercise", tint: Palette.dim, wide: true) { sheet = .add }
+                        TButton("Add exercise", tint: Palette.dim, wide: true, icon: "plus") { sheet = .add }
                     }
                 }
             } else {
@@ -52,21 +49,30 @@ struct SessionView: View {
     private func header(_ plan: SessionPlan) -> some View {
         VStack(spacing: 6) {
             HStack(spacing: 6) {
-                stat("Elapsed") { Text(plan.startedAt, style: .timer) }
+                stat("Elapsed", TrainingIcon.time, Palette.text) { Text(plan.startedAt, style: .timer) }
                 // Heart rate comes with the workout session (the Watch).
-                stat("Heart") { Text("--") }
-                    .accessibilityLabel("Heart rate not measured")
-                stat("Sets") { Text("\(plan.loggedCount)/\(plan.plannedCount)") }
+                if let heart = model.heartRate {
+                    stat("Heart", TrainingIcon.heart, TrainingTint.heart) { Text("\(Int(heart.rounded()))") }
+                        .accessibilityLabel("Heart rate \(Int(heart.rounded()))")
+                } else {
+                    stat("Heart", TrainingIcon.heart, Palette.dim) { Text("--") }
+                        .accessibilityLabel("Heart rate not measured")
+                }
+                stat("Sets", TrainingIcon.sets, TrainingTint.done) { Text("\(plan.loggedCount)/\(plan.plannedCount)") }
             }
-            TBar(fraction: plan.progress)
+            TBar(fraction: plan.progress, tint: TrainingTint.done)
         }
         .padding(.horizontal, 4)
     }
 
-    private func stat<Value: View>(_ label: String, @ViewBuilder value: () -> Value) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 6) {
+    private func stat<Value: View>(
+        _ label: String, _ icon: String, _ tint: Color, @ViewBuilder value: () -> Value
+    ) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 5) {
+            Image(systemName: icon).font(TrainingStyle.icon(9)).foregroundStyle(tint == Palette.text ? Palette.dim : tint)
+                .accessibilityHidden(true)
             TLabel(label, size: 9)
-            value().font(TrainingStyle.mono(15)).foregroundStyle(Palette.text).monospacedDigit().lineLimit(1)
+            value().font(TrainingStyle.mono(15)).foregroundStyle(tint).monospacedDigit().lineLimit(1)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
@@ -79,21 +85,23 @@ struct SessionView: View {
         let set = item.sets[setIndex]
         let exercise = model.snapshot.exercise(item.exerciseID)
         let timed = exercise?.kind == .timed
-        return TPanel(title: exercise?.name ?? "Exercise", trailing: "set \(setIndex + 1) of \(item.sets.count)") {
+        return TPanel(
+            title: exercise?.name ?? "Exercise", icon: TrainingIcon.equipment(exercise?.equipment ?? .other),
+            trailing: "set \(setIndex + 1) of \(item.sets.count)"
+        ) {
             VStack(alignment: .leading, spacing: 4) {
-                Text(Programme.lastLine(exerciseID: item.exerciseID, in: model.snapshot, excluding: plan.sessionID)
-                    .map { "Last time: \($0)" } ?? "Not done before.")
-                    .font(TrainingStyle.mono(11)).foregroundStyle(Palette.dim)
-                    .fixedSize(horizontal: false, vertical: true)
+                fact(
+                    TrainingIcon.history,
+                    Programme.lastLine(exerciseID: item.exerciseID, in: model.snapshot, excluding: plan.sessionID)
+                        .map { "Last time: \($0)" } ?? "Not done before.", Palette.dim)
                 if let from = item.swappedFrom {
-                    Text("In place of \(model.snapshot.exerciseName(from)) today.")
-                        .font(TrainingStyle.mono(11)).foregroundStyle(Palette.info)
+                    fact("arrow.left.arrow.right", "In place of \(model.snapshot.exerciseName(from)) today.", TrainingTint.load)
                 }
                 if let partners = partners(of: item, in: plan) {
-                    Text("Superset with \(partners).").font(TrainingStyle.mono(11)).foregroundStyle(Palette.info)
+                    fact(TrainingIcon.superset, "Superset with \(partners).", TrainingTint.rest)
                 }
                 if let note = item.note, !note.isEmpty {
-                    Text(note).font(TrainingStyle.body(11)).foregroundStyle(Palette.dim)
+                    fact(TrainingIcon.note, note, Palette.dim)
                 }
             }
 
@@ -107,6 +115,10 @@ struct SessionView: View {
                     }
                 }
             }
+
+            // Under the sets it follows. Always here, running or not, so
+            // that Log set stays where it is when a rest starts and ends.
+            RestTile(model: model, rest: plan.rest, planned: item.restS)
 
             HStack(alignment: .bottom, spacing: 10) {
                 if !timed {
@@ -122,6 +134,8 @@ struct SessionView: View {
             if exercise?.equipment == .barbell, let exercise,
                let load = Plates.load(total: set.weight, bar: exercise.bar(in: set.unit), unit: set.unit) {
                 HStack(spacing: 8) {
+                    Image(systemName: "circle.circle.fill").font(TrainingStyle.icon(9)).foregroundStyle(TrainingTint.load)
+                        .accessibilityHidden(true)
                     TLabel("Plates", size: 9)
                     Text(load.line).font(TrainingStyle.mono(12)).foregroundStyle(Palette.text)
                         .lineLimit(1).minimumScaleFactor(0.7)
@@ -130,22 +144,33 @@ struct SessionView: View {
             }
 
             VStack(alignment: .leading, spacing: 6) {
-                TLabel("Effort (RPE), optional", size: 9)
+                EffortLabel()
                 HStack(spacing: 3) {
                     ForEach(Self.efforts, id: \.self) { value in
-                        TChip(text: Fmt.number(value), selected: set.rpe == value) { model.setRPE(value) }
+                        TChip(text: Fmt.number(value), selected: set.rpe == value, tint: TrainingTint.effort) { model.setRPE(value) }
+                            .accessibilityLabel("Effort \(Fmt.number(value))")
                     }
                 }
             }
 
-            TButton("Log set", prominent: true, big: true) { model.logSet() }
+            TButton("Log set", prominent: true, big: true, icon: TrainingIcon.done) { model.logSet() }
 
             HStack(spacing: 6) {
-                TButton("Add set", tint: Palette.dim, wide: true) { model.addSet(to: item.id) }
-                TButton("Swap", tint: Palette.dim, wide: true) { sheet = .swap(itemID: item.id) }
-                TButton("Skip", tint: Palette.dim, wide: true) { model.skip(item.id) }
+                TButton("Add set", tint: Palette.dim, wide: true, icon: "plus") { model.addSet(to: item.id) }
+                TButton("Swap", tint: Palette.dim, wide: true, icon: "arrow.left.arrow.right") { sheet = .swap(itemID: item.id) }
+                TButton("Skip", tint: Palette.dim, wide: true, icon: "forward.end") { model.skip(item.id) }
             }
         }
+    }
+
+    /// A line about the exercise in hand, with its symbol.
+    private func fact(_ symbol: String, _ text: String, _ tint: Color) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Image(systemName: symbol).font(TrainingStyle.icon(9)).frame(width: TrainingStyle.scaled(12))
+                .accessibilityHidden(true)
+            Text(text).font(TrainingStyle.mono(11)).fixedSize(horizontal: false, vertical: true)
+        }
+        .foregroundStyle(tint)
     }
 
     /// 6 to 10 in half steps.
@@ -164,14 +189,17 @@ struct SessionView: View {
     }
 
     private func done(_ plan: SessionPlan) -> some View {
-        TPanel(title: plan.items.isEmpty ? "Open session" : "All sets done", tint: Palette.ok) {
+        TPanel(
+            title: plan.items.isEmpty ? "Open session" : "All sets done",
+            icon: plan.items.isEmpty ? TrainingIcon.session : TrainingIcon.done, tint: TrainingTint.done
+        ) {
             Text(plan.items.isEmpty
                 ? "Add the first exercise to begin."
                 : "Everything planned for today is logged. Finish, or add more.")
                 .font(TrainingStyle.body(13)).foregroundStyle(Palette.dim)
                 .fixedSize(horizontal: false, vertical: true)
             if !plan.items.isEmpty {
-                TButton("Finish", tint: Palette.ok, prominent: true, big: true) { model.finish() }
+                TButton("Finish", tint: TrainingTint.done, prominent: true, big: true, icon: TrainingIcon.done) { model.finish() }
             }
         }
     }
@@ -183,7 +211,7 @@ struct SessionView: View {
         let currentID = plan.current.map { plan.items[$0.item].id }
         let rest = plan.items.filter { $0.id != currentID }
         if !rest.isEmpty {
-            TPanel(title: "Up next", trailing: "tap to jump") {
+            TPanel(title: "Up next", icon: "list.number", trailing: "tap to jump") {
                 VStack(spacing: 0) {
                     let ordered = plan.upNext + rest.filter { item in !plan.upNext.contains { $0.id == item.id } }
                     ForEach(Array(ordered.enumerated()), id: \.element.id) { index, item in
@@ -193,6 +221,9 @@ struct SessionView: View {
                             detail: detail(item),
                             value: item.isDone ? "done" : (item.skipped ? "skipped" : "\(item.logged)/\(item.sets.count)"),
                             tint: item.isOpen ? Palette.text : Palette.dim,
+                            icon: item.isDone ? TrainingIcon.done : (item.skipped ? "forward.end" : TrainingIcon.equipment(model.snapshot.exercise(item.exerciseID)?.equipment ?? .other)),
+                            iconTint: item.isDone ? TrainingTint.done : (item.isOpen ? TrainingTint.load : Palette.dim),
+                            valueTint: item.isDone ? TrainingTint.done : Palette.dim,
                             chevron: !item.isDone
                         ) {
                             if !item.isDone { model.jump(to: item.id) }
@@ -244,7 +275,11 @@ struct SessionView: View {
                     : (left > 0 ? "\(left) planned \(left == 1 ? "set is" : "sets are") not logged. They are left out." : "Every planned set is logged."))
                     .font(TrainingStyle.body(13)).foregroundStyle(Palette.text)
                     .fixedSize(horizontal: false, vertical: true)
-                TButton(plan?.loggedCount == 0 ? "Discard session" : "Finish", tint: plan?.loggedCount == 0 ? Palette.warn : Palette.ok, prominent: true, big: true) {
+                TButton(
+                    plan?.loggedCount == 0 ? "Discard session" : "Finish",
+                    tint: plan?.loggedCount == 0 ? TrainingTint.danger : TrainingTint.done, prominent: true, big: true,
+                    icon: plan?.loggedCount == 0 ? TrainingIcon.danger : TrainingIcon.done
+                ) {
                     sheet = nil
                     model.finish()
                 }
@@ -264,13 +299,20 @@ struct SetRow: View {
     let action: () -> Void
 
     var body: some View {
-        let tint: Color = state == .done ? Palette.ok : (state == .current ? Palette.accent : Palette.faint)
+        let tint: Color = state == .done ? TrainingTint.done : (state == .current ? TrainingTint.load : Palette.faint)
+        let warmup = set.kind == .warmup
         Button(action: action) {
             HStack(spacing: 10) {
-                Text(tag)
-                    .font(TrainingStyle.label(11))
+                // A warm-up is a flame, not a number: it does not count.
+                Group {
+                    if warmup {
+                        Image(systemName: TrainingIcon.warmup).font(TrainingStyle.icon(11))
+                    } else {
+                        Text(tag).font(TrainingStyle.label(11))
+                    }
+                }
                     .foregroundStyle(state == .current ? Palette.void : tint)
-                    .frame(width: 24, height: 24)
+                    .frame(width: TrainingStyle.scaled(24), height: TrainingStyle.scaled(24))
                     .background(Chamfer(cut: 5).fill(state == .current ? tint : tint.opacity(0.08)))
                     .overlay(Chamfer(cut: 5).strokeBorder(tint.opacity(0.6), lineWidth: 1))
                 Text(figures)
@@ -281,8 +323,9 @@ struct SetRow: View {
                     Text("target \(set.target)").font(TrainingStyle.mono(10)).foregroundStyle(Palette.faint)
                 }
                 Spacer(minLength: 6)
+                if set.kind == .drop || set.kind == .failure { TBadge(set.kind.label, tint: TrainingTint.load) }
                 if state == .done, let rpe = Fmt.rpe(set.rpe) {
-                    Text(rpe).font(TrainingStyle.mono(10)).foregroundStyle(Palette.dim)
+                    TBadge(rpe, tint: TrainingTint.effort, icon: TrainingIcon.effort)
                 }
                 // The state in a mark as well as a colour.
                 Image(systemName: state == .done ? "checkmark" : (state == .current ? "arrowtriangle.left.fill" : "circle"))
@@ -293,8 +336,8 @@ struct SetRow: View {
             }
             .padding(.horizontal, 8)
             .frame(minHeight: 32)
-            .background(Chamfer(cut: 6).fill(state == .current ? Palette.accent.opacity(0.08) : Color.clear))
-            .overlay(Chamfer(cut: 6).strokeBorder(state == .current ? Palette.accent.opacity(0.5) : Color.clear, lineWidth: 1))
+            .background(Chamfer(cut: 6).fill(state == .current ? TrainingTint.load.opacity(0.08) : Color.clear))
+            .overlay(Chamfer(cut: 6).strokeBorder(state == .current ? TrainingTint.load.opacity(0.5) : Color.clear, lineWidth: 1))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -318,14 +361,14 @@ struct RestTile: View {
     let planned: Int?
 
     var body: some View {
-        TPanel(tint: Palette.info, padding: 10) {
+        Group {
             if let rest {
                 TimelineView(.periodic(from: rest.startedAt, by: 0.25)) { context in
                     let over = rest.isOver(now: context.date)
                     row(
                         label: over ? "Rest over" : "Rest of \(Fmt.clock(Int(rest.total.rounded())))",
                         clock: over ? "0:00" : Fmt.clock(rest.remainingSeconds(now: context.date)),
-                        tint: over ? Palette.ok : Palette.info, fraction: rest.progress(now: context.date), running: true)
+                        tint: over ? TrainingTint.done : TrainingTint.rest, fraction: rest.progress(now: context.date), running: true)
                 }
             } else {
                 row(
@@ -333,23 +376,31 @@ struct RestTile: View {
                     clock: planned.map { Fmt.clock($0) } ?? "-:--", tint: Palette.faint, fraction: 0, running: false)
             }
         }
+        // A frame inside the exercise's own, in the colour of rest.
+        .padding(10)
+        .background(Chamfer(cut: 8).fill(TrainingTint.rest.opacity(rest == nil ? 0.03 : 0.08)))
+        .overlay(Chamfer(cut: 8).strokeBorder(TrainingTint.rest.opacity(rest == nil ? 0.25 : 0.6), lineWidth: 1))
     }
 
     private func row(label: String, clock: String, tint: Color, fraction: Double, running: Bool) -> some View {
         VStack(spacing: 8) {
             HStack(spacing: 6) {
                 VStack(alignment: .leading, spacing: 2) {
-                    TLabel(label, color: tint, size: 9)
+                    HStack(spacing: 4) {
+                        Image(systemName: TrainingIcon.rest).font(TrainingStyle.icon(9)).foregroundStyle(tint)
+                            .accessibilityHidden(true)
+                        TLabel(label, color: tint, size: 9)
+                    }
                     Text(clock)
                         .font(TrainingStyle.display(30))
-                        .foregroundStyle(running ? Palette.text : Palette.dim)
+                        .foregroundStyle(running ? tint : Palette.dim)
                         .monospacedDigit()
                         .lineLimit(1)
                 }
                 .accessibilityElement(children: .combine)
                 .accessibilityLabel(running ? "Rest, \(clock) left" : "\(label), \(clock)")
                 Spacer(minLength: 4)
-                TButton("+30 s", tint: Palette.info) { model.addRest(30) }.disabled(!running)
+                TButton("+30 s", tint: TrainingTint.rest) { model.addRest(30) }.disabled(!running)
                 TButton("Skip rest", tint: Palette.dim) { model.skipRest() }.disabled(!running)
             }
             TBar(fraction: fraction, tint: tint, height: 6)
@@ -380,7 +431,12 @@ struct ExercisePicker: View {
                         query, in: model.snapshot, covered: ExerciseSearch.mainMuscles(of: inUse, in: model.snapshot))
                     ForEach(Array(found.enumerated()), id: \.element.id) { index, exercise in
                         if index > 0 { TRule() }
-                        TRow(title: exercise.name, detail: ExercisesView.detail(exercise), chevron: false) { onPick(exercise) }
+                        TRow(
+                            title: exercise.name, detail: ExercisesView.detail(exercise),
+                            icon: TrainingIcon.equipment(exercise.equipment), badge: "Yours", badgeTint: TrainingTint.yours, badgeIcon: TrainingIcon.yours,
+                            chevron: false
+                        ) { onPick(exercise) }
+                        .accessibilityLabel("\(exercise.name), yours, \(ExercisesView.detail(exercise))")
                     }
                     StandardMovements(model: model, entries: standard, chevron: false, onPick: onPick)
                         .padding(.top, found.isEmpty ? 0 : 10)
@@ -406,13 +462,20 @@ struct StandardMovements: View {
     var body: some View {
         if !entries.isEmpty {
             VStack(spacing: 0) {
-                TLabel("Standard movements", size: 9)
+                HStack(spacing: 5) {
+                    Image(systemName: TrainingIcon.standard).font(TrainingStyle.icon(9)).foregroundStyle(Palette.dim)
+                        .accessibilityHidden(true)
+                    TLabel("Standard movements", size: 9)
+                }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.bottom, 2)
                     .accessibilityAddTraits(.isHeader)
                 ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
                     if index > 0 { TRule() }
-                    TRow(title: entry.name, detail: Self.detail(entry, in: model.snapshot), chevron: chevron) {
+                    TRow(
+                        title: entry.name, detail: Self.detail(entry, in: model.snapshot),
+                        icon: TrainingIcon.equipment(entry.exercise.equipment), iconTint: Palette.dim, chevron: chevron
+                    ) {
                         if let exercise = model.adopt(entry) { onPick(exercise) }
                     }
                     .accessibilityHint("Adds it to your exercises")
@@ -464,27 +527,42 @@ struct SetEditor: View {
             TSegments(options: WeightUnit.allCases.map { ($0, $0.rawValue) }, selection: $draft.unit)
             TLabel("Kind", size: 9)
             TSegments(options: SetKind.allCases.map { ($0, $0.label) }, selection: $draft.kind)
-            TLabel("Effort (RPE), optional", size: 9)
+            EffortLabel()
             HStack(spacing: 3) {
                 ForEach(stride(from: 6.0, through: 10.0, by: 0.5).map { $0 }, id: \.self) { value in
-                    TChip(text: Fmt.number(value), selected: draft.rpe == value) { draft.rpe = draft.rpe == value ? nil : value }
+                    TChip(text: Fmt.number(value), selected: draft.rpe == value, tint: TrainingTint.effort) {
+                        draft.rpe = draft.rpe == value ? nil : value
+                    }
+                    .accessibilityLabel("Effort \(Fmt.number(value))")
                 }
             }
             HStack(spacing: 8) {
+                // Two presses to remove: the second is the confirmation.
                 if confirmRemove {
-                    TButton("Remove it", tint: Palette.crit, prominent: true, wide: true) {
+                    TButton("Remove it", tint: TrainingTint.danger, prominent: true, wide: true, icon: TrainingIcon.danger) {
                         model.remove(draft)
                         onClose()
                     }
                 } else {
-                    TButton("Remove set", tint: Palette.crit, wide: true) { confirmRemove = true }
+                    TButton("Remove set", tint: TrainingTint.danger, wide: true, icon: TrainingIcon.danger) { confirmRemove = true }
                 }
-                TButton("Save", prominent: true, wide: true) {
+                TButton("Save", prominent: true, wide: true, icon: TrainingIcon.done) {
                     model.update(draft)
                     onClose()
                 }
             }
             .padding(.top, 4)
+        }
+    }
+}
+
+/// The label over a row of effort chips.
+struct EffortLabel: View {
+    var body: some View {
+        HStack(spacing: 4) {
+            Image(systemName: TrainingIcon.effort).font(TrainingStyle.icon(9)).foregroundStyle(TrainingTint.effort)
+                .accessibilityHidden(true)
+            TLabel("Effort (RPE), optional", size: 9)
         }
     }
 }

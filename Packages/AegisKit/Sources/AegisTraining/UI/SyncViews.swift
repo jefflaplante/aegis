@@ -80,13 +80,16 @@ struct SyncView: View {
         VStack(spacing: 8) {
             TScreenHeader(title: "Sync", onBack: model.back)
             TScreen {
-                TPanel(title: "Server", trailing: status.enabled ? (model.isSyncing ? "syncing" : "on") : "off") {
+                TPanel(title: "Server", icon: TrainingIcon.saved, trailing: status.enabled ? (model.isSyncing ? "syncing" : "on") : "off") {
                     HStack(alignment: .top) {
-                        TMetric(label: "Last synced") {
+                        TMetric(label: "Last synced", color: status.lastSyncedAt == nil ? Palette.text : TrainingTint.done, icon: TrainingIcon.done) {
                             Text(status.lastSyncedAt.map { SyncLine.ago($0, now: model.clock) } ?? "never")
                         }
-                        TMetric(label: "Waiting") { Text("\(status.pending)") }
-                        TMetric(label: "Refused", color: status.refused.isEmpty ? Palette.text : Palette.warn) {
+                        TMetric(label: "Waiting", icon: TrainingIcon.time) { Text("\(status.pending)") }
+                        TMetric(
+                            label: "Refused", color: status.refused.isEmpty ? Palette.text : TrainingTint.caution,
+                            icon: TrainingIcon.caution
+                        ) {
                             Text("\(status.refused.count)")
                         }
                     }
@@ -100,7 +103,7 @@ struct SyncView: View {
                         .font(TrainingStyle.body(12)).foregroundStyle(Palette.dim)
                         .fixedSize(horizontal: false, vertical: true)
                     if status.enabled {
-                        TButton(model.isSyncing ? "Syncing" : "Sync now", prominent: true, wide: true) {
+                        TButton(model.isSyncing ? "Syncing" : "Sync now", prominent: true, wide: true, icon: TrainingIcon.rotation) {
                             model.requestSync(byHand: true)
                         }
                         .disabled(model.isSyncing)
@@ -110,7 +113,10 @@ struct SyncView: View {
                     ConflictCard(model: model, conflict: conflict)
                 }
                 if !status.refused.isEmpty {
-                    TPanel(title: "Refused by the server", trailing: "\(status.refused.count)", tint: Palette.warn) {
+                    TPanel(
+                        title: "Refused by the server", icon: TrainingIcon.caution, trailing: "\(status.refused.count)",
+                        tint: TrainingTint.caution
+                    ) {
                         Text("These stay on this iPhone. Sync now sends them again; changing one sends the new copy.")
                             .font(TrainingStyle.body(12)).foregroundStyle(Palette.dim)
                             .fixedSize(horizontal: false, vertical: true)
@@ -139,7 +145,7 @@ struct ConflictCard: View {
     let conflict: SyncConflict
 
     var body: some View {
-        TPanel(title: "Changed in two places", trailing: conflict.name, tint: Palette.warn) {
+        TPanel(title: "Changed in two places", icon: TrainingIcon.caution, trailing: conflict.name, tint: TrainingTint.caution) {
             Text(explanation).font(TrainingStyle.body(13)).foregroundStyle(Palette.text)
                 .fixedSize(horizontal: false, vertical: true)
             Text(conflict.detail).font(TrainingStyle.mono(11)).foregroundStyle(Palette.dim)

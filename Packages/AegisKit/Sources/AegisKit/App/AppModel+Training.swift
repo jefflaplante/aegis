@@ -63,6 +63,9 @@ extension AppModel {
         case "exercise":
             training.open(.history)
             if let first = training.nextRoutine?.items.first { training.open(.exerciseDetail(exerciseID: first.exerciseID)) }
+        case "detail":
+            training.open(.history)
+            if let last = training.snapshot.finished.first { training.open(.sessionDetail(sessionID: last.id)) }
         case "programme":
             training.open(.programme)
         case "routine":

@@ -79,6 +79,8 @@ public actor TrainingSync {
     private let batchSize: Int
     private let autoRetry: Bool
     private let now: @Sendable () -> Date
+    /// Read on every request: the zone can change while the app runs.
+    private let timeZone: @Sendable () -> TimeZone
     private let onChange: @Sendable () -> Void
 
     /// Seconds before each retry, in place of the usual ones (tests).
@@ -96,6 +98,7 @@ public actor TrainingSync {
     public init(
         store: TrainingStore, transport: SyncTransport, device: String? = nil, batchSize: Int = 200,
         autoRetry: Bool = true, now: @escaping @Sendable () -> Date = Date.init,
+        timeZone: @escaping @Sendable () -> TimeZone = { .current },
         onChange: @escaping @Sendable () -> Void = {}, retryDelays: [Double]? = nil
     ) {
         self.retryDelays = retryDelays
@@ -105,6 +108,7 @@ public actor TrainingSync {
         self.batchSize = max(1, batchSize)
         self.autoRetry = autoRetry
         self.now = now
+        self.timeZone = timeZone
         self.onChange = onChange
     }
 
@@ -175,7 +179,8 @@ public actor TrainingSync {
         var limit = batchSize
         for _ in 0..<Self.maxRounds {
             guard let name = try? device ?? store.syncDeviceName(),
-                  let batch = try? store.syncBatch(device: name, limit: limit, retryRefused: retryRefused) else {
+                  let batch = try? store.syncBatch(
+                      device: name, limit: limit, retryRefused: retryRefused, timeZone: timeZone()) else {
                 run.failure = .unreachable("the training store could not be read")
                 return run
             }

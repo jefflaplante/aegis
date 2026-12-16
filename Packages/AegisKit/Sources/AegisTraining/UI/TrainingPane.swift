@@ -13,9 +13,11 @@ public struct TrainingPane: View {
     public var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             if let problem = model.problem {
-                Text(problem)
-                    .font(TrainingStyle.body(11)).foregroundStyle(Palette.warn)
-                    .fixedSize(horizontal: false, vertical: true)
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Image(systemName: TrainingIcon.caution).font(TrainingStyle.icon(10)).accessibilityHidden(true)
+                    Text(problem).font(TrainingStyle.body(11)).fixedSize(horizontal: false, vertical: true)
+                }
+                .foregroundStyle(TrainingTint.caution)
             }
             screen
         }
@@ -56,20 +58,8 @@ struct TScreen<Content: View>: View {
     }
 }
 
-/// A change the agent made to the programme, waiting to be looked at.
-/// Nothing makes one yet: the card on the Training screen is drawn when
-/// there is one and absent otherwise.
-public struct ProgrammeChange: Equatable, Sendable {
-    public var routineID: String
-    public var routineName: String
-    public var summary: String
-    public var fromRev: Int
-}
-
 struct TrainingHomeView: View {
     @ObservedObject var model: TrainingModel
-    /// Later: filled from routines whose last write was the agent's.
-    private var change: ProgrammeChange? { nil }
 
     var body: some View {
         TScreen {
@@ -78,15 +68,28 @@ struct TrainingHomeView: View {
             } else {
                 next
             }
-            if let change { changeCard(change) }
+            // The newest change the assistant or the server made to a
+            // routine. The others are on the Programme screen.
+            let changes = model.programmeChanges
+            if let change = changes.first {
+                ProgrammeChangeCard(model: model, change: change, more: changes.count - 1)
+            }
             week
             records
             TPanel {
-                TRow(title: "History", detail: "\(model.snapshot.finished.count) sessions") { model.open(.history) }
+                TRow(
+                    title: "History", detail: "\(model.snapshot.finished.count) sessions", icon: TrainingIcon.history
+                ) { model.open(.history) }
                 TRule()
-                TRow(title: "Programme", detail: "\(Programme.rotation(in: model.snapshot).count) routines in rotation") {
-                    model.open(.programme)
-                }
+                TRow(
+                    title: "Programme", detail: "\(Programme.rotation(in: model.snapshot).count) routines in rotation",
+                    icon: TrainingIcon.programme
+                ) { model.open(.programme) }
+                TRule()
+                TRow(
+                    title: "Exercises", detail: "\(model.snapshot.exercises.filter { !$0.archived }.count) of your own",
+                    icon: TrainingIcon.exercise
+                ) { model.open(.exercises) }
             }
             syncLine
         }
@@ -95,24 +98,38 @@ struct TrainingHomeView: View {
     // MARK: Next session
 
     private var next: some View {
-        TPanel(title: "Next session", trailing: lastDone) {
-            if let routine = model.nextRoutine {
+        TPanel(title: model.next?.why == .pin ? "Today's session" : "Next session", icon: TrainingIcon.session, trailing: lastDone) {
+            if let upcoming = model.next {
+                let routine = upcoming.routine
                 Text(routine.name).font(TrainingStyle.heading(20)).foregroundStyle(Palette.text)
+                // A routine fixed to this weekday is today's, as the
+                // server's tile says; the rotation's is only next.
+                if upcoming.why == .pin {
+                    HStack(spacing: 6) {
+                        TBadge("Today", tint: TrainingTint.load, icon: TrainingIcon.pin)
+                        if upcoming.doneToday { TBadge("Done today", tint: TrainingTint.done, icon: TrainingIcon.done) }
+                        Spacer(minLength: 0)
+                    }
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("Fixed to \(Schedule.dayName(Schedule.weekday(of: model.clock)))s\(upcoming.doneToday ? ", done today" : "")")
+                }
+                NextFacts(routine: routine, snapshot: model.snapshot)
                 VStack(alignment: .leading, spacing: 6) {
                     ForEach(Array(routine.items.enumerated()), id: \.offset) { _, item in
                         HStack(spacing: 8) {
                             // Items of a superset share a bar.
                             Rectangle()
-                                .fill(item.group?.isEmpty == false ? Palette.info : Color.clear)
+                                .fill(item.group?.isEmpty == false ? TrainingTint.rest : Color.clear)
                                 .frame(width: 2, height: 14)
                             Text(model.snapshot.exerciseName(item.exerciseID))
                                 .font(TrainingStyle.body(13)).foregroundStyle(Palette.text).lineLimit(1)
                             Spacer(minLength: 8)
-                            Text(item.summary).font(TrainingStyle.mono(12)).foregroundStyle(Palette.dim)
+                            Text(item.summary).font(TrainingStyle.mono(12)).foregroundStyle(TrainingTint.load.opacity(0.85))
                         }
+                        .accessibilityElement(children: .combine)
                     }
                 }
-                TButton("Start", prominent: true, big: true) { model.start(routine) }
+                TButton("Start", prominent: true, big: true, icon: "play.fill") { model.start(routine) }
                     .padding(.top, 4)
             } else {
                 Text("No routine in the rotation yet. Build one in Programme, or start without a routine and add exercises as you go.")
@@ -136,25 +153,19 @@ struct TrainingHomeView: View {
     }
 
     private func running(_ plan: SessionPlan) -> some View {
-        TPanel(title: "Session running", trailing: "\(plan.loggedCount) of \(plan.plannedCount) sets", tint: Palette.ok) {
+        TPanel(
+            title: "Session running", icon: TrainingIcon.session, trailing: "\(plan.loggedCount) of \(plan.plannedCount) sets",
+            tint: TrainingTint.done
+        ) {
             Text(plan.routineName).font(TrainingStyle.heading(20)).foregroundStyle(Palette.text)
             HStack(spacing: 6) {
+                Image(systemName: TrainingIcon.time).font(TrainingStyle.icon(10)).foregroundStyle(Palette.dim)
+                    .accessibilityHidden(true)
                 TLabel("Elapsed")
                 Text(plan.startedAt, style: .timer).font(TrainingStyle.mono(13)).foregroundStyle(Palette.text)
             }
-            TBar(fraction: plan.progress, tint: Palette.ok)
-            TButton("Resume", tint: Palette.ok, prominent: true, big: true) { model.start(nil) }
-        }
-    }
-
-    private func changeCard(_ change: ProgrammeChange) -> some View {
-        TPanel(title: "Programme changed", trailing: change.routineName, tint: Palette.info) {
-            Text(change.summary).font(TrainingStyle.body(13)).foregroundStyle(Palette.text)
-                .fixedSize(horizontal: false, vertical: true)
-            HStack {
-                TButton("Look", tint: Palette.info) { model.open(.routineEditor(routineID: change.routineID)) }
-                TButton("Revert", tint: Palette.warn) {}
-            }
+            TBar(fraction: plan.progress, tint: TrainingTint.done)
+            TButton("Resume", tint: TrainingTint.done, prominent: true, big: true, icon: "play.fill") { model.start(nil) }
         }
     }
 
@@ -165,7 +176,7 @@ struct TrainingHomeView: View {
         let count = days.reduce(0) { $0 + $1.sessionIDs.count }
         let volume = days.reduce(0) { $0 + $1.volumeKg }
         return TPanel(
-            title: "This week",
+            title: "This week", icon: TrainingIcon.history,
             trailing: count == 0 ? "no sessions yet" : "\(count) \(count == 1 ? "session" : "sessions"), \(Fmt.volume(volume, in: model.settings.units))"
         ) {
             HStack(spacing: 6) {
@@ -183,7 +194,7 @@ struct TrainingHomeView: View {
     private var records: some View {
         let since = model.clock.addingTimeInterval(-30 * 86400)
         let recent = Records.recent(in: model.snapshot, since: since, limit: 5)
-        return TPanel(title: "Recent PRs", trailing: "30 days") {
+        return TPanel(title: "Recent PRs", icon: TrainingIcon.record, trailing: "30 days", tint: TrainingTint.record) {
             if recent.isEmpty {
                 Text("None in the last 30 days.").font(TrainingStyle.body(12)).foregroundStyle(Palette.dim)
             } else {
@@ -239,9 +250,8 @@ struct PRRow: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 10) {
-                // A shape as well as a colour: a record is a filled diamond.
-                Image(systemName: "diamond.fill").font(.system(size: 8)).foregroundStyle(Palette.ok)
-                    .accessibilityHidden(true)
+                // A shape as well as a colour: a record is a trophy.
+                TIconTile(symbol: TrainingIcon.record, tint: TrainingTint.record)
                 VStack(alignment: .leading, spacing: 3) {
                     if showName {
                         Text(name).font(TrainingStyle.body(13)).foregroundStyle(Palette.text).lineLimit(1)
@@ -250,7 +260,7 @@ struct PRRow: View {
                 }
                 Spacer(minLength: 8)
                 VStack(alignment: .trailing, spacing: 3) {
-                    Text(pr.text).font(TrainingStyle.mono(13)).foregroundStyle(Palette.ok).lineLimit(1)
+                    Text(pr.text).font(TrainingStyle.mono(13)).foregroundStyle(TrainingTint.record).lineLimit(1)
                     Text(Fmt.day(pr.at)).font(TrainingStyle.mono(10)).foregroundStyle(Palette.faint)
                 }
             }
@@ -258,6 +268,37 @@ struct PRRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Record, \(showName ? "\(name), " : "")\(pr.kind.label), \(pr.text), \(Fmt.day(pr.at))")
+    }
+}
+
+/// Under the next routine's name: how much there is to do, about how long
+/// it takes, and when it was last done.
+struct NextFacts: View {
+    let routine: Routine
+    let snapshot: TrainingSnapshot
+
+    var body: some View {
+        let count = routine.items.count
+        let exercises = "\(count) \(count == 1 ? "exercise" : "exercises")"
+        // The minutes are an estimate from the sets and the rest targets
+        // (`Programme.estimatedSeconds`), not a record of past sessions.
+        let about = Programme.about(Programme.estimatedSeconds(routine, in: snapshot))
+        let last = Programme.lastDone(routineID: routine.id, in: snapshot)
+        VStack(alignment: .leading, spacing: 4) {
+            if count > 0 {
+                HStack(spacing: 10) {
+                    TFigure(symbol: TrainingIcon.exercise, text: exercises, tint: TrainingTint.load)
+                    TFigure(symbol: TrainingIcon.time, text: about, tint: Palette.text)
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("\(exercises), \(about)")
+            }
+            TFigure(
+                symbol: TrainingIcon.history, text: last.map { "Last done \(Fmt.day($0))" } ?? "Not done yet",
+                tint: Palette.dim, size: 11)
+        }
     }
 }
 

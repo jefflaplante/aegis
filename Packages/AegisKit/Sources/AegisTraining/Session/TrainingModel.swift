@@ -124,7 +124,23 @@ public final class TrainingModel: ObservableObject {
     }
 
     public var settings: TrainingSettings { snapshot.settings }
-    public var nextRoutine: Routine? { Programme.nextRoutine(in: snapshot) }
+    /// The routine that comes up next and why: today's pin, else the
+    /// rotation's turn.
+    public var next: Programme.Next? { Programme.next(in: snapshot, now: now()) }
+    public var nextRoutine: Routine? { next?.routine }
+
+    /// Beats per minute now, while a workout session measures it. Nil:
+    /// not known.
+    public var heartRate: Double? { workout.heartRate }
+
+    /// Routines the assistant or the server changed that have not been
+    /// looked at yet, newest first.
+    public var programmeChanges: [ProgrammeChange] { Programme.changes(in: snapshot, now: now()) }
+
+    /// Where a session's records are: this device, the server, Health.
+    public func saved(_ sessionID: String) -> SessionSaved {
+        (try? store.saved(sessionID: sessionID)) ?? SessionSaved()
+    }
 
     /// The exercise of the set in hand.
     public var currentExercise: Exercise? {
@@ -346,11 +362,102 @@ public final class TrainingModel: ObservableObject {
         requestSync()
     }
 
+    /// One more set in a session that is over: a set that was done and
+    /// never logged. It starts as a copy of the exercise's last set in
+    /// that session (for an exercise the session did not have, of its last
+    /// set anywhere) and is written like any other set, so it is queued
+    /// and sent. Answers the set for the caller to correct; nil for the
+    /// session that is running (it has its own screen) or one that is gone.
+    @discardableResult
+    public func addSet(toSession sessionID: String, exerciseID: String) -> SetRecord? {
+        guard plan?.sessionID != sessionID, let session = snapshot.session(sessionID),
+              let exercise = snapshot.exercise(exerciseID) else { return nil }
+        let at = now()
+        let here = snapshot.sets(in: sessionID)
+        let mine = here.filter { $0.exerciseID == exerciseID }.sorted { $0.ord < $1.ord }
+        var set = SetRecord(sessionID: sessionID, exerciseID: exerciseID, ord: (mine.last?.ord ?? 0) + 1, device: .phone)
+        if let last = mine.last {
+            set.kind = last.kind == .warmup ? .work : last.kind
+            (set.weight, set.unit, set.reps, set.seconds) = (last.weight, last.unit, last.reps, last.seconds)
+            // Beside the set it copies, so the session reads in order.
+            set.doneAt = last.doneAt
+        } else {
+            let before = Programme.lastSets(exerciseID: exerciseID, in: snapshot, excluding: sessionID)
+            let fill = Programme.prefill(
+                target: SetTarget(kind: .work), index: 0, exercise: exercise, last: before, best1RMKg: nil, settings: settings)
+            set.unit = fill.unit
+            if exercise.kind == .timed {
+                set.seconds = before.first { $0.kind != .warmup }?.seconds ?? 30
+            } else {
+                set.weight = fill.weight
+                set.reps = fill.reps > 0 ? fill.reps : 10
+            }
+            // After everything else of the session.
+            set.doneAt = here.last?.doneAt ?? session.endedAt ?? session.startedAt
+        }
+        guard set.doneAt != nil else { return nil }
+        attempt("The set") { try store.save(set, now: at) }
+        requestSync()
+        return snapshot.sets.first { $0.id == set.id }
+    }
+
     public func setNote(_ note: String, sessionID: String) {
         guard let session = snapshot.session(sessionID), session.note != note else { return }
         var changed = session
         changed.note = note
         attempt("The note") { try store.save(changed, now: now()) }
+    }
+
+    /// Changes when a finished session began and ended, and the routine
+    /// it is counted under (nil: none). The record is written whole under
+    /// its id, the way the server takes a session, so it is queued and
+    /// sent. Its sets are left as they are, with the times they were
+    /// logged at.
+    ///
+    /// Answers why nothing was saved, in words; nil when it was (or when
+    /// nothing differed). Not for the session that is running: its end is
+    /// not known yet.
+    @discardableResult
+    public func editSession(_ sessionID: String, started: Date, ended: Date, routineID: String?) -> String? {
+        guard plan?.sessionID != sessionID, var session = snapshot.session(sessionID), session.isFinished else {
+            return "This session cannot be changed here."
+        }
+        let at = now()
+        if let problem = SessionEdit.problem(started: started, ended: ended, now: at) { return problem }
+        let before = session
+        // A time that did not move keeps its text, and with it the offset
+        // of the place it was logged in.
+        if started != session.started { session.startedAt = TrainingTime.string(started) }
+        if ended != session.ended { session.endedAt = TrainingTime.string(ended) }
+        let routineID = routineID.flatMap { $0.isEmpty ? nil : $0 }
+        if routineID != session.routineID {
+            // The server keeps whatever routine a session names. Here it
+            // is one of the owner's, at the revision it stands at now.
+            if let routineID {
+                guard let routine = snapshot.routine(routineID) else { return "That routine is no longer here." }
+                session.routineRev = routine.rev
+            } else {
+                session.routineRev = nil
+            }
+            session.routineID = routineID
+        }
+        guard session != before else { return nil }
+        // The sets go with a start that moved, by as much: a record's date
+        // is the day its set was done, and it follows the session.
+        let shift = session.started.timeIntervalSince(before.started)
+        let moved: [SetRecord] = shift == 0 ? [] : snapshot.sets(in: sessionID).compactMap { set in
+            guard let done = set.done else { return nil }
+            var set = set
+            set.doneAt = TrainingTime.string(done.addingTimeInterval(shift))
+            return set
+        }
+        attempt("The session") {
+            try store.save(session, now: at)
+            for set in moved { try store.save(set, now: at) }
+        }
+        if problem != nil { return problem }
+        requestSync()
+        return nil
     }
 
     // MARK: Programme
@@ -368,6 +475,23 @@ public final class TrainingModel: ObservableObject {
         requestSync()
     }
 
+    /// Puts a routine back to the version before the one it is at. The
+    /// way any edit is written: as its next revision, queued and sent, and
+    /// the version it replaces is kept, so a revert can itself be undone.
+    /// Nothing happens when no earlier version is kept here.
+    public func revert(_ routineID: String) {
+        guard var routine = snapshot.routine(routineID), let before = Programme.previous(of: routine, in: snapshot) else { return }
+        routine.items = before.items
+        attempt("The routine") { try store.save(routine, by: .device, now: now()) }
+        requestSync()
+    }
+
+    /// The owner has seen a change to a routine and keeps it: it is no
+    /// longer shown as news. Nothing of the routine changes.
+    public func keepChange(_ change: ProgrammeChange) {
+        attempt("The choice") { try store.markSeen(routineID: change.routineID, rev: change.rev) }
+    }
+
     public func moveInRotation(_ routineID: String, by offset: Int) {
         var schedule = snapshot.schedule
         guard let index = schedule.rotation.firstIndex(of: routineID) else { return }
@@ -383,6 +507,27 @@ public final class TrainingModel: ObservableObject {
         schedule.rotation.removeAll { $0 == routineID }
         if included { schedule.rotation.append(routineID) }
         attempt("The rotation") { try store.save(schedule, now: now()) }
+        requestSync()
+    }
+
+    /// Fixes a routine to a weekday ("mon" to "sun"), or with nil clears
+    /// the day so the rotation decides it again. Pins are part of the
+    /// schedule record: it is written and queued whole, as a change to the
+    /// rotation is. A cleared day has no key at all, since the server
+    /// refuses a schedule whose pin names no routine.
+    public func setPin(_ weekday: String, routineID: String?) {
+        guard Schedule.weekdays.contains(weekday) else { return }
+        var schedule = snapshot.schedule
+        if let routineID, !routineID.isEmpty {
+            // Only a routine that is here: the server refuses the whole
+            // schedule, rotation included, when a pin names one it lacks.
+            guard snapshot.routine(routineID) != nil else { return }
+            schedule.pins[weekday] = routineID
+        } else {
+            schedule.pins[weekday] = nil
+        }
+        guard schedule.pins != snapshot.schedule.pins else { return }
+        attempt("The fixed day") { try store.save(schedule, now: now()) }
         requestSync()
     }
 

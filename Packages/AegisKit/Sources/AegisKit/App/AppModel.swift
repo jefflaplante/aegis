@@ -990,6 +990,18 @@ public final class AppModel: ObservableObject {
             // A gateway older than this app does not know every session
             // request the app makes; that is not the user's problem.
             if error.message.hasPrefix("Unknown session action") { return }
+            // On connecting, the app asks the gateway about each session
+            // it remembers (watch, history, policy). One the gateway no
+            // longer has (deleted there, or this is another gateway) is
+            // answered "Session not found" with no session and no request
+            // named. Nothing the user did failed: it flashed "Something
+            // failed" at every launch and left a fault line in whichever
+            // thread was showing. A send to a missing session is answered
+            // by its request id and still shows.
+            if Self.answersARememberedSessionThatIsGone(
+                code: error.code, requestID: error.requestID, sessionKey: error.sessionKey, message: error.message) {
+                return
+            }
             // An error that names a request ends that request. One for a
             // message sent while another turn runs (refused, too large)
             // leaves that turn alone: taken for the end of everything, the
@@ -1069,6 +1081,12 @@ public final class AppModel: ObservableObject {
             break
         }
         if !response.response.isEmpty { append(ChatItem(role: .notice, text: response.response)) }
+    }
+
+    /// The gateway's answer to a watch, history or policy request for a
+    /// session it no longer has: no request and no session named.
+    static func answersARememberedSessionThatIsGone(code: String?, requestID: String?, sessionKey: String?, message: String) -> Bool {
+        code == "session_error" && (requestID ?? "").isEmpty && (sessionKey ?? "").isEmpty && message.hasPrefix("Session not found")
     }
 
     /// Whether an error for `requestID` is about another request than the

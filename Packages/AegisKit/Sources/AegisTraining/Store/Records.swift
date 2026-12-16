@@ -284,6 +284,36 @@ public struct RoutineRev: Equatable, Sendable {
     public var items: [RoutineItem]
     public var at: String
     public var by: UpdatedBy
+
+    public init(routineID: String, rev: Int, items: [RoutineItem], at: String, by: UpdatedBy = .device) {
+        self.routineID = routineID
+        self.rev = rev
+        self.items = items
+        self.at = at
+        self.by = by
+    }
+}
+
+/// Where a session's records are, as far as this device knows.
+public struct SessionSaved: Equatable, Sendable {
+    /// Records of the session (itself and its sets) still waiting to go.
+    public var waiting: Int
+    /// Some of them were refused by the server.
+    public var refused: Bool
+    /// The server has been sent the session at least once.
+    public var sent: Bool
+    /// A workout was written to Health for it.
+    public var inHealth: Bool
+
+    public init(waiting: Int = 0, refused: Bool = false, sent: Bool = false, inHealth: Bool = false) {
+        self.waiting = waiting
+        self.refused = refused
+        self.sent = sent
+        self.inHealth = inHealth
+    }
+
+    /// Everything of it has been sent and acknowledged.
+    public var onServer: Bool { sent && waiting == 0 }
 }
 
 /// The one schedule: the order routines come round in.
@@ -293,7 +323,8 @@ public struct Schedule: Codable, Equatable, Sendable {
 
     public var rotation: [String]
     /// Routine ids pinned to weekdays, keyed "mon" to "sun" as the server
-    /// keys them. Kept for the server; nothing here reads it yet.
+    /// keys them. A day with no pin has no key: the server refuses a
+    /// schedule whose pin names no routine, an empty id included.
     public var pins: [String: String]
     public var rev: Int
 
@@ -304,6 +335,18 @@ public struct Schedule: Codable, Equatable, Sendable {
     }
 
     public static let weekdays = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
+
+    /// The key of the weekday `date` falls on. Sunday is 1 for the
+    /// calendar; the schedule's week starts on Monday.
+    public static func weekday(of date: Date, calendar: Calendar = .current) -> String {
+        weekdays[(calendar.component(.weekday, from: date) + 5) % 7]
+    }
+
+    /// "Monday" for "mon".
+    public static func dayName(_ weekday: String) -> String {
+        let names = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+        return weekdays.firstIndex(of: weekday).map { names[$0] } ?? weekday
+    }
 
     /// Pins as an older store kept them ("1" for Monday to "7"), keyed by
     /// weekday name. A key that is neither is dropped.
@@ -518,6 +561,9 @@ public enum SettingKey {
     public static let units = "units"
     public static let defaultRest = "default_rest_s"
     public static let sync = "sync"
+    /// The routine revisions the owner has looked at and kept, as JSON
+    /// (`{"<routine id>": 3}`). This device's own: never sent.
+    public static let programmeSeen = "programme_seen"
 }
 
 /// What Config > Training holds.

@@ -96,15 +96,24 @@ enum FoodHealthKit {
     static let weightType = HKQuantityType(.bodyMass)
     static let waistType = HKQuantityType(.waistCircumference)
 
+    /// Sex, date of birth and height: what fuel's provisional estimate
+    /// needs of the owner. Read only, and asked for with the rest of what
+    /// the Food switch or Health sync's Body category reads, never alone.
+    static let bodyFactTypes: Set<HKObjectType> = [
+        HKCharacteristicType(.biologicalSex), HKCharacteristicType(.dateOfBirth), heightType,
+    ]
+    static let heightType = HKQuantityType(.height)
+
     static let health: HKHealthStore? = HKHealthStore.isHealthDataAvailable() ? HKHealthStore() : nil
 
     /// The iOS sheet for writing the dietary types and the number of
     /// alcoholic beverages, and reading the vitamin and mineral types,
-    /// body weight and waist. Only ever called from the switch.
+    /// body weight, waist, sex, date of birth and height. Only ever called
+    /// from the switch.
     static func authorize() async {
         guard let health else { return }
         let share = Set<HKSampleType>(kinds.map(\.type) + [drinksType])
-        let read = Set<HKObjectType>(kinds.filter(\.micro).map(\.type) + [weightType, waistType])
+        let read = Set<HKObjectType>(kinds.filter(\.micro).map(\.type) + [weightType, waistType]).union(bodyFactTypes)
         try? await health.requestAuthorization(toShare: share, read: read)
     }
 
@@ -143,8 +152,34 @@ enum FoodHealthKit {
         if FoodHealthLink.isOn || HealthSync.shared.status.state.activeCategories.contains(.body) {
             queued += await readBody(.weight, into: model.store, health: health)
             queued += await readBody(.waist, into: model.store, health: health)
+            queued += await model.takeBodyFacts(from: HealthBodyFacts(health: health))
         }
         if queued > 0 { model.syncSoon() }
+    }
+
+    /// The owner's sex, most recent height and year of birth, as far as
+    /// Health gives them. Reading never asks for permission: what was not
+    /// allowed, or is not in Health, comes back as nothing. Of the date of
+    /// birth only the year is kept.
+    struct HealthBodyFacts: BodyFactsSource {
+        let health: HKHealthStore
+
+        func bodyFacts() async -> BodyFacts {
+            var facts = BodyFacts()
+            switch (try? health.biologicalSex())?.biologicalSex {
+            case .male: facts.sex = "male"
+            case .female: facts.sex = "female"
+            default: break
+            }
+            facts.birthYear = (try? health.dateOfBirthComponents())?.year
+            let newest = HKSampleQueryDescriptor(
+                predicates: [.quantitySample(type: FoodHealthKit.heightType)],
+                sortDescriptors: [SortDescriptor(\.endDate, order: .reverse)], limit: 1)
+            if let sample = (try? await newest.result(for: health))?.first {
+                facts.heightCm = sample.quantity.doubleValue(for: .meterUnit(with: .centi))
+            }
+            return facts
+        }
     }
 
     static func readIntake(into store: FoodStore, health: HKHealthStore, now: Date = Date()) async -> Int {

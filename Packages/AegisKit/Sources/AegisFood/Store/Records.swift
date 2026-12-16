@@ -464,6 +464,21 @@ public struct Target: Codable, Equatable, Sendable {
         self.proteinG = proteinG
         self.fatG = fatG
     }
+
+    /// Carbs at this energy: what is left once protein and fat are paid for.
+    public func carbs(atKcal kcal: Double) -> Double {
+        max(0, (kcal - 4 * proteinG - 9 * fatG) / 4).rounded()
+    }
+
+    /// Carbs on the average day.
+    public var carbsAverageG: Double { carbs(atKcal: avgKcal) }
+
+    /// Training and rest days get their own energy, and it is not the
+    /// average's.
+    public var splitsDays: Bool {
+        guard let training = trainingKcal, let rest = restKcal, training > 0, rest > 0 else { return false }
+        return training.rounded() != avgKcal.rounded() || rest.rounded() != avgKcal.rounded()
+    }
 }
 
 /// The target for one day.
@@ -514,9 +529,17 @@ public struct FoodSettings: Codable, Equatable, Sendable {
     public var agentReadDrinks: Bool?
     /// Whether the assistant may bring drinks up unasked.
     public var agentMentionDrinks: Bool?
+    /// Whether the assistant may add to the log. Set in fuel, shown here.
+    public var agentLog: Bool?
+    /// Whether the assistant may read the log, and whether turns nobody
+    /// is watching may.
+    public var agentRead: Bool?
+    public var unattended: Bool?
 
     enum CodingKeys: String, CodingKey {
-        case units, diet, tz, sex, activity
+        case units, diet, tz, sex, activity, unattended
+        case agentLog = "agent_log"
+        case agentRead = "agent_read"
         case stdDrinkG = "std_drink_g"
         case alcoholRoom = "alcohol_room"
         case dayEnd = "day_end"

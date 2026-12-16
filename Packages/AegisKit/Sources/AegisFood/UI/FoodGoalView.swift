@@ -13,6 +13,8 @@ public struct FoodGoalView: View {
     @State private var proteinPerKg: Double
     @State private var shift: Bool
     @State private var sent = false
+    @State private var style: String
+    @State private var ending = false
 
     private static let rates = [0.25, 0.4, 0.5, 0.75, 1.0]
     private static let kinds = ["cut", "maintain", "bulk", "recomp"]
@@ -26,6 +28,7 @@ public struct FoodGoalView: View {
         _rate = State(initialValue: phase.map(\.ratePctWeek).flatMap { Self.rates.contains($0) ? $0 : nil } ?? 0.5)
         _proteinPerKg = State(initialValue: min(2.4, max(1.2, model.snapshot.settings.proteinGPerKg ?? 1.6)))
         _shift = State(initialValue: phase?.shiftTraining ?? false)
+        _style = State(initialValue: phase?.style == "manual" ? "manual" : "coached")
     }
 
     private var metric: Bool { model.units == "metric" }
@@ -39,7 +42,8 @@ public struct FoodGoalView: View {
     public var body: some View {
         FScreen(model: model, title: "Goal") {
             if let phase = model.snapshot.phase { summary(phase) }
-            FPanel(title: "Phase") {
+            targetPanel
+            FPanel(title: model.snapshot.phase == nil ? "Start a phase" : "Change the phase", symbol: "slider.horizontal.3") {
                 FSegments(options: Self.kinds.map { (value: $0, label: $0) }, selection: $kind)
                 HStack(alignment: .bottom, spacing: 8) {
                     FField(label: "Goal weight", placeholder: "none", text: $goal, keyboard: .decimal).frame(width: 140)
@@ -50,10 +54,11 @@ public struct FoodGoalView: View {
                     FSegments(options: Self.rates.map { (value: $0, label: FoodUI.plain($0)) }, selection: $rate)
                     FNote(rateWords, color: Palette.text)
                 }
+                if kind == "recomp" { recompPreview }
                 FLabel("Protein, g per kg of goal weight", size: 9)
                 HStack(spacing: 8) {
                     FIconButton(symbol: "minus", label: "Less protein") { proteinPerKg = max(1.2, ((proteinPerKg - 0.1) * 10).rounded() / 10) }
-                    Text(String(format: "%.1f", proteinPerKg)).font(FoodStyle.display(22)).foregroundStyle(Palette.text).monospacedDigit()
+                    Text(String(format: "%.1f", proteinPerKg)).font(FoodStyle.display(22)).foregroundStyle(FMacroTint.protein).monospacedDigit()
                         .frame(width: 60)
                     FIconButton(symbol: "plus", label: "More protein") { proteinPerKg = min(2.4, ((proteinPerKg + 0.1) * 10).rounded() / 10) }
                     Spacer(minLength: 8)
@@ -64,8 +69,17 @@ public struct FoodGoalView: View {
                 .accessibilityLabel("Protein per kilogram")
                 .accessibilityValue(String(format: "%.1f", proteinPerKg))
                 FSwitch(title: "Training days get 150 kcal more, rest days less; the week sums the same", isOn: $shift)
+                FRule()
+                FLabel("Programme", size: 9)
+                FSegments(
+                    options: [(value: "coached", label: "Coached"), (value: "manual", label: "Manual")], selection: $style,
+                    symbols: ["coached": "calendar.badge.clock", "manual": "hand.raised"])
+                FNote(
+                    style == "coached"
+                        ? "A weekly check-in proposes a new target from how the trend moved. Nothing changes until you accept it."
+                        : "The target stays as it is until you change it yourself.", color: Palette.faint)
                 FButton("Set phase", prominent: true, wide: true) {
-                    model.setPhase(kind: kind, goalKg: goalKg, ratePctWeek: rate, shiftTraining: shift, proteinG: proteinG)
+                    model.setPhase(kind: kind, goalKg: goalKg, ratePctWeek: rate, shiftTraining: shift, proteinG: proteinG, style: style)
                     model.setProteinPerKg(proteinPerKg)
                     sent = true
                 }
@@ -75,13 +89,14 @@ public struct FoodGoalView: View {
                     FNote("Sent. The new target shows here when the server has worked it out.")
                 }
             }
-            FPanel(title: "Diet") {
+            optionsPanel
+            FPanel(title: "Diet", symbol: "leaf", tint: Palette.ok) {
                 FSegments(
                     options: Self.diets.map { (value: $0, label: $0) },
                     selection: Binding(get: { model.snapshot.settings.diet }, set: { model.setDiet($0) }))
                 FNote("Search marks what a food contains that this leaves out. Nothing is hidden.", color: Palette.faint)
             }
-            FPanel(title: "Expenditure") {
+            FPanel(title: "Expenditure", symbol: "flame", tint: Palette.warn) {
                 expenditure
                 FNote("These figures mean little before about three weeks of logged days and weights.")
             }
@@ -91,24 +106,158 @@ public struct FoodGoalView: View {
     private func summary(_ phase: Phase) -> some View {
         let units = model.units
         let days = FoodTime.date(day: phase.startDay).map { FoodTime.calendar().dateComponents([.day], from: $0, to: Date()).day ?? 0 } ?? 0
-        return FPanel(title: phase.kind, trailing: "week \(max(0, days) / 7 + 1) since \(FoodUI.day(phase.startDay))") {
+        let out = GoalMath.outlook(
+            phase: phase, target: model.snapshot.target, expenditure: model.snapshot.expenditure, today: model.today)
+        let tint = Self.tint(phase.kind)
+        return FPanel(
+            title: phase.kind, trailing: "week \(max(0, days) / 7 + 1) since \(FoodUI.day(phase.startDay))", symbol: Self.symbol(phase.kind),
+            tint: tint
+        ) {
             HStack(alignment: .top) {
-                weight("Start", phase.startTrendKg, units)
-                weight("Now", model.snapshot.expenditure?.trendKg, units)
-                weight("Goal", phase.goalKg, units)
+                weight("Start", phase.startTrendKg, units, Palette.dim)
+                weight("Now", model.snapshot.expenditure?.trendKg, units, Palette.text)
+                weight("Goal", phase.goalKg, units, tint)
             }
-            FNote("Start and now are trend weights, not single readings.", color: Palette.faint)
+            if let start = phase.startTrendKg, let goal = phase.goalKg, let now = model.snapshot.expenditure?.trendKg, start != goal {
+                FBar(fraction: (start - now) / (start - goal), tint: tint)
+            }
+            FRule()
+            HStack(alignment: .top) {
+                FFigure(
+                    label: (out.changedKg ?? 0) > 0 ? "Gain" : "Loss",
+                    value: out.changedKg.map { FoodFormat.weight(kg: abs($0), units: units) } ?? "none", tint: Palette.blue, size: 17)
+                FFigure(
+                    label: (out.balanceKcal ?? 0) > 0 ? "Surplus" : "Deficit",
+                    value: out.balanceKcal.map { FoodFormat.whole(abs($0)) } ?? "none", unit: out.balanceKcal == nil ? nil : "kcal",
+                    tint: Palette.warn, size: 17)
+                FFigure(label: "Goal date", value: out.goalDay.map(FoodUI.day) ?? "none", tint: tint, size: 17)
+            }
+            FNote("Start and now are trend weights, not single readings. The goal date is the phase's rate carried forward.", color: Palette.faint)
+            if ending {
+                FConfirm(
+                    question: "End this phase as of yesterday? The target stays as it is until you set another.", action: "End phase",
+                    onCancel: { ending = false },
+                    onConfirm: {
+                        model.endPhase()
+                        ending = false
+                        sent = true
+                    })
+            } else {
+                FButton("End phase", tint: Palette.crit, wide: true) { ending = true }
+            }
         }
     }
 
-    private func weight(_ label: String, _ kg: Double?, _ units: String) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            FLabel(label, size: 9)
-            Text(kg.map { FoodFormat.weight(kg: $0, units: units) } ?? "none")
-                .font(FoodStyle.display(20)).foregroundStyle(Palette.text).monospacedDigit().lineLimit(1).minimumScaleFactor(0.6)
+    private func weight(_ label: String, _ kg: Double?, _ units: String, _ tint: Color) -> some View {
+        FFigure(label: label, value: kg.map { FoodFormat.weight(kg: $0, units: units) } ?? "none", tint: tint)
+    }
+
+    private static func tint(_ kind: String) -> Color {
+        switch kind {
+        case "cut": return Palette.blue
+        case "bulk": return Palette.warn
+        case "recomp": return Palette.violet
+        default: return Palette.ok
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .combine)
+    }
+
+    private static func symbol(_ kind: String) -> String {
+        switch kind {
+        case "cut": return "arrow.down.right"
+        case "bulk": return "arrow.up.right"
+        case "recomp": return "arrow.triangle.2.circlepath"
+        default: return "equal"
+        }
+    }
+
+    /// The target in force: the week's average, and what a training day
+    /// and a rest day get.
+    @ViewBuilder private var targetPanel: some View {
+        FPanel(title: "Target", trailing: model.snapshot.target?.source, symbol: "target", tint: FMacroTint.kcal) {
+            if let t = model.snapshot.target {
+                FLabel("Average day", color: FMacroTint.kcal, size: 9)
+                HStack(alignment: .top) {
+                    FFigure(label: "Energy", value: FoodFormat.whole(t.avgKcal), unit: "kcal", tint: FMacroTint.kcal, size: 17)
+                    FFigure(label: "Protein", value: FoodFormat.whole(t.proteinG), unit: "g", tint: FMacroTint.protein, size: 17)
+                    FFigure(label: "Carbs", value: FoodFormat.whole(t.carbsAverageG), unit: "g", tint: FMacroTint.carbs, size: 17)
+                    FFigure(label: "Fat", value: FoodFormat.whole(t.fatG), unit: "g", tint: FMacroTint.fat, size: 17)
+                }
+                if t.splitsDays, let training = t.trainingKcal, let rest = t.restKcal {
+                    Rectangle().fill(Palette.line).frame(height: 1)
+                    HStack(alignment: .top) {
+                        FFigure(
+                            label: "Training day", value: FoodFormat.whole(training), unit: "kcal", tint: Palette.violet, size: 17)
+                        FFigure(
+                            label: "Training day carbs", value: FoodFormat.whole(t.carbsTrainingG ?? t.carbs(atKcal: training)), unit: "g",
+                            tint: FMacroTint.carbs, size: 17)
+                    }
+                    HStack(alignment: .top) {
+                        FFigure(label: "Rest day", value: FoodFormat.whole(rest), unit: "kcal", tint: Palette.dim, size: 17)
+                        FFigure(
+                            label: "Rest day carbs", value: FoodFormat.whole(t.carbsRestG ?? t.carbs(atKcal: rest)), unit: "g",
+                            tint: FMacroTint.carbs, size: 17)
+                    }
+                }
+            } else {
+                FNote("No target yet. A phase works one out, or set one by hand.")
+            }
+            NavigationLink(value: FoodRoute.target) {
+                FRow(title: "Set the target by hand", detail: "Energy, protein and fat, from today", symbol: "pencil")
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    /// What a recomp comes to: maintenance energy, with protein held high.
+    @ViewBuilder private var recompPreview: some View {
+        let preview = GoalMath.preview(
+            kind: "recomp", ratePctWeek: 0, trendKg: trendKg, expenditure: model.snapshot.expenditure?.kcal ?? model.snapshot.target?.expenditure,
+            proteinG: proteinG)
+        VStack(alignment: .leading, spacing: 8) {
+            FLabel("Recomp preview", color: Palette.violet, size: 9)
+            if let preview {
+                HStack(alignment: .top) {
+                    FFigure(label: "Energy", value: FoodFormat.whole(preview.kcal), unit: "kcal", tint: FMacroTint.kcal, size: 17)
+                    FFigure(
+                        label: "Protein", value: preview.proteinG.map { FoodFormat.whole($0) } ?? "none", unit: "g", tint: FMacroTint.protein,
+                        size: 17)
+                    FFigure(label: "Weight", value: "holds", tint: Palette.violet, size: 17)
+                }
+                FNote("Eating at what you spend, with protein kept up, while training does the work. The server's own figure replaces this once the phase is set.", color: Palette.faint)
+            } else {
+                FNote("A preview needs an expenditure figure and a trend weight; both come with a few weeks of logging.", color: Palette.faint)
+            }
+        }
+        .padding(10)
+        .overlay(FChamfer(cut: 6).strokeBorder(Palette.violet.opacity(0.4), lineWidth: 1))
+    }
+
+    /// What else decides how the target moves and who may touch the log.
+    @ViewBuilder private var optionsPanel: some View {
+        let settings = model.snapshot.settings
+        FPanel(title: "Options", symbol: "switch.2", tint: Palette.violet) {
+            FRow(
+                title: "Largest weekly change", detail: "A check-in never moves the target by more than this", value: "100 kcal",
+                chevron: false, symbol: "arrow.up.arrow.down", tint: Palette.warn, valueTint: Palette.warn)
+            FRule()
+            FRow(
+                title: "Least fat a day", detail: "Making room for a drink stops here",
+                value: (model.snapshot.phase?.fatFloorG).map { "\(FoodFormat.whole($0)) g" } ?? "none", chevron: false, symbol: "drop",
+                tint: FMacroTint.fat, valueTint: FMacroTint.fat)
+            FRule()
+            FSwitch(
+                title: "The assistant may read the log", isOn: Binding(get: { settings.agentRead ?? false }, set: { model.setAgentRead($0) }))
+            FSwitch(
+                title: "The assistant may add to the log, drinks included",
+                isOn: Binding(get: { settings.agentLog ?? false }, set: { model.setAgentLog($0) }))
+            FSwitch(
+                title: "It may read in turns nobody is watching",
+                isOn: Binding(get: { settings.unattended ?? false }, set: { model.setUnattended($0) }))
+            FRule()
+            FRow(
+                title: "The assistant never changes a goal", detail: "It can describe a check-in's proposal; accepting it is yours",
+                chevron: false, symbol: "lock", tint: Palette.dim)
+        }
     }
 
     /// What the chosen rate comes to: energy a day and weight a week.
@@ -123,10 +272,10 @@ public struct FoodGoalView: View {
     @ViewBuilder private var expenditure: some View {
         if let e = model.snapshot.expenditure, e.known, let kcal = e.kcal {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text(FoodFormat.whole(kcal)).font(FoodStyle.display(28)).foregroundStyle(Palette.text).monospacedDigit()
+                Text(FoodFormat.whole(kcal)).font(FoodStyle.display(28)).foregroundStyle(Palette.warn).monospacedDigit()
                 Text("kcal a day").font(FoodStyle.mono(12)).foregroundStyle(Palette.dim)
                 Spacer()
-                if e.provisional { FLabel("provisional", color: Palette.text, size: 9) }
+                if e.provisional { FBadge("provisional", tint: Palette.warn) }
             }
             if let held = e.held, !held.isEmpty { FNote(held, color: Palette.text) }
         } else {

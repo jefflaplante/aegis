@@ -6,8 +6,9 @@ import SwiftUI
 // app's own controls live in AegisKit and AegisTraining, which this module
 // may not import, so the few it needs are drawn here from the shared palette.
 //
-// No control here uses the palette's ok, warn or crit: a food figure is
-// never right or wrong, only how far.
+// Colour here names things and never judges them: protein is green, carbs
+// blue, fat amber and energy the accent, wherever they are drawn (see
+// `FMacroTint`). A figure past its target reads exactly like one short of it.
 
 public enum FoodStyle {
     /// Multiplier on every font size, set by the app from the user's
@@ -29,6 +30,15 @@ public enum FoodStyle {
 
 /// Words and figures the screens share.
 enum FoodUI {
+    /// Puts the keypad away: a number pad has no key of its own for it.
+    @MainActor static func dismissKeyboard() {
+        #if canImport(UIKit)
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        #elseif canImport(AppKit)
+        NSApp.keyWindow?.makeFirstResponder(nil)
+        #endif
+    }
+
     static func kcal(_ n: Nutrients) -> String { "\(FoodFormat.whole(n.kcal)) kcal" }
 
     static func macros(_ n: Nutrients) -> String {
@@ -36,6 +46,38 @@ enum FoodUI {
     }
 
     static func line(_ n: Nutrients) -> String { "\(kcal(n))  \(macros(n))" }
+
+    /// `line`, with each figure in its own colour.
+    static func figures(_ n: Nutrients) -> Text {
+        Text(kcal(n)).foregroundColor(FMacroTint.kcal) + Text("  ") + macroFigures(n)
+    }
+
+    /// "P 30  C 45  F 12", each in its own colour.
+    static func macroFigures(_ n: Nutrients) -> Text {
+        Text("P \(FoodFormat.whole(n.protein))").foregroundColor(FMacroTint.protein)
+            + Text("  C \(FoodFormat.whole(n.carbs))").foregroundColor(FMacroTint.carbs)
+            + Text("  F \(FoodFormat.whole(n.fat))").foregroundColor(FMacroTint.fat)
+    }
+
+    /// An entry's figures in colour. A drink says its alcohol where food
+    /// says its protein and fat.
+    static func figures(_ entry: Entry) -> Text {
+        guard entry.isDrink else { return figures(entry.nutrients) }
+        return Text(kcal(entry.nutrients)).foregroundColor(FMacroTint.kcal)
+            + Text("  alcohol \(FoodFormat.num(entry.nutrients.alcohol)) g").foregroundColor(FMacroTint.alcohol)
+            + Text("  C \(FoodFormat.whole(entry.nutrients.carbs))").foregroundColor(FMacroTint.carbs)
+    }
+
+    /// The symbol for an entry in a list: what kind of thing it was.
+    static func symbol(_ entry: Entry) -> String {
+        if entry.isDrink { return "wineglass" }
+        if entry.nutrients["caffeine"] ?? 0 > 0, entry.nutrients.kcal < 60 { return "cup.and.saucer" }
+        switch entry.kind {
+        case "meal": return "fork.knife"
+        case "quick": return "bolt"
+        default: return "leaf"
+        }
+    }
 
     static func unit(_ unit: String) -> String { unit == "ug" ? "µg" : unit }
 
@@ -191,6 +233,8 @@ struct FNote: View {
 struct FPanel<Content: View>: View {
     var title: String?
     var trailing: String?
+    /// A small symbol before the title, in the panel's tint.
+    var symbol: String?
     var tint: Color = Palette.accent
     @ViewBuilder var content: () -> Content
 
@@ -199,6 +243,10 @@ struct FPanel<Content: View>: View {
             if title != nil || trailing != nil {
                 HStack(spacing: 8) {
                     Rectangle().fill(tint).frame(width: 3, height: 10)
+                    if let symbol {
+                        Image(systemName: symbol).font(.system(size: FoodStyle.scaled(11), weight: .semibold))
+                            .foregroundStyle(tint).accessibilityHidden(true)
+                    }
                     if let title { FLabel(title, color: tint.opacity(0.9)) }
                     Spacer(minLength: 8)
                     if let trailing { FLabel(trailing, color: Palette.faint, size: 9) }
@@ -285,18 +333,33 @@ struct FIconButton: View {
 struct FChip: View {
     let text: String
     let selected: Bool
+    /// A symbol over the words, for a row of tabs.
+    var symbol: String?
+    var tint: Color = Palette.accent
     let action: () -> Void
+
+    init(text: String, selected: Bool, symbol: String? = nil, tint: Color = Palette.accent, action: @escaping () -> Void) {
+        self.text = text
+        self.selected = selected
+        self.symbol = symbol
+        self.tint = tint
+        self.action = action
+    }
 
     var body: some View {
         Button(action: action) {
-            Text(text)
-                .font(FoodStyle.label(11)).lineLimit(1).minimumScaleFactor(0.6)
-                .padding(.horizontal, 4)
-                .frame(maxWidth: .infinity, minHeight: 36)
-                .foregroundStyle(selected ? Palette.void : Palette.dim)
-                .background(FChamfer(cut: 5).fill(selected ? Palette.accent : Palette.accent.opacity(0.04)))
-                .overlay(FChamfer(cut: 5).strokeBorder(selected ? Palette.accent : Palette.line, lineWidth: 1))
-                .contentShape(Rectangle())
+            VStack(spacing: 3) {
+                if let symbol {
+                    Image(systemName: symbol).font(.system(size: FoodStyle.scaled(14), weight: .medium)).accessibilityHidden(true)
+                }
+                Text(text).font(FoodStyle.label(symbol == nil ? 11 : 9)).lineLimit(1).minimumScaleFactor(0.6)
+            }
+            .padding(.horizontal, 4)
+            .frame(maxWidth: .infinity, minHeight: symbol == nil ? 36 : 46)
+            .foregroundStyle(selected ? Palette.void : (symbol == nil ? Palette.dim : tint.opacity(0.85)))
+            .background(FChamfer(cut: 5).fill(selected ? tint : tint.opacity(0.04)))
+            .overlay(FChamfer(cut: 5).strokeBorder(selected ? tint : Palette.line, lineWidth: 1))
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(text)
@@ -308,11 +371,18 @@ struct FChip: View {
 struct FSegments<Value: Hashable>: View {
     let options: [(value: Value, label: String)]
     @Binding var selection: Value
+    /// A symbol for each choice, when the row is one of tabs.
+    var symbols: [Value: String] = [:]
+    /// A tint for each choice; the accent where none is given.
+    var tints: [Value: Color] = [:]
 
     var body: some View {
         HStack(spacing: 4) {
             ForEach(Array(options.enumerated()), id: \.offset) { _, option in
-                FChip(text: option.label.uppercased(), selected: option.value == selection) { selection = option.value }
+                FChip(
+                    text: option.label.uppercased(), selected: option.value == selection, symbol: symbols[option.value],
+                    tint: tints[option.value] ?? Palette.accent
+                ) { selection = option.value }
             }
         }
     }
@@ -368,13 +438,15 @@ struct FField: View {
     var placeholder: String = ""
     @Binding var text: String
     var keyboard: FKeyboard = .text
+    /// The label's colour when the field names a macro.
+    var labelTint: Color?
     var onSubmit: () -> Void = {}
 
     @FocusState private var focused: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            if !label.isEmpty { FLabel(label, color: focused ? Palette.accent : Palette.dim) }
+            if !label.isEmpty { FLabel(label, color: labelTint ?? (focused ? Palette.accent : Palette.dim)) }
             TextField("", text: $text, prompt: Text(placeholder).foregroundStyle(Palette.faint))
                 .textFieldStyle(.plain)
                 .font(FoodStyle.body(14))
@@ -439,26 +511,149 @@ struct FRow: View {
     var detail: String?
     var value: String?
     var chevron = true
+    /// A symbol in a small frame before the title.
+    var symbol: String?
+    var tint: Color = Palette.accent
+    /// Coloured figures under the title (and under `detail`, if both).
+    var figures: Text?
+    var valueTint: Color = Palette.dim
     @Environment(\.isEnabled) private var enabled
 
     var body: some View {
         HStack(spacing: 10) {
+            if let symbol { FSymbol(symbol, tint: tint) }
             VStack(alignment: .leading, spacing: 3) {
                 Text(title).font(FoodStyle.body(14)).foregroundStyle(Palette.text).lineLimit(2).multilineTextAlignment(.leading)
                 if let detail {
                     Text(detail).font(FoodStyle.mono(11)).foregroundStyle(Palette.dim).lineLimit(2).multilineTextAlignment(.leading)
                 }
+                if let figures {
+                    figures.font(FoodStyle.mono(11)).lineLimit(1).minimumScaleFactor(0.75)
+                }
             }
             Spacer(minLength: 8)
-            if let value { Text(value).font(FoodStyle.mono(12)).foregroundStyle(Palette.dim).lineLimit(1) }
+            if let value { Text(value).font(FoodStyle.mono(12)).foregroundStyle(valueTint).lineLimit(1) }
             if chevron {
                 Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold)).foregroundStyle(Palette.faint)
                     .accessibilityHidden(true)
             }
         }
+        // Three lines need air above and below the rules.
+        .padding(.vertical, figures == nil ? 0 : 5)
         .frame(minHeight: FoodStyle.minTarget)
         .contentShape(Rectangle())
         .opacity(enabled ? 1 : 0.4)
+    }
+}
+
+/// A symbol in a small chamfered frame: what a row or a card is about.
+struct FSymbol: View {
+    let name: String
+    var tint: Color = Palette.accent
+    var size: CGFloat = 30
+
+    init(_ name: String, tint: Color = Palette.accent, size: CGFloat = 30) {
+        self.name = name
+        self.tint = tint
+        self.size = size
+    }
+
+    var body: some View {
+        Image(systemName: name)
+            .font(.system(size: FoodStyle.scaled(size * 0.43), weight: .medium))
+            .foregroundStyle(tint)
+            .frame(width: size, height: size)
+            .background(FChamfer(cut: 5).fill(tint.opacity(0.10)))
+            .overlay(FChamfer(cut: 5).strokeBorder(tint.opacity(0.35), lineWidth: 1))
+            .accessibilityHidden(true)
+    }
+}
+
+/// A word in a small coloured frame: "YOURS", "ESTIMATE", "TRAINING DAY".
+struct FBadge: View {
+    let text: String
+    var tint: Color = Palette.accent
+
+    init(_ text: String, tint: Color = Palette.accent) {
+        self.text = text
+        self.tint = tint
+    }
+
+    var body: some View {
+        Text(text.uppercased()).font(FoodStyle.label(8)).tracking(1.2).lineLimit(1)
+            .foregroundStyle(tint)
+            .padding(.horizontal, 6).padding(.vertical, 3)
+            .background(FChamfer(cut: 3).fill(tint.opacity(0.10)))
+            .overlay(FChamfer(cut: 3).strokeBorder(tint.opacity(0.45), lineWidth: 1))
+    }
+}
+
+/// A figure under its label, in a colour of its own: one of a row of them.
+struct FFigure: View {
+    let label: String
+    let value: String
+    var unit: String?
+    var tint: Color = Palette.text
+    var size: CGFloat = 20
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            FLabel(label, size: 9)
+            HStack(alignment: .firstTextBaseline, spacing: 3) {
+                Text(value).font(FoodStyle.display(size)).foregroundStyle(tint).monospacedDigit().lineLimit(1).minimumScaleFactor(0.6)
+                if let unit { Text(unit).font(FoodStyle.mono(10)).foregroundStyle(Palette.dim).lineLimit(1) }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// A button as wide as its panel with a symbol and a dashed-free outline:
+/// "New meal", "New food".
+struct FAddLabel: View {
+    let title: String
+    var symbol = "plus"
+    var tint: Color = Palette.accent
+
+    init(_ title: String, symbol: String = "plus", tint: Color = Palette.accent) {
+        self.title = title
+        self.symbol = symbol
+        self.tint = tint
+    }
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: symbol).font(.system(size: FoodStyle.scaled(11), weight: .semibold)).foregroundStyle(tint)
+                .accessibilityHidden(true)
+            FLabel(title, color: tint, size: 11)
+        }
+        .frame(maxWidth: .infinity, minHeight: FoodStyle.minTarget)
+        .background(FChamfer(cut: 7).fill(tint.opacity(0.05)))
+        .overlay(FChamfer(cut: 7).strokeBorder(tint.opacity(0.5), lineWidth: 1))
+        .contentShape(Rectangle())
+    }
+}
+
+/// Asks before something is taken away: the words, then Cancel beside the
+/// button that does it. Drawn in place, where the system would put an alert.
+struct FConfirm: View {
+    let question: String
+    let action: String
+    var tint: Color = Palette.crit
+    let onCancel: () -> Void
+    let onConfirm: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            FNote(question, color: Palette.text)
+            HStack(spacing: 8) {
+                FButton("Cancel", tint: Palette.dim, wide: true, action: onCancel)
+                FButton(action, tint: tint, wide: true, action: onConfirm)
+            }
+        }
+        .padding(10)
+        .overlay(FChamfer(cut: 6).strokeBorder(tint.opacity(0.45), lineWidth: 1))
     }
 }
 
@@ -471,12 +666,13 @@ struct FRule: View {
 /// it say how far past.
 struct FBar: View {
     let fraction: Double
+    var tint: Color = Palette.accent
 
     var body: some View {
         GeometryReader { geometry in
             ZStack(alignment: .leading) {
                 Rectangle().fill(Palette.line.opacity(0.7))
-                Rectangle().fill(Palette.accent).frame(width: geometry.size.width * CGFloat(min(1, max(0, fraction))))
+                Rectangle().fill(tint).frame(width: geometry.size.width * CGFloat(min(1, max(0, fraction))))
             }
         }
         .frame(height: 4)

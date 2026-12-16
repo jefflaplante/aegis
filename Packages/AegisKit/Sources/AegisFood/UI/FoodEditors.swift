@@ -9,6 +9,7 @@ struct FoodMealBuilder: View {
     @Environment(\.dismiss) private var dismiss
     @State private var draft: Meal
     @State private var query = ""
+    @State private var asking = false
     private let existing: Bool
 
     init(model: FoodModel, mealID: String?) {
@@ -24,11 +25,11 @@ struct FoodMealBuilder: View {
         let foods = model.snapshot.foods
         let per = Plate.nutrients(of: draft, foods: foods)
         FScreen(model: model, title: existing ? "Meal" : "New meal") {
-            FPanel(title: "Meal", trailing: existing ? "rev \(draft.rev)" : nil) {
+            FPanel(title: "Meal", trailing: existing ? "rev \(draft.rev)" : nil, symbol: "fork.knife") {
                 FField(label: "Name", placeholder: "Acme lentil bowl", text: $draft.name)
                 FNumberField(label: "Servings the recipe makes", value: $draft.servings).frame(width: 200, alignment: .leading)
             }
-            FPanel(title: "Ingredients", trailing: "\(draft.items.count)") {
+            FPanel(title: "Ingredients", trailing: "\(draft.items.count)", symbol: "list.bullet", tint: Palette.ok) {
                 if draft.items.isEmpty { FNote("Add the foods this meal is made of.") }
                 VStack(spacing: 0) {
                     ForEach(Array(draft.items.enumerated()), id: \.element.foodID) { index, item in
@@ -41,7 +42,7 @@ struct FoodMealBuilder: View {
                                 value: Binding(get: { item.grams }, set: { v in set(item.foodID) { $0.grams = v } }), unit: "g"
                             )
                             .frame(width: 88)
-                            FIconButton(symbol: "minus", label: "Remove \(foods[item.foodID]?.name ?? "ingredient")", size: 32) {
+                            FIconButton(symbol: "trash", label: "Remove \(foods[item.foodID]?.name ?? "ingredient")", tint: Palette.crit, size: 32) {
                                 draft.items.removeAll { $0.foodID == item.foodID }
                             }
                         }
@@ -49,38 +50,68 @@ struct FoodMealBuilder: View {
                     }
                 }
             }
-            FPanel(title: "Per serving") {
-                Text(FoodUI.line(per)).font(FoodStyle.mono(13)).foregroundStyle(Palette.text)
+            FPanel(title: "Per serving", symbol: "chart.pie", tint: FMacroTint.kcal) {
+                HStack(alignment: .top) {
+                    FFigure(label: "Energy", value: FoodFormat.whole(per.kcal), unit: "kcal", tint: FMacroTint.kcal, size: 18)
+                    FFigure(label: "Protein", value: FoodFormat.whole(per.protein), unit: "g", tint: FMacroTint.protein, size: 18)
+                    FFigure(label: "Carbs", value: FoodFormat.whole(per.carbs), unit: "g", tint: FMacroTint.carbs, size: 18)
+                    FFigure(label: "Fat", value: FoodFormat.whole(per.fat), unit: "g", tint: FMacroTint.fat, size: 18)
+                }
                 if !MacroShare.of(per).isEmpty { FMacroSplit(nutrients: per) }
+                HStack(alignment: .top) {
+                    FFigure(label: "Fiber", value: per["fiber"].map { FoodFormat.num($0) } ?? "not known", unit: per["fiber"] == nil ? nil : "g", tint: FMacroTint.fiber, size: 15)
+                    FFigure(label: "Iron", value: per["iron"].map { FoodFormat.num($0) } ?? "not known", unit: per["iron"] == nil ? nil : "mg", tint: Palette.pink, size: 15)
+                }
+                FNote("Fiber and iron count only the ingredients whose labels give them.", color: Palette.faint)
             }
-            FPanel(title: "Add an ingredient") {
+            FPanel(title: "Add an ingredient", symbol: "plus") {
                 FField(label: "", placeholder: "Search your foods", text: $query)
                 FRows(data: candidates) { food in
                     Button {
                         draft.items.append(MealItem(foodID: food.id, grams: food.serving.first?.grams ?? 100))
                         query = ""
                     } label: {
-                        FRow(title: food.name, detail: "\(FoodUI.line(food.per100g)) per 100 g", chevron: false)
+                        FRow(title: food.name, detail: "per 100 g", chevron: false, symbol: "leaf", tint: Palette.ok, figures: FoodUI.figures(food.per100g))
                     }
                     .buttonStyle(.plain)
                 }
                 NavigationLink(value: FoodRoute.foodEditor(id: nil, barcode: nil, name: query.isEmpty ? nil : query, plate: false)) {
-                    FRow(title: "New food", detail: "Then come back and add it here")
+                    FRow(title: "New food", detail: "Then come back and add it here", symbol: "plus")
+                }
+                .buttonStyle(.plain)
+                FRule()
+                NavigationLink(value: FoodRoute.scanFood) {
+                    FRow(title: "Scan one", detail: "A barcode, saved to your foods", symbol: "barcode.viewfinder")
                 }
                 .buttonStyle(.plain)
             }
-            FButton("Save", prominent: true, wide: true) {
-                draft.name = draft.name.trimmingCharacters(in: .whitespaces)
-                model.save(draft)
-                dismiss()
-            }
-            .disabled(!canSave)
-            if existing {
-                FButton("Archive", tint: Palette.dim, wide: true) {
-                    model.archive(draft)
+            HStack(spacing: 8) {
+                FButton("Save", wide: true) {
+                    draft.name = draft.name.trimmingCharacters(in: .whitespaces)
+                    model.save(draft)
                     dismiss()
                 }
-                FNote("An archived meal is kept for the days it was logged on and no longer offered.", color: Palette.faint)
+                .disabled(!canSave)
+                FButton("Save and log", prominent: true, wide: true) {
+                    draft.name = draft.name.trimmingCharacters(in: .whitespaces)
+                    model.saveAndLog(draft)
+                    dismiss()
+                }
+                .disabled(!canSave)
+            }
+            FNote("Save and log records one serving now.", color: Palette.faint)
+            if existing {
+                if asking {
+                    FConfirm(
+                        question: "Archive \(draft.name)? The days it was logged on keep it; it is no longer offered.", action: "Archive",
+                        onCancel: { asking = false },
+                        onConfirm: {
+                            model.archive(draft)
+                            dismiss()
+                        })
+                } else {
+                    FButton("Archive", tint: Palette.crit, wide: true) { asking = true }
+                }
             }
         }
     }
@@ -122,6 +153,7 @@ struct FoodEditor: View {
     @State private var figures: [String: String]
     @State private var flags: Set<String>
     @State private var showMicros = false
+    @State private var asking = false
 
     // Caffeine is here so a coffee made by hand counts toward the day's.
     private static let basics = ["kcal", "protein", "carbs", "fat", "fiber", "caffeine"]
@@ -147,7 +179,7 @@ struct FoodEditor: View {
 
     var body: some View {
         FScreen(model: model, title: original == nil ? "New food" : "Food") {
-            FPanel(title: "Food", trailing: barcode.map { "barcode \($0)" }) {
+            FPanel(title: "Food", trailing: barcode.map { "barcode \($0)" }, symbol: "leaf", tint: Palette.ok) {
                 FField(label: "Name", placeholder: "Acme rolled oats", text: $name)
                 FField(label: "Brand", placeholder: "Acme", text: $brand)
                 HStack(alignment: .bottom, spacing: 8) {
@@ -158,7 +190,7 @@ struct FoodEditor: View {
                     FNote("Label data from Open Food Facts; check the figures. Saving marks them as checked.", color: Palette.text)
                 }
             }
-            FPanel(title: "Per 100 g") {
+            FPanel(title: "Per 100 g", symbol: "chart.pie", tint: FMacroTint.kcal) {
                 ForEach(NutrientInfo.all.filter { Self.basics.contains($0.key) }, id: \.key) { field($0) }
                 Button { showMicros.toggle() } label: {
                     FRow(
@@ -171,7 +203,7 @@ struct FoodEditor: View {
                     ForEach(NutrientInfo.all.filter(\.micro), id: \.key) { field($0) }
                 }
             }
-            FPanel(title: "Contains") {
+            FPanel(title: "Contains", symbol: "exclamationmark.triangle", tint: Palette.warn) {
                 ForEach(Self.dietFlags, id: \.self) { flag in
                     FSwitch(title: flag.capitalized, isOn: Binding(
                         get: { flags.contains(flag) },
@@ -180,12 +212,26 @@ struct FoodEditor: View {
             }
             FButton(plate ? "Save and add to plate" : "Save", prominent: true, wide: true) { save() }.disabled(!canSave)
             if !canSave { FNote("A food needs a name and its energy per 100 g.", color: Palette.faint) }
+            if let original, model.snapshot.foods[original.id] != nil, !(original.archived ?? false) {
+                if asking {
+                    FConfirm(
+                        question: "Archive \(original.name)? Days and meals that use it keep it; it is no longer offered.",
+                        action: "Archive", onCancel: { asking = false },
+                        onConfirm: {
+                            model.archive(original)
+                            dismiss()
+                        })
+                } else {
+                    FButton("Archive", tint: Palette.crit, wide: true) { asking = true }
+                }
+            }
         }
     }
 
     private func field(_ info: NutrientInfo) -> some View {
         HStack(spacing: 8) {
-            Text(info.label).font(FoodStyle.body(13)).foregroundStyle(Palette.dim)
+            Rectangle().fill(FMacroTint.of(info.key).opacity(info.micro ? 0 : 1)).frame(width: 6, height: 6)
+            Text(info.label).font(FoodStyle.body(13)).foregroundStyle(info.micro ? Palette.dim : FMacroTint.of(info.key))
             Spacer(minLength: 8)
             FField(label: "", text: Binding(get: { figures[info.key] ?? "" }, set: { figures[info.key] = $0 }), keyboard: .decimal)
                 .frame(width: 96)

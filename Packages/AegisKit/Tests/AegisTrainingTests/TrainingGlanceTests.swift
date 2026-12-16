@@ -20,6 +20,14 @@ final class TrainingGlanceTests: XCTestCase {
         XCTAssertEqual(glance, TrainingGlance(next: "Lower body", exercises: 1, last: Fixture.at(4)))
     }
 
+    func testOnAFixedDayItNamesThatDaysRoutine() {
+        // 7 March 2026 is a Saturday.
+        let snapshot = TrainingSnapshot(
+            routines: [Self.upper, Self.lower], schedule: Schedule(rotation: [Self.upper.id], pins: ["sat": Self.lower.id]))
+        XCTAssertEqual(TrainingGlance(snapshot, now: Fixture.at(7), calendar: Fixture.utc).next, "Lower body")
+        XCTAssertEqual(TrainingGlance(snapshot, now: Fixture.at(8), calendar: Fixture.utc).next, "Upper body")
+    }
+
     func testWithNothingYetItSaysSo() {
         let empty = TrainingGlance(TrainingSnapshot())
         XCTAssertEqual(empty, TrainingGlance(next: nil, exercises: 0, last: nil))
