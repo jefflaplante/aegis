@@ -10,6 +10,14 @@ private func copied(_ n: Int, from what: String) -> String {
         : "Nothing new to copy from \(what): today already has those entries."
 }
 
+/// What a copy says it did: how many entries, and the drinks it left out.
+private func copied(_ n: Int, from what: String, leftOut: Int) -> String {
+    let text = copied(n, from: what)
+    guard leftOut > 0 else { return text }
+    let drinks = FoodUI.count(leftOut, "drink", "drinks")
+    return n > 0 ? "\(text) \(drinks) left out." : "Nothing copied from \(what): \(drinks) left out."
+}
+
 private func summary(_ totals: DayTotals) -> String {
     totals.entries == 0 ? "nothing logged" : "\(FoodUI.count(totals.entries, "entry", "entries")), \(FoodFormat.whole(totals.foodKcal)) kcal"
 }
@@ -17,6 +25,8 @@ private func summary(_ totals: DayTotals) -> String {
 struct FoodCopyTab: View {
     @ObservedObject var model: FoodModel
     @State private var note: String?
+    /// Off every time the sheet opens: a copy leaves drinks out unless asked.
+    @State private var includeDrinks = false
 
     var body: some View {
         let today = model.today
@@ -32,7 +42,8 @@ struct FoodCopyTab: View {
                     let totals = model.snapshot.totals(on: q.day)
                     if index > 0 { FRule() }
                     Button {
-                        note = copied(model.copy(from: q.day), from: q.title.lowercased())
+                        let leftOut = includeDrinks ? 0 : model.drinksLeftOut(from: q.day)
+                        note = copied(model.copy(from: q.day, includeDrinks: includeDrinks), from: q.title.lowercased(), leftOut: leftOut)
                     } label: {
                         FRow(title: q.title, detail: FoodUI.day(q.day), value: summary(totals), chevron: false)
                     }
@@ -40,8 +51,11 @@ struct FoodCopyTab: View {
                     .disabled(totals.entries == 0)
                 }
             }
+            FRule()
+            FSwitch(title: "Include drinks", isOn: $includeDrinks)
             if let note { FNote(note, color: Palette.text) }
         }
+        FoodDrinksPanel(model: model)
         FPanel(title: "Earlier days", trailing: "\(earlier.count)") {
             if earlier.isEmpty { FNote("No earlier days are on this phone yet.") }
             VStack(spacing: 0) {
@@ -63,6 +77,7 @@ struct FoodCopyDayView: View {
     @ObservedObject var model: FoodModel
     let day: String
     @State private var note: String?
+    @State private var includeDrinks = false
 
     private static let windows: [(title: String, hours: ClosedRange<Int>)] = [
         ("Morning", 0...10), ("Midday", 11...15), ("Evening", 16...23),
@@ -72,18 +87,25 @@ struct FoodCopyDayView: View {
         let entries = model.snapshot.entries(on: day)
         FScreen(model: model, title: FoodUI.day(day)) {
             FPanel(title: "Copy onto today", trailing: summary(model.snapshot.totals(on: day))) {
-                FButton("Whole day", wide: true) { note = copied(model.copy(from: day), from: "that day") }
-                    .disabled(entries.isEmpty)
+                FButton("Whole day", wide: true) {
+                    let leftOut = includeDrinks ? 0 : model.drinksLeftOut(from: day)
+                    note = copied(model.copy(from: day, includeDrinks: includeDrinks), from: "that day", leftOut: leftOut)
+                }
+                .disabled(entries.isEmpty)
                 HStack(spacing: 8) {
                     ForEach(Self.windows, id: \.title) { window in
                         let count = entries.filter { window.hours.contains(FoodUI.hour($0.at)) }.count
                         FButton("\(window.title) (\(count))", wide: true) {
-                            note = copied(model.copy(from: day, hours: window.hours), from: "the \(window.title.lowercased())")
+                            let leftOut = includeDrinks ? 0 : model.drinksLeftOut(from: day, hours: window.hours)
+                            note = copied(
+                                model.copy(from: day, hours: window.hours, includeDrinks: includeDrinks),
+                                from: "the \(window.title.lowercased())", leftOut: leftOut)
                         }
                         .disabled(count == 0)
                     }
                 }
                 FNote("Morning is before 11, midday 11 to 16, evening from 16.", color: Palette.faint)
+                FSwitch(title: "Include drinks", isOn: $includeDrinks)
                 if let note { FNote(note, color: Palette.text) }
             }
             FPanel(title: "Entries", trailing: "tap to put on the plate") {
@@ -92,7 +114,7 @@ struct FoodCopyDayView: View {
                     Button {
                         model.add(FoodUI.plateItem(entry, in: model.snapshot))
                     } label: {
-                        FRow(title: entry.name, detail: "\(FoodUI.clock(entry.at))  \(FoodUI.line(entry.nutrients))", chevron: false)
+                        FRow(title: entry.name, detail: "\(FoodUI.clock(entry.at))  \(FoodUI.line(entry))", chevron: false)
                     }
                     .buttonStyle(.plain)
                 }
@@ -313,6 +335,11 @@ struct FoodQuickTab: View {
             if let refusal { FNote(refusal, color: Palette.text) }
             FNote("Only the name and the calories are needed.", color: Palette.faint)
             FButton("Add to plate", wide: true) { add() }.disabled(text.trimmingCharacters(in: .whitespaces).isEmpty)
+            FRule()
+            NavigationLink(value: FoodRoute.drinkBuilder) {
+                FRow(title: "Build a drink", detail: "Beer, wine, spirit or cider, by glass or by weight")
+            }
+            .buttonStyle(.plain)
         }
         .onChange(of: text) { _, _ in refusal = nil }
     }

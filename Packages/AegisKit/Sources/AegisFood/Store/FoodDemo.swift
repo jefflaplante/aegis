@@ -41,6 +41,26 @@ public enum FoodDemo {
              per100g: ["kcal": 403, "protein": 25, "carbs": 1.3, "fat": 33, "calcium": 720]),
     ]
 
+    /// Invented drinks, made the way the drink builder makes them. The
+    /// rye has no carbohydrate figure, so it is partial.
+    static let drinks: [Food] = {
+        func drink(_ n: Int, _ name: String, _ kind: DrinkKind, ml: Double, abv: Double, carbs: Double?) -> Food? {
+            var draft = DrinkDraft(kind: kind)
+            draft.name = name
+            draft.ml = ml
+            draft.abv = abv
+            draft.carbs = carbs
+            var food = draft.food()
+            food?.id = id(1, 100 + n)
+            return food
+        }
+        return [
+            drink(0, "Acme pale ale", .beer, ml: 355, abv: 5.2, carbs: 12.8),
+            drink(1, "Acme red wine", .wine, ml: 150, abv: 13.5, carbs: 3.8),
+            drink(2, "Acme rye", .spirit, ml: 44, abv: 45, carbs: nil),
+        ].compactMap { $0 }
+    }()
+
     static func meal(_ n: Int, _ name: String, _ items: [(Int, Double)]) -> Meal {
         Meal(id: id(2, n), name: name, rev: 1, items: items.map { MealItem(foodID: id(1, $0.0), grams: $0.1) })
     }
@@ -65,18 +85,25 @@ public enum FoodDemo {
     ]
 
     /// Fills an empty store: foods, meals, supplements, three weeks of
-    /// log ending at `now` (today stops after lunch), a target, a phase
-    /// and a check-in on offer. Nothing is left waiting to sync.
+    /// log ending at `now` (today stops after lunch), some evenings with
+    /// a drink, a target, a phase and a check-in on offer. Nothing is
+    /// left waiting to sync.
     public static func load(into store: FoodStore, now: Date = Date(), zone: TimeZone = .current) throws {
         let calendar = FoodTime.calendar(zone)
-        let today = FoodTime.day(now, zone: zone)
+        let dayEnd = DayEnd.standard
+        let today = FoodTime.logDay(now, dayEnd: dayEnd, zone: zone)
         let foodsByID = Dictionary(foods.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-        for food in foods { try store.save(food, now: now) }
+        for food in foods + drinks { try store.save(food, now: now) }
         for meal in meals { try store.save(meal, now: now) }
         for supplement in supplements { try store.save(supplement, now: now) }
         var settings = FoodSettings()
         settings.checkinWeekday = FoodTime.weekday(today, zone: zone)
         settings.proteinGPerKg = 1.8
+        settings.stdDrinkG = Alcohol.stdDrinkG
+        settings.alcoholRoom = "carbs_then_fat"
+        settings.dayEnd = DayEnd.format(dayEnd)
+        settings.agentReadDrinks = true
+        settings.agentMentionDrinks = false
         var entries: [Entry] = []
         var doses: [Dose] = []
         for back in stride(from: 20, through: 0, by: -1) {
@@ -92,6 +119,26 @@ public enum FoodDemo {
                 let item = Plate.plateItem(meals[p.meal], servings: p.servings, foods: foodsByID)
                 var entry = Plate.entries([item], at: at, zone: zone)[0]
                 entry.id = id(6, index * 10 + n)
+                entries.append(entry)
+            }
+            // Some evenings have a drink: an ale, a glass of wine, a rye
+            // poured on a scale (41 g), and once a rye after midnight,
+            // which counts toward the evening it followed. Today has an
+            // ale once it is evening.
+            var pours: [(drink: Int, grams: Double?, hour: Int, minute: Int, late: Bool)] = []
+            if index % 4 == 1 { pours.append((0, nil, 19, 40, false)) }
+            if index % 7 == 5 { pours.append((1, nil, 20, 10, false)) }
+            if index % 9 == 3 { pours.append((2, 41, 21, 15, false)) }
+            if index == 13 { pours.append((2, nil, 0, 40, true)) }
+            if back == 0 { pours.append((0, nil, 18, 20, false)) }
+            for (n, p) in pours.enumerated() where p.drink < drinks.count {
+                let food = drinks[p.drink]
+                guard let base = p.late ? calendar.date(byAdding: .day, value: 1, to: midnight) : midnight,
+                    let at = calendar.date(bySettingHour: p.hour, minute: p.minute, second: 0, of: base), at <= now
+                else { continue }
+                let item = PlateItem(.food(food, grams: p.grams ?? food.serving.first?.grams ?? 100))
+                var entry = Plate.entries([item], at: at, dayEnd: dayEnd, zone: zone)[0]
+                entry.id = id(6, index * 10 + 5 + n)
                 entries.append(entry)
             }
             for (n, s) in supplements.enumerated() where Due.isDue(s, on: day, settings: settings, zone: zone) {
@@ -135,9 +182,20 @@ public enum FoodDemo {
                 was: was, now: proposed, expenditure: 2723, provisional: false, held: nil, trendKg: 81.8, phaseKind: "cut",
                 predictedDeltaKg: -0.33, predictedKeepKg: -0.34),
             state: "offered")
+        // Room for today's alcohol, as fuel would answer: off the
+        // carbohydrate target at 4 kcal a gram.
+        var room: DayRoom?
+        let alcohol = Drinks.day(today, entries: entries)
+        if alcohol.alcoholG > 0 {
+            let carbs = Due.isTraining(today, settings: settings, zone: zone) ? 339.0 : 273.0
+            let from = FoodMath.round2(min(carbs, alcohol.alcoholKcal / Alcohol.kcalPerGCarbs))
+            room = DayRoom(
+                day: today, alcoholKcal: FoodMath.round2(alcohol.alcoholKcal), carbsG: carbs - from, fatG: was.fatG, fromCarbsG: from,
+                fromFatG: 0)
+        }
         try store.setState(
             settings: settings, target: was, phase: phase, checkin: checkin,
-            expenditure: ExpenditureNow(day: today, kcal: 2723, known: true, provisional: false, held: nil, trendKg: 81.8))
+            expenditure: ExpenditureNow(day: today, kcal: 2723, known: true, provisional: false, held: nil, trendKg: 81.8), room: room)
         // The demo has no gateway: nothing waits to be sent.
         try store.settle(sent: try store.outbox(), actions: [], seq: nil, at: now)
     }

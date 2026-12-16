@@ -89,6 +89,25 @@ public struct FoodSync: Sendable {
         var checkin: Checkin?
         var expenditure: ExpenditureNow?
         var actions: [ActionResult]?
+        /// The day of the log it is now on the server.
+        var day: String?
+        struct Room: Decodable {
+            var alcohol_kcal: Double
+            var carbs_g: Double
+            var fat_g: Double
+            var from_carbs_g: Double
+            var from_fat_g: Double
+        }
+        /// Today's carbohydrate and fat targets as shown: only on a day
+        /// with alcohol, and not when making room is off.
+        var room: Room?
+
+        var dayRoom: DayRoom? {
+            guard let room, let day else { return nil }
+            return DayRoom(
+                day: day, alcoholKcal: room.alcohol_kcal, carbsG: room.carbs_g, fatG: room.fat_g, fromCarbsG: room.from_carbs_g,
+                fromFatG: room.from_fat_g)
+        }
     }
 
     /// One full sync: everything waiting goes up, everything changed
@@ -129,7 +148,7 @@ public struct FoodSync: Sendable {
             try store.settle(sent: waiting, actions: actions.map(\.id), seq: refused.isEmpty ? answer.seq : 0, at: now)
             try store.setState(
                 settings: answer.settings, target: answer.targets, phase: answer.phase, checkin: answer.checkin,
-                expenditure: answer.expenditure)
+                expenditure: answer.expenditure, room: answer.dayRoom)
             outcome.sent += waiting.count
             outcome.pulled += pulled.count
             first = false

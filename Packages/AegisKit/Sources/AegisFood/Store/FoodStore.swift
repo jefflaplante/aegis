@@ -39,6 +39,9 @@ public struct FoodSnapshot: Equatable, Sendable {
     public var phase: Phase?
     public var checkin: Checkin?
     public var expenditure: ExpenditureNow?
+    /// The carbohydrate and fat targets as shown on a day with alcohol,
+    /// when fuel gave them at the last sync.
+    public var room: DayRoom?
     public var outboxCount = 0
     public var lastSync: String?
 
@@ -55,6 +58,9 @@ public struct FoodSnapshot: Equatable, Sendable {
     public func totals(on day: String) -> DayTotals {
         DayTotals.of(day: day, entries: entries, doses: doses, supplements: supplementsByID)
     }
+
+    /// A day's alcohol.
+    public func drinks(on day: String) -> Drinks.Day { Drinks.day(day, entries: entries) }
 
     /// Days that have entries, newest first.
     public var loggedDays: [String] { Array(Set(entries.filter { !$0.isDeleted }.map(\.day))).sorted(by: >) }
@@ -160,6 +166,7 @@ public final class FoodStore: @unchecked Sendable {
             s.phase = try Self.value(Phase.self, "phase", db)
             s.checkin = try Self.value(Checkin.self, "checkin", db)
             s.expenditure = try Self.value(ExpenditureNow.self, "expenditure", db)
+            s.room = try Self.value(DayRoom.self, "room", db)
             s.outboxCount = (try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM outbox") ?? 0)
                 + (try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM actions") ?? 0)
             s.lastSync = try String.fetchOne(db, sql: "SELECT value FROM kv WHERE key = 'last_sync'")
@@ -305,13 +312,33 @@ public final class FoodStore: @unchecked Sendable {
 
     /// What fuel said about the settings, target, phase and check-in. A
     /// nil clears the value: fuel has none.
-    public func setState(settings: FoodSettings?, target: Target?, phase: Phase?, checkin: Checkin?, expenditure: ExpenditureNow?) throws {
+    public func setState(
+        settings: FoodSettings?, target: Target?, phase: Phase?, checkin: Checkin?, expenditure: ExpenditureNow?, room: DayRoom? = nil
+    ) throws {
         try db.write { db in
             if let settings { try Self.setValue("settings", settings, db) }
             try Self.setValue("target", target, db)
             try Self.setValue("phase", phase, db)
             try Self.setValue("checkin", checkin, db)
             try Self.setValue("expenditure", expenditure, db)
+            try Self.setValue("room", room, db)
+        }
+    }
+
+    /// Queues one setting for fuel (a `settings_set` action). A change to
+    /// the same setting still waiting is replaced: only the last one goes.
+    public func queue(setting key: String, value: Any, now: Date = Date()) throws {
+        let data = try JSONSerialization.data(withJSONObject: [key: value], options: [.sortedKeys])
+        guard let name = String(data: try JSONSerialization.data(withJSONObject: [key], options: []), encoding: .utf8) else { return }
+        // The args of such an action are an object with this one key.
+        let prefix = "{" + name.dropFirst().dropLast() + ":"
+        try db.write { db in
+            try db.execute(
+                sql: "DELETE FROM actions WHERE tool = 'settings_set' AND substr(args, 1, ?) = ?",
+                arguments: [prefix.count, prefix])
+            try db.execute(
+                sql: "INSERT INTO actions (id, tool, args, queued_at) VALUES (?, ?, ?, ?)",
+                arguments: [FoodID.new(), "settings_set", String(decoding: data, as: UTF8.self), FoodTime.stamp(now)])
         }
     }
 

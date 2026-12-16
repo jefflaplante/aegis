@@ -221,7 +221,8 @@ struct InterfaceView: View {
                 // --demo-food: the food log sheet on invented days (iPhone);
                 // --demo-food=search (or copy, meals, scan, quick) opens a
                 // tab, --demo-food=goal (or mealBuilder, supplements,
-                // supplementEditor, reminders, day) one of its screens.
+                // supplementEditor, reminders, day, drinkBuilder,
+                // foodSettings) one of its screens.
                 if let flag = arguments.first(where: { $0.hasPrefix("--demo-food") }) {
                     model.openDemoFood(flag.split(separator: "=").dropFirst().first.map(String.init))
                 }

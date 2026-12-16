@@ -6,8 +6,10 @@ import SwiftUI
 /// demo and tests leave it out.
 public protocol FoodHealth: Sendable {
     /// Writes one entry's or dose's nutrients, tagged with its id. An
-    /// earlier write under the same id is replaced.
-    func write(id: String, at: Date, nutrients: Nutrients) async
+    /// earlier write under the same id is replaced. `drinks` is the
+    /// number of standard drinks to write beside them for an entry that
+    /// is a drink (`Alcohol.standardDrinks`), nil for anything else.
+    func write(id: String, at: Date, nutrients: Nutrients, drinks: Double?) async
     func remove(id: String) async
 }
 
@@ -81,7 +83,12 @@ public final class FoodModel: ObservableObject {
 
     // MARK: Reading
 
-    public var today: String { FoodTime.day(now()) }
+    /// When a day of the log ends, in minutes after midnight (fuel's
+    /// `day_end`).
+    public var dayEnd: Int { snapshot.settings.dayEndMinutes }
+    /// The day of the log it is now: the date, or the one before it
+    /// while the clock reads earlier than the day's end.
+    public var today: String { FoodTime.logDay(now(), dayEnd: dayEnd) }
     public var todayEntries: [Entry] { snapshot.entries(on: today) }
     public var todayTotals: DayTotals { snapshot.totals(on: today) }
     public var units: String { snapshot.settings.units }
@@ -99,6 +106,24 @@ public final class FoodModel: ObservableObject {
         return DayTarget(kcal: kcal, proteinG: t.proteinG, fatG: t.fatG, carbsG: carbs.rounded(), training: training)
     }
 
+    /// Today's alcohol.
+    public var todayDrinks: Drinks.Day { snapshot.drinks(on: today) }
+
+    /// Today's carbohydrate and fat targets as fuel shows them with room
+    /// made for the alcohol: only when its answer is for today and for
+    /// the alcohol the phone holds now. Anything logged since waits for
+    /// the next sync.
+    public var todayRoom: DayRoom? {
+        let alcohol = todayDrinks
+        guard let room = snapshot.room, room.day == today, alcohol.alcoholG > 0, snapshot.settings.makesRoom,
+            abs(room.alcoholKcal - alcohol.alcoholKcal) < 1
+        else { return nil }
+        return room
+    }
+
+    /// The drinks logged lately, newest first, each with today's count.
+    public var recentDrinks: [Drinks.Recent] { Drinks.recent(in: snapshot.entries, today: today) }
+
     /// Supplements due today, by slot.
     public var dueToday: [Due.Line] {
         Due.lines(on: today, supplements: snapshot.supplements, doses: snapshot.doses, settings: snapshot.settings)
@@ -107,7 +132,7 @@ public final class FoodModel: ObservableObject {
     /// The lines to offer at the top of the log sheet: this slot's and
     /// any earlier one's still open.
     public var dueNow: [Due.Line] {
-        let slot = Due.slot(at: now())
+        let slot = Due.slot(at: now(), dayEnd: dayEnd)
         let upTo = Slot.all.prefix((Slot.all.firstIndex(of: slot) ?? 0) + 1)
         return dueToday.filter { upTo.contains($0.slot) }
     }
@@ -139,7 +164,12 @@ public final class FoodModel: ObservableObject {
     /// Logs the plate now and clears it.
     public func logPlate(at: Date? = nil) {
         guard !plate.isEmpty else { return }
-        let entries = Plate.entries(plate, at: at ?? now())
+        let entries = Plate.entries(plate, at: at ?? now(), dayEnd: dayEnd)
+        // A food made for this plate (the drink builder's) becomes one
+        // of the owner's the first time it is logged.
+        for item in plate {
+            if case .food(let food, _) = item.what, snapshot.foods[food.id] == nil { write { try store.save(food, now: now()) } }
+        }
         plate = []
         log(entries)
     }
@@ -153,16 +183,47 @@ public final class FoodModel: ObservableObject {
 
     /// Copies a day's entries onto today (or another day). What the day
     /// already holds stays; an entry copied once is not copied again.
+    /// Drinks are left out unless `includeDrinks` is set.
     @discardableResult
-    public func copy(from day: String, to target: String? = nil, hours: ClosedRange<Int>? = nil) -> Int {
+    public func copy(from day: String, to target: String? = nil, hours: ClosedRange<Int>? = nil, includeDrinks: Bool = false) -> Int {
         let target = target ?? today
         let copies = CopyDay.copies(
-            of: snapshot.entries(on: day), onto: target, already: snapshot.entries(on: target), hours: hours, now: now())
+            of: snapshot.entries(on: day), onto: target, already: snapshot.entries(on: target), hours: hours,
+            includeDrinks: includeDrinks, now: now())
         log(copies)
         return copies.count
     }
 
-    public func again(_ entry: Entry) { log([CopyDay.again(entry, now: now())]) }
+    /// How many drinks a copy of a day (or a meal window of it) onto
+    /// today leaves out.
+    public func drinksLeftOut(from day: String, hours: ClosedRange<Int>? = nil) -> Int {
+        func count(_ drinks: Bool) -> Int {
+            CopyDay.copies(
+                of: snapshot.entries(on: day), onto: today, already: snapshot.entries(on: today), hours: hours, includeDrinks: drinks,
+                now: now()
+            ).count
+        }
+        return count(true) - count(false)
+    }
+
+    public func again(_ entry: Entry) { log([CopyDay.again(entry, now: now(), dayEnd: dayEnd)]) }
+
+    /// One more of a recent drink, now.
+    public func oneMore(_ drink: Drinks.Recent) { log([Drinks.another(drink.entry, now: now(), dayEnd: dayEnd)]) }
+
+    /// Removes the latest one of a drink logged today.
+    public func oneLess(_ drink: Drinks.Recent) {
+        guard let last = recentDrinks.first(where: { $0.id == drink.id })?.today.last else { return }
+        remove(last)
+    }
+
+    /// Logs a drink from the builder now. Its food is saved the first
+    /// time.
+    public func log(drink draft: DrinkDraft) {
+        guard let item = draft.plateItem(in: snapshot.foods), case .food(let food, _) = item.what else { return }
+        if snapshot.foods[food.id] == nil { write { try store.save(food, now: now()) } }
+        log(Plate.entries([item], at: now(), dayEnd: dayEnd))
+    }
 
     public func remove(_ entry: Entry) {
         write { try store.removeEntry(id: entry.id, now: now()) }
@@ -258,7 +319,7 @@ public final class FoodModel: ObservableObject {
         if let health {
             for dose in doses {
                 guard let n = byID[dose.supplementID]?.perDose, !n.isEmpty, let at = FoodTime.date(stamp: dose.at) else { continue }
-                Task { await health.write(id: dose.id, at: at, nutrients: n.scaled(dose.count)) }
+                Task { await health.write(id: dose.id, at: at, nutrients: n.scaled(dose.count), drinks: nil) }
             }
         }
         syncSoon()
@@ -312,6 +373,43 @@ public final class FoodModel: ObservableObject {
         write {
             try store.setSettings(s)
             try store.queue(action: "settings_set", args: ["protein_g_per_kg": value], now: now())
+        }
+        syncSoon()
+    }
+
+    // MARK: Drinks and the day's end (settings fuel keeps)
+
+    /// Grams of alcohol in a standard drink, 5 to 30.
+    public func setStdDrink(_ grams: Double) {
+        let g = min(Alcohol.stdDrinkRange.upperBound, max(Alcohol.stdDrinkRange.lowerBound, grams.rounded()))
+        set("std_drink_g", g) { $0.stdDrinkG = g }
+    }
+
+    /// Whether a day's carbohydrate and fat targets are shown lower to
+    /// make room for its alcohol.
+    public func setMakesRoom(_ on: Bool) {
+        let value = on ? "carbs_then_fat" : "off"
+        set("alcohol_room", value) { $0.alcoholRoom = value }
+    }
+
+    /// When a day of the log ends, from 00:00 to 12:00. Days already
+    /// logged stay where they are.
+    public func setDayEnd(minutes: Int) {
+        let value = DayEnd.format(min(DayEnd.range.upperBound, max(DayEnd.range.lowerBound, minutes)))
+        set("day_end", value) { $0.dayEnd = value }
+        Task { await rescheduleReminders() }
+    }
+
+    public func setAgentReadDrinks(_ on: Bool) { set("agent_read_drinks", on) { $0.agentReadDrinks = on } }
+
+    public func setAgentMentionDrinks(_ on: Bool) { set("agent_mention_drinks", on) { $0.agentMentionDrinks = on } }
+
+    private func set(_ key: String, _ value: Any, _ edit: (inout FoodSettings) -> Void) {
+        var s = snapshot.settings
+        edit(&s)
+        write {
+            try store.setSettings(s)
+            try store.queue(setting: key, value: value, now: now())
         }
         syncSoon()
     }
@@ -408,6 +506,7 @@ public final class FoodModel: ObservableObject {
 
     private func toHealth(_ entry: Entry) {
         guard let health, let at = FoodTime.date(stamp: entry.at) else { return }
-        Task { await health.write(id: entry.id, at: at, nutrients: entry.nutrients) }
+        let drinks = Alcohol.standardDrinks(of: entry, stdDrinkG: snapshot.settings.standardDrinkG)
+        Task { await health.write(id: entry.id, at: at, nutrients: entry.nutrients, drinks: drinks) }
     }
 }

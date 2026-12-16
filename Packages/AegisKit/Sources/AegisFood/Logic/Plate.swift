@@ -95,9 +95,11 @@ public enum Plate {
         return out
     }
 
-    /// The entries the plate makes, all at one moment.
-    public static func entries(_ items: [PlateItem], at: Date, zone: TimeZone = .current) -> [Entry] {
-        let day = FoodTime.day(at, zone: zone)
+    /// The entries the plate makes, all at one moment. `dayEnd` is when
+    /// a day of the log ends (minutes after midnight): a moment earlier
+    /// than that on the clock counts toward the day before.
+    public static func entries(_ items: [PlateItem], at: Date, dayEnd: Int = DayEnd.midnight, zone: TimeZone = .current) -> [Entry] {
+        let day = FoodTime.logDay(at, dayEnd: dayEnd, zone: zone)
         let stamp = FoodTime.stamp(at, zone: zone)
         return items.map { item in
             switch item.what {
@@ -122,18 +124,22 @@ public enum CopyDay {
     /// Copies of `source`'s live entries onto `toDay`, each at the clock
     /// time it had. `already` is what `toDay` holds: an entry copied once
     /// is not copied again. `hours` keeps only entries in that span of
-    /// the day (a meal window).
+    /// the clock (a meal window). Drinks are left out unless
+    /// `includeDrinks` is set, for a whole day and a meal window alike.
     public static func copies(
-        of source: [Entry], onto toDay: String, already: [Entry] = [], hours: ClosedRange<Int>? = nil, now: Date = Date(),
-        zone: TimeZone = .current
+        of source: [Entry], onto toDay: String, already: [Entry] = [], hours: ClosedRange<Int>? = nil, includeDrinks: Bool = false,
+        now: Date = Date(), zone: TimeZone = .current
     ) -> [Entry] {
         let taken = Set(already.filter { !$0.isDeleted }.compactMap(\.copiedFrom))
         let calendar = FoodTime.calendar(zone)
         let stamp = FoodTime.stamp(now, zone: zone)
-        return source.filter { !$0.isDeleted && !taken.contains($0.id) }.sorted { $0.at < $1.at }.compactMap { entry in
-            guard let was = FoodTime.date(stamp: entry.at), let target = FoodTime.date(day: toDay, zone: zone) else { return nil }
+        return source.filter { !$0.isDeleted && !taken.contains($0.id) && (includeDrinks || !$0.isDrink) }.sorted { $0.at < $1.at }.compactMap { entry in
+            guard let was = FoodTime.date(stamp: entry.at), var target = FoodTime.date(day: toDay, zone: zone) else { return nil }
             let clock = calendar.dateComponents([.hour, .minute], from: was)
             if let hours, !hours.contains(clock.hour ?? 0) { return nil }
+            // An entry logged after midnight that counted toward the day
+            // before lands after midnight again.
+            if FoodTime.day(was, zone: zone) > entry.day { target = calendar.date(byAdding: .day, value: 1, to: target) ?? target }
             // The same clock time on the target day, also on a day the
             // clocks change.
             let at = calendar.date(bySettingHour: clock.hour ?? 0, minute: clock.minute ?? 0, second: 0, of: target) ?? target
@@ -151,10 +157,10 @@ public enum CopyDay {
     }
 
     /// One entry again, now.
-    public static func again(_ entry: Entry, now: Date = Date(), zone: TimeZone = .current) -> Entry {
+    public static func again(_ entry: Entry, now: Date = Date(), dayEnd: Int = DayEnd.midnight, zone: TimeZone = .current) -> Entry {
         var copy = entry
         copy.id = FoodID.new()
-        copy.day = FoodTime.day(now, zone: zone)
+        copy.day = FoodTime.logDay(now, dayEnd: dayEnd, zone: zone)
         copy.at = FoodTime.stamp(now, zone: zone)
         copy.source = "copy"
         copy.copiedFrom = entry.id
@@ -264,9 +270,12 @@ public enum Due {
         return out
     }
 
-    /// The slot the clock is in: what "due now" means.
-    public static func slot(at date: Date, zone: TimeZone = .current) -> String {
-        switch FoodTime.calendar(zone).component(.hour, from: date) {
+    /// The slot the clock is in: what "due now" means. Earlier than the
+    /// day's end it is still the day before, in its last slot.
+    public static func slot(at date: Date, dayEnd: Int = DayEnd.midnight, zone: TimeZone = .current) -> String {
+        let clock = FoodTime.calendar(zone).dateComponents([.hour, .minute], from: date)
+        if (clock.hour ?? 0) * 60 + (clock.minute ?? 0) < dayEnd { return "bed" }
+        switch clock.hour ?? 0 {
         case ..<11: return "morning"
         case 11..<16: return "midday"
         case 16..<20: return "evening"

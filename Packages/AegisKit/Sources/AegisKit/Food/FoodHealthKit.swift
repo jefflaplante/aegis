@@ -35,9 +35,10 @@ public final class FoodHealthLink: ObservableObject {
 
 #if os(iOS) && canImport(HealthKit)
 /// Apple Health for the food log. Written: the nutrients of what is logged
-/// here, one sample for each, tagged with the entry's or dose's id. Read:
+/// here, one sample for each, tagged with the entry's or dose's id, and,
+/// for an entry that is a drink, its number of standard drinks. Read:
 /// vitamin and mineral amounts other apps wrote, body weight and the
-/// waist. Nothing
+/// waist. Nothing about drinks is read, and nothing
 /// is read from or written to Apple's Medications.
 enum FoodHealthKit {
     /// On every sample this app writes: the entry or dose it came from.
@@ -90,17 +91,19 @@ enum FoodHealthKit {
         return Kind(key: info.key, unitName: info.unit, micro: info.micro, type: HKQuantityType(identifier), unit: unit)
     }
 
+    /// A drink entry, in standard drinks. Written only, never read.
+    static let drinksType = HKQuantityType(.numberOfAlcoholicBeverages)
     static let weightType = HKQuantityType(.bodyMass)
     static let waistType = HKQuantityType(.waistCircumference)
 
     static let health: HKHealthStore? = HKHealthStore.isHealthDataAvailable() ? HKHealthStore() : nil
 
-    /// The iOS sheet for writing the dietary types and reading the vitamin
-    /// and mineral ones, body weight and waist. Only ever called from the
-    /// switch.
+    /// The iOS sheet for writing the dietary types and the number of
+    /// alcoholic beverages, and reading the vitamin and mineral types,
+    /// body weight and waist. Only ever called from the switch.
     static func authorize() async {
         guard let health else { return }
-        let share = Set<HKSampleType>(kinds.map(\.type))
+        let share = Set<HKSampleType>(kinds.map(\.type) + [drinksType])
         let read = Set<HKObjectType>(kinds.filter(\.micro).map(\.type) + [weightType, waistType])
         try? await health.requestAuthorization(toShare: share, read: read)
     }
@@ -114,6 +117,13 @@ enum FoodHealthKit {
                 type: kind.type, quantity: HKQuantity(unit: kind.unit, doubleValue: amount), start: at, end: at,
                 metadata: [idKey: id])
         }
+    }
+
+    /// A drink entry as Health keeps it: a count of standard drinks at the
+    /// moment it was logged, tagged like the entry's nutrients.
+    static func drinkSample(id: String, at: Date, drinks: Double) -> HKQuantitySample {
+        HKQuantitySample(
+            type: drinksType, quantity: HKQuantity(unit: .count(), doubleValue: drinks), start: at, end: at, metadata: [idKey: id])
     }
 
     // MARK: Reading
@@ -239,13 +249,24 @@ struct FoodHealthWriter: FoodHealth {
     let health: HKHealthStore
     private let queue = Serial()
 
-    func write(id: String, at: Date, nutrients: Nutrients) async {
+    func write(id: String, at: Date, nutrients: Nutrients, drinks: Double?) async {
         guard FoodHealthLink.isOn else { return }
         let health = health
         await queue.run {
             await Self.delete(id: id, health: health)
-            let samples = FoodHealthKit.samples(id: id, at: at, nutrients: nutrients) {
+            var samples: [HKSample] = FoodHealthKit.samples(id: id, at: at, nutrients: nutrients) {
                 health.authorizationStatus(for: $0) == .sharingAuthorized
+            }
+            if let drinks, drinks > 0 {
+                // The switch was turned on before the app wrote drinks:
+                // Health has not been asked about this one type. The
+                // first drink logged is when it is asked, and only then.
+                if health.authorizationStatus(for: FoodHealthKit.drinksType) == .notDetermined {
+                    try? await health.requestAuthorization(toShare: [FoodHealthKit.drinksType], read: [])
+                }
+                if health.authorizationStatus(for: FoodHealthKit.drinksType) == .sharingAuthorized {
+                    samples.append(FoodHealthKit.drinkSample(id: id, at: at, drinks: drinks))
+                }
             }
             guard !samples.isEmpty else { return }
             try? await health.save(samples)
@@ -263,8 +284,9 @@ struct FoodHealthWriter: FoodHealth {
     private static func delete(id: String, health: HKHealthStore) async {
         let predicate = HKQuery.predicateForObjects(withMetadataKey: FoodHealthKit.idKey, allowedValues: [id])
         await withTaskGroup(of: Void.self) { group in
-            for kind in FoodHealthKit.kinds where health.authorizationStatus(for: kind.type) == .sharingAuthorized {
-                group.addTask { _ = try? await health.deleteObjects(of: kind.type, predicate: predicate) }
+            let types = FoodHealthKit.kinds.map(\.type) + [FoodHealthKit.drinksType]
+            for type in types where health.authorizationStatus(for: type) == .sharingAuthorized {
+                group.addTask { _ = try? await health.deleteObjects(of: type, predicate: predicate) }
             }
         }
     }

@@ -14,6 +14,7 @@ struct FoodDayView: View {
     var body: some View {
         let entries = model.snapshot.entries(on: day)
         let totals = model.snapshot.totals(on: day)
+        let alcohol = model.snapshot.drinks(on: day)
         let isToday = day == model.today
         FScreen(model: model, title: isToday ? "Today" : FoodUI.day(day)) {
             FPanel(title: "Entries", trailing: "\(entries.count)") {
@@ -28,6 +29,11 @@ struct FoodDayView: View {
                 figure("Carbohydrate", totals.totals.carbs, "g")
                 figure("Fat", totals.totals.fat, "g")
                 if let fiber = totals.totals["fiber"] { figure("Fiber", fiber, "g") }
+                if alcohol.alcoholG > 0 {
+                    FRule()
+                    FoodAlcoholLine(
+                        alcohol: alcohol, stdDrinkG: model.snapshot.settings.standardDrinkG, room: isToday ? model.todayRoom : nil)
+                }
                 let micros = NutrientInfo.all.filter { $0.micro && totals.totals[$0.key] != nil }
                 if !micros.isEmpty {
                     FRule()
@@ -65,7 +71,7 @@ struct FoodDayView: View {
             HStack(spacing: 8) {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(entry.name).font(FoodStyle.body(14)).foregroundStyle(Palette.text).lineLimit(2)
-                    Text("\(FoodUI.clock(entry.at))  \(FoodUI.line(entry.nutrients))")
+                    Text("\(FoodUI.clock(entry.at))  \(FoodUI.line(entry))")
                         .font(FoodStyle.mono(11)).foregroundStyle(Palette.dim).lineLimit(1).minimumScaleFactor(0.8)
                 }
                 Spacer(minLength: 6)

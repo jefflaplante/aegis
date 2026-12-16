@@ -106,7 +106,13 @@ final class FakeFuel: FoodGateway, @unchecked Sendable {
     var settings: [String: Any] = [
         "units": "us", "diet": "pescatarian", "agent_read": true, "agent_log": true, "unattended": false, "ext_off": [String](),
         "activity": 1.4, "training_days": "mon,wed,fri", "checkin_weekday": "mon", "protein_g_per_kg": 1.8,
+        "std_drink_g": 14, "alcohol_room": "carbs_then_fat", "day_end": "04:00", "agent_read_drinks": true,
+        "agent_mention_drinks": false,
     ]
+    /// The day of the log it is on the server, and the room made for
+    /// that day's alcohol, when the answer is to carry them.
+    var day: String?
+    var room: [String: Any]?
     var targets: [String: Any]?
     var phase: [String: Any]?
     var checkin: [String: Any]?
@@ -182,6 +188,9 @@ final class FakeFuel: FoodGateway, @unchecked Sendable {
         for action in (request["actions"] as? [[String: Any]]) ?? [] {
             took.append(action)
             if action["tool"] as? String == "checkin_decide" { checkin = nil }
+            if action["tool"] as? String == "settings_set", let args = action["args"] as? [String: Any] {
+                settings.merge(args) { _, new in new }
+            }
             results.append(["id": action["id"] ?? "", "ok": true])
         }
         var pull: [(seq: Int, object: [String: Any])] = []
@@ -196,6 +205,8 @@ final class FakeFuel: FoodGateway, @unchecked Sendable {
         if let phase { out["phase"] = phase }
         if let checkin { out["checkin"] = checkin }
         if let expenditure { out["expenditure"] = expenditure }
+        if let day { out["day"] = day }
+        if let room { out["room"] = room }
         return try JSONSerialization.data(withJSONObject: out, options: [.sortedKeys])
     }
 }

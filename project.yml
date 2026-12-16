@@ -122,7 +122,7 @@ targets:
         # only after "Food and supplements" is switched on there: that
         # switch is what asks, with the update description.
         NSHealthShareUsageDescription: Aegis reads the health categories you switch on and sends them to your own Conduit server for your Health page and your food log. It writes to Health only if you switch on Food and supplements.
-        NSHealthUpdateUsageDescription: Aegis writes the food and supplements you log to Health when you switch that on.
+        NSHealthUpdateUsageDescription: Aegis writes the food, drinks and supplements you log to Health when you switch that on.
         NSCameraUsageDescription: Aegis uses the camera to scan a barcode when you log food.
         # The Home Screen quick action that opens the food log sheet
         # (FoodShortcut in AegisKit).

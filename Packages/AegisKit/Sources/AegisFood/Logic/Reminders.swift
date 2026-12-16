@@ -114,6 +114,10 @@ public enum ReminderPlan {
     /// naming what is open. The next plan (app opened, "Taken", a wake in
     /// the background) puts the weekly one back. Until then that weekday
     /// has no reminder for the slot on one day a month.
+    ///
+    /// A reminder set earlier on the clock than the day's end (fuel's
+    /// `day_end`) fires in the last hours of the day of the log before:
+    /// what is due and what is recorded are that day's.
     public static func schedule(
         from now: Date, snapshot: FoodSnapshot, settings: ReminderSettings, zone: TimeZone = .current
     ) -> [ScheduledReminder] {
@@ -128,14 +132,19 @@ public enum ReminderPlan {
             var ahead: Bool
         }
         let calendar = FoodTime.calendar(zone)
+        let dayEnd = snapshot.settings.dayEndMinutes
+        func lines(_ day: String) -> [Due.Line] {
+            Due.lines(on: day, supplements: snapshot.supplements, doses: snapshot.doses, settings: snapshot.settings, zone: zone)
+        }
         var pairs: [Pair] = []
         for offset in 0..<7 {
             let day = FoodTime.addDays(FoodTime.day(now, zone: zone), offset, zone: zone)
             guard let midnight = FoodTime.date(day: day, zone: zone) else { continue }
-            let lines = Due.lines(on: day, supplements: snapshot.supplements, doses: snapshot.doses, settings: snapshot.settings, zone: zone)
+            let own = lines(day)
+            let before = lines(FoodTime.addDays(day, -1, zone: zone))
             for slot in Slot.all {
                 let time = settings.time(slot)
-                let due = lines.filter { $0.slot == slot }
+                let due = (time.hour * 60 + time.minute < dayEnd ? before : own).filter { $0.slot == slot }
                 guard time.on, !due.isEmpty,
                     let fire = calendar.date(bySettingHour: time.hour, minute: time.minute, second: 0, of: midnight)
                 else { continue }
@@ -222,8 +231,9 @@ public enum SupplementReminders {
         }
     }
 
-    /// Records the doses for a reminder's "Taken", on the day the
-    /// reminder was delivered. Returns false when the response is not one
+    /// Records the doses for a reminder's "Taken", on the day of the log
+    /// the reminder was delivered on (the day before, for one delivered
+    /// earlier on the clock than the day's end). Returns false when the response is not one
     /// of these. The store is the one on disk, so it works when the app
     /// was not running.
     @discardableResult
@@ -232,8 +242,9 @@ public enum SupplementReminders {
         zone: TimeZone = .current
     ) -> Bool {
         guard action == ReminderPlan.takenAction, let slot = userInfo["food_slot"] as? String else { return false }
-        let day = userInfo["food_day"] as? String ?? FoodTime.day(delivered ?? now, zone: zone)
         guard let store = store ?? (try? FoodStore(url: FoodStore.defaultURL())), let snapshot = try? store.snapshot() else { return true }
+        let day = userInfo["food_day"] as? String
+            ?? FoodTime.logDay(delivered ?? now, dayEnd: snapshot.settings.dayEndMinutes, zone: zone)
         let doses = ReminderPlan.doses(takenOn: day, slot: slot, snapshot: snapshot, at: now)
         try? store.save(doses, now: now)
         NotificationCenter.default.post(name: .foodStoreChanged, object: nil)

@@ -1370,6 +1370,24 @@ it, works out your targets and draws the Nutrition page.
   **Meals**, **Search** (your own meals and foods at once, fuel's
   reference foods when the gateway answers), **Scan** (a barcode) and
   **Quick** (figures typed in). Supplements due now are at the top.
+- **Drinks** are logged like food and shown the same way: as figures.
+  Under Copy, **Drinks** lists the ones you logged lately; plus logs one
+  more now and minus removes the latest one logged today. Quick has
+  **Build a drink**: a kind (beer, wine, spirit, cider), a glass or a
+  weight from a scale, and a strength. It shows the alcohol, the standard
+  drinks and the energy, worked out on the phone (alcohol is ml × strength
+  × 0.789; energy is 7 kcal a gram of it and 4 a gram of carbohydrate; a
+  weight becomes a volume through the density of ethanol and water at
+  that strength), and the drink becomes one of your foods the first time
+  you log it. Copying a day or a meal's hours leaves drinks out unless
+  you switch on **Include drinks**. On a day with alcohol the Today card
+  has an Alcohol line, and its carbs and fat targets are the ones fuel
+  shows with room made for it.
+- **Settings** (on the Today card): the grams in a standard drink,
+  whether room is made, when a day ends, and whether the assistant reads
+  drinks or may bring them up. Food, supplements and drinks logged
+  earlier on the clock than the day's end (04:00 unless you change it)
+  count toward the day before; weight and waist keep their calendar date.
 - **Sync.** The phone sends what is waiting and takes what changed
   elsewhere when the app comes to the front, when the sheet opens and
   shortly after each change. With no gateway it waits and sends later.
@@ -1391,17 +1409,22 @@ it, works out your targets and draws the Nutrition page.
 - **Apple Health.** Config > Health sync > **Food and supplements** is
   off until you switch it on. On, the nutrients of what you log here are
   written to Health (one amount for each nutrient, replaced when you
-  change the entry and removed when you remove it), vitamin and
+  change the entry and removed when you remove it), a drink is also
+  written as a number of alcoholic beverages (its standard drinks, as
+  your setting counted them when it was logged), vitamin and
   mineral amounts that other apps wrote there are read so your totals
   count them, and body weight and waist are read. Switching it on is the only time the app asks to write to
-  Health. Medications are never read or written.
+  Health, with one exception: if it was already on before the app wrote
+  drinks, iOS asks about that one type the first time you log a drink.
+  Nothing about drinks is read from Health. Medications are never read
+  or written.
 
 **Demo:** `--demo --demo-food` opens the sheet on invented pescatarian
 days ("Acme" foods and supplements), kept in memory: no gateway, no
 Health, no notification prompt. `--demo-food=search` (also `copy`,
 `meals`, `scan`, `quick`) opens a tab; `--demo-food=goal` (also
-`mealBuilder`, `supplements`, `supplementEditor`, `reminders`, `day`)
-opens one screen.
+`mealBuilder`, `supplements`, `supplementEditor`, `reminders`, `day`,
+`drinkBuilder`, `foodSettings`) opens one screen.
 
 ## Health sync (iPhone)
 

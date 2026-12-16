@@ -181,7 +181,7 @@ struct FoodSupplementEditor: View {
                 if adding {
                     // The app's own list where the system's menu would be.
                     VStack(spacing: 0) {
-                        ForEach(NutrientInfo.all.filter { !keys.contains($0.key) }, id: \.key) { info in
+                        ForEach(NutrientInfo.all.filter { !keys.contains($0.key) && $0.key != Alcohol.key }, id: \.key) { info in
                             Button {
                                 keys.append(info.key)
                                 adding = false

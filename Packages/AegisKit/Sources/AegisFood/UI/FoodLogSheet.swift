@@ -9,7 +9,7 @@ public enum FoodLogTab: String, CaseIterable, Sendable {
 
 /// A screen to open on top of the log sheet at once (screenshots).
 public enum FoodDemoRoute: String, Sendable {
-    case goal, mealBuilder, supplements, supplementEditor, reminders, day
+    case goal, mealBuilder, supplements, supplementEditor, reminders, day, drinkBuilder, foodSettings
 }
 
 /// Where the log sheet can go.
@@ -23,6 +23,8 @@ enum FoodRoute: Hashable {
     case supplements
     case supplementEditor(String?)
     case reminders
+    case drinkBuilder
+    case settings
 }
 
 /// The log sheet: what is due and where today stands, then Copy, Meals,
@@ -45,6 +47,8 @@ public struct FoodLogSheet: View {
         case .supplementEditor: first = [.supplements, .supplementEditor(model.snapshot.supplements.first?.id)]
         case .reminders: first = [.supplements, .reminders]
         case .day: first = [.day(model.today)]
+        case .drinkBuilder: first = [.drinkBuilder]
+        case .foodSettings: first = [.settings]
         case nil: break
         }
         _path = State(initialValue: first)
@@ -80,6 +84,8 @@ public struct FoodLogSheet: View {
                 case .supplementEditor(let id): FoodSupplementEditor(model: model, supplementID: id)
                 case .reminders:
                     FScreen(model: model, title: "Reminders") { FoodRemindersPanel(model: model) }
+                case .drinkBuilder: FoodDrinkBuilder(model: model)
+                case .settings: FoodSettingsView(model: model)
                 }
             }
         }
@@ -209,7 +215,10 @@ struct FoodDueCard: View {
     }
 }
 
-/// Where today stands. Past a target reads exactly like short of it.
+/// Where today stands. Past a target reads exactly like short of it. On
+/// a day with alcohol there is a line of its figures, with no bar, and
+/// the carbohydrate and fat targets are the ones fuel shows with room made
+/// for it.
 struct FoodTodayCard: View {
     @ObservedObject var model: FoodModel
 
@@ -217,6 +226,8 @@ struct FoodTodayCard: View {
         let totals = model.todayTotals
         let n = totals.totals
         let target = model.todayTarget
+        let alcohol = model.todayDrinks
+        let room = model.todayRoom
         FPanel(title: "Today", trailing: target.map { $0.training ? "training day" : "rest day" }) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text(FoodFormat.whole(n.kcal)).font(FoodStyle.display(30)).foregroundStyle(Palette.text).monospacedDigit()
@@ -228,8 +239,11 @@ struct FoodTodayCard: View {
             }
             if let target, target.kcal > 0 { FBar(fraction: n.kcal / target.kcal) }
             FoodMacroBar(label: "Protein", have: n.protein, goal: target?.proteinG)
-            FoodMacroBar(label: "Carbs", have: n.carbs, goal: target?.carbsG)
-            FoodMacroBar(label: "Fat", have: n.fat, goal: target?.fatG)
+            FoodMacroBar(label: "Carbs", have: n.carbs, goal: room?.carbsG ?? target?.carbsG)
+            FoodMacroBar(label: "Fat", have: n.fat, goal: room?.fatG ?? target?.fatG)
+            if alcohol.alcoholG > 0 {
+                FoodAlcoholLine(alcohol: alcohol, stdDrinkG: model.snapshot.settings.standardDrinkG, room: room)
+            }
             FoodFloorNote(share: totals.microShare, of: "today's")
             FRule()
             NavigationLink(value: FoodRoute.day(model.today)) {
@@ -241,7 +255,34 @@ struct FoodTodayCard: View {
                 FRow(title: "Goal", detail: model.snapshot.phase.map { $0.kind.capitalized } ?? "No phase set")
             }
             .buttonStyle(.plain)
+            FRule()
+            NavigationLink(value: FoodRoute.settings) {
+                FRow(title: "Settings", detail: "Drinks, when a day ends, the assistant")
+            }
+            .buttonStyle(.plain)
         }
+    }
+}
+
+/// A day's alcohol as figures: grams, standard drinks, energy, and what
+/// it took from the carbohydrate and fat targets when room was made. No
+/// bar: there is nothing to fill.
+struct FoodAlcoholLine: View {
+    let alcohol: Drinks.Day
+    let stdDrinkG: Double
+    var room: DayRoom?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                FLabel("Alcohol", size: 9)
+                Spacer()
+                Text(FoodUI.alcohol(alcohol, stdDrinkG: stdDrinkG)).font(FoodStyle.mono(11)).foregroundStyle(Palette.dim)
+                    .lineLimit(1).minimumScaleFactor(0.8)
+            }
+            if let took = FoodUI.took(room) { FNote(took, color: Palette.faint) }
+        }
+        .accessibilityElement(children: .combine)
     }
 }
 

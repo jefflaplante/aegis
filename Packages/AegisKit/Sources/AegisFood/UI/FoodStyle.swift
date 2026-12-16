@@ -39,6 +39,42 @@ enum FoodUI {
 
     static func unit(_ unit: String) -> String { unit == "ug" ? "µg" : unit }
 
+    /// "1 standard drink", "1.5 standard drinks".
+    static func standardDrinks(_ n: Double) -> String {
+        let text = FoodFormat.num(n)
+        return "\(text) standard \(text == "1" ? "drink" : "drinks")"
+    }
+
+    /// A day's alcohol: "14.6 g, 1 standard drink, 102 kcal".
+    static func alcohol(_ day: Drinks.Day, stdDrinkG: Double) -> String {
+        "\(FoodFormat.num(day.alcoholG)) g, \(standardDrinks(day.drinks(stdDrinkG: stdDrinkG))), \(FoodFormat.whole(day.alcoholKcal)) kcal"
+    }
+
+    /// What making room took off the targets, in fuel's words.
+    static func took(_ room: DayRoom?) -> String? {
+        guard let room else { return nil }
+        var text = "It took \(FoodFormat.num(room.fromCarbsG)) g from the carbs target"
+        if room.fromFatG > 0 { text += " and \(FoodFormat.num(room.fromFatG)) g from fat" }
+        return text + "."
+    }
+
+    /// An entry's figures for a list. A drink says its alcohol where
+    /// food says its protein and fat.
+    static func line(_ entry: Entry) -> String {
+        guard entry.isDrink else { return line(entry.nutrients) }
+        return "\(kcal(entry.nutrients))  alcohol \(FoodFormat.num(entry.nutrients.alcohol)) g  C \(FoodFormat.whole(entry.nutrients.carbs))"
+    }
+
+    /// How much of a drink an entry was: millilitres when its food says
+    /// how strong it is, else grams.
+    static func pour(_ entry: Entry, in foods: [String: Food]) -> String? {
+        guard let grams = entry.grams else { return nil }
+        if let abv = entry.foodID.flatMap({ foods[$0]?.drink?.abv }) {
+            return "\(FoodFormat.whole(Alcohol.ml(grams: grams, abv: abv))) ml at \(FoodFormat.num(abv))%"
+        }
+        return "\(FoodFormat.num(grams)) g"
+    }
+
     static func count(_ n: Int, _ one: String, _ many: String) -> String { "\(n) \(n == 1 ? one : many)" }
 
     /// A typed figure: a comma is taken as the decimal mark.

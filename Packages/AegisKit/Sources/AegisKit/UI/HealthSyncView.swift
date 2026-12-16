@@ -103,7 +103,7 @@ struct HealthSyncView: View {
         HUDPanel(title: "Food log", trailing: foodHealth.enabled ? "on" : "off") {
             HUDSwitch(title: "Food and supplements", isOn: Binding(
                 get: { foodHealth.enabled }, set: { foodHealth.setEnabled($0, demo: health.demo) }))
-            note("Writes the nutrients of the food and supplements you log here to Health. Reads the vitamin and mineral amounts other apps wrote there, so your totals count them. Medications are never read or written.")
+            note("Writes the nutrients of the food, drinks and supplements you log here to Health, and each drink as a number of standard drinks. Reads the vitamin and mineral amounts other apps wrote there, so your totals count them. Medications are never read or written.")
             note("Turning it on opens the iOS permission sheet for the nutrition types. With Body on, the waist is read too.")
         }
     }

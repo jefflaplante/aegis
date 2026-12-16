@@ -38,6 +38,8 @@ public struct NutrientInfo: Equatable, Sendable {
         .init(key: "fat", label: "Fat", unit: "g", micro: false),
         .init(key: "fiber", label: "Fiber", unit: "g", micro: false),
         .init(key: "sugar", label: "Sugar", unit: "g", micro: false),
+        // Counted in energy at 7 kcal a gram.
+        .init(key: "alcohol_g", label: "Alcohol", unit: "g", micro: false),
         .init(key: "sat_fat", label: "Saturated fat", unit: "g", micro: false),
         .init(key: "mono_fat", label: "Monounsaturated fat", unit: "g", micro: false),
         .init(key: "poly_fat", label: "Polyunsaturated fat", unit: "g", micro: false),
@@ -86,6 +88,17 @@ public struct Serving: Codable, Equatable, Sendable {
     }
 }
 
+/// One serving of a drink food: how much is poured and how strong it is.
+public struct DrinkServing: Codable, Equatable, Sendable {
+    public var ml: Double
+    /// % alcohol by volume.
+    public var abv: Double
+    public init(ml: Double, abv: Double) {
+        self.ml = ml
+        self.abv = abv
+    }
+}
+
 public struct Food: Codable, Equatable, Identifiable, Sendable {
     public var id: String
     public var name: String
@@ -98,12 +111,17 @@ public struct Food: Codable, Equatable, Identifiable, Sendable {
     public var per100g: Nutrients
     /// meat, shellfish, fish, gelatin, unknown.
     public var flags: [String]
+    /// Marks a drink food and gives one serving of it. Its figures per
+    /// 100 g carry `alcohol_g` like any other nutrient.
+    public var drink: DrinkServing?
+    /// The carbohydrate figure was missing and counted as 0.
+    public var partial: Bool?
     public var confirmed: Bool
     public var archived: Bool?
     public var updatedAt: String
 
     enum CodingKeys: String, CodingKey {
-        case id, name, brand, source, barcode, serving, flags, confirmed, archived
+        case id, name, brand, source, barcode, serving, flags, drink, partial, confirmed, archived
         case sourceRef = "source_ref"
         case per100g = "per_100g"
         case updatedAt = "updated_at"
@@ -111,8 +129,8 @@ public struct Food: Codable, Equatable, Identifiable, Sendable {
 
     public init(
         id: String = FoodID.new(), name: String, brand: String? = nil, source: String = "mine", sourceRef: String? = nil,
-        barcode: String? = nil, serving: [Serving] = [], per100g: Nutrients, flags: [String] = [], confirmed: Bool = true,
-        archived: Bool? = nil, updatedAt: String = ""
+        barcode: String? = nil, serving: [Serving] = [], per100g: Nutrients, flags: [String] = [], drink: DrinkServing? = nil,
+        partial: Bool? = nil, confirmed: Bool = true, archived: Bool? = nil, updatedAt: String = ""
     ) {
         self.id = id
         self.name = name
@@ -123,6 +141,8 @@ public struct Food: Codable, Equatable, Identifiable, Sendable {
         self.serving = serving
         self.per100g = per100g
         self.flags = flags
+        self.drink = drink
+        self.partial = partial
         self.confirmed = confirmed
         self.archived = archived
         self.updatedAt = updatedAt
@@ -200,7 +220,8 @@ public struct EntryItem: Codable, Equatable, Sendable {
 /// changes a day already logged.
 public struct Entry: Codable, Equatable, Identifiable, Sendable {
     public var id: String
-    /// The local date, YYYY-MM-DD.
+    /// The day of the log it counts toward, YYYY-MM-DD: the local date,
+    /// or the one before it when logged earlier than the day's end.
     public var day: String
     public var at: String
     /// food, meal or quick.
@@ -256,6 +277,8 @@ public struct Entry: Codable, Equatable, Identifiable, Sendable {
 
     public var isDeleted: Bool { deleted ?? false }
     public var isEstimate: Bool { estimate ?? false }
+    /// Whether this line is a drink: 2 g of alcohol or more.
+    public var isDrink: Bool { nutrients.isDrink }
 }
 
 public struct DayMark: Codable, Equatable, Sendable {
@@ -479,9 +502,26 @@ public struct FoodSettings: Codable, Equatable, Sendable {
     public var heightCm: Double?
     public var birthYear: Int?
     public var activity: Double?
+    /// Grams of alcohol in one standard drink, 5 to 30. fuel's default is 14.
+    public var stdDrinkG: Double?
+    /// carbs_then_fat or off.
+    public var alcoholRoom: String?
+    /// When a day of the log ends, "HH:MM" from 00:00 to 12:00.
+    public var dayEnd: String?
+    /// Whether what the assistant reads includes drinks, as in force:
+    /// fuel answers with its own switch, or, until that is set, with
+    /// whether the assistant reads the log at all.
+    public var agentReadDrinks: Bool?
+    /// Whether the assistant may bring drinks up unasked.
+    public var agentMentionDrinks: Bool?
 
     enum CodingKeys: String, CodingKey {
         case units, diet, tz, sex, activity
+        case stdDrinkG = "std_drink_g"
+        case alcoholRoom = "alcohol_room"
+        case dayEnd = "day_end"
+        case agentReadDrinks = "agent_read_drinks"
+        case agentMentionDrinks = "agent_mention_drinks"
         case trainingDays = "training_days"
         case checkinWeekday = "checkin_weekday"
         case proteinGPerKg = "protein_g_per_kg"
@@ -505,6 +545,56 @@ public struct FoodSettings: Codable, Equatable, Sendable {
     }
 
     public func conflicts(_ flags: [String]) -> [String] { flags.filter { avoided.contains($0) } }
+
+    /// Grams of alcohol in a standard drink: the setting, or 14.
+    public var standardDrinkG: Double {
+        guard let g = stdDrinkG, Alcohol.stdDrinkRange.contains(g) else { return Alcohol.stdDrinkG }
+        return g
+    }
+
+    /// When a day of the log ends, in minutes after midnight: the
+    /// setting, or 04:00.
+    public var dayEndMinutes: Int { dayEnd.flatMap(DayEnd.parse) ?? DayEnd.standard }
+
+    /// Whether a day's carbohydrate and fat targets are shown lower to
+    /// make room for its alcohol.
+    public var makesRoom: Bool { (alcoholRoom ?? "carbs_then_fat") != "off" }
+
+    /// Whether the assistant reads drinks, as fuel last said. Off until
+    /// this phone has synced.
+    public var agentReadsDrinks: Bool { agentReadDrinks ?? false }
+}
+
+/// A day's carbohydrate and fat targets as shown once room is made for
+/// its alcohol, as fuel's sync answer carries them. The stored target is
+/// unchanged.
+public struct DayRoom: Codable, Equatable, Sendable {
+    /// The day of the log it is for.
+    public var day: String
+    public var alcoholKcal: Double
+    public var carbsG: Double
+    public var fatG: Double
+    /// What came off each.
+    public var fromCarbsG: Double
+    public var fromFatG: Double
+
+    enum CodingKeys: String, CodingKey {
+        case day
+        case alcoholKcal = "alcohol_kcal"
+        case carbsG = "carbs_g"
+        case fatG = "fat_g"
+        case fromCarbsG = "from_carbs_g"
+        case fromFatG = "from_fat_g"
+    }
+
+    public init(day: String, alcoholKcal: Double, carbsG: Double, fatG: Double, fromCarbsG: Double, fromFatG: Double) {
+        self.day = day
+        self.alcoholKcal = alcoholKcal
+        self.carbsG = carbsG
+        self.fatG = fatG
+        self.fromCarbsG = fromCarbsG
+        self.fromFatG = fromFatG
+    }
 }
 
 public struct Phase: Codable, Equatable, Sendable {
@@ -614,6 +704,28 @@ public enum Slot {
     }
 }
 
+/// When a day of the log ends, in minutes after midnight. Anything logged
+/// earlier than that on the clock counts toward the day before.
+public enum DayEnd {
+    /// The calendar day: it ends at midnight.
+    public static let midnight = 0
+    /// 04:00, fuel's default.
+    public static let standard = 4 * 60
+    /// A day may end anywhere from 00:00 to 12:00.
+    public static let range = 0...(12 * 60)
+
+    /// Reads "HH:MM" as minutes after midnight, as fuel does.
+    public static func parse(_ text: String) -> Int? {
+        let parts = text.trimmingCharacters(in: .whitespaces).split(separator: ":", omittingEmptySubsequences: false)
+        guard parts.count == 2, parts[0].count == 2, parts[1].count == 2, parts.allSatisfy({ $0.allSatisfy(\.isASCII) }),
+            let h = Int(parts[0]), let m = Int(parts[1]), h >= 0, (0...59).contains(m), range.contains(h * 60 + m)
+        else { return nil }
+        return h * 60 + m
+    }
+
+    public static func format(_ minutes: Int) -> String { String(format: "%02d:%02d", minutes / 60, minutes % 60) }
+}
+
 /// Days and stamps. A day is the owner's local date, YYYY-MM-DD.
 public enum FoodTime {
     public static func calendar(_ zone: TimeZone = .current) -> Calendar {
@@ -625,6 +737,18 @@ public enum FoodTime {
     public static func day(_ date: Date, zone: TimeZone = .current) -> String {
         let c = calendar(zone).dateComponents([.year, .month, .day], from: date)
         return String(format: "%04d-%02d-%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0)
+    }
+
+    /// The day of the log a moment counts toward: its local date, or the
+    /// date before it when the local clock reads earlier than the day's
+    /// end. It goes by the reading of the clock, not by hours elapsed, so
+    /// it holds on the days a clock change makes 23 or 25 hours long.
+    /// Weight and waist readings do not use this: they keep their
+    /// calendar date.
+    public static func logDay(_ date: Date, dayEnd: Int, zone: TimeZone = .current) -> String {
+        let c = calendar(zone).dateComponents([.hour, .minute], from: date)
+        let today = day(date, zone: zone)
+        return (c.hour ?? 0) * 60 + (c.minute ?? 0) < dayEnd ? addDays(today, -1, zone: zone) : today
     }
 
     /// Local midnight of a day.

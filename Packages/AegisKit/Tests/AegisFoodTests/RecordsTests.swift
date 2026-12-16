@@ -225,11 +225,12 @@ final class RecordsTests: XCTestCase {
             full: """
                 {"units":"metric","diet":"vegetarian","tz":"America/Los_Angeles","agent_read":true,"agent_log":true,"unattended":false,
                  "ext_off":[],"sex":"male","height_cm":180,"birth_year":1990,"activity":1.4,"training_days":"tue,thu",
-                 "checkin_weekday":"sun","protein_g_per_kg":1.8}
+                 "checkin_weekday":"sun","protein_g_per_kg":1.8,"std_drink_g":10,"alcohol_room":"off","day_end":"05:30",
+                 "agent_read_drinks":false,"agent_mention_drinks":true}
                 """,
             keys: [
                 "units", "diet", "tz", "sex", "height_cm", "birth_year", "activity", "training_days", "checkin_weekday",
-                "protein_g_per_kg",
+                "protein_g_per_kg", "std_drink_g", "alcohol_room", "day_end", "agent_read_drinks", "agent_mention_drinks",
             ],
             minimal: #"{"type":"settings","units":"us","diet":"pescatarian"}"#,
             minimalKeys: ["units", "diet"])
