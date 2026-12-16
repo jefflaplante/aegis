@@ -172,6 +172,8 @@ targets:
         product: AegisTraining
       - package: AegisKit
         product: AegisFood
+      - package: AegisKit
+        product: AegisDesign
     info:
       path: Apps/iOSWidgets/Info.plist
       properties:

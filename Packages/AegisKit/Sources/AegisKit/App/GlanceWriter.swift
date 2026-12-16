@@ -45,8 +45,17 @@ final class GlanceWriter {
 
     /// Also when the app comes to the front: the days kept move on with
     /// the clock even when nothing was logged.
+    ///
+    /// Coffees tapped on the caffeine widget since the last time are
+    /// logged first, each at the time of its tap, and are then the
+    /// log's, not the widget's.
     func write(food model: FoodModel) {
-        guard GlanceStore.write(model.glance(), name: FoodGlance.file) else { return }
+        let taps = CoffeeTaps.stored()
+        if !taps.taps.isEmpty {
+            model.take(taps.taps)
+            GlanceStore.write(CoffeeTaps(), name: CoffeeTaps.file)
+        }
+        guard GlanceStore.write(model.glance(), name: FoodGlance.file) || !taps.taps.isEmpty else { return }
         for kind in FoodWidgetKind.all { WidgetCenter.shared.reloadTimelines(ofKind: kind) }
     }
 

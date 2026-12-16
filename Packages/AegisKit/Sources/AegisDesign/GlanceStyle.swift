@@ -127,3 +127,24 @@ public struct GlanceEmpty: View {
         .accessibilityLabel("\(title). \(hint).")
     }
 }
+
+/// The face of a button on a Home Screen widget: a small outlined chip.
+/// It is taller than it looks, so a thumb finds it.
+public struct GlanceChip: View {
+    private let text: String
+    private let tint: Color
+
+    public init(_ text: String, tint: Color = Palette.accent) {
+        self.text = text
+        self.tint = tint
+    }
+
+    public var body: some View {
+        Text(text.uppercased()).font(GlanceStyle.label(9)).tracking(1).foregroundStyle(tint).lineLimit(1)
+            .padding(.horizontal, 6).padding(.vertical, 4)
+            .background(tint.opacity(0.12))
+            .overlay(Rectangle().stroke(tint.opacity(0.6), lineWidth: 1))
+            .padding(.leading, 8).padding(.bottom, 10)
+            .contentShape(Rectangle())
+    }
+}

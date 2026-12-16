@@ -246,6 +246,56 @@ final class CaffeineTests: XCTestCase {
         XCTAssertEqual(model.snapshot.entries.compactMap { $0.nutrients["caffeine"] }.min() ?? 0, 66, accuracy: 0.5)
     }
 
+    // MARK: Coffees tapped on the widget
+
+    func testATapCountsInTheWidgetsUntilTheAppLogsIt() {
+        let now = Fixture.at(4, 9)
+        var taps = CoffeeTaps()
+        taps.add(Coffee.standard, at: now, id: Fixture.id(9, 1))
+        var glance = FoodGlance(dayEnd: DayEnd.midnight)
+        glance.logged[Fixture.day(4)] = MacroFigures(kcal: 300, protein: 20, carbs: 30, fat: 10)
+
+        let counted = glance.adding(taps.taps, zone: Fixture.utc)
+        XCTAssertEqual(counted.caffeine(at: now, zone: Fixture.utc).today, 127, accuracy: 0.5)
+        XCTAssertEqual(counted.macros(at: now, zone: Fixture.utc).logged.kcal, 440, accuracy: 1)
+        XCTAssertEqual(glance.adding([], zone: Fixture.utc), glance)
+    }
+
+    func testATapCanBeTakenBackForTwoMinutes() {
+        let now = Fixture.at(4, 9)
+        var taps = CoffeeTaps()
+        taps.add(Coffee.standard, at: now.addingTimeInterval(-3600), id: Fixture.id(9, 1))
+        // An hour on, the offer is over.
+        XCTAssertNil(taps.undoable(at: now))
+        XCTAssertNil(taps.undoEnds(after: now))
+        XCTAssertFalse(taps.undo(at: now))
+
+        taps.add(Coffee.standard, at: now, id: Fixture.id(9, 2))
+        XCTAssertEqual(taps.undoable(at: now.addingTimeInterval(119))?.id, Fixture.id(9, 2))
+        XCTAssertNil(taps.undoable(at: now.addingTimeInterval(120)))
+        XCTAssertEqual(taps.undoEnds(after: now), now.addingTimeInterval(120))
+        // Only the latest goes.
+        XCTAssertTrue(taps.undo(at: now.addingTimeInterval(60)))
+        XCTAssertEqual(taps.taps.map(\.id), [Fixture.id(9, 1)])
+    }
+
+    func testTheAppLogsEachTapOnceAtTheTimeOfTheTap() throws {
+        let now = Fixture.at(4, 20)
+        let model = FoodModel(store: try Fixture.store(), now: { now })
+        var taps = CoffeeTaps()
+        taps.add(Coffee.standard, at: now.addingTimeInterval(-2 * 3600), id: Fixture.id(9, 1))
+        taps.taps.append(CoffeeTap(Coffee.Order(food: Self.coffee, grams: 240), at: now, id: Fixture.id(9, 2)))
+
+        model.take(taps.taps)
+        model.take(taps.taps)
+        // The order that is not one of the coffee orders is left out.
+        XCTAssertEqual(model.snapshot.entries.map(\.id), [Fixture.id(9, 1)])
+        let entry = try XCTUnwrap(model.snapshot.entries.first)
+        XCTAssertEqual(FoodTime.date(stamp: entry.at), now.addingTimeInterval(-2 * 3600))
+        XCTAssertEqual(entry.foodID, Coffee.latte.id)
+        XCTAssertEqual(model.glance().caffeine(at: now).left, 127 * pow(0.5, 0.4), accuracy: 0.5)
+    }
+
     func testTheGlanceIsWrittenOnceAndReadBack() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("glance-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: directory) }

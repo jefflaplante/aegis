@@ -9,10 +9,15 @@ import SwiftUI
 public struct CaffeineGlanceView: View {
     private let state: CaffeineState?
     private let family: GlanceFamily
+    private let action: AnyView?
 
-    public init(state: CaffeineState?, family: GlanceFamily) {
+    /// `action` is a button for the Home Screen widget's upper right
+    /// corner (the widget extension's, which logs a coffee). The Lock
+    /// Screen sizes have no room for one and do not take it.
+    public init(state: CaffeineState?, family: GlanceFamily, action: AnyView? = nil) {
         self.state = state
         self.family = family
+        self.action = action
     }
 
     public var body: some View {
@@ -27,6 +32,9 @@ public struct CaffeineGlanceView: View {
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Caffeine")
             .accessibilityValue(Self.spoken(state))
+            // Over the figures, not among them, so it stays a button of
+            // its own to VoiceOver.
+            .overlay(alignment: .topTrailing) { if !family.isLockScreen, let action { action } }
         } else {
             GlanceEmpty("Caffeine", symbol: "cup.and.saucer.fill", family: family)
         }

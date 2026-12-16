@@ -283,10 +283,26 @@ public final class FoodModel: ObservableObject {
 
     /// Logs one of the coffee orders now. Its food is saved the first
     /// time, and one the owner has since edited is used as it now is.
-    public func log(coffee order: Coffee.Order) {
+    /// `at` and `id` are for a tap on the widget: when it was made, and
+    /// the id its entry takes.
+    public func log(coffee order: Coffee.Order, at: Date? = nil, id: String? = nil) {
         let food = snapshot.foods[order.id] ?? order.food
         if snapshot.foods[food.id] == nil { write { try store.save(food, now: now()) } }
-        log(Plate.entries([PlateItem(.food(food, grams: food.serving.first?.grams ?? order.grams))], at: now(), dayEnd: dayEnd))
+        var entries = Plate.entries(
+            [PlateItem(.food(food, grams: food.serving.first?.grams ?? order.grams))], at: at ?? now(), dayEnd: dayEnd)
+        if let id { entries[0].id = id }
+        log(entries)
+    }
+
+    /// Logs the coffees tapped on the widget, each at the time of its
+    /// tap. One already logged (the same id) is not logged again.
+    public func take(_ taps: [CoffeeTap]) {
+        for tap in taps {
+            guard let order = Coffee.orders.first(where: { $0.id == tap.order }),
+                !snapshot.entries.contains(where: { $0.id == tap.id })
+            else { continue }
+            log(coffee: order, at: tap.at, id: tap.id)
+        }
     }
 
     public func remove(_ entry: Entry) {

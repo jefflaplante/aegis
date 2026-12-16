@@ -45,3 +45,76 @@ public enum Coffee {
     public static let orders = [latte, espresso, pourOver]
     public static var standard: Order { orders[0] }
 }
+
+/// One tap on the caffeine widget's coffee button: the standard order,
+/// asked for at a moment. The widget cannot reach the food log (it is in
+/// the app's own container), so it leaves the tap in the shared container
+/// and counts it in what it draws; the app logs it the next time it runs,
+/// at the time of the tap, and the tap is then gone from here.
+public struct CoffeeTap: Codable, Equatable, Identifiable, Sendable {
+    /// The id of the entry it becomes, so logging it twice is logging it
+    /// once.
+    public var id: String
+    /// The order's food id.
+    public var order: String
+    public var at: Date
+    public var mg: Double
+    public var figures: MacroFigures
+
+    public init(_ order: Coffee.Order, at: Date, id: String = FoodID.new()) {
+        self.id = id
+        self.order = order.id
+        self.at = at
+        self.mg = order.caffeine
+        self.figures = MacroFigures(order.nutrients)
+    }
+}
+
+/// The taps the app has not logged yet.
+public struct CoffeeTaps: Codable, Equatable, Sendable {
+    public static let file = "coffee-taps.json"
+    /// How long after a tap the widget offers to take it back.
+    public static let undoSeconds: TimeInterval = 120
+
+    public var taps: [CoffeeTap]
+
+    public init(taps: [CoffeeTap] = []) { self.taps = taps }
+
+    public mutating func add(_ order: Coffee.Order, at: Date, id: String = FoodID.new()) {
+        taps.append(CoffeeTap(order, at: at, id: id))
+    }
+
+    /// The latest tap, while it can still be taken back.
+    public func undoable(at moment: Date) -> CoffeeTap? {
+        guard let last = taps.max(by: { $0.at < $1.at }) else { return nil }
+        let age = moment.timeIntervalSince(last.at)
+        return age >= 0 && age < Self.undoSeconds ? last : nil
+    }
+
+    /// Takes the latest tap back. False when there is none young enough.
+    @discardableResult
+    public mutating func undo(at moment: Date) -> Bool {
+        guard let last = undoable(at: moment) else { return false }
+        taps.removeAll { $0.id == last.id }
+        return true
+    }
+
+    /// When the offer to take the latest tap back ends, if it has not.
+    public func undoEnds(after moment: Date) -> Date? {
+        undoable(at: moment).map { $0.at.addingTimeInterval(Self.undoSeconds) }
+    }
+}
+
+extension FoodGlance {
+    /// The glance with taps the app has not logged yet counted in: their
+    /// caffeine as doses and their figures on their days.
+    public func adding(_ taps: [CoffeeTap], zone: TimeZone = .current) -> FoodGlance {
+        var glance = self
+        for tap in taps {
+            let day = day(at: tap.at, zone: zone)
+            if tap.mg > 0 { glance.doses.append(CaffeineDose(at: tap.at, day: day, mg: tap.mg)) }
+            glance.logged[day] = (glance.logged[day] ?? .zero) + tap.figures
+        }
+        return glance
+    }
+}

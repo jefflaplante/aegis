@@ -9,9 +9,26 @@ import WidgetKit
 // app leaves (`FoodGlance`) and work the figures out for the moment each
 // entry is shown, so they move on without the app.
 
-struct FoodGlanceEntry: TimelineEntry {
-    let date: Date
+public struct FoodGlanceEntry: TimelineEntry {
+    public let date: Date
+    /// The app's file with the coffees tapped since counted in.
     let glance: FoodGlance?
+    /// The latest coffee tapped on the widget, while it can be taken
+    /// back.
+    public let undo: CoffeeTap?
+    /// Whether there is anything to draw: with nothing from the app the
+    /// widget says to open it, and has no button.
+    public var hasFigures: Bool { glance != nil }
+}
+
+extension CoffeeTaps {
+    public static func stored() -> CoffeeTaps { GlanceStore.read(CoffeeTaps.self, name: file) ?? CoffeeTaps() }
+
+    /// Writes the taps and has the food widgets drawn again.
+    public func store() {
+        GlanceStore.write(self, name: Self.file)
+        for kind in FoodWidgetKind.all { WidgetCenter.shared.reloadTimelines(ofKind: kind) }
+    }
 }
 
 extension FoodGlance {
@@ -34,26 +51,33 @@ extension FoodGlance {
 
 /// Reads the app's file. What differs between the two widgets is when
 /// their entries fall.
-struct FoodGlanceProvider: TimelineProvider {
+public struct FoodGlanceProvider: TimelineProvider {
     /// The moments after now to make entries for.
     let moments: (FoodGlance?, Date) -> [Date]
 
-    func placeholder(in context: Context) -> FoodGlanceEntry {
-        FoodGlanceEntry(date: Date(), glance: .sample(at: Date()))
+    public static let caffeine = FoodGlanceProvider(moments: FoodWidgetKind.caffeineMoments)
+
+    public func placeholder(in context: Context) -> FoodGlanceEntry {
+        FoodGlanceEntry(date: Date(), glance: .sample(at: Date()), undo: nil)
     }
 
-    func getSnapshot(in context: Context, completion: @escaping (FoodGlanceEntry) -> Void) {
+    public func getSnapshot(in context: Context, completion: @escaping (FoodGlanceEntry) -> Void) {
         let now = Date()
+        let taps = CoffeeTaps.stored()
         // The gallery shows something to look at even before the app
         // has written anything.
-        completion(FoodGlanceEntry(date: now, glance: FoodGlance.stored() ?? (context.isPreview ? .sample(at: now) : nil)))
+        let glance = FoodGlance.stored()?.adding(taps.taps) ?? (context.isPreview ? .sample(at: now) : nil)
+        completion(FoodGlanceEntry(date: now, glance: glance, undo: taps.undoable(at: now)))
     }
 
-    func getTimeline(in context: Context, completion: @escaping (Timeline<FoodGlanceEntry>) -> Void) {
+    public func getTimeline(in context: Context, completion: @escaping (Timeline<FoodGlanceEntry>) -> Void) {
         let now = Date()
-        let glance = FoodGlance.stored()
-        let dates = [now] + moments(glance, now)
-        completion(Timeline(entries: dates.map { FoodGlanceEntry(date: $0, glance: glance) }, policy: .atEnd))
+        let taps = CoffeeTaps.stored()
+        let glance = FoodGlance.stored()?.adding(taps.taps)
+        // One more entry where the offer to take a coffee back ends.
+        let dates = ([now] + moments(glance, now) + [taps.undoEnds(after: now)].compactMap { $0 }).sorted()
+        completion(
+            Timeline(entries: dates.map { FoodGlanceEntry(date: $0, glance: glance, undo: taps.undoable(at: $0)) }, policy: .atEnd))
     }
 }
 
@@ -76,14 +100,25 @@ public enum FoodWidgetKind {
     }
 }
 
-private struct CaffeineEntryView: View {
+/// What the caffeine widget draws for an entry. The widget itself is in
+/// the widget extension, because its button runs an intent that has to
+/// be the extension's own; `action` is that button.
+public struct CaffeineEntryView<Action: View>: View {
     @Environment(\.widgetFamily) private var family
-    let entry: FoodGlanceEntry
+    private let entry: FoodGlanceEntry
+    private let action: Action
 
-    var body: some View {
-        CaffeineGlanceView(state: entry.glance?.caffeine(at: entry.date), family: GlanceFamily(family))
-            .widgetURL(GlanceStore.url("caffeine"))
-            .containerBackground(for: .widget) { GlanceStyle.background }
+    public init(entry: FoodGlanceEntry, @ViewBuilder action: () -> Action) {
+        self.entry = entry
+        self.action = action()
+    }
+
+    public var body: some View {
+        CaffeineGlanceView(
+            state: entry.glance?.caffeine(at: entry.date), family: GlanceFamily(family), action: AnyView(action)
+        )
+        .widgetURL(GlanceStore.url("caffeine"))
+        .containerBackground(for: .widget) { GlanceStyle.background }
     }
 }
 
@@ -95,20 +130,6 @@ private struct MacrosEntryView: View {
         MacrosGlanceView(state: entry.glance?.macros(at: entry.date), family: GlanceFamily(family))
             .widgetURL(GlanceStore.url("food"))
             .containerBackground(for: .widget) { GlanceStyle.background }
-    }
-}
-
-/// Caffeine today, what is still in the body and when it clears.
-public struct CaffeineWidget: Widget {
-    public init() {}
-
-    public var body: some WidgetConfiguration {
-        StaticConfiguration(kind: FoodWidgetKind.caffeine, provider: FoodGlanceProvider(moments: FoodWidgetKind.caffeineMoments)) { entry in
-            CaffeineEntryView(entry: entry)
-        }
-        .configurationDisplayName("Caffeine")
-        .description("Today's caffeine against 400 mg, an estimate of what is still in your system, and when it falls under 50 mg.")
-        .supportedFamilies([.systemSmall, .accessoryCircular, .accessoryRectangular])
     }
 }
 
