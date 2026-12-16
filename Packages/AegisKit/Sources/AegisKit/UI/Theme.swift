@@ -177,6 +177,12 @@ struct HUDPanel<Content: View>: View {
                             }
                             Spacer(minLength: 8)
                             if let detail { HUDLabel(text: detail, color: Theme.dim).layoutPriority(-1) }
+                            // Two short lines side by side read as one
+                            // ("2 ROOMS NOW") without a mark between them.
+                            if detail != nil, trailing != nil {
+                                Text("\u{00B7}").font(Theme.mono(10)).foregroundStyle(Theme.faint)
+                                    .accessibilityHidden(true)
+                            }
                             if let trailing { HUDLabel(text: trailing, color: Theme.faint, size: 9) }
                         }
                     }
