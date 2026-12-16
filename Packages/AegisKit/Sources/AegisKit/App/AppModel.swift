@@ -356,6 +356,8 @@ public final class AppModel: ObservableObject {
     var cuePlayer: AVAudioPlayer?
     /// Demo only: changes the Board page's board every few seconds.
     var demoBoardTicker: Task<Void, Never>?
+    /// Demo only: starts the invented track again when it ends (DemoMusic).
+    var demoMusicTicker: Task<Void, Never>?
     var failedAttempts = 0
     var revivingTailnet = false
     var backgroundedAt: Date?
@@ -640,6 +642,7 @@ public final class AppModel: ObservableObject {
         savedViews = SavedViewList(all: SavedViewsDemo.views)
         startDemoEntities()
         startDemoBoard()
+        startDemoMusic()
         updateCameraSupport()
         household = HouseholdState(items: HouseholdDemo.items(now: Date()))
         relayInbox = RelayInbox()

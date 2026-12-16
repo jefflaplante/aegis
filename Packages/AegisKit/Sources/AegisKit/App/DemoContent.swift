@@ -4,7 +4,7 @@ import Foundation
 import ImageIO
 
 /// Invented content for `--demo`: a conversation, some tool activity, a
-/// canvas, home tiles on four pages (one of home devices, see DemoEntities, and one of their styles, see DemoEntityStyles; a mail-like list on the first) and three pinned widgets. Nothing here comes from a real system.
+/// canvas, home tiles on eight pages (one of home devices, see DemoEntities, and one of their styles, see DemoEntityStyles; a mail-like list on the first; a music plugin's, see DemoMusic) and three pinned widgets. Nothing here comes from a real system.
 enum DemoContent {
     static let conversation: [ChatItem] = [
         ChatItem(role: .user, text: "How is service alpha doing?"),
@@ -45,6 +45,9 @@ enum DemoContent {
         // The Board page: a split-flap board that changes (DemoBoard).
         widgets.append(DemoBoard.widget(showing: 0))
         widgets += (try? JSONDecoder().decode([SurfaceWidget].self, from: Data("[\(DemoBoard.widgets)]".utf8))) ?? []
+        // The Music page and Home's Now playing tile: a music plugin's
+        // tiles, with the track where it is as of `now` (DemoMusic).
+        widgets += DemoMusic.widgets(now: now)
         let ages: [String: TimeInterval] = ["weather": 12 * 60, "inbox": 90, "calendar": 40, "markets": 4 * 60, "news": 3 * 3600]
         let formatter = ISO8601DateFormatter()
         let stamped = widgets.map { widget -> SurfaceWidget in
@@ -55,7 +58,7 @@ enum DemoContent {
         return SurfaceOp(scope: HomeBoard.slot, op: "snapshot", rev: 12, widgets: stamped, pages: homePages)
     }
 
-    /// Six home pages, so paging can be seen without a gateway. The
+    /// Eight home pages, so paging can be seen without a gateway. The
     /// built-in System tile is on none and so on the first page.
     static let homePages = [
         HomePage(id: "main", name: "Home"),
@@ -65,6 +68,7 @@ enum DemoContent {
         DemoJournal.page,
         DemoHealth.page,
         DemoBoard.page,
+        DemoMusic.page,
     ]
 
     private static let homeJSON = #"""
@@ -209,7 +213,7 @@ enum DemoContent {
         switch id {
         case demoSVGID: return (Data(demoSVG.utf8), "image/svg+xml")
         case demoPNGID: return demoPNG.map { ($0, "image/png") }
-        default: return nil
+        default: return DemoMusic.media(id)
         }
     }
 
