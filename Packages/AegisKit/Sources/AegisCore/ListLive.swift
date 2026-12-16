@@ -279,7 +279,7 @@ public struct SurfaceItemResultIn: Decodable, Equatable, Sendable {
     /// A short sentence for a refusal, for the row it was about.
     public static func reason(code: String?) -> String {
         switch code {
-        case "busy": return "That row is already on its way out"
+        case "busy": return "That row is still finishing its last change. Try again in a moment"
         case "rate_limited": return "Too many at once. Try again in a moment"
         case "draining": return "The gateway is restarting. Try again in a moment"
         case "unknown_item": return "That row is no longer there"
@@ -554,6 +554,11 @@ public struct ListOutbox: Equatable, Sendable {
         sent.last {
             $0.key.widgetID == widgetID && $0.key.nodeID == nodeID && ($0.undoUntil.map { $0 > now } ?? false)
         }
+    }
+
+    /// The same over every list of one widget: a sheet shows one strip.
+    public func undoable(widgetID: String, now: Date) -> Sent? {
+        sent.last { $0.key.widgetID == widgetID && ($0.undoUntil.map { $0 > now } ?? false) }
     }
 
     /// The next moment `expire` has something to do, if any.

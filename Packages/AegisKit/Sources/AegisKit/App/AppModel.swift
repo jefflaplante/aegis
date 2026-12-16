@@ -301,6 +301,9 @@ public final class AppModel: ObservableObject {
     @Published var listOutbox = ListOutbox()
     /// Buttons of plugin tiles tapped and not yet answered.
     @Published var pluginButtons = PluginButtons()
+    /// The sheet a plugin draws over the window, while one is up
+    /// (AppModel+Sheets).
+    @Published var openSheet: OpenSheet?
     var pluginButtonExpiry: Task<Void, Never>?
     var listExpiry: Task<Void, Never>?
     var homeCloseTimers: [String: Task<Void, Never>] = [:]
@@ -986,6 +989,9 @@ public final class AppModel: ObservableObject {
 
         case .surfaceItemResult(let result):
             handleSurfaceItemResult(result)
+
+        case .surfaceSheet(let answer):
+            handleSurfaceSheet(answer)
 
         case .surfaceAck:
             break // taken before routing (AppModel+ListActions)

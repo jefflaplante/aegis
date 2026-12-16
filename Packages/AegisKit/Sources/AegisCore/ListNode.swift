@@ -157,13 +157,20 @@ public struct ListItem: Identifiable, Equatable, Sendable {
     public var mono: Bool
     /// How deep the row is nested, 0 to `ListSpec.maxIndent`.
     public var indent: Int
+    /// A tap on the row opens a sheet the row's plugin draws
+    /// (ListSheet.swift). What it opens is the gateway's to know.
+    public var opensSheet: Bool
+    /// What an action that asks for a line starts from, when that is not
+    /// the row's title (`input_text`): a record as it is typed.
+    public var inputText: String?
 
     public init(
         id: String, title: String, subtitle: String? = nil, preview: String? = nil, meta: String? = nil,
         unread: Bool = false, flagged: Bool = false, badge: String? = nil, icon: String? = nil,
         tone: Tone? = nil, href: String? = nil, detail: String? = nil, ref: String? = nil,
         leading: [String]? = nil, trailing: [String]? = nil, tap: String? = nil, menu: [String]? = nil,
-        signifiers: [String] = [], struck: Bool = false, indent: Int = 0, mono: Bool = false
+        signifiers: [String] = [], struck: Bool = false, indent: Int = 0, opensSheet: Bool = false,
+        inputText: String? = nil, mono: Bool = false
     ) {
         self.mono = mono
         self.id = id
@@ -186,6 +193,16 @@ public struct ListItem: Identifiable, Equatable, Sendable {
         self.signifiers = Array(signifiers.prefix(ListSpec.maxSignifiers))
         self.struck = struck
         self.indent = min(max(indent, 0), ListSpec.maxIndent)
+        self.opensSheet = opensSheet
+        self.inputText = inputText
+    }
+
+    /// Whether the row's details say more than the row and its menu do: it
+    /// has text of its own for them, a page to open, or a preview the row
+    /// may have cut short. A row's menu offers Details only then; its
+    /// title and subtitle are on the menu itself, in full.
+    public var hasMoreToShow: Bool {
+        detail != nil || href != nil || preview != nil
     }
 }
 
@@ -288,6 +305,7 @@ public struct ListSpec: Equatable, Sendable {
                 detail: text("detail"), ref: text("ref"), leading: ids("leading"), trailing: ids("trailing"),
                 tap: text("tap"), menu: ids("menu"), signifiers: ids("signifiers") ?? [], struck: flag("struck"),
                 indent: raw["indent"]?.numberValue.map { Int($0.rounded()) } ?? 0,
+                opensSheet: raw["sheet"]?.objectValue != nil, inputText: text("input_text"),
                 mono: raw["title_style"]?.stringValue == "mono")
         }
         empty = node.string("empty")
@@ -354,6 +372,7 @@ public enum ListIcon {
     public static let symbols: [String: String] = [
         "archive": "archivebox.fill",
         "trash": "trash.fill",
+        "edit": "pencil",
         "clock": "clock.fill",
         "bell": "bell.fill",
         "flag": "flag.fill",

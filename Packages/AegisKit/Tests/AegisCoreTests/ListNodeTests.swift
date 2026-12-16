@@ -208,8 +208,9 @@ final class ListNodeTests: XCTestCase {
                      "star", "folder", "mute", "eye", "more", "undo"] {
             XCTAssertNotNil(ListIcon.symbol(name), name)
         }
-        // The sixteen mail icons and the ten of a journal (ListJournalTests).
-        XCTAssertEqual(ListIcon.symbols.count, 26)
+        // The sixteen mail icons, the ten of a journal (ListJournalTests)
+        // and `edit` (ListSheetTests).
+        XCTAssertEqual(ListIcon.symbols.count, 27)
         XCTAssertNil(ListIcon.symbol("rocket"))
         XCTAssertNil(ListIcon.symbol(nil))
     }
@@ -430,5 +431,19 @@ final class ListNodeTests: XCTestCase {
         XCTAssertNil(ListSpec.boxHeight(rowHeights: [60, 0, 80], maxRows: 2))
         // A row beyond the box need not be.
         XCTAssertEqual(ListSpec.boxHeight(rowHeights: [60, 70, 0], maxRows: 2), 130)
+    }
+
+    /// A row's menu offers Details only when they say more than the row.
+    func testARowHasMoreToShowOnlyWithTextOfItsOwn() throws {
+        let spec = ListSpec(try node("""
+        {"type": "list", "items": [
+          {"id": "plain", "title": "Acme Paper", "subtitle": "contact: Rex", "meta": "9:41", "badge": "2"},
+          {"id": "detail", "title": "Acme Tools", "detail": "**Acme Tools**"},
+          {"id": "link", "title": "Acme Freight", "href": "https://example.com/freight"},
+          {"id": "preview", "title": "Acme Ink", "preview": "A long line the row may cut short."},
+          {"id": "empty", "title": "Acme Glue", "detail": ""}
+        ]}
+        """))
+        XCTAssertEqual(spec.items.map(\.hasMoreToShow), [false, true, true, true, false])
     }
 }

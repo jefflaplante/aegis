@@ -86,6 +86,11 @@ struct InterfaceView: View {
                 SavedViewPicker(model: model)
                     .id(RootView.buildIdentity(model))
             }
+            if model.openSheet != nil, !model.showSettings {
+                // What a plugin draws for a row of its tile.
+                PluginSheetView(model: model)
+                    .id(RootView.buildIdentity(model))
+            }
             if !model.showSettings {
                 // A camera's live view, opened from its tile.
                 CameraLiveHost(model: model, hub: model.cameraHub)
@@ -118,6 +123,7 @@ struct InterfaceView: View {
         .animation(.easeInOut(duration: 0.2), value: model.showSettings)
         .animation(.easeInOut(duration: 0.2), value: model.statusSheet)
         .animation(.easeInOut(duration: 0.2), value: model.householdOpen)
+        .animation(.easeInOut(duration: 0.2), value: model.openSheet != nil)
         .animation(.easeInOut(duration: 0.2), value: model.savedViewPickerOpen)
         // Archived threads, "archive anyway?" and rename (thread sync).
         .modifier(ThreadSyncChrome(model: model, host: .window))
