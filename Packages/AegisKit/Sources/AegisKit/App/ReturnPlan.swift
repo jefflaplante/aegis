@@ -41,6 +41,24 @@ enum ReturnPlan {
         return proxyAlive ? .connect : .restartTailnet
     }
 
+    /// How long the first attempt through a node that survived the
+    /// suspension may take to reach the gateway. Its proxy accepting a
+    /// connection does not prove the tunnel behind it still works, and a
+    /// stale one would otherwise hang for the whole request timeout.
+    static let survivingNodeDeadline: TimeInterval = 3
+
+    /// The deadline ran out: whether to give up on the surviving node and
+    /// start a new one. Not when the gateway answered, when a restart is
+    /// already under way, or when the connection stopped for good (a
+    /// refused token is not the node's fault).
+    static func restartsAfterDeadline(connection: ConnectionState, rebuilding: Bool) -> Bool {
+        if rebuilding { return false }
+        switch connection {
+        case .connecting, .retrying: return true
+        case .online, .idle, .failed: return false
+        }
+    }
+
     /// Whether to ask iOS for time when the app leaves the front: only
     /// while there is a connection to keep, or one coming up.
     static func holdsBackgroundTime(connection: ConnectionState, configured: Bool, demo: Bool) -> Bool {
@@ -65,6 +83,9 @@ struct ReturnRecord: Equatable {
     var socketProbe: TimeInterval?
     /// The connection to the node's proxy, when it was tried.
     var proxyProbe: TimeInterval?
+    /// The surviving node did not reach the gateway in time and was
+    /// replaced.
+    var deadlineFired = false
     /// From the return to the gateway answering. Nil while it is not, and
     /// 0 for a connection that was kept without a probe.
     var online: TimeInterval?
@@ -79,6 +100,7 @@ struct ReturnRecord: Equatable {
         }
         if let socketProbe { parts.append("ping \(ms(socketProbe))") }
         if let proxyProbe { parts.append("proxy check \(ms(proxyProbe))") }
+        if deadlineFired { parts.append("old node gave no answer in \(Int(ReturnPlan.survivingNodeDeadline)) s") }
         if let online { parts.append("online after \(ms(online))") } else { parts.append("not online yet") }
         return parts.joined(separator: ", ")
     }

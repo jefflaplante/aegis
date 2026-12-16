@@ -137,8 +137,13 @@ extension AppModel {
                 connect()
                 // The proxy accepted a connection, which is not proof the
                 // node can still reach the gateway: one failed attempt
-                // through it is enough to start a new node.
-                if useTailnet { failedAttempts = Self.attemptsBeforeTailnetRestart - 1 }
+                // through it, or no answer by the deadline, is enough to
+                // start a new node. Attempts through the new node keep
+                // the usual timeouts.
+                if useTailnet {
+                    failedAttempts = Self.attemptsBeforeTailnetRestart - 1
+                    watchSurvivingNode()
+                }
                 return
             case .restartTailnet:
                 returnRecord?.path = .restartedTailnet
@@ -146,6 +151,28 @@ extension AppModel {
                 return
             }
         }
+    }
+
+    /// Gives the attempt through the surviving node its deadline.
+    private func watchSurvivingNode() {
+        guard let stamp = returnedAt else { return }
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(ReturnPlan.survivingNodeDeadline * 1_000_000_000))
+            // Only for the return that set it, and only while it is open.
+            guard let self, self.returnedAt == stamp, self.returnRecord != nil else { return }
+            self.survivingNodeDeadlinePassed()
+        }
+    }
+
+    func survivingNodeDeadlinePassed() {
+        // A node already replaced (the attempt failed outright) is new:
+        // the deadline was for the old one.
+        guard returnRecord?.path == .reconnected,
+            ReturnPlan.restartsAfterDeadline(connection: connection, rebuilding: revivingTailnet)
+        else { return }
+        returnRecord?.deadlineFired = true
+        failedAttempts = 0
+        restartTailnetAndConnect()
     }
 
     /// The gateway is answering: closes the timing of the last return.

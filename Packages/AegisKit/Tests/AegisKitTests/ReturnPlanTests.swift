@@ -70,6 +70,28 @@ final class ReturnPlanTests: XCTestCase {
         XCTAssertEqual(record.summary, "away 95 s, tailnet restarted, ping 2 ms, proxy check 1 ms, not online yet")
     }
 
+    func testTheDeadlineReplacesANodeThatHasNotReachedTheGateway() {
+        XCTAssertTrue(ReturnPlan.restartsAfterDeadline(connection: .connecting, rebuilding: false))
+        XCTAssertTrue(ReturnPlan.restartsAfterDeadline(connection: .retrying(reason: "Connection timed out."), rebuilding: false))
+    }
+
+    func testTheDeadlineLeavesAloneWhatNeedsNoNewNode() {
+        XCTAssertFalse(ReturnPlan.restartsAfterDeadline(connection: .online, rebuilding: false))
+        XCTAssertFalse(ReturnPlan.restartsAfterDeadline(connection: .connecting, rebuilding: true))
+        XCTAssertFalse(ReturnPlan.restartsAfterDeadline(connection: .failed(reason: "The gateway rejected the token."), rebuilding: false))
+        XCTAssertFalse(ReturnPlan.restartsAfterDeadline(connection: .idle, rebuilding: false))
+    }
+
+    func testTheRecordSaysTheDeadlineFired() {
+        var record = ReturnRecord(away: 300, path: .restartedTailnet, socketProbe: 0.004, proxyProbe: 0.002)
+        record.deadlineFired = true
+        record.online = 4.6
+        XCTAssertEqual(
+            record.summary,
+            "away 300 s, tailnet restarted, ping 4 ms, proxy check 2 ms, old node gave no answer in 3 s, online after 4600 ms")
+        XCTAssertEqual(ReturnPlan.survivingNodeDeadline, 3)
+    }
+
     func testAProbeOfAPortNothingListensOnSaysSoQuickly() async {
         let began = Date()
         let alive = await TailnetManager.accepts(host: "127.0.0.1", port: 9, timeout: 0.5)
