@@ -127,6 +127,7 @@ struct FoodBodyView: View {
                                 symbol: r.kind == .weight ? "scalemass" : "ruler", tint: rowTint)
                             FIconButton(symbol: "pencil", label: "Change this reading", size: 36) { edit(r) }
                             FIconButton(symbol: "trash", label: "Remove this reading", tint: Palette.crit, size: 36) {
+                                FoodUI.dismissKeyboard()
                                 asking = asking == r.id ? nil : r.id
                             }
                         }
@@ -163,6 +164,7 @@ struct FoodBodyView: View {
 
     private func save() {
         guard let value else { return }
+        FoodUI.dismissKeyboard()
         let reading = HandReading(id: editing?.id ?? FoodID.new(), kind: kind, at: FoodTime.stamp(at), value: value)
         if model.save(reading) {
             said = editing == nil ? "Saved." : "Changed."
@@ -203,9 +205,17 @@ struct FoodTargetEditor: View {
         return max(0, (e - p * 4 - f * 9) / 4)
     }
 
+    /// Carbs on a training day and on a rest day, once both are typed.
+    private var dayCarbs: String? {
+        guard let p = FoodUI.parse(protein), let f = FoodUI.parse(fat), let t = FoodUI.parse(training), let r = FoodUI.parse(rest),
+              t > 0, r > 0 else { return nil }
+        let target = Target(avgKcal: 0, proteinG: p, fatG: f)
+        return "Carbs: \(FoodFormat.whole(target.carbs(atKcal: t))) g on a training day, \(FoodFormat.whole(target.carbs(atKcal: r))) g on a rest day."
+    }
+
     var body: some View {
         FScreen(model: model, title: "Target") {
-            FPanel(title: "A day", symbol: "target", tint: FMacroTint.kcal) {
+            FPanel(title: "Average day", symbol: "target", tint: FMacroTint.kcal) {
                 FField(label: "Energy, kcal", placeholder: "2400", text: $kcal, keyboard: .decimal, labelTint: FMacroTint.kcal)
                 HStack(alignment: .bottom, spacing: 8) {
                     FField(label: "Protein, g", placeholder: "150", text: $protein, keyboard: .decimal, labelTint: FMacroTint.protein)
@@ -215,7 +225,7 @@ struct FoodTargetEditor: View {
                     Rectangle().fill(FMacroTint.carbs).frame(width: 6, height: 6)
                     FLabel("Carbs", color: FMacroTint.carbs, size: 9)
                     Spacer()
-                    Text(carbs.map { "\(FoodFormat.whole($0)) g, what the energy leaves" } ?? "worked out from the rest")
+                    Text(carbs.map { "\(FoodFormat.whole($0)) g on an average day" } ?? "what the energy leaves")
                         .font(FoodStyle.mono(11)).foregroundStyle(Palette.dim)
                 }
             }
@@ -224,6 +234,7 @@ struct FoodTargetEditor: View {
                     FField(label: "Training day, kcal", placeholder: "same", text: $training, keyboard: .decimal)
                     FField(label: "Rest day, kcal", placeholder: "same", text: $rest, keyboard: .decimal)
                 }
+                if let split = dayCarbs { FNote(split, color: Palette.dim) }
                 FNote("Left empty, every day gets the same energy.", color: Palette.faint)
             }
             FButton("Set target", prominent: true, wide: true) {

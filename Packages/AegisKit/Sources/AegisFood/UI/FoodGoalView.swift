@@ -175,17 +175,28 @@ public struct FoodGoalView: View {
     @ViewBuilder private var targetPanel: some View {
         FPanel(title: "Target", trailing: model.snapshot.target?.source, symbol: "target", tint: FMacroTint.kcal) {
             if let t = model.snapshot.target {
+                FLabel("Average day", color: FMacroTint.kcal, size: 9)
                 HStack(alignment: .top) {
-                    FFigure(label: "Average", value: FoodFormat.whole(t.avgKcal), unit: "kcal", tint: FMacroTint.kcal)
-                    FFigure(label: "Training", value: FoodFormat.whole(t.trainingKcal ?? t.avgKcal), unit: "kcal", tint: Palette.violet)
-                    FFigure(label: "Rest", value: FoodFormat.whole(t.restKcal ?? t.avgKcal), unit: "kcal", tint: Palette.dim)
-                }
-                HStack(alignment: .top) {
+                    FFigure(label: "Energy", value: FoodFormat.whole(t.avgKcal), unit: "kcal", tint: FMacroTint.kcal, size: 17)
                     FFigure(label: "Protein", value: FoodFormat.whole(t.proteinG), unit: "g", tint: FMacroTint.protein, size: 17)
-                    FFigure(
-                        label: "Carbs", value: (t.carbsTrainingG ?? t.carbsRestG).map { FoodFormat.whole($0) } ?? "rest", unit: "g",
-                        tint: FMacroTint.carbs, size: 17)
+                    FFigure(label: "Carbs", value: FoodFormat.whole(t.carbsAverageG), unit: "g", tint: FMacroTint.carbs, size: 17)
                     FFigure(label: "Fat", value: FoodFormat.whole(t.fatG), unit: "g", tint: FMacroTint.fat, size: 17)
+                }
+                if t.splitsDays, let training = t.trainingKcal, let rest = t.restKcal {
+                    Rectangle().fill(Palette.line).frame(height: 1)
+                    HStack(alignment: .top) {
+                        FFigure(
+                            label: "Training day", value: FoodFormat.whole(training), unit: "kcal", tint: Palette.violet, size: 17)
+                        FFigure(
+                            label: "Training day carbs", value: FoodFormat.whole(t.carbsTrainingG ?? t.carbs(atKcal: training)), unit: "g",
+                            tint: FMacroTint.carbs, size: 17)
+                    }
+                    HStack(alignment: .top) {
+                        FFigure(label: "Rest day", value: FoodFormat.whole(rest), unit: "kcal", tint: Palette.dim, size: 17)
+                        FFigure(
+                            label: "Rest day carbs", value: FoodFormat.whole(t.carbsRestG ?? t.carbs(atKcal: rest)), unit: "g",
+                            tint: FMacroTint.carbs, size: 17)
+                    }
                 }
             } else {
                 FNote("No target yet. A phase works one out, or set one by hand.")

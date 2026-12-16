@@ -30,6 +30,15 @@ public enum FoodStyle {
 
 /// Words and figures the screens share.
 enum FoodUI {
+    /// Puts the keypad away: a number pad has no key of its own for it.
+    @MainActor static func dismissKeyboard() {
+        #if canImport(UIKit)
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        #elseif canImport(AppKit)
+        NSApp.keyWindow?.makeFirstResponder(nil)
+        #endif
+    }
+
     static func kcal(_ n: Nutrients) -> String { "\(FoodFormat.whole(n.kcal)) kcal" }
 
     static func macros(_ n: Nutrients) -> String {

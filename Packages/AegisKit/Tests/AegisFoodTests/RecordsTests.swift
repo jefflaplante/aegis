@@ -333,4 +333,21 @@ final class RecordsTests: XCTestCase {
         XCTAssertEqual(FoodTime.addDays("2026-03-01", -1, zone: Fixture.utc), "2026-02-28")
         XCTAssertEqual(FoodTime.addDays("2026-03-07", 2, zone: Fixture.la), "2026-03-09")
     }
+
+    func testATargetsCarbsAreWhatTheEnergyLeavesOnTheAverageDay() {
+        var target = Target(avgKcal: 2400, proteinG: 150, fatG: 70)
+        // 2400 - 600 - 630 = 1170 kcal, 292.5 g.
+        XCTAssertEqual(target.carbsAverageG, 293)
+        XCTAssertEqual(target.carbs(atKcal: 2550), 330)
+        XCTAssertEqual(target.carbs(atKcal: 1000), 0, "never below nothing")
+        XCTAssertFalse(target.splitsDays)
+        target.trainingKcal = 2400
+        target.restKcal = 2400
+        XCTAssertFalse(target.splitsDays, "the same energy every day is not a split")
+        target.trainingKcal = 2550
+        target.restKcal = 2288
+        XCTAssertTrue(target.splitsDays)
+        target.restKcal = nil
+        XCTAssertFalse(target.splitsDays)
+    }
 }
