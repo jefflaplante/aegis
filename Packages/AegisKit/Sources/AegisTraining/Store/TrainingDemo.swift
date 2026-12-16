@@ -56,7 +56,98 @@ public enum TrainingDemo {
         Lift(name: "Plank", equipment: .bodyweight, muscles: ["core"], kind: .timed, rest: 60, start: 0, perWeek: 0),
     ]
 
+    /// Standard movements for the demo's picker, a line each in the
+    /// server's layout: name, equipment, kind (w, b or t), muscles, step
+    /// and bar in lb, rest in seconds, `s` for one side at a time, and
+    /// other names. Some are exercises the demo already has, which the
+    /// picker leaves out.
+    private static let catalogTable = """
+        Bench Press|barbell|w|chest,triceps,shoulders|5|45|150||flat bench,barbell bench
+        Incline Bench Press|barbell|w|chest,shoulders,triceps|5|45|150||incline barbell
+        Close-Grip Bench Press|barbell|w|triceps,chest|5|45|120||cgbp
+        Dumbbell Bench Press|dumbbell|w|chest,triceps,shoulders|5|0|120||db bench
+        Cable Fly|cable|w|chest|5|0|75||cable crossover
+        Push-Up|bodyweight|b|chest,triceps,core|0|0|60||press up,pushup
+        Dip|bodyweight|b|chest,triceps,shoulders|5|0|90||parallel bar dip
+        Overhead Press|barbell|w|shoulders,triceps|5|45|120||ohp,military press,shoulder press
+        Seated Dumbbell Press|dumbbell|w|shoulders,triceps|5|0|90||db shoulder press
+        Lateral Raise|dumbbell|w|shoulders|2.5|0|60||side raise,lat raise
+        Face Pull|cable|w|shoulders,back|5|0|60||
+        Shrug|barbell|w|traps|5|45|75||barbell shrug
+        Deadlift|barbell|w|back,hamstrings,glutes|5|45|180||conventional deadlift
+        Trap Bar Deadlift|barbell|w|quads,glutes,back|5|55|180||hex bar deadlift
+        Romanian Deadlift|barbell|w|hamstrings,glutes|5|45|120||rdl
+        Dumbbell Romanian Deadlift|dumbbell|w|hamstrings,glutes|5|0|90||db rdl
+        Barbell Row|barbell|w|back,biceps|5|45|120||bent-over row
+        Dumbbell Row|dumbbell|w|back,biceps|5|0|90|s|one-arm row,single arm row
+        Seated Cable Row|cable|w|back,biceps|5|0|90||low row
+        Pull-Up|bodyweight|b|back,biceps|5|0|120||pullup
+        Chin-Up|bodyweight|b|back,biceps|5|0|120||chinup
+        Lat Pulldown|cable|w|back,biceps|5|0|90||pulldown
+        Barbell Curl|barbell|w|biceps|5|45|75||
+        Dumbbell Curl|dumbbell|w|biceps|2.5|0|60||biceps curl
+        Hammer Curl|dumbbell|w|biceps,forearms|2.5|0|60||
+        Triceps Pushdown|cable|w|triceps|5|0|60||pressdown,rope pushdown
+        Skull Crusher|barbell|w|triceps|5|25|75||lying triceps extension
+        Back Squat|barbell|w|quads,glutes,hamstrings|5|45|180||squat,barbell squat
+        Front Squat|barbell|w|quads,glutes,core|5|45|180||
+        Goblet Squat|dumbbell|w|quads,glutes|5|0|90||
+        Leg Press|machine|w|quads,glutes|10|0|120||
+        Leg Extension|machine|w|quads|5|0|75||
+        Bulgarian Split Squat|dumbbell|w|quads,glutes|5|0|90|s|rear-foot-elevated split squat
+        Hip Thrust|barbell|w|glutes,hamstrings|5|45|120||barbell hip thrust
+        Lying Leg Curl|machine|w|hamstrings|5|0|75||hamstring curl,prone leg curl
+        Standing Calf Raise|machine|w|calves|5|0|60||
+        Plank|bodyweight|t|core|0|0|60||front plank
+        Side Plank|bodyweight|t|core|0|0|45|s|
+        Hanging Leg Raise|bodyweight|b|core|0|0|60||
+        Farmer's Carry|dumbbell|t|forearms,traps,core|5|0|90||farmer walk
+        """
+
+    /// The demo's catalog. The ids are the demo's own, not the server's.
+    static func catalog() -> [CatalogEntry] {
+        let kinds: [String: ExerciseKind] = ["w": .weightReps, "b": .bodyweightLoad, "t": .timed]
+        return catalogTable.split(separator: "\n").compactMap { line in
+            let f = line.split(separator: "|", omittingEmptySubsequences: false).map { $0.trimmingCharacters(in: .whitespaces) }
+            guard f.count == 9 else { return nil }
+            let key = ExerciseSearch.nameKey(f[0])
+            let step = Double(f[4]) ?? 0
+            let bar = Double(f[5]) ?? 0
+            return CatalogEntry(
+                exercise: Exercise(
+                    id: "demo-catalog-\(key)", name: f[0], equipment: Equipment(rawValue: f[1]) ?? .other,
+                    muscles: f[3].split(separator: ",").map(String.init), kind: kinds[f[2]] ?? .weightReps,
+                    perSide: f[7].contains("s"), defaultRestS: Int(f[6]), step: step > 0 ? step : nil,
+                    stepUnit: step > 0 ? .lb : nil, barWeight: bar > 0 ? bar : nil, barUnit: bar > 0 ? .lb : nil,
+                    sourceRef: "catalog:\(key)", updatedAt: ""),
+                aliases: f[8].isEmpty ? [] : f[8].split(separator: ",").map(String.init))
+        }
+    }
+
+    /// Start weights the way the server works them out: four fifths of
+    /// the heaviest work set of the last session of a like exercise,
+    /// rounded down to the movement's step.
+    private static func starts(
+        _ catalog: [CatalogEntry], exercises: [Exercise], sessions: [SessionRecord], sets: [SetRecord]
+    ) -> [StartWeight] {
+        let pairs = [("Incline Bench Press", "Bench Press"), ("Front Squat", "Back Squat"), ("Hammer Curl", "Dumbbell Curl")]
+        let snapshot = TrainingSnapshot(exercises: exercises, sessions: sessions, sets: sets)
+        return pairs.compactMap { movement, like in
+            guard let entry = catalog.first(where: { $0.name == movement }), let from = exercises.first(where: { $0.name == like }),
+                  let top = Programme.lastSets(exerciseID: from.id, in: snapshot).filter({ $0.kind != .warmup }).compactMap(\.weight).max()
+            else { return nil }
+            let step = entry.exercise.step ?? 5
+            let weight = (top * 0.8 / step).rounded(.down) * step
+            guard weight > 0 else { return nil }
+            return StartWeight(
+                catalogID: entry.id, weight: weight, unit: .lb, fromExerciseID: from.id, fromName: from.name, fromWeight: top)
+        }
+    }
+
     public struct Content: Sendable {
+        /// Standard movements and the first weights suggested for some.
+        public var catalog: [CatalogEntry] = []
+        public var starts: [StartWeight] = []
         public var exercises: [Exercise]
         public var routines: [Routine]
         public var schedule: Schedule
@@ -72,6 +163,7 @@ public enum TrainingDemo {
         try store.load(
             exercises: content.exercises, routines: content.routines, schedule: content.schedule, sessions: content.sessions,
             sets: content.sets)
+        try store.saveCatalog(content.catalog, rev: 1, starts: content.starts)
         try store.save(TrainingSettings(units: .lb, defaultRestS: 120))
     }
 
@@ -193,6 +285,9 @@ public enum TrainingDemo {
                 startedAt: TrainingTime.string(started, zone: calendar.timeZone),
                 endedAt: TrainingTime.string(clock.addingTimeInterval(-60), zone: calendar.timeZone), device: .phone))
         }
-        return Content(exercises: exercises, routines: routines, schedule: schedule, sessions: sessions, sets: sets)
+        let catalog = catalog()
+        return Content(
+            catalog: catalog, starts: starts(catalog, exercises: exercises, sessions: sessions, sets: sets),
+            exercises: exercises, routines: routines, schedule: schedule, sessions: sessions, sets: sets)
     }
 }

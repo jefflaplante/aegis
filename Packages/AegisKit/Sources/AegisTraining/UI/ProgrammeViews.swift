@@ -131,7 +131,9 @@ struct RoutineEditorView: View {
                 }
             }
             if picking {
-                ExercisePicker(model: model, title: "Add exercise", onClose: { picking = false }) { exercise in
+                ExercisePicker(
+                    model: model, title: "Add exercise", inUse: draft.items.map(\.exerciseID), onClose: { picking = false }
+                ) { exercise in
                     draft.items.append(RoutineItem(
                         exerciseID: exercise.id, sets: [SetTarget](repeating: SetTarget(kind: .work, reps: exercise.kind == .timed ? 30 : 8), count: 3),
                         restS: exercise.defaultRestS))
@@ -244,7 +246,8 @@ struct ExercisesView: View {
     @State private var query = ""
 
     var body: some View {
-        let found = Self.matching(query, in: model.snapshot.exercises)
+        let found = ExerciseSearch.owned(query, in: model.snapshot, now: model.clock)
+        let standard = ExerciseSearch.standard(query, in: model.snapshot)
         VStack(spacing: 8) {
             TScreenHeader(title: "Exercises", onBack: model.back) {
                 TButton("New") { model.open(.exerciseEditor(exerciseID: nil)) }
@@ -253,7 +256,8 @@ struct ExercisesView: View {
             TScreen {
                 TPanel(title: query.isEmpty ? "All exercises" : "Matches", trailing: "\(found.count)") {
                     if found.isEmpty {
-                        Text("No exercise matches.").font(TrainingStyle.body(12)).foregroundStyle(Palette.dim)
+                        Text(standard.isEmpty ? "No exercise matches." : "None of your exercises matches.")
+                            .font(TrainingStyle.body(12)).foregroundStyle(Palette.dim)
                     }
                     VStack(spacing: 0) {
                         ForEach(Array(found.enumerated()), id: \.element.id) { index, exercise in
@@ -265,20 +269,16 @@ struct ExercisesView: View {
                         }
                     }
                 }
+                if !standard.isEmpty {
+                    TPanel(tint: Palette.dim) {
+                        StandardMovements(model: model, entries: standard) { exercise in
+                            model.open(.exerciseDetail(exerciseID: exercise.id))
+                        }
+                    }
+                }
                 TButton("New exercise", wide: true) { model.open(.exerciseEditor(exerciseID: nil)) }
             }
         }
-    }
-
-    /// By name, then by muscle or equipment; every word must be found.
-    static func matching(_ query: String, in exercises: [Exercise]) -> [Exercise] {
-        let words = query.lowercased().split(separator: " ")
-        return exercises
-            .filter { exercise in
-                let text = ([exercise.name, exercise.equipment.rawValue] + exercise.muscles).joined(separator: " ").lowercased()
-                return words.allSatisfy { text.contains($0) }
-            }
-            .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     }
 
     static func detail(_ exercise: Exercise) -> String {

@@ -78,7 +78,7 @@ public struct SessionPlan: Codable, Equatable, Sendable {
         let best = Records.records(exerciseID: exercise.id, in: snapshot).best1RM
         let bestKg = best.map { $0.value * $0.unit.kilograms }
         var counts: [SetKind: Int] = [:]
-        let sets = targets.map { target -> PlanSet in
+        var sets = targets.map { target -> PlanSet in
             let index = counts[target.kind, default: 0]
             counts[target.kind] = index + 1
             let fill = Programme.prefill(
@@ -87,6 +87,15 @@ public struct SessionPlan: Codable, Equatable, Sendable {
             return PlanSet(
                 id: TrainingID.make(), kind: target.kind, target: routineItem == nil ? "" : target.repsText,
                 weight: fill.weight, unit: fill.unit, reps: reps)
+        }
+        // Never done, and nothing else names a weight: begin at the one
+        // the server worked out from the closest exercise the owner does.
+        if last.isEmpty, exercise.kind != .timed, sets.allSatisfy({ $0.weight == 0 }),
+           let start = ExerciseSearch.start(for: exercise.id, in: snapshot) {
+            for index in sets.indices where sets[index].kind != .warmup {
+                sets[index].weight = start.weight
+                sets[index].unit = start.unit
+            }
         }
         return PlanItem(
             id: TrainingID.make(), exerciseID: exercise.id, skipped: false, sets: sets,

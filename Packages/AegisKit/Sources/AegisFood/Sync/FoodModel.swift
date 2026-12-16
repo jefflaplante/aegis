@@ -264,6 +264,13 @@ public final class FoodModel: ObservableObject {
         syncSoon()
     }
 
+    /// Whether a found product is already one of the owner's foods: the
+    /// phone holds it, or the gateway found it among theirs.
+    public func inLibrary(_ hit: Hit) -> Bool {
+        guard let food = hit.food else { return hit.kind == "food" }
+        return snapshot.foods[food.id] != nil || hit.kind == "food"
+    }
+
     public func save(_ meal: Meal) {
         write { try store.save(meal, now: now()) }
         syncSoon()

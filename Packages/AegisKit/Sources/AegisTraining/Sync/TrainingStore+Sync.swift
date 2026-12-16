@@ -11,7 +11,7 @@ public struct SyncBatch: Equatable, Sendable {
     }
 
     public var entries: [Entry]
-    /// `{"device", "have": {"programme_rev"}, "records": [...]}`.
+    /// `{"device", "have": {"programme_rev", "history", "catalog_rev"}, "records": [...]}`.
     public var body: Data
     public var haveProgrammeRev: Int
 }
@@ -83,6 +83,8 @@ public struct SyncOutcome: Equatable, Sendable {
     public var historySessions = 0
     /// The server has more history after this page.
     public var historyMore = false
+    /// The server sent its catalog of standard movements, and it was kept.
+    public var catalogApplied = false
 }
 
 enum SyncKey {
@@ -97,6 +99,11 @@ enum SyncKey {
     static let historyFetching = "history_fetching"
     /// The name this install syncs under.
     static let device = "device"
+    /// The server's catalog of standard movements, as JSON, the revision
+    /// it was sent at, and the start weights that came with it.
+    static let catalog = "catalog"
+    static let catalogRev = "catalog_rev"
+    static let starts = "starts"
 }
 
 extension TrainingStore {
@@ -139,8 +146,12 @@ extension TrainingStore {
             let have = Int(try Self.syncState(SyncKey.programmeRev, db) ?? "") ?? 0
             // The cursor says this device takes the server's history too.
             let cursor = try Self.syncState(SyncKey.historyCursor, db) ?? ""
+            // The catalog's revision says this device takes the catalog
+            // too: 0 asks for all of it.
             let request: [String: Any] = [
-                "device": device, "have": ["programme_rev": have, "history": cursor] as [String: Any], "records": records,
+                "device": device,
+                "have": ["programme_rev": have, "history": cursor, "catalog_rev": try Self.catalogRev(db)] as [String: Any],
+                "records": records,
             ]
             let body = try JSONSerialization.data(withJSONObject: request, options: [.sortedKeys])
             return SyncBatch(entries: entries, body: body, haveProgrammeRev: have)
@@ -264,6 +275,20 @@ extension TrainingStore {
                 // ask for all of it.
                 try Self.setSyncState(SyncKey.programmeRev, "0", db)
                 outcome.needsPull = true
+            }
+            // A server that knows of the catalog names its revision every
+            // time, sends the catalog when ours differs, and sends the
+            // start weights whenever it has any: none sent is none. An
+            // older server says nothing, and what is here stays.
+            if let rev = answer.catalogRev {
+                if let catalog = answer.catalog {
+                    try Self.setSyncState(SyncKey.catalog, Self.encode(catalog), db)
+                    try Self.setSyncState(SyncKey.catalogRev, "\(rev)", db)
+                    outcome.catalogApplied = true
+                }
+                try Self.setSyncState(SyncKey.starts, Self.encode(answer.starts ?? []), db)
+            } else if let starts = answer.starts {
+                try Self.setSyncState(SyncKey.starts, Self.encode(starts), db)
             }
             try Self.setSyncState(SyncKey.lastSyncedAt, TrainingTime.string(now), db)
             try Self.setSyncState(SyncKey.serverTime, answer.serverTime, db)
@@ -447,6 +472,10 @@ extension TrainingStore {
         // And its history is taken from the start.
         try setSyncState(SyncKey.historyCursor, nil, db)
         try setSyncState(SyncKey.historyFetching, nil, db)
+        // Its catalog is asked for again, and the start weights worked
+        // from the old server's log are dropped.
+        try setSyncState(SyncKey.catalogRev, nil, db)
+        try setSyncState(SyncKey.starts, nil, db)
     }
 
     /// The whole request was refused (the gateway's 400, 413 or 422): the

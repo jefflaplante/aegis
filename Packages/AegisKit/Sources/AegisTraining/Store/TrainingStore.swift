@@ -235,7 +235,7 @@ public final class TrainingStore: @unchecked Sendable {
             let outbox = try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM outbox") ?? 0
             return TrainingSnapshot(
                 exercises: exercises, routines: routines, schedule: schedule, sessions: sessions, sets: sets,
-                settings: try Self.settings(db), outboxCount: outbox)
+                settings: try Self.settings(db), outboxCount: outbox, catalog: try Self.catalog(db), starts: try Self.starts(db))
         }
     }
 
@@ -452,6 +452,37 @@ public final class TrainingStore: @unchecked Sendable {
             for session in sessions { try Self.write(session, db) }
             for set in sets { try Self.write(set, db) }
         }
+    }
+
+    // MARK: The catalog
+
+    /// The server's standard movements and the first weights it suggests,
+    /// kept as it sent them so the picker has them with no network. They
+    /// are the server's, not records of this device: nothing is queued.
+    public func saveCatalog(_ catalog: [CatalogEntry], rev: Int, starts: [StartWeight] = []) throws {
+        try db.write { db in
+            try Self.setSyncState(SyncKey.catalog, Self.encode(catalog), db)
+            try Self.setSyncState(SyncKey.catalogRev, "\(rev)", db)
+            try Self.setSyncState(SyncKey.starts, Self.encode(starts), db)
+        }
+    }
+
+    /// The revision of the catalog held here, 0 for none.
+    public func catalogRev() throws -> Int {
+        try db.read { db in try Self.catalogRev(db) }
+    }
+
+    static func catalogRev(_ db: Database) throws -> Int {
+        guard try syncState(SyncKey.catalog, db) != nil else { return 0 }
+        return Int(try syncState(SyncKey.catalogRev, db) ?? "") ?? 0
+    }
+
+    static func catalog(_ db: Database) throws -> [CatalogEntry] {
+        try syncState(SyncKey.catalog, db).flatMap { decode([CatalogEntry].self, $0) } ?? []
+    }
+
+    static func starts(_ db: Database) throws -> [StartWeight] {
+        try syncState(SyncKey.starts, db).flatMap { decode([StartWeight].self, $0) } ?? []
     }
 
     // MARK: The running session

@@ -13,12 +13,19 @@ public struct TrainingSnapshot: Equatable, Sendable {
     public var settings: TrainingSettings
     /// Records waiting to be sent.
     public var outboxCount: Int
+    /// The server's standard movements, in the order it offers them.
+    /// Empty until a sync has brought them.
+    public var catalog: [CatalogEntry]
+    /// First weights the server suggests for catalog movements never logged.
+    public var starts: [StartWeight]
 
     public init(
         exercises: [Exercise] = [], routines: [Routine] = [], schedule: Schedule = Schedule(),
         sessions: [SessionRecord] = [], sets: [SetRecord] = [], settings: TrainingSettings = TrainingSettings(),
-        outboxCount: Int = 0
+        outboxCount: Int = 0, catalog: [CatalogEntry] = [], starts: [StartWeight] = []
     ) {
+        self.catalog = catalog
+        self.starts = starts
         self.exercises = exercises
         self.routines = routines
         self.schedule = schedule

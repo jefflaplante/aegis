@@ -227,6 +227,8 @@ struct FoodSearchTab: View {
 
 struct FoodScanTab: View {
     @ObservedObject var model: FoodModel
+    /// Scanned foods go to the owner's foods and not onto the plate.
+    @Binding var libraryOnly: Bool
 
     enum Looked: Equatable {
         case nothing, looking
@@ -239,9 +241,14 @@ struct FoodScanTab: View {
     @State private var looked = Looked.nothing
     @State private var grams = 100.0
     @State private var canScan = false
+    /// What the last scan saved, in words.
+    @State private var saved: String?
 
     var body: some View {
         FPanel(title: "Scan a barcode") {
+            FSwitch(title: "Library only", isOn: $libraryOnly)
+            if libraryOnly { FNote("Scanned foods are saved to your foods and not added to the plate.") }
+            FRule()
             #if os(iOS)
             if canScan {
                 FoodBarcodeScanner { code in look(code) }
@@ -258,8 +265,10 @@ struct FoodScanTab: View {
                 FField(label: "Barcode digits", placeholder: "0000000000000", text: $digits, keyboard: .digits) { look(digits) }
                 FButton("Look up") { look(digits) }.disabled(digits.trimmingCharacters(in: .whitespaces).isEmpty)
             }
+            if let saved, looked == .nothing { FNote(saved, color: Palette.text) }
             result
         }
+        .onChange(of: libraryOnly) { _, _ in saved = nil }
         #if os(iOS)
         .task { canScan = await FoodBarcodeScanner.ready() }
         #endif
@@ -282,20 +291,33 @@ struct FoodScanTab: View {
                 if food.source == "off", !food.confirmed { FNote("Label data from Open Food Facts; check the figures.", color: Palette.text) }
             }
             if let words = conflictWords(hit) { FNote(words, color: Palette.text) }
-            HStack(alignment: .bottom, spacing: 8) {
-                if hit.food != nil { FNumberField(label: "Amount", value: $grams, unit: "g").frame(width: 120) }
-                FButton("Add to plate", wide: true) {
-                    var h = hit
-                    if h.food != nil { h.grams = grams }
-                    model.add(h)
-                    looked = .nothing
-                    digits = ""
+            if libraryOnly {
+                if let food = hit.food, !model.inLibrary(hit) {
+                    FButton("Save to library", wide: true) {
+                        model.save(food)
+                        saved = "Saved \(food.name)."
+                        looked = .nothing
+                        digits = ""
+                    }
+                } else {
+                    FNote("In your library.", color: Palette.text)
+                }
+            } else {
+                HStack(alignment: .bottom, spacing: 8) {
+                    if hit.food != nil { FNumberField(label: "Amount", value: $grams, unit: "g").frame(width: 120) }
+                    FButton("Add to plate", wide: true) {
+                        var h = hit
+                        if h.food != nil { h.grams = grams }
+                        model.add(h)
+                        looked = .nothing
+                        digits = ""
+                    }
                 }
             }
         case .notFound(let code):
             FRule()
             FNote("Not found: \(code).", color: Palette.text)
-            NavigationLink(value: FoodRoute.foodEditor(id: nil, barcode: code, name: nil, plate: true)) {
+            NavigationLink(value: FoodRoute.foodEditor(id: nil, barcode: code, name: nil, plate: !libraryOnly)) {
                 FLabel("Create this food", color: Palette.accent, size: 11)
                     .frame(maxWidth: .infinity, minHeight: FoodStyle.minTarget)
                     .overlay(FChamfer(cut: 7).strokeBorder(Palette.accent.opacity(0.5), lineWidth: 1))
@@ -311,6 +333,7 @@ struct FoodScanTab: View {
         let code = raw.filter(\.isNumber)
         guard !code.isEmpty, looked != .looking else { return }
         digits = code
+        saved = nil
         looked = .looking
         Task {
             switch await model.scan(code) {

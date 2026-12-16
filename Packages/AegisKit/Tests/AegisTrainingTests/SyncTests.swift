@@ -38,6 +38,14 @@ final class FakeServer: SyncTransport, @unchecked Sendable {
     var historyPage = 50
     /// The cursors that arrived, in order.
     var cursors: [String] = []
+    /// The catalog of standard movements, when the server has one: its
+    /// revision, its entries and the start weights it suggests. Nil: an
+    /// older server, which says nothing of a catalog.
+    var catalogRev: Int?
+    var catalog: [[String: Any]] = []
+    var starts: [[String: Any]] = []
+    /// The catalog revisions that arrived, in order.
+    var catalogRevs: [Int] = []
 
     func post(_ body: Data) async throws -> Data {
         try handle(body)
@@ -88,6 +96,15 @@ final class FakeServer: SyncTransport, @unchecked Sendable {
             ]
             answer["history_cursor"] = "\(to)"
             answer["history_more"] = to < history.count
+        }
+        if let held = (request["have"] as? [String: Any])?["catalog_rev"] as? Int {
+            catalogRevs.append(held)
+            if let catalogRev {
+                answer["catalog_rev"] = catalogRev
+                if held != catalogRev { answer["catalog"] = catalog }
+                // As the server writes it: left out when there is none.
+                if !starts.isEmpty { answer["starts"] = starts }
+            }
         }
         if programmeRev > have {
             answer["programme"] = [

@@ -391,6 +391,17 @@ public final class TrainingModel: ObservableObject {
         requestSync()
     }
 
+    /// Takes a standard movement as one of the owner's exercises, the way
+    /// a new exercise is saved: it is queued and goes with the next sync.
+    /// Answers the exercise as the store holds it; nil when it could not
+    /// be saved.
+    @discardableResult
+    public func adopt(_ entry: CatalogEntry) -> Exercise? {
+        if let mine = snapshot.exercise(entry.id) { return mine }
+        save(entry.adopted)
+        return snapshot.exercise(entry.id)
+    }
+
     public func save(_ settings: TrainingSettings) {
         guard settings != snapshot.settings else { return }
         let turnedOn = settings.syncEnabled && !snapshot.settings.syncEnabled
