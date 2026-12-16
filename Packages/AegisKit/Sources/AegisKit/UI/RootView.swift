@@ -376,11 +376,13 @@ struct InterfaceView: View {
                 if model.kiosk {
                     // A wall display shows the home screen; requests are spoken.
                     HomeView(model: model).equatable()
+                        .modifier(CoveredByCanvas(covered: showsCanvas))
                 } else {
                     HUDSegments(options: paneOptions, selection: $pane)
                     switch pane {
                     case .home:
                         HomeView(model: model).equatable()
+                            .modifier(CoveredByCanvas(covered: showsCanvas))
                     case .chat:
                         ChatView(model: model).id(model.activeThreadID)
                     case .activity:
@@ -605,6 +607,7 @@ private struct StageTree: View, Equatable {
 
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.windowInView) private var windowInView
+    @Environment(\.windowFocused) private var windowFocused
     @Environment(\.decisionCenter) private var decisionCenter
     @Environment(\.mediaFetch) private var mediaFetch
     @Environment(\.sceneLinksEnabled) private var sceneLinksEnabled
@@ -619,6 +622,7 @@ private struct StageTree: View, Equatable {
         OwnTree(keepsClear: false) {
             ZStack {
                 HomeView(model: model).equatable()
+                    .modifier(CoveredByCanvas(covered: canvas != nil))
                 if canvas != nil {
                     CanvasOverlay(model: model)
                         .equatable()
@@ -634,6 +638,7 @@ private struct StageTree: View, Equatable {
             // Something new they read must be added here.
             .environment(\.scenePhase, scenePhase)
             .environment(\.windowInView, windowInView)
+            .environment(\.windowFocused, windowFocused)
             .environment(\.decisionCenter, decisionCenter)
             .environment(\.mediaFetch, mediaFetch)
             .environment(\.sceneLinksEnabled, sceneLinksEnabled)

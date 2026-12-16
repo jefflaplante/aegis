@@ -161,15 +161,18 @@ public struct SurfaceComposeOut: Encodable, Equatable, Sendable {
     }
 }
 
-/// A frame the outbox sends: a row's action or a compose line.
+/// A frame the outbox sends: a row's action, a compose line, or a button
+/// under a board's compose field.
 public enum ListFrame: Encodable, Equatable, Sendable {
     case action(SurfaceItemActionOut)
     case compose(SurfaceComposeOut)
+    case board(SurfaceBoardActionOut)
 
     public func encode(to encoder: Encoder) throws {
         switch self {
         case .action(let frame): try frame.encode(to: encoder)
         case .compose(let frame): try frame.encode(to: encoder)
+        case .board(let frame): try frame.encode(to: encoder)
         }
     }
 }

@@ -86,12 +86,14 @@ private struct InterfaceHost: View {
     let slot: AvatarSlot
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.windowInView) private var windowInView
+    @Environment(\.windowFocused) private var windowFocused
 
     var body: some View {
         OwnTree {
             InterfaceView(model: model, slot: slot)
                 .environment(\.scenePhase, scenePhase)
                 .environment(\.windowInView, windowInView)
+                .environment(\.windowFocused, windowFocused)
         }
     }
 }

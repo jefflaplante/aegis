@@ -143,6 +143,11 @@ struct ListNodeView: View {
     /// waiting for a yes.
     @State private var askingText: String?
     @State private var askingOption: Int?
+    @State private var askingForm: [String: String]?
+    /// The form an action asks for before it runs (ActionFormSheet), and
+    /// the same picked in the details sheet.
+    @State private var formAsk: ActionFormAsk?
+    @State private var formAfterDetail: ListChoice?
     /// The action waiting for a yes, and the row it is for.
     @State private var asking: ListConfirmation?
     /// An action picked in the details sheet that needs a yes: it is asked
@@ -151,6 +156,14 @@ struct ListNodeView: View {
     #if os(macOS)
     @State private var trackpad = ListTrackpad()
     #endif
+
+    /// The height the list last measured, and whether that was a box of
+    /// its first rows.
+    private struct HeldHeight: Equatable {
+        var height: CGFloat
+        var boxed: Bool
+    }
+    @State private var held: HeldHeight?
 
     private struct OpenRow: Equatable {
         var id: String
@@ -203,6 +216,13 @@ struct ListNodeView: View {
             let box = !fixed && !inSheet
                 ? ListSpec.boxHeight(rowHeights: rows.map { Double(heights[$0.id] ?? 0) }, maxRows: spec.rowLimit(narrow: narrow))
                 : nil
+            // A row that has just arrived is not measured yet. For that
+            // one pass the list keeps the height it had: left to its own
+            // ideal height it was every row tall for a frame, and the page
+            // it is on jumped.
+            let known = box.map { CGFloat($0) } ?? (fixed ? nil : measured(rows))
+            let height = known ?? (fixed || rows.isEmpty ? nil : held?.height)
+            let boxed = box != nil || (known == nil && height != nil && held?.boxed == true)
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(Array(rows.enumerated()), id: \.element.id) { index, item in
@@ -214,15 +234,18 @@ struct ListNodeView: View {
             }
             // With every row on show there is nothing to scroll, and a drag
             // goes straight to the page.
-            .scrollDisabled(box == nil)
+            .scrollDisabled(!boxed)
             // Unboxed, the list is as tall as its rows measure, and that
             // sum is given outright once it is known. Left to the scroll
             // view's own ideal height, a tile was seen a few points short
             // after a line about an action appeared under a row, with its
             // last row cut at the border.
-            .frame(height: box.map { CGFloat($0) } ?? (fixed ? nil : measured(rows)))
-            .fixedSize(horizontal: false, vertical: box == nil && (fixed || measured(rows) == nil))
-            .modifier(ListEdgeFade(active: box != nil))
+            .frame(height: height)
+            .fixedSize(horizontal: false, vertical: !boxed && (fixed || height == nil))
+            .modifier(ListEdgeFade(active: boxed))
+            .onChange(of: HeldHeight(height: known ?? 0, boxed: box != nil), initial: true) { _, now in
+                if now.height > 0 { held = now }
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         // The Undo strip lies over the bottom of the list's own box: the
@@ -281,6 +304,10 @@ struct ListNodeView: View {
                     typing = next
                     typeAfterDetail = nil
                 }
+                if let next = formAfterDetail {
+                    formAfterDetail = nil
+                    if let item = rows.first(where: { $0.id == next.itemID }) { askForm(next.action, on: item) }
+                }
             }
         ) { item in
             ListDetailSheet(
@@ -293,6 +320,8 @@ struct ListNodeView: View {
                     chooseAfterDetail = ListChoice(itemID: item.id, subject: item.title, action: action)
                 } else if action.input != nil, enabled {
                     typeAfterDetail = ListChoice(itemID: item.id, subject: item.title, action: action)
+                } else if action.form != nil, enabled {
+                    formAfterDetail = ListChoice(itemID: item.id, subject: item.title, action: action)
                 } else if let question = action.confirmation(for: item), enabled {
                     askingOption = nil
                     askAfterDetail = question
@@ -304,6 +333,7 @@ struct ListNodeView: View {
             }
         }
         .decision(question(rows))
+        .sheet(item: $formAsk) { ActionFormSheet(ask: $0) }
         #if os(macOS)
         .onAppear { bindTrackpad() }
         .onChange(of: node) { _, _ in bindTrackpad() }
@@ -363,15 +393,17 @@ struct ListNodeView: View {
                 confirm: { _ in
                     asking = nil
                     if let item = rows.first(where: { $0.id == question.itemID }) {
-                        send(question.action, on: item, option: askingOption, text: askingText)
+                        send(question.action, on: item, option: askingOption, text: askingText, form: askingForm)
                     }
                     askingOption = nil
                     askingText = nil
+                    askingForm = nil
                 },
                 cancel: {
                     asking = nil
                     askingOption = nil
                     askingText = nil
+                    askingForm = nil
                 })
         }
         if let choice = typing {
@@ -479,6 +511,10 @@ struct ListNodeView: View {
                     withAnimation(settleAnimation) { open = nil }
                 } else if opens(item) {
                     openSheet(item)
+                } else if !journal, enabled, let action = spec.tapAction(for: item) {
+                    // A plain row has no bullet to tap: a tap anywhere on
+                    // it runs the action its `tap` names (a switch).
+                    run(action, on: item)
                 } else if all.count == 1, let only = all.first,
                           only.input != nil || !only.options.isEmpty || only.confirmation(for: item) != nil {
                     // A row whose one action asks before it does anything
@@ -685,20 +721,39 @@ struct ListNodeView: View {
             typing = ListChoice(itemID: item.id, subject: item.title, action: action)
             return
         }
+        // An action with a form asks for it on a sheet first.
+        if action.form != nil {
+            withAnimation(settleAnimation) { if open?.id == item.id { open = nil } }
+            askForm(action, on: item)
+            return
+        }
         proceed(action, on: item, option: nil)
     }
 
-    /// The action with its option picked or its line typed, if it has any.
-    private func proceed(_ action: ListAction, on item: ListItem, option: Int?, text: String? = nil) {
+    private func askForm(_ action: ListAction, on item: ListItem) {
+        guard let form = action.form else { return }
+        formAsk = ActionFormAsk(
+            id: "\(nodeID ?? ""):\(item.id)/\(action.id)", form: form, title: action.label, button: action.label
+        ) { values in
+            proceed(action, on: item, option: nil, form: values)
+        }
+    }
+
+    /// The action with its option picked, its line typed or its form
+    /// filled in, if it has any.
+    private func proceed(
+        _ action: ListAction, on item: ListItem, option: Int?, text: String? = nil, form: [String: String]? = nil
+    ) {
         guard enabled else { return }
         if let question = action.confirmation(for: item) {
             withAnimation(settleAnimation) { if open?.id == item.id { open = nil } }
             askingOption = option
             askingText = text
+            askingForm = form
             asking = question
             return
         }
-        send(action, on: item, option: option, text: text)
+        send(action, on: item, option: option, text: text, form: form)
     }
 
     /// A line from the compose line in the demo: a row on this device.
@@ -717,13 +772,15 @@ struct ListNodeView: View {
     }
 
     /// Runs an action, asked about or not.
-    private func send(_ action: ListAction, on item: ListItem, option: Int? = nil, text: String? = nil) {
+    private func send(
+        _ action: ListAction, on item: ListItem, option: Int? = nil, text: String? = nil, form: [String: String]? = nil
+    ) {
         guard enabled else { return }
         if let live, let nodeID {
             // The gateway's: the row closes, and what it shows next is the
             // model's to say (at once when sent, unchanged when offline).
             withAnimation(settleAnimation) { if open?.id == item.id { open = nil } }
-            live.run(nodeID, item, action, option, text)
+            live.run(nodeID, item, action, option, text, form)
             return
         }
         withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.25)) {
@@ -1003,7 +1060,10 @@ private struct ListRowView: View {
                             .accessibilityHidden(true)
                     }
                     Text(verbatim: item.title)
-                        .font(.system(size: Theme.scaled(14), weight: item.unread ? .bold : (journal ? .medium : .semibold)))
+                        .font(.system(
+                            size: Theme.scaled(item.mono ? 13 : 14),
+                            weight: item.unread ? .bold : (journal ? .medium : .semibold),
+                            design: item.mono ? .monospaced : .default))
                         .strikethrough(item.struck, color: Theme.faint)
                         .foregroundStyle(
                             item.struck ? Theme.faint : Theme.text.opacity(item.unread ? 1 : (decided ? 0.5 : 0.82)))

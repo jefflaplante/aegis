@@ -798,6 +798,48 @@ the gateway sends gauges, key and value pairs and line charts instead.
 VoiceOver reads the rings as figures and percentages, the lanes as the
 time on each, and a chart's reference with its value.
 
+### Split-flap boards
+
+A `flapboard` node is a split-flap message board: a dark housing and a grid
+of flaps, up to 6 rows of 22. The gateway sends the character code of every
+flap, so the app draws exactly what the board shows. When the codes change,
+each flap that differs steps up through the characters, one about every
+55 ms, wrapping after the last, until it shows its new one; flaps stop
+independently, so a short change settles quickly and a long one rattles on.
+
+- A board flips only where you can see it. A change that arrives while its
+  home page is scrolled away, or the window is out of view, flips when you
+  next look. The first time a board appears it flips in from blank.
+- With Reduce Motion the board cross-fades to its new state instead.
+- Each step makes a soft clack, a few at once at most. The speaker in the
+  header of a tile with a board on it turns the sound off and on, as does
+  **Config > Split-flap boards**; the setting is this device's. The sound
+  mixes with other audio and never interrupts it, an iPhone or iPad set to
+  silent stays silent, and there is none for a board you cannot see or
+  under Reduce Motion. The clack is made in the app; no sound file ships.
+- The app declares `surface.flap.v1`. A gateway that does not know the
+  capability never sends the node.
+
+- A board with a `compose` field is one to write on. The board is laid out
+  again from what you type and flips to it. The row under the field has a
+  key for each color flap and the heart (each adds its code, such as
+  `{red}` or `<3`, to the end of the text), Left and Center, and how many
+  flaps the message uses. A message with more lines than the board has
+  rows reads "Too long" and the buttons that send text switch off. The
+  layout is the plugin's own rules, ported and checked against the
+  plugin's test vectors (`Tests/AegisCoreTests/Fixtures/wrap_vectors.json`);
+  the plugin still lays the message out itself, and when it refuses one
+  its reason shows under the field. What you type is kept on this device
+  until the plugin's draft changes.
+- A button, a row action or a compose button with a `form` opens a sheet
+  first: a time picker, chips for a choice, a field for text. Its button
+  stays off until every field holds a value. A form with a kind of field
+  this build does not know is not offered.
+
+A plain list row (one in a list with no journal bullets) whose `tap` names an action runs it on a tap anywhere on the row: the board plugin's switches are such rows.
+
+`--demo --demo-page=7` shows the Board page with invented content: a board going through three messages, and the board plugin's Compose, Up next, assistant limits and History tiles. In the demo's Compose tile Send writes what was typed on the demo board, Save adds it to the saved messages under the field and Schedule adds it to Up next, all on this device only.
+
 ### Node types this app adds
 
 Most node types are built into Conduit. A purely presentational one can live
@@ -1978,8 +2020,8 @@ are saved) fills the app with invented content, makes no network
 connection and lasts until the app is quit. It is there on the Mac, iPhone
 and iPad. The `--demo` launch argument does the same from the start. Add `--demo-home` for the home screen alone,
 `--demo-canvas` to open the canvas window, or `--demo-chat` for the
-conversation on a narrow layout. The demo home screen has six pages
-(Home, House, Desk, Styles, Journal, Health); `--demo-page=2` opens on the
+conversation on a narrow layout. The demo home screen has seven pages
+(Home, House, Desk, Styles, Journal, Health, Board); `--demo-page=2` opens on the
 second, and `--demo-health` opens Config > Health sync on an iPhone. Moving a tile to
 another page works in the demo without a gateway. The demo also lists
 three saved canvas views (capacity, on-call, service-alpha) under Views and

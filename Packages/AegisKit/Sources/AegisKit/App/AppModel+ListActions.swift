@@ -29,11 +29,16 @@ extension AppModel {
                 else { return nil }
                 return notice.text
             },
-            run: { [weak self] nodeID, item, action, option, text in
+            run: { [weak self] nodeID, item, action, option, text, form in
                 self?.runListAction(
                     ListRowKey(widgetID: widgetID, nodeID: nodeID, itemID: item.id), item: item, action: action,
-                    option: option, text: text)
+                    option: option, text: text, form: form)
             },
+            board: { [weak self] nodeID, action, text, align, form in
+                self?.sendBoardAction(
+                    widgetID: widgetID, nodeID: nodeID, action: action, text: text, align: align, form: form) ?? false
+            },
+            boardSending: { [listOutbox] nodeID in listOutbox.boardSending(widgetID: widgetID, nodeID: nodeID) },
             compose: { [weak self] nodeID, text in
                 self?.sendListCompose(widgetID: widgetID, nodeID: nodeID, text: text) ?? false
             },
@@ -71,7 +76,8 @@ extension AppModel {
     /// Sends one action on one row. Offline nothing is sent or shown as
     /// done: the row stays as it is and the list says why.
     func runListAction(
-        _ key: ListRowKey, item: ListItem, action: ListAction, option: Int? = nil, text: String? = nil
+        _ key: ListRowKey, item: ListItem, action: ListAction, option: Int? = nil, text: String? = nil,
+        form: [String: String]? = nil
     ) {
         guard listActionsOffered else { return }
         guard connection == .online, let gateway else {
@@ -85,7 +91,7 @@ extension AppModel {
         withAnimation(.easeInOut(duration: 0.25)) {
             frame = listOutbox.begin(
                 opID: UUID().uuidString.lowercased(), key: key, action: action, itemTitle: item.title, option: option,
-                text: text)
+                text: text, form: form)
         }
         guard let frame else { return }
         Task { try? await gateway.send(frame) }
@@ -115,6 +121,33 @@ extension AppModel {
         withAnimation(.easeInOut(duration: 0.2)) {
             frame = listOutbox.compose(
                 opID: UUID().uuidString.lowercased(), widgetID: widgetID, nodeID: nodeID, text: line)
+        }
+        guard let frame else { return false }
+        Task { try? await gateway.send(frame) }
+        return true
+    }
+
+    /// Sends a press of a button under a board's compose field. False
+    /// when nothing was sent: the field keeps what was typed either way,
+    /// until the plugin says its draft changed.
+    func sendBoardAction(
+        widgetID: String, nodeID: String, action: FlapComposeSpec.Action, text: String?, align: FlapAlign,
+        form: [String: String]?
+    ) -> Bool {
+        let key = ListRowKey(widgetID: widgetID, nodeID: nodeID, itemID: ListInput.composeItemID)
+        guard listActionsOffered else { return false }
+        guard connection == .online, let gateway else {
+            withAnimation(.easeInOut(duration: 0.2)) {
+                listOutbox.note("Not connected. Nothing was sent", key: key, now: Date())
+            }
+            scheduleListExpiry()
+            return false
+        }
+        var frame: SurfaceBoardActionOut?
+        withAnimation(.easeInOut(duration: 0.2)) {
+            frame = listOutbox.board(
+                opID: UUID().uuidString.lowercased(), widgetID: widgetID, nodeID: nodeID, action: action.id,
+                label: action.label, text: text, align: align, form: form)
         }
         guard let frame else { return false }
         Task { try? await gateway.send(frame) }
@@ -209,8 +242,14 @@ struct SceneListLive {
     /// Something to tell the user about the last action.
     var notice: (String) -> String?
     /// Runs an action on a row, with the place of the option picked when
-    /// the action has any and the line typed when it asks for one.
-    var run: (String, ListItem, ListAction, Int?, String?) -> Void
+    /// the action has any, the line typed when it asks for one and the
+    /// values of its form when it has one.
+    var run: (String, ListItem, ListAction, Int?, String?, [String: String]?) -> Void
+    /// Sends a press of a button under a board's compose field, with the
+    /// text for an action that takes it; false when it was not sent.
+    var board: (String, FlapComposeSpec.Action, String?, FlapAlign, [String: String]?) -> Bool = { _, _, _, _, _ in false }
+    /// The button under a board's compose field that is on its way.
+    var boardSending: (String) -> String? = { _ in nil }
     /// Sends a line typed into the list's compose line; false when it was
     /// not sent.
     var compose: (String, String) -> Bool = { _, _ in false }

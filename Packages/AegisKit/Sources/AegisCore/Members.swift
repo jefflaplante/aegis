@@ -145,6 +145,8 @@ public struct MemberAccess: Codable, Equatable, Sendable {
             // from `gateway_info.supports` (CameraSupport).
             case Capability.camerasV1: return false
             case Capability.sharedV1: return householdSpace || relay
+            // A split-flap board is only drawn: a member's scenes may hold
+            // one, so a member declares surface.flap.v1 like the owner.
             default: return true
             }
         }

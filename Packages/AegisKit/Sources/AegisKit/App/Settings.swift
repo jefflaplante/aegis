@@ -125,6 +125,9 @@ public struct ReplySettings: Codable, Equatable, Sendable {
 public struct AppSettings: Codable, Equatable, Sendable {
     public var endpoint = Endpoint()
     public var replies = ReplySettings()
+    /// The clack of a split-flap board changing (FlapSound). This device's
+    /// own setting.
+    public var flapSound: Bool = true
     public var voice = VoiceSettings()
     public var tailnet = TailnetSettings()
     /// Wall-display mode: full screen, no controls, voice only.
@@ -139,6 +142,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         tailnet = try values.decodeIfPresent(TailnetSettings.self, forKey: .tailnet) ?? TailnetSettings()
         kiosk = try values.decodeIfPresent(Bool.self, forKey: .kiosk) ?? false
         replies = try values.decodeIfPresent(ReplySettings.self, forKey: .replies) ?? ReplySettings()
+        flapSound = try values.decodeIfPresent(Bool.self, forKey: .flapSound) ?? true
     }
 }
 

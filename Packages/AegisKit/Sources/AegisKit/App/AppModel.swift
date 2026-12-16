@@ -351,6 +351,8 @@ public final class AppModel: ObservableObject {
     @Published public internal(set) var replyFlash: ReplyFlash?
     @Published public internal(set) var replyWaiting: ReplyCue.Kind?
     var cuePlayer: AVAudioPlayer?
+    /// Demo only: changes the Board page's board every few seconds.
+    var demoBoardTicker: Task<Void, Never>?
     var failedAttempts = 0
     var revivingTailnet = false
     var backgroundedAt: Date?
@@ -448,7 +450,9 @@ public final class AppModel: ObservableObject {
     /// so a test makes a model without reading the Keychain.
     init(store: SettingsStore, token: String?) {
         self.store = store
-        self.settings = store.load()
+        let loaded = store.load()
+        self.settings = loaded
+        FlapSound.shared.enabled = loaded.flapSound
         MainThreadWatch.shared.start()
         self.hasToken = !(token ?? "").isEmpty
         self.sessionBox = SessionBox(nil)
@@ -566,6 +570,16 @@ public final class AppModel: ObservableObject {
         connect()
     }
 
+    /// The speaker on a board's tile: the flap sound on or off, on this
+    /// device, at once.
+    public func setFlapSound(_ on: Bool) {
+        guard settings.flapSound != on else { return }
+        settings.flapSound = on
+        store.save(settings)
+        FlapSound.shared.enabled = on
+        if !on { FlapSound.shared.stop() }
+    }
+
     public func applySettings(_ next: AppSettings, token: String?, tailnetAuthKey: String?) {
         var next = next
         // A typed fingerprint is stored as bare hex; anything else is dropped.
@@ -578,6 +592,7 @@ public final class AppModel: ObservableObject {
         let endpointChanged = next.endpoint.normalizedBase != settings.endpoint.normalizedBase
         settings = next
         store.save(next)
+        FlapSound.shared.enabled = next.flapSound
         kiosk = next.kiosk || ProcessInfo.processInfo.arguments.contains("--kiosk")
         refreshWake()
         if let token {
@@ -619,6 +634,7 @@ public final class AppModel: ObservableObject {
         home = demoHome
         savedViews = SavedViewList(all: SavedViewsDemo.views)
         startDemoEntities()
+        startDemoBoard()
         updateCameraSupport()
         household = HouseholdState(items: HouseholdDemo.items(now: Date()))
         relayInbox = RelayInbox()
@@ -1284,7 +1300,7 @@ public final class AppModel: ObservableObject {
     /// The user activated an `action` node on the canvas or in a widget.
     /// `plugin` says the node calls a plugin's tool: the gateway answers
     /// the tap itself and the button is busy until it has.
-    public func activate(actionID: String, widgetID: String?, plugin: Bool = false) {
+    public func activate(actionID: String, widgetID: String?, plugin: Bool = false, form: [String: String]? = nil) {
         guard connection == .online else {
             if plugin, let widgetID { showTileNotice("Not connected. Nothing was sent", on: widgetID) }
             return
@@ -1298,7 +1314,8 @@ public final class AppModel: ObservableObject {
         own(requestID)
         let key = sessionKey
         Task { [gateway] in
-            try? await gateway?.send(SurfaceEventOut(sessionKey: key, requestID: requestID, actionID: actionID, widgetID: widgetID))
+            try? await gateway?.send(SurfaceEventOut(
+                sessionKey: key, requestID: requestID, actionID: actionID, widgetID: widgetID, form: form))
         }
     }
 

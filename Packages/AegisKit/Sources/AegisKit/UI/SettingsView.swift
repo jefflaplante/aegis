@@ -165,6 +165,13 @@ struct SettingsView: View {
                             .fixedSize(horizontal: false, vertical: true)
                     }
 
+                    HUDPanel(title: "Split-flap boards") {
+                        HUDSwitch(title: "Play the sound of the flaps", isOn: $draft.flapSound)
+                        Text("A soft clack as a board changes. It mixes with other audio, and an iPhone or iPad set to silent stays silent.")
+                            .font(Theme.body(11)).foregroundStyle(Theme.dim)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+
                     // Applied at once on the gateway, for every device:
                     // not part of what Save stores here.
                     if model.threadsSynced {

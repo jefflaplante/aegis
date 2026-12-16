@@ -98,16 +98,22 @@ public struct SurfaceEventOut: Encodable, Sendable {
     public var requestID: String
     public var actionID: String
     public var widgetID: String?
+    /// The values of the button's form (ActionForm.swift), for a button of
+    /// a plugin's tile that asks for one.
+    public var form: [String: String]?
 
     enum CodingKeys: String, CodingKey {
-        case type
+        case type, form
         case sessionKey = "session_key"
         case requestID = "request_id"
         case actionID = "action_id"
         case widgetID = "widget_id"
     }
 
-    public init(sessionKey: String?, requestID: String, actionID: String, widgetID: String?) {
+    public init(
+        sessionKey: String?, requestID: String, actionID: String, widgetID: String?, form: [String: String]? = nil
+    ) {
+        self.form = form
         self.sessionKey = sessionKey
         self.requestID = requestID
         self.actionID = actionID

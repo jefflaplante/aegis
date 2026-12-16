@@ -88,8 +88,8 @@ struct SceneAction: Equatable {
     }
 
     @MainActor
-    func callAsFunction(_ actionID: String, plugin: Bool = false) {
-        model.activate(actionID: actionID, widgetID: widgetID, plugin: plugin)
+    func callAsFunction(_ actionID: String, plugin: Bool = false, form: [String: String]? = nil) {
+        model.activate(actionID: actionID, widgetID: widgetID, plugin: plugin, form: form)
     }
 }
 
@@ -223,6 +223,8 @@ struct SceneNodeView: View, Equatable {
         case "entity": EntityNodeView(node: node)
         // A camera's picture and live view (CameraNodeView.swift).
         case CameraNodeSpec.nodeType: CameraNodeView(node: node)
+        // A split-flap board (FlapBoardView.swift).
+        case FlapBoardSpec.nodeType: FlapBoardNodeView(node: node)
         // Declared to the gateway in ClientNode.catalog.
         case "badge": BadgeView(node: node)
         default:
@@ -967,6 +969,8 @@ private struct ActionView: View {
     @State private var asking = false
     /// In the demo a square is flipped on this device only.
     @State private var flipped = false
+    /// The form a plugin's button asks for before it runs.
+    @State private var formAsk: ActionFormAsk?
 
     private var plugin: Bool { PluginButtons.isPlugin(node) }
     private var busy: Bool { node.string("action_id").map(busyActions.contains) ?? false }
@@ -990,12 +994,24 @@ private struct ActionView: View {
         fire(actionID)
     }
 
+    /// A plugin's button with a form asks for it first; the others go.
     private func fire(_ actionID: String) {
+        if plugin, let form = ActionForm(node.raw["form"]) {
+            let label = node.string("label") ?? "Run"
+            formAsk = ActionFormAsk(id: "action:\(actionID)", form: form, title: label, button: "Done") { values in
+                send(actionID, form: values)
+            }
+            return
+        }
+        send(actionID, form: nil)
+    }
+
+    private func send(_ actionID: String, form: [String: String]?) {
         if demo, plugin {
             withAnimation(.easeInOut(duration: 0.15)) { flipped.toggle() }
             return
         }
-        action?(actionID, plugin: plugin)
+        action?(actionID, plugin: plugin, form: form)
     }
 
     /// The question a plugin's button with a `confirm` text asks first.
@@ -1028,6 +1044,7 @@ private struct ActionView: View {
                 .opacity(busy ? 0.55 : 1)
                 .animation(.easeInOut(duration: 0.15), value: busy)
                 .decision(question)
+                .sheet(item: $formAsk) { ActionFormSheet(ask: $0) }
         }
     }
 

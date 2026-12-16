@@ -362,7 +362,9 @@ struct HomeView: View, Equatable {
             onGateway: tile.widget.map { widget in model.home.widgets.contains { $0.id == widget.id } } ?? false,
             listsOffered: model.listActionsOffered,
             lists: model.listOutbox,
-            itemStates: model.home.itemStates)
+            itemStates: model.home.itemStates,
+            flapSound: tile.widget.map { SceneTree.contains(type: FlapBoardSpec.nodeType, in: $0.root) } == true
+                ? model.settings.flapSound : nil)
     }
 
     /// The pages a tile on `here` can be moved to: the others, and only
@@ -471,6 +473,9 @@ struct HomeTileInputs: Equatable {
     /// What lists in the tile show before the gateway has answered.
     let lists: ListOutbox
     let itemStates: [ListRowKey: ListItemState]
+    /// Whether the flap sound is on, for a tile with a split-flap board on
+    /// it; nil for any other tile.
+    let flapSound: Bool?
 }
 
 /// One tile of the home screen. A view of its own, compared by what it
@@ -515,7 +520,7 @@ struct HomeTileView: View, Equatable {
             HUDPanel(
                 title: tile.title, trailing: ["shared", inputs.freshness].compactMap { $0 }.joined(separator: " "),
                 tint: Theme.info, padding: 12, fillHeight: true,
-                onClose: closer, collapsed: folded, onToggle: toggle, dragID: drag, menu: nil
+                onClose: closer, collapsed: folded, onToggle: toggle, dragID: drag, menu: nil, accessory: sound
             ) {
                 VStack(alignment: .leading, spacing: 8) {
                     // The gateway refused a change to this tile.
@@ -534,7 +539,7 @@ struct HomeTileView: View, Equatable {
         } else if let widget = tile.widget {
             HUDPanel(
                 title: tile.title, trailing: inputs.freshness, padding: 12, fillHeight: true,
-                onClose: closer, collapsed: folded, onToggle: toggle, dragID: drag, menu: menu
+                onClose: closer, collapsed: folded, onToggle: toggle, dragID: drag, menu: menu, accessory: sound
             ) {
                 VStack(alignment: .leading, spacing: 8) {
                     // A button on this tile was refused, or did not work.
@@ -571,6 +576,16 @@ struct HomeTileView: View, Equatable {
             PanelMenu.Item(id: target.id, label: target.label) { model.moveHomeTile(id, toPage: target.id) }
         }
         return PanelMenu(title: "Move to page", items: items)
+    }
+
+    /// The speaker on a tile with a split-flap board: the flap sound on or
+    /// off, on this device. None in kiosk mode, which has no controls.
+    private var sound: PanelAccessory? {
+        guard let on = inputs.flapSound, !inputs.kiosk else { return nil }
+        return PanelAccessory(
+            symbol: on ? "speaker.wave.2" : "speaker.slash",
+            label: on ? "Mute the flap sound" : "Play the flap sound"
+        ) { model.setFlapSound(!on) }
     }
 
     /// The x on the tile. None in kiosk mode, which has no controls, and
@@ -622,6 +637,12 @@ struct HomeTileScene: View {
                 .environment(\.sceneActionsEnabled, !shared)
                 .environment(\.sceneBusyActions, busyActions)
                 .environment(\.sceneListActions, demo && !shared)
+                // In the demo a board's compose field writes on the demo board.
+                .environment(\.sceneBoardDemo, demo && !shared
+                    ? SceneBoardDemo { action, cells, text, form in
+                        model.demoBoardAction(action, cells: cells, text: text, form: form)
+                    }
+                    : nil)
                 .environment(\.sceneListLive, !shared && listsOffered && onGateway ? model.listLive(widgetID: id) : nil)
         }
     }
