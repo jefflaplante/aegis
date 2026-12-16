@@ -40,8 +40,7 @@ struct FoodDrinksPanel: View {
                 HStack(spacing: 8) {
                     VStack(alignment: .leading, spacing: 3) {
                         Text(drink.entry.name).font(FoodStyle.body(14)).foregroundStyle(Palette.text).lineLimit(2)
-                        Text(detail(drink.entry)).font(FoodStyle.mono(11)).foregroundStyle(Palette.dim).lineLimit(1)
-                            .minimumScaleFactor(0.8)
+                        Text(detail(drink.entry)).font(FoodStyle.mono(11)).foregroundStyle(Palette.dim).lineLimit(2)
                     }
                     Spacer(minLength: 6)
                     FStepper(

@@ -70,7 +70,7 @@ enum FoodUI {
     static func pour(_ entry: Entry, in foods: [String: Food]) -> String? {
         guard let grams = entry.grams else { return nil }
         if let abv = entry.foodID.flatMap({ foods[$0]?.drink?.abv }) {
-            return "\(FoodFormat.whole(Alcohol.ml(grams: grams, abv: abv))) ml at \(FoodFormat.num(abv))%"
+            return "\(FoodFormat.num(Alcohol.ml(grams: grams, abv: abv))) ml at \(FoodFormat.num(abv))%"
         }
         return "\(FoodFormat.num(grams)) g"
     }
