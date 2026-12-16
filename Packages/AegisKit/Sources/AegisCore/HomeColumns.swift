@@ -14,8 +14,14 @@ extension HomeBoard {
     /// - the page holds other tiles than one plugin's, or only one tile;
     /// - a tile names no column, or one outside 1 to `maxSpan`;
     /// - every tile names the same column (that is one column: rows do it);
-    /// - the board is too narrow for the highest column named, each at
-    ///   least `minTileWidth` wide at this text size.
+    /// - the board is too narrow for two columns, each at least
+    ///   `minTileWidth` wide at this text size.
+    ///
+    /// A board with room for fewer columns than the tiles name keeps the
+    /// leading ones and puts each column that does not fit under the stack
+    /// holding the fewest tiles (the leading one when they tie): a music
+    /// page in two columns is now playing, recently played, what is next
+    /// and what to play beside the rooms.
     public static func columnStacks(
         tileIDs: [String], columns: [Int?], width: Double, textScale: Double = 1, spacing: Double = 14
     ) -> [[Int]]? {
@@ -27,11 +33,19 @@ extension HomeBoard {
         }
         guard let highest = named.max(), Set(named).count > 1 else { return nil }
         let cell = minTileWidth * max(0.5, textScale)
-        guard Double(highest) * cell + Double(highest - 1) * spacing <= width else { return nil }
+        let fit = min(highest, Int((width + spacing) / (cell + spacing)))
+        guard fit >= 2 else { return nil }
         // A column nobody named leaves no gap: the others close up.
-        return (1...highest).compactMap { column in
+        var stacks: [[Int]] = (1...highest).compactMap { column in
             let stack = named.indices.filter { named[$0] == column }
             return stack.isEmpty ? nil : stack
         }
+        while stacks.count > fit, stacks.count > 1 {
+            let extra = stacks.remove(at: fit)
+            let fewest = stacks[..<fit].map(\.count).min() ?? 0
+            let target = stacks[..<fit].firstIndex { $0.count == fewest } ?? 0
+            stacks[target] += extra
+        }
+        return stacks.count > 1 ? stacks : nil
     }
 }

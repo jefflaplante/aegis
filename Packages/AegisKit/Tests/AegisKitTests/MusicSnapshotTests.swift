@@ -21,7 +21,7 @@ final class MusicSnapshotTests: XCTestCase {
     /// Six tiles of one plugin on the Music page, and the compact one on
     /// Home. Each names its column: a wide pane stacks them in three (now
     /// playing over recently played, the rooms, what is next over For
-    /// you), a narrower one keeps the spread of two, a phone one column.
+    /// you), a narrower one folds them into two, a phone shows one column.
     func testTheDemoMusicPageIsThePluginsSixTilesAndHomeHasTheCompactOne() throws {
         let widgets = DemoMusic.widgets(now: now)
         XCTAssertEqual(
@@ -34,7 +34,9 @@ final class MusicSnapshotTests: XCTestCase {
         XCTAssertEqual(
             HomeBoard.columnStacks(tileIDs: page.map(\.id), columns: page.map(\.column), width: 1148),
             [[0, 4], [1, 5], [2, 3]])
-        XCTAssertNil(HomeBoard.columnStacks(tileIDs: page.map(\.id), columns: page.map(\.column), width: 800))
+        XCTAssertEqual(
+            HomeBoard.columnStacks(tileIDs: page.map(\.id), columns: page.map(\.column), width: 800),
+            [[0, 4, 2, 3], [1, 5]])
         XCTAssertNil(HomeBoard.columnStacks(tileIDs: page.map(\.id), columns: page.map(\.column), width: 358))
         XCTAssertEqual(page.map(\.detail), ["2 rooms", "6 speakers", "Kitchen group", "Made 6:00 AM", "From spot's history", nil])
         XCTAssertEqual(widgets.last?.page, "main")

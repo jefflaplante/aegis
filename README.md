@@ -936,8 +936,9 @@ only that plugin's tiles, when every tile names one and the pane is wide
 enough for the highest column at the usual tile width, the page is drawn
 as columns of stacked tiles instead of rows: the Music page shows now
 playing over recently played, the rooms, and what is next over For you.
-A narrower pane keeps the rows, and a phone its one column
-(`HomeBoard.columnStacks`, `HomePageLayout`).
+A pane with room for two columns but not three folds them: the column
+that does not fit goes under the stack with the fewest tiles. A phone
+keeps its one column (`HomeBoard.columnStacks`, `HomePageLayout`).
 
 ### Node types this app adds
 
