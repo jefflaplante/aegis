@@ -410,8 +410,8 @@ final class ModelTests: XCTestCase {
         try FoodDemo.load(into: store, now: now, zone: Fixture.utc)
         let s = try store.snapshot()
 
-        // Sixteen foods and three drinks.
-        XCTAssertEqual(s.foods.count, 19)
+        // Seventeen foods, coffee among them, and three drinks.
+        XCTAssertEqual(s.foods.count, 20)
         XCTAssertEqual(s.foods.values.filter { $0.drink != nil }.count, 3)
         XCTAssertEqual(s.meals.count, 6)
         // Three weeks of log, today among them.
@@ -420,12 +420,14 @@ final class ModelTests: XCTestCase {
         XCTAssertEqual(s.loggedDays.first, "2026-03-04")
         XCTAssertEqual(s.loggedDays.last, "2026-02-12")
         XCTAssertTrue(s.loggedDays.allSatisfy { s.totals(on: $0).totals.kcal > 0 })
-        // Today stops after lunch: breakfast, the assistant's guess, lunch.
-        XCTAssertEqual(s.entries(on: "2026-03-04").map(\.kind), ["meal", "quick", "meal"])
-        XCTAssertEqual(s.entries(on: "2026-03-04").map(\.isEstimate), [false, true, false])
+        // Today stops after lunch: breakfast, the assistant's guess, lunch,
+        // and the morning's two coffees.
+        XCTAssertEqual(s.entries(on: "2026-03-04").map(\.kind), ["food", "meal", "quick", "food", "meal"])
+        XCTAssertEqual(s.entries(on: "2026-03-04").map(\.isEstimate), [false, false, true, false, false])
         XCTAssertTrue(s.entries(on: "2026-03-04").allSatisfy { (FoodTime.date(stamp: $0.at) ?? .distantFuture) <= now })
-        // Yesterday: four meals and a glass of wine in the evening.
-        XCTAssertEqual(s.entries(on: "2026-03-03").count, 5)
+        // Yesterday: four meals, three coffees and a glass of wine in the
+        // evening.
+        XCTAssertEqual(s.entries(on: "2026-03-03").count, 8)
         XCTAssertEqual(s.entries(on: "2026-03-03").filter(\.isDrink).map(\.name), ["Acme red wine"])
 
         // Supplements due today, some taken and some still open.

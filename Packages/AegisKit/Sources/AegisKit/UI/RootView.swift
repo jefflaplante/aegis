@@ -155,6 +155,10 @@ struct InterfaceView: View {
         #if os(iOS)
         // The food log sheet (AppModel+Food), from the store on this phone.
         .modifier(FoodLogHost(model: model))
+        // A tap on a Home Screen or Lock Screen widget.
+        .onOpenURL { url in
+            if model.openWidget(url) { pane = .training }
+        }
         #endif
         // A device command the gateway wants confirmed, or a code for:
         // above everything, the canvas and notifications included.
@@ -226,6 +230,9 @@ struct InterfaceView: View {
                 if let flag = arguments.first(where: { $0.hasPrefix("--demo-food") }) {
                     model.openDemoFood(flag.split(separator: "=").dropFirst().first.map(String.init))
                 }
+                // --demo-widgets: the demo's figures on the Home Screen
+                // and Lock Screen widgets.
+                if arguments.contains("--demo-widgets") { model.writeDemoWidgets() }
                 // --demo-subagent: a sub-agent's transcript open.
                 if arguments.contains("--demo-subagent") { model.loadDemoSubAgent() }
                 // --demo-report: a written, formatted answer on the canvas.

@@ -6,7 +6,7 @@ import XCTest
 /// file of the target and fails on any other import.
 final class ImportsTests: XCTestCase {
     private static let allowed: Set<String> = [
-        "Foundation", "SwiftUI", "Combine", "Charts", "UserNotifications", "UIKit", "AppKit", "VisionKit", "AVFoundation", "os",
+        "Foundation", "SwiftUI", "Combine", "Charts", "UserNotifications", "UIKit", "AppKit", "VisionKit", "AVFoundation", "WidgetKit", "os",
         "OSLog",
         "AegisCore", "AegisDesign", "GRDB",
     ]

@@ -24,6 +24,8 @@ extension AppModel {
                 trainingReachability = watch
             }
             model.requestSync()
+            // The Home Screen widget follows the programme and sessions.
+            GlanceWriter.shared.follow(training: model)
         }
         #endif
         return model

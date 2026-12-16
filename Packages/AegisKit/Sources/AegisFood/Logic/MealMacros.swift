@@ -36,7 +36,7 @@ public struct MacroShare: Equatable, Sendable {
 }
 
 /// Energy and the three macros, as one figure to add and subtract.
-public struct MacroFigures: Equatable, Sendable {
+public struct MacroFigures: Codable, Equatable, Sendable {
     public var kcal: Double
     public var protein: Double
     public var carbs: Double

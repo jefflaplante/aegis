@@ -110,6 +110,26 @@ public final class FoodModel: ObservableObject {
         return DayTarget(kcal: kcal, proteinG: t.proteinG, fatG: t.fatG, carbsG: carbs.rounded(), training: training)
     }
 
+    /// What the Home Screen and Lock Screen widgets draw from, as of
+    /// `at` (now, when nil): the caffeine of the last two days, and the
+    /// targets and totals of today and the days after it.
+    public func glance(at: Date? = nil) -> FoodGlance {
+        let moment = at ?? now()
+        let first = FoodTime.logDay(moment, dayEnd: dayEnd)
+        var glance = FoodGlance(dayEnd: dayEnd, doses: Caffeine.doses(in: snapshot, now: moment))
+        for n in 0..<FoodGlance.days {
+            let day = FoodTime.addDays(first, n)
+            if let target = target(on: day) {
+                let room = n == 0 ? todayRoom : nil
+                glance.targets[day] = MacroFigures(
+                    kcal: target.kcal, protein: target.proteinG, carbs: room?.carbsG ?? target.carbsG, fat: room?.fatG ?? target.fatG)
+            }
+            let logged = MacroFigures(snapshot.totals(on: day).totals)
+            if logged != .zero { glance.logged[day] = logged }
+        }
+        return glance
+    }
+
     /// The plate against what a meal eaten at `at` (now, when nil) can
     /// hold of its day's targets, with what to add or halve to get
     /// closer. Nil while there is no target.

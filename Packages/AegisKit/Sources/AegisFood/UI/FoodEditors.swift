@@ -123,7 +123,8 @@ struct FoodEditor: View {
     @State private var flags: Set<String>
     @State private var showMicros = false
 
-    private static let basics = ["kcal", "protein", "carbs", "fat", "fiber"]
+    // Caffeine is here so a coffee made by hand counts toward the day's.
+    private static let basics = ["kcal", "protein", "carbs", "fat", "fiber", "caffeine"]
     private static let dietFlags = ["meat", "fish", "shellfish", "gelatin"]
 
     init(model: FoodModel, foodID: String?, barcode: String?, name: String?, plate: Bool) {

@@ -108,8 +108,14 @@ extension AppModel {
         FoodBridge.shared.activeObserver = NotificationCenter.default.addObserver(
             forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main
         ) { _ in
-            Task { @MainActor in FoodBridge.shared.app?.refreshFood() }
+            Task { @MainActor in
+                FoodBridge.shared.app?.refreshFood()
+                // The widgets' days move on with the clock.
+                if !FoodBridge.launchedAsDemo { GlanceWriter.shared.write(food: FoodBridge.shared.model) }
+            }
         }
+        // The Home Screen and Lock Screen widgets follow the log.
+        if !FoodBridge.launchedAsDemo { GlanceWriter.shared.follow(food: FoodBridge.shared.model) }
         if FoodBridge.shared.logRequested {
             FoodBridge.shared.logRequested = false
             openFoodLog()
@@ -136,6 +142,30 @@ extension AppModel {
             await model.sync()
             await model.rescheduleReminders()
         }
+    }
+
+    /// A tap on a Home Screen or Lock Screen widget (`aegis://widget/<name>`).
+    /// The food widgets open the food log; true for the Training widget,
+    /// whose pane the window opens.
+    func openWidget(_ url: URL) -> Bool {
+        switch GlanceStore.name(in: url) {
+        case "training": return true
+        case "caffeine", "food": openFoodLog()
+        default: break
+        }
+        return false
+    }
+
+    /// Demo only (`--demo-widgets`): leaves the demo's invented food log
+    /// and programme for the widgets, for screenshots. The demo otherwise
+    /// never writes to them, so trying it on a phone in use leaves the
+    /// real figures on the Home Screen.
+    func writeDemoWidgets() {
+        #if os(iOS)
+        guard demoMode else { return }
+        GlanceWriter.shared.write(food: food())
+        GlanceWriter.shared.write(training: training())
+        #endif
     }
 
     /// Demo only (`--demo-food`, `--demo-food=<tab>`, `--demo-food=<screen>`):
