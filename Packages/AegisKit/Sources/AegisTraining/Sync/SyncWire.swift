@@ -21,6 +21,18 @@ public struct SyncProgramme: Equatable, Sendable {
     }
 }
 
+/// Sessions and sets the server holds and this device may lack: a page
+/// of them, removed ones included.
+public struct SyncHistory: Equatable, Sendable {
+    public var sessions: [SessionRecord]
+    public var sets: [SetRecord]
+
+    public init(sessions: [SessionRecord] = [], sets: [SetRecord] = []) {
+        self.sessions = sessions
+        self.sets = sets
+    }
+}
+
 /// What the server answered to one batch.
 public struct SyncAnswer: Equatable, Sendable {
     /// The id of the server's store. A different one is a different store.
@@ -33,6 +45,12 @@ public struct SyncAnswer: Equatable, Sendable {
     /// the request.
     public var programme: SyncProgramme?
     public var serverTime: String?
+    /// A page of the server's history after the cursor that was sent.
+    public var history: SyncHistory?
+    /// Where the next page starts. The server's own mark: sent back as it came.
+    public var historyCursor: String?
+    /// More pages wait after this one.
+    public var historyMore: Bool
 
     public struct Refusal: Equatable, Sendable {
         public var id: String
@@ -45,8 +63,12 @@ public struct SyncAnswer: Equatable, Sendable {
 
     public init(
         store: String = "", acked: [String] = [], refused: [Refusal] = [], programmeRev: Int = 0,
-        programme: SyncProgramme? = nil, serverTime: String? = nil
+        programme: SyncProgramme? = nil, serverTime: String? = nil, history: SyncHistory? = nil,
+        historyCursor: String? = nil, historyMore: Bool = false
     ) {
+        self.history = history
+        self.historyCursor = historyCursor
+        self.historyMore = historyMore
         self.store = store
         self.acked = acked
         self.refused = refused
@@ -63,7 +85,11 @@ public struct SyncAnswer: Equatable, Sendable {
         return SyncAnswer(
             store: wire.store ?? "", acked: wire.acked ?? [],
             refused: (wire.refused ?? []).map { Refusal(id: $0.id ?? "", reason: $0.reason ?? "refused") },
-            programmeRev: wire.programme_rev ?? 0, programme: wire.programme?.model, serverTime: wire.server_time)
+            programmeRev: wire.programme_rev ?? 0, programme: wire.programme?.model, serverTime: wire.server_time,
+            history: wire.history.map {
+                SyncHistory(sessions: ($0.sessions ?? []).compactMap(\.model), sets: ($0.sets ?? []).compactMap(\.model))
+            },
+            historyCursor: wire.history_cursor, historyMore: wire.history_more ?? false)
     }
 
     // swiftlint:disable identifier_name
@@ -74,6 +100,77 @@ public struct SyncAnswer: Equatable, Sendable {
         var programme_rev: Int?
         var programme: WireProgramme?
         var server_time: String?
+        var history: WireHistory?
+        var history_cursor: String?
+        var history_more: Bool?
+    }
+
+    private struct WireHistory: Decodable {
+        var sessions: [WireSession]?
+        var sets: [WireSet]?
+    }
+
+    // The server writes "none" as zero or as empty text, here too.
+    private struct WireSession: Decodable {
+        var id: String?
+        var routine_id: String?
+        var routine_rev: Int?
+        var started_at: String?
+        var ended_at: String?
+        var hk_workout_uuid: String?
+        var note: String?
+        var device: String?
+        var energy_kcal: Double?
+        var hr_avg: Double?
+        var hr_min: Double?
+        var hr_max: Double?
+        var deleted: Bool?
+        var source_ref: String?
+
+        var model: SessionRecord? {
+            guard let id, !id.isEmpty, let started_at, !started_at.isEmpty else { return nil }
+            func text(_ value: String?) -> String? { (value ?? "").isEmpty ? nil : value }
+            return SessionRecord(
+                id: id, routineID: text(routine_id), routineRev: routine_rev.flatMap { $0 > 0 ? $0 : nil },
+                startedAt: started_at, endedAt: text(ended_at), hkWorkoutUUID: text(hk_workout_uuid), note: note ?? "",
+                device: RecordDevice(rawValue: device ?? "") ?? .phone, energyKcal: energy_kcal, hrAvg: hr_avg,
+                hrMin: hr_min, hrMax: hr_max, sourceRef: text(source_ref), deleted: deleted ?? false)
+        }
+    }
+
+    private struct WireSet: Decodable {
+        var id: String?
+        var session_id: String?
+        var exercise_id: String?
+        var ord: Int?
+        var kind: String?
+        var weight: Double?
+        var unit: String?
+        var reps: Int?
+        var seconds: Int?
+        var rpe: Double?
+        var done_at: String?
+        var rest_before_s: Int?
+        var hr_avg: Double?
+        var hr_peak: Double?
+        var device: String?
+        var note: String?
+        var deleted: Bool?
+        var source_ref: String?
+
+        var model: SetRecord? {
+            guard let id, !id.isEmpty, let session_id, !session_id.isEmpty, let exercise_id, !exercise_id.isEmpty else {
+                return nil
+            }
+            return SetRecord(
+                id: id, sessionID: session_id, exerciseID: exercise_id, ord: ord ?? 0,
+                kind: SetKind(rawValue: kind ?? "") ?? .work, weight: weight.flatMap { $0 > 0 ? $0 : nil },
+                unit: WeightUnit(rawValue: unit ?? "") ?? .lb, reps: reps, seconds: seconds,
+                rpe: rpe.flatMap { $0 > 0 ? $0 : nil }, doneAt: (done_at ?? "").isEmpty ? nil : done_at,
+                restBeforeS: rest_before_s, hrAvg: hr_avg, hrPeak: hr_peak,
+                device: RecordDevice(rawValue: device ?? "") ?? .phone, note: note ?? "", deleted: deleted ?? false,
+                sourceRef: (source_ref ?? "").isEmpty ? nil : source_ref)
+        }
     }
 
     private struct WireRefusal: Decodable {

@@ -57,6 +57,8 @@ public struct SyncRun: Equatable, Sendable {
     public var acked = 0
     public var refused = 0
     public var programmeApplied = false
+    /// Sessions of the server's history written here.
+    public var historySessions = 0
     /// Nil: every request was answered.
     public var failure: SyncTransportError?
     /// Sync is switched off, or another run was already going.
@@ -73,7 +75,7 @@ public struct SyncRun: Equatable, Sendable {
 public actor TrainingSync {
     private let store: TrainingStore
     private let transport: SyncTransport
-    private let device: String
+    private let device: String?
     private let batchSize: Int
     private let autoRetry: Bool
     private let now: @Sendable () -> Date
@@ -89,10 +91,10 @@ public actor TrainingSync {
     private var retry: Task<Void, Never>?
 
     /// The most requests one run makes.
-    static let maxRounds = 50
+    static let maxRounds = 500
 
     public init(
-        store: TrainingStore, transport: SyncTransport, device: String = "phone", batchSize: Int = 200,
+        store: TrainingStore, transport: SyncTransport, device: String? = nil, batchSize: Int = 200,
         autoRetry: Bool = true, now: @escaping @Sendable () -> Date = Date.init,
         onChange: @escaping @Sendable () -> Void = {}, retryDelays: [Double]? = nil
     ) {
@@ -134,6 +136,7 @@ public actor TrainingSync {
             run.acked += next.acked
             run.refused += next.refused
             run.programmeApplied = run.programmeApplied || next.programmeApplied
+            run.historySessions += next.historySessions
             run.failure = next.failure
         }
         running = false
@@ -171,7 +174,8 @@ public actor TrainingSync {
         var retryRefused = byHand
         var limit = batchSize
         for _ in 0..<Self.maxRounds {
-            guard let batch = try? store.syncBatch(device: device, limit: limit, retryRefused: retryRefused) else {
+            guard let name = try? device ?? store.syncDeviceName(),
+                  let batch = try? store.syncBatch(device: name, limit: limit, retryRefused: retryRefused) else {
                 run.failure = .unreachable("the training store could not be read")
                 return run
             }
@@ -222,7 +226,12 @@ public actor TrainingSync {
             run.acked += outcome.acked
             run.refused += outcome.refused
             run.programmeApplied = run.programmeApplied || outcome.programmeApplied
-            if batch.entries.count < limit, !outcome.needsPull { break }
+            run.historySessions += outcome.historySessions
+            if batch.entries.count < limit, !outcome.needsPull, !outcome.historyMore { break }
+            // Between pages the pane shows how far it has got, and
+            // whatever else waits on this actor gets its turn.
+            onChange()
+            await Task.yield()
         }
         return run
     }

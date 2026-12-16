@@ -40,7 +40,9 @@ struct SyncLine {
             tint = Palette.warn
         }
         if status.pending > 0 { parts.append("\(records(status.pending)) waiting") }
-        if isSyncing {
+        if isSyncing, let fetched = status.fetchingHistory {
+            parts.append("fetching history, \(fetched) \(fetched == 1 ? "session" : "sessions")")
+        } else if isSyncing {
             parts.append("syncing")
         } else if let problem = status.problem {
             parts.append(problem)

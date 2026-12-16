@@ -254,6 +254,9 @@ struct SessionDetailView: View {
                                 TMetric(label: "Sets") { Text("\(figures.setCount)") }
                                 TMetric(label: "Volume") { Text(Fmt.volume(figures.volumeKg, in: model.settings.units)) }
                             }
+                            if figures.session.device == .imported {
+                                TLabel("Imported", color: Palette.faint, size: 9)
+                            }
                             if !figures.session.note.isEmpty {
                                 Text(figures.session.note).font(TrainingStyle.body(12)).foregroundStyle(Palette.dim)
                                     .fixedSize(horizontal: false, vertical: true)

@@ -402,7 +402,7 @@ public final class TrainingModel: ObservableObject {
 
     /// Gives the pane a server to sync with. The transport is the app's:
     /// this module knows nothing of the gateway.
-    public func attachSync(_ transport: SyncTransport, device: String = "phone") {
+    public func attachSync(_ transport: SyncTransport, device: String? = nil) {
         guard !isDemo else { return }
         sync = TrainingSync(
             store: store, transport: transport, device: device, now: now,

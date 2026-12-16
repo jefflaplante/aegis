@@ -30,6 +30,14 @@ final class FakeServer: SyncTransport, @unchecked Sendable {
     var silent: Set<String> = []
     /// Run after a request is stored and before it is answered.
     var beforeAnswer: (() -> Void)?
+    /// The server's history as it changed, oldest change first: sessions
+    /// and sets made elsewhere (an import, another device). What this
+    /// device uploads is not sent back to it.
+    var history: [[String: Any]] = []
+    /// Records in one page of history.
+    var historyPage = 50
+    /// The cursors that arrived, in order.
+    var cursors: [String] = []
 
     func post(_ body: Data) async throws -> Data {
         try handle(body)
@@ -69,6 +77,18 @@ final class FakeServer: SyncTransport, @unchecked Sendable {
             "store": storeID, "acked": acked, "refused": refused, "programme_rev": programmeRev,
             "server_time": "2026-03-02T18:00:00Z",
         ]
+        if let cursor = (request["have"] as? [String: Any])?["history"] as? String {
+            cursors.append(cursor)
+            let from = min(Int(cursor) ?? 0, history.count)
+            let to = min(from + historyPage, history.count)
+            let page = history[from..<to]
+            answer["history"] = [
+                "sessions": page.filter { $0["type"] as? String == "session" }.map(Self.bare),
+                "sets": page.filter { $0["type"] as? String == "set" }.map(Self.bare),
+            ]
+            answer["history_cursor"] = "\(to)"
+            answer["history_more"] = to < history.count
+        }
         if programmeRev > have {
             answer["programme"] = [
                 "rev": programmeRev, "exercises": Array(exercises.values), "routines": Array(routines.values),
@@ -76,6 +96,35 @@ final class FakeServer: SyncTransport, @unchecked Sendable {
             ] as [String: Any]
         }
         return try JSONSerialization.data(withJSONObject: answer)
+    }
+
+    private static func bare(_ record: [String: Any]) -> [String: Any] {
+        var record = record
+        record["type"] = nil
+        return record
+    }
+
+    /// History made on the server: `sessions` invented sessions of three
+    /// sets each, as an import leaves them (zeros and empty text for
+    /// "none"), the first set of each a warm-up.
+    func importHistory(sessions: Int, exercise: String = Fixture.squat.id) {
+        for n in 0..<sessions {
+            let day = String(format: "2025-%02d-%02dT18:00:00-08:00", 1 + (n / 28) % 12, 1 + n % 28)
+            history.append([
+                "type": "session", "id": "imp-\(n)", "routine_id": "", "routine_rev": 0, "started_at": day,
+                "ended_at": day.replacingOccurrences(of: "T18:00", with: "T18:40"), "hk_workout_uuid": "", "note": "",
+                "device": "import", "energy_kcal": NSNull(), "hr_avg": NSNull(), "hr_min": NSNull(), "hr_max": NSNull(),
+                "deleted": false, "source_ref": "smartgym:\(n)",
+            ])
+            for ord in 1...3 {
+                history.append([
+                    "type": "set", "id": "imp-\(n)-\(ord)", "session_id": "imp-\(n)", "exercise_id": exercise, "ord": ord,
+                    "kind": ord == 1 ? "warmup" : "work", "weight": Double(95 + 5 * ord), "unit": "lb", "reps": 5,
+                    "seconds": NSNull(), "rpe": NSNull(), "done_at": day, "rest_before_s": NSNull(), "hr_avg": NSNull(),
+                    "hr_peak": NSNull(), "device": "import", "note": "", "deleted": false,
+                ])
+            }
+        }
     }
 
     /// Nil: stored. Else why not.
@@ -164,7 +213,7 @@ final class SyncTests: XCTestCase {
     }
 
     private func engine(_ store: TrainingStore, _ server: FakeServer, batch: Int = 200) -> TrainingSync {
-        TrainingSync(store: store, transport: server, batchSize: batch, autoRetry: false, now: { Fixture.at(2, 20) })
+        TrainingSync(store: store, transport: server, device: "phone", batchSize: batch, autoRetry: false, now: { Fixture.at(2, 20) })
     }
 
     private func routine(_ id: String = "r-upper", _ name: String = "Upper", exercises: [Exercise] = [Fixture.press]) -> Routine {
@@ -696,6 +745,184 @@ final class SyncTests: XCTestCase {
         XCTAssertTrue(try store.snapshot().sets.isEmpty)
         XCTAssertTrue(try store.syncStatus().refused.isEmpty)
         XCTAssertEqual(try store.outbox().count, 0)
+    }
+
+    // MARK: History from the server
+
+    func testAFreshPhoneTakesAllOfTheServersHistoryOnceAcrossPages() async throws {
+        let store = try store()
+        let server = FakeServer()
+        server.importHistory(sessions: 300)
+        server.historyPage = 170
+
+        let run = await engine(store, server).sync()
+
+        XCTAssertNil(run.failure)
+        XCTAssertEqual(run.historySessions, 300)
+        let snapshot = try store.snapshot()
+        XCTAssertEqual(snapshot.sessions.count, 300)
+        XCTAssertEqual(snapshot.sets.count, 900)
+        XCTAssertEqual(server.cursors, ["", "170", "340", "510", "680", "850", "1020", "1190"], "each page asked for once")
+        XCTAssertEqual(try store.outbox().count, 0, "what came from the server is not sent back")
+        XCTAssertNil(try store.syncStatus().fetchingHistory)
+        // As the import left them: imported, a warm-up still a warm-up, no effort.
+        let first = try XCTUnwrap(snapshot.sets.first { $0.id == "imp-0-1" })
+        XCTAssertEqual(first.kind, .warmup)
+        XCTAssertEqual(first.device, .imported)
+        XCTAssertNil(first.rpe)
+        XCTAssertEqual(first.weight, 100)
+        let session = try XCTUnwrap(store.session(id: "imp-0"))
+        XCTAssertEqual(session.device, .imported)
+        XCTAssertNil(session.routineID)
+        XCTAssertNotNil(session.endedAt)
+        // Nothing new: one request, the same cursor, nothing written.
+        let again = await engine(store, server).sync()
+        XCTAssertEqual(again.requests, 1)
+        XCTAssertEqual(again.historySessions, 0)
+        XCTAssertEqual(server.cursors.last, "1200")
+        XCTAssertEqual(try store.snapshot().sets.count, 900)
+    }
+
+    func testAFetchCutShortGoesOnFromWhereItStopped() async throws {
+        let store = try store()
+        let server = FakeServer()
+        server.importHistory(sessions: 40)
+        server.historyPage = 40
+        // The second page is asked for and the gateway is gone.
+        let sync = engine(store, server)
+        server.beforeAnswer = { [unowned server] in
+            server.beforeAnswer = nil
+            server.failures = [.unreachable("no network")]
+        }
+
+        let first = await sync.sync()
+        XCTAssertNotNil(first.failure)
+        XCTAssertEqual(try store.syncStatus().fetchingHistory, 10, "ten sessions so far, more to come")
+        XCTAssertEqual(try store.snapshot().sessions.count, 10)
+
+        let second = await sync.sync()
+
+        XCTAssertNil(second.failure)
+        XCTAssertEqual(server.cursors, ["", "40", "80", "120"], "from the cursor it had reached, not from the start")
+        XCTAssertEqual(try store.snapshot().sessions.count, 40)
+        XCTAssertEqual(try store.snapshot().sets.count, 120)
+        XCTAssertNil(try store.syncStatus().fetchingHistory)
+    }
+
+    func testASessionRemovedOnTheServerAfterTheFetchGoesFromThePhone() async throws {
+        let store = try store()
+        let server = FakeServer()
+        server.importHistory(sessions: 3)
+        await engine(store, server).sync()
+        XCTAssertEqual(try store.snapshot().sets.count, 9)
+
+        // Removed on the server: the session and each of its sets come again, removed.
+        for var record in server.history where record["id"] as? String == "imp-1" || record["session_id"] as? String == "imp-1" {
+            record["deleted"] = true
+            server.history.append(record)
+        }
+        // And one set of another session alone.
+        var set = try XCTUnwrap(server.history.first { $0["id"] as? String == "imp-2-3" })
+        set["deleted"] = true
+        server.history.append(set)
+        await engine(store, server).sync()
+
+        XCTAssertNil(try store.session(id: "imp-1"))
+        XCTAssertEqual(try store.snapshot().sessions.map(\.id).sorted(), ["imp-0", "imp-2"])
+        XCTAssertEqual(try store.snapshot().sets.count, 5)
+        XCTAssertEqual(try store.outbox().count, 0, "no tombstone goes back for it")
+    }
+
+    func testARecordWaitingToGoIsNotOverwrittenByTheServersCopy() async throws {
+        let store = try store()
+        let server = FakeServer()
+        server.importHistory(sessions: 2)
+        await engine(store, server).sync()
+
+        // Corrected here; meanwhile the server's copy changed too.
+        var mine = try XCTUnwrap(store.snapshot().sets.first { $0.id == "imp-0-2" })
+        mine.reps = 7
+        try store.save(mine, now: Fixture.at(3))
+        var theirs = try XCTUnwrap(server.history.first { $0["id"] as? String == "imp-0-2" })
+        theirs["reps"] = 3
+        server.history.append(theirs)
+        var note = try XCTUnwrap(server.history.first { $0["id"] as? String == "imp-1" })
+        note["note"] = "from the server"
+        server.history.append(note)
+        server.failures = [.unreachable("no network")]
+        await engine(store, server).sync()
+        // The page arrives in the same answer that takes this device's copy.
+        server.sessions["imp-0"] = [:]
+        await engine(store, server).sync()
+
+        XCTAssertEqual(try store.snapshot().sets.first { $0.id == "imp-0-2" }?.reps, 7, "this device's copy stands")
+        XCTAssertEqual(server.sets["imp-0-2"]?["reps"] as? Int, 7, "and it is what the server now has")
+        XCTAssertEqual(try store.session(id: "imp-1")?.note, "from the server", "what was not waiting is taken")
+        XCTAssertEqual(try store.outbox().count, 0)
+    }
+
+    @MainActor
+    func testTheRunningSessionIsLeftAloneByAFetch() async throws {
+        let store = try store()
+        try store.save(routine(), now: Fixture.at(1))
+        let server = FakeServer()
+        let model = TrainingModel(store: store, now: { Fixture.at(2, 18) })
+        model.attachSync(server)
+        await model.syncNow()
+        model.start(try XCTUnwrap(store.routine(id: "r-upper")))
+        model.logSet()
+        let plan = try XCTUnwrap(model.plan)
+        let logged = try XCTUnwrap(store.snapshot().sets.first)
+        await model.syncNow()
+
+        // Another device's word about the same session and set, and its removal.
+        server.history = [
+            ["type": "session", "id": plan.sessionID, "started_at": "2026-03-02T18:00:00-08:00", "note": "elsewhere", "deleted": true],
+            ["type": "set", "id": logged.id, "session_id": plan.sessionID, "exercise_id": logged.exerciseID, "ord": 1, "reps": 1],
+        ]
+        await model.syncNow()
+
+        XCTAssertEqual(model.plan?.sessionID, plan.sessionID)
+        XCTAssertEqual(try store.session(id: plan.sessionID)?.note, "")
+        XCTAssertEqual(try store.snapshot().sets.first?.reps, logged.reps)
+    }
+
+    func testTheLineSaysHowFarAFetchHasGot() {
+        let status = SyncStatus(lastSyncedAt: Fixture.at(2, 20), fetchingHistory: 120)
+        let now = Fixture.at(2, 20, 0)
+        XCTAssertEqual(
+            SyncLine(status: status, isDemo: false, canSync: true, isSyncing: true, waiting: 0, now: now).text,
+            "Fetching history, 120 sessions. Last synced just now.")
+        // Not while nothing is running: a fetch cut short says so when it goes on.
+        XCTAssertEqual(
+            SyncLine(status: status, isDemo: false, canSync: true, isSyncing: false, waiting: 0, now: now).text,
+            "Last synced just now.")
+    }
+
+    func testFiguresFollowTheFetchedHistory() async throws {
+        let store = try store()
+        let server = FakeServer()
+        server.importHistory(sessions: 5)
+
+        await engine(store, server).sync()
+
+        // What Start fills a set in with: the last time this was lifted.
+        let last = Programme.lastSets(exerciseID: Fixture.squat.id, in: try store.snapshot())
+        XCTAssertEqual(last.filter { $0.kind == .work }.map(\.weight), [105, 110])
+    }
+
+    func testAnInstallSyncsUnderANameOfItsOwn() async throws {
+        let store = try store()
+        let server = FakeServer()
+        await TrainingSync(store: store, transport: server, autoRetry: false).sync()
+        await TrainingSync(store: store, transport: server, autoRetry: false).sync()
+        let names = server.requests.compactMap { $0["device"] as? String }
+        XCTAssertEqual(Set(names).count, 1, "the same name every time")
+        XCTAssertTrue(names[0].hasPrefix("phone-"))
+        XCTAssertEqual(names[0].count, 14)
+        // Another install is another name.
+        let other = try TrainingStore()
+        XCTAssertNotEqual(try other.syncDeviceName(), names[0])
     }
 
     // MARK: Another store

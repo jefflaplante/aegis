@@ -50,11 +50,15 @@ public struct SyncStatus: Equatable, Sendable {
     public var lastSyncedAt: Date?
     /// Why the last attempt did not get through. Nil: it did, or none was made.
     public var problem: String?
+    /// Sessions taken from the server soFar in a fetch of its history
+    /// that has more to come. Nil: none is under way.
+    public var fetchingHistory: Int?
 
     public init(
         enabled: Bool = true, pending: Int = 0, refused: [SyncRefusal] = [], conflicts: [SyncConflict] = [],
-        lastSyncedAt: Date? = nil, problem: String? = nil
+        lastSyncedAt: Date? = nil, problem: String? = nil, fetchingHistory: Int? = nil
     ) {
+        self.fetchingHistory = fetchingHistory
         self.enabled = enabled
         self.pending = pending
         self.refused = refused
@@ -75,6 +79,10 @@ public struct SyncOutcome: Equatable, Sendable {
     /// Ask once more: the server refused a change as stale and did not
     /// say what it has.
     public var needsPull = false
+    /// Sessions of the server's history written here from this answer.
+    public var historySessions = 0
+    /// The server has more history after this page.
+    public var historyMore = false
 }
 
 enum SyncKey {
@@ -83,6 +91,12 @@ enum SyncKey {
     static let lastSyncedAt = "last_synced_at"
     static let serverTime = "server_time"
     static let problem = "problem"
+    /// The server's mark for how much of its history this device has.
+    static let historyCursor = "history_cursor"
+    /// Sessions fetched soFar while more pages wait.
+    static let historyFetching = "history_fetching"
+    /// The name this install syncs under.
+    static let device = "device"
 }
 
 extension TrainingStore {
@@ -123,7 +137,11 @@ extension TrainingStore {
                     sql: "INSERT OR IGNORE INTO sync_known (type, record_id) VALUES (?, ?)", arguments: [type.rawValue, id])
             }
             let have = Int(try Self.syncState(SyncKey.programmeRev, db) ?? "") ?? 0
-            let request: [String: Any] = ["device": device, "have": ["programme_rev": have], "records": records]
+            // The cursor says this device takes the server's history too.
+            let cursor = try Self.syncState(SyncKey.historyCursor, db) ?? ""
+            let request: [String: Any] = [
+                "device": device, "have": ["programme_rev": have, "history": cursor] as [String: Any], "records": records,
+            ]
             let body = try JSONSerialization.data(withJSONObject: request, options: [.sortedKeys])
             return SyncBatch(entries: entries, body: body, haveProgrammeRev: have)
         }
@@ -177,6 +195,17 @@ extension TrainingStore {
                 return outcome
             }
             if !answer.store.isEmpty { try Self.setSyncState(SyncKey.store, answer.store, db) }
+
+            // The server's history first, while what this request carried
+            // still counts as waiting: a copy the server sends of a record
+            // that was on its way from here never replaces this device's.
+            if let history = answer.history {
+                outcome.historySessions = try Self.apply(history, db)
+                outcome.historyMore = answer.historyMore
+                if let cursor = answer.historyCursor { try Self.setSyncState(SyncKey.historyCursor, cursor, db) }
+                let soFar = (Int(try Self.syncState(SyncKey.historyFetching, db) ?? "") ?? 0) + outcome.historySessions
+                try Self.setSyncState(SyncKey.historyFetching, answer.historyMore ? "\(soFar)" : nil, db)
+            }
 
             var byID: [String: [SyncBatch.Entry]] = [:]
             for entry in batch.entries { byID[entry.id, default: []].append(entry) }
@@ -241,6 +270,52 @@ extension TrainingStore {
             try Self.setSyncState(SyncKey.problem, nil, db)
             return outcome
         }
+    }
+
+    /// Writes a page of the server's history. A record that is waiting to
+    /// go from here is left as it is (this device's copy is the newer
+    /// word), and so is everything of the session that is running. A
+    /// removed record is removed here. Nothing is queued: the server has
+    /// it. Safe to apply twice. Answers how many sessions were written.
+    private static func apply(_ history: SyncHistory, _ db: Database) throws -> Int {
+        let active = try String.fetchOne(db, sql: "SELECT session_id FROM active_session LIMIT 1")
+        func waiting(_ type: RecordType, _ id: String) throws -> Bool {
+            try Int.fetchOne(
+                db, sql: "SELECT COUNT(*) FROM outbox WHERE type = ? AND record_id = ?", arguments: [type.rawValue, id]) ?? 0 > 0
+        }
+        func known(_ type: RecordType, _ id: String) throws {
+            try db.execute(
+                sql: "INSERT OR IGNORE INTO sync_known (type, record_id) VALUES (?, ?)", arguments: [type.rawValue, id])
+        }
+        var written = 0
+        for session in history.sessions {
+            if session.id == active { continue }
+            if try waiting(.session, session.id) { continue }
+            if session.deleted {
+                try db.execute(
+                    sql: "DELETE FROM outbox WHERE type = 'set' AND record_id IN (SELECT id FROM sets WHERE session_id = ?)",
+                    arguments: [session.id])
+                try db.execute(sql: "DELETE FROM sets WHERE session_id = ?", arguments: [session.id])
+                try db.execute(sql: "DELETE FROM sessions WHERE id = ?", arguments: [session.id])
+                continue
+            }
+            try write(session, db)
+            try known(.session, session.id)
+            written += 1
+        }
+        for set in history.sets {
+            if set.sessionID == active { continue }
+            if try waiting(.set, set.id) { continue }
+            // Its session is being removed from here: the set goes with it.
+            if try Int.fetchOne(db, sql: "SELECT deleted FROM sessions WHERE id = ?", arguments: [set.sessionID]) == 1 { continue }
+            if set.deleted {
+                try db.execute(sql: "DELETE FROM sets WHERE id = ?", arguments: [set.id])
+                continue
+            }
+            try write(set, db)
+            try known(.set, set.id)
+        }
+        return written
     }
 
     static func isStale(_ reason: String) -> Bool { reason.hasPrefix("stale") }
@@ -369,6 +444,9 @@ extension TrainingStore {
                 arguments: [Schedule.recordID, stamp])
         }
         try setSyncState(SyncKey.programmeRev, "0", db)
+        // And its history is taken from the start.
+        try setSyncState(SyncKey.historyCursor, nil, db)
+        try setSyncState(SyncKey.historyFetching, nil, db)
     }
 
     /// The whole request was refused (the gateway's 400, 413 or 422): the
@@ -426,6 +504,19 @@ extension TrainingStore {
 
     // MARK: Where it stands
 
+    /// The name this install syncs under: "phone-" and a few letters made
+    /// once and kept with the store. The server does not send a device
+    /// back what that device sent it, so a new install has a new name
+    /// and is sent everything, its predecessor's sessions included.
+    public func syncDeviceName() throws -> String {
+        try db.write { db in
+            if let name = try Self.syncState(SyncKey.device, db), !name.isEmpty { return name }
+            let name = "phone-" + UUID().uuidString.prefix(8).lowercased()
+            try Self.setSyncState(SyncKey.device, name, db)
+            return name
+        }
+    }
+
     public func syncStatus() throws -> SyncStatus {
         try db.read { db in
             let settings = try Self.settings(db)
@@ -461,7 +552,8 @@ extension TrainingStore {
             return SyncStatus(
                 enabled: settings.syncEnabled, pending: pending, refused: refused, conflicts: conflicts,
                 lastSyncedAt: try Self.syncState(SyncKey.lastSyncedAt, db).flatMap(TrainingTime.date),
-                problem: try Self.syncState(SyncKey.problem, db))
+                problem: try Self.syncState(SyncKey.problem, db),
+                fetchingHistory: try Self.syncState(SyncKey.historyFetching, db).flatMap(Int.init))
         }
     }
 
