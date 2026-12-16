@@ -445,8 +445,12 @@ final class SessionTests: XCTestCase {
         XCTAssertEqual(after.ended, Fixture.at(2, 18, 40))
         XCTAssertEqual(after.routineID, "r2")
         XCTAssertEqual(after.routineRev, before.routineRev)
-        XCTAssertEqual(try model.store.outbox().map { "\($0.type.rawValue):\($0.recordID)" }, ["session:old"])
-        XCTAssertEqual(model.snapshot.sets(in: "old"), sets, "the sets keep the times they were logged at")
+        XCTAssertEqual(
+            Set(try model.store.outbox().map { "\($0.type.rawValue):\($0.recordID)" }),
+            Set(["session:old"] + sets.map { "set:\($0.id)" }))
+        XCTAssertEqual(
+            model.snapshot.sets(in: "old").map(\.done), sets.map { $0.done?.addingTimeInterval(-1800) },
+            "the sets start half an hour earlier too")
 
         // The whole record under its own id, as the server takes it.
         let record = try XCTUnwrap(sent("session", model).first)
@@ -515,5 +519,32 @@ final class SessionTests: XCTestCase {
         let before = try XCTUnwrap(model.snapshot.session(running))
         XCTAssertNotNil(model.editSession(running, started: Fixture.at(9, 16), ended: Fixture.at(9, 17), routineID: nil))
         XCTAssertEqual(model.snapshot.session(running), before)
+    }
+
+    func testASessionMovedToAnotherTimeTakesItsSetsAlong() throws {
+        let model = try model()
+        let before = try XCTUnwrap(model.snapshot.session("old"))
+        let sets = model.snapshot.sets(in: "old")
+        XCTAssertFalse(sets.isEmpty)
+        let shift: TimeInterval = -26 * 3600
+        XCTAssertNil(model.editSession(
+            "old", started: before.started.addingTimeInterval(shift),
+            ended: try XCTUnwrap(before.ended).addingTimeInterval(shift), routineID: before.routineID))
+        for set in sets {
+            let was = try XCTUnwrap(set.done)
+            XCTAssertEqual(model.snapshot.sets(in: "old").first { $0.id == set.id }?.done, was.addingTimeInterval(shift))
+        }
+        // Every set is sent again, with the session.
+        XCTAssertEqual(Set(try model.store.outbox().map(\.recordID)), Set(["old"] + sets.map(\.id)))
+    }
+
+    func testOnlyAnEndOrARoutineChangedLeavesTheSetsAlone() throws {
+        let model = try model()
+        let before = try XCTUnwrap(model.snapshot.session("old"))
+        let sets = model.snapshot.sets(in: "old")
+        XCTAssertNil(model.editSession(
+            "old", started: before.started, ended: try XCTUnwrap(before.ended).addingTimeInterval(600), routineID: before.routineID))
+        XCTAssertEqual(model.snapshot.sets(in: "old").map(\.doneAt), sets.map(\.doneAt))
+        XCTAssertEqual(try model.store.outbox().map(\.recordID), ["old"])
     }
 }

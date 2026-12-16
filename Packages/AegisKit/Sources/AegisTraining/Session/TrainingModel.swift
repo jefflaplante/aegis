@@ -442,7 +442,19 @@ public final class TrainingModel: ObservableObject {
             session.routineID = routineID
         }
         guard session != before else { return nil }
-        attempt("The session") { try store.save(session, now: at) }
+        // The sets go with a start that moved, by as much: a record's date
+        // is the day its set was done, and it follows the session.
+        let shift = session.started.timeIntervalSince(before.started)
+        let moved: [SetRecord] = shift == 0 ? [] : snapshot.sets(in: sessionID).compactMap { set in
+            guard let done = set.done else { return nil }
+            var set = set
+            set.doneAt = TrainingTime.string(done.addingTimeInterval(shift))
+            return set
+        }
+        attempt("The session") {
+            try store.save(session, now: at)
+            for set in moved { try store.save(set, now: at) }
+        }
         if problem != nil { return problem }
         requestSync()
         return nil

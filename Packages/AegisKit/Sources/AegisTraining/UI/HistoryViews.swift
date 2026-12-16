@@ -596,7 +596,7 @@ struct SessionWhenPanel: View {
 
     /// What a change here does not reach, said before it is made.
     private var note: String {
-        var text = "The sets keep the times they were logged at."
+        var text = "A new start moves the sets with it, so a record keeps to the session's day."
         if model.saved(session.id).inHealth { text += " The workout in Apple Health keeps the times it was written with." }
         return text
     }
