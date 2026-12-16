@@ -35,6 +35,9 @@ public struct FoodLogSheet: View {
     @State private var path: [FoodRoute]
     @State private var tab: FoodLogTab
     @State private var quickText = ""
+    /// Scan saves to the owner's foods and leaves the plate alone. Kept
+    /// here so it lasts as long as the sheet, whichever tab is in view.
+    @State private var libraryOnly = false
 
     public init(model: FoodModel, start: FoodLogTab = .copy, route: FoodDemoRoute? = nil) {
         self.model = model
@@ -66,7 +69,7 @@ public struct FoodLogSheet: View {
                 case .copy: FoodCopyTab(model: model)
                 case .meals: FoodMealsTab(model: model)
                 case .search: FoodSearchTab(model: model, tab: $tab, quickText: $quickText)
-                case .scan: FoodScanTab(model: model)
+                case .scan: FoodScanTab(model: model, libraryOnly: $libraryOnly)
                 case .quick: FoodQuickTab(model: model, text: $quickText)
                 }
                 FoodTodayCard(model: model)

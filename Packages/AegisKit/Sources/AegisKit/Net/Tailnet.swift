@@ -1,4 +1,5 @@
 import Foundation
+import Network
 
 #if canImport(TailscaleKit)
 import TailscaleKit
@@ -53,6 +54,39 @@ public actor TailnetManager {
         #endif
     }
 
+    /// How long the node's local proxy has to accept a connection before
+    /// the node is taken for dead. A live one answered in 389 ms on an
+    /// iPhone just woken after two minutes away, so half a second was too
+    /// close: a slower wake would have restarted a working node.
+    public static let proxyCheckTimeout: TimeInterval = 1.5
+
+    /// Whether a TCP connection to a loopback port is accepted within
+    /// `timeout`.
+    static func accepts(host: String, port: Int, timeout: TimeInterval) async -> Bool {
+        guard let port = NWEndpoint.Port(rawValue: UInt16(clamping: port)) else { return false }
+        let connection = NWConnection(host: NWEndpoint.Host(host), port: port, using: .tcp)
+        let once = ProbeOnce()
+        let alive = await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
+            connection.stateUpdateHandler = { state in
+                switch state {
+                case .ready:
+                    if once.first() { continuation.resume(returning: true) }
+                case .failed, .waiting, .cancelled:
+                    if once.first() { continuation.resume(returning: false) }
+                default:
+                    break
+                }
+            }
+            connection.start(queue: .global())
+            DispatchQueue.global().asyncAfter(deadline: .now() + timeout) {
+                if once.first() { continuation.resume(returning: false) }
+            }
+        }
+        connection.stateUpdateHandler = nil
+        connection.cancel()
+        return alive
+    }
+
     public func onStatus(_ handler: @escaping @Sendable (TailnetStatus) -> Void) {
         statusHandler = handler
     }
@@ -77,6 +111,18 @@ public actor TailnetManager {
     }
 
     #if canImport(TailscaleKit)
+    /// Where the running node's local proxy listens.
+    private var loopback: (host: String, port: Int)?
+
+    /// Whether the running node's local proxy still accepts connections.
+    /// After the app was suspended the node can look up while its
+    /// listener is gone; this tells the two apart without tearing
+    /// anything down. False when no node is running.
+    public func proxyAlive(timeout: TimeInterval = TailnetManager.proxyCheckTimeout) async -> Bool {
+        guard let loopback else { return false }
+        return await Self.accepts(host: loopback.host, port: loopback.port, timeout: timeout)
+    }
+
     private var node: TailscaleNode?
     private var localAPI: LocalAPIClient?
     private var processor: MessageProcessor?
@@ -141,7 +187,8 @@ public actor TailnetManager {
             // Ephemeral: nothing about gateway traffic is written to disk,
             // as on the direct path.
             let sessionConfig = URLSessionConfiguration.ephemeral
-            try await sessionConfig.proxyVia(node)
+            let listener = try await sessionConfig.proxyVia(node)
+            if let host = listener.ip, let port = listener.port { self.loopback = (host, port) }
             sessionConfig.waitsForConnectivity = false
             sessionConfig.timeoutIntervalForRequest = 30
             self.proxied = sessionConfig
@@ -190,6 +237,7 @@ public actor TailnetManager {
         localAPI = nil
         proxied = nil
         running = nil
+        loopback = nil
         // Close explicitly: the sessions made from the proxy settings must
         // not keep dialing a listener that is going away.
         try? await node?.close()
@@ -220,10 +268,25 @@ public actor TailnetManager {
 
     public func restart() async {}
 
+    public func proxyAlive(timeout: TimeInterval = TailnetManager.proxyCheckTimeout) async -> Bool { false }
+
     public func reset() async throws {
         publish(.off)
     }
     #endif
+}
+
+/// True for the first caller only.
+private final class ProbeOnce: @unchecked Sendable {
+    private let lock = NSLock()
+    private var done = false
+    func first() -> Bool {
+        lock.withLock {
+            if done { return false }
+            done = true
+            return true
+        }
+    }
 }
 
 #if canImport(TailscaleKit)

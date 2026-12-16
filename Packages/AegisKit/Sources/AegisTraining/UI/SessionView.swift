@@ -213,18 +213,21 @@ struct SessionView: View {
 
     // MARK: Over the screen
 
+    /// The exercises of the session, so the picker suggests what it lacks.
+    private var inUse: [String] { model.plan?.items.map(\.exerciseID) ?? [] }
+
     @ViewBuilder
     private var overlay: some View {
         switch sheet {
         case nil:
             EmptyView()
         case .add:
-            ExercisePicker(model: model, title: "Add exercise", onClose: { sheet = nil }) { exercise in
+            ExercisePicker(model: model, title: "Add exercise", inUse: inUse, onClose: { sheet = nil }) { exercise in
                 model.addExercise(exercise)
                 sheet = nil
             }
         case .swap(let itemID):
-            ExercisePicker(model: model, title: "Swap for today", onClose: { sheet = nil }) { exercise in
+            ExercisePicker(model: model, title: "Swap for today", inUse: inUse, onClose: { sheet = nil }) { exercise in
                 model.swap(itemID, to: exercise)
                 sheet = nil
             }
@@ -354,10 +357,14 @@ struct RestTile: View {
     }
 }
 
-/// Picks an exercise from the list, with search.
+/// Picks an exercise, with search: the owner's own, the most used first,
+/// then the standard movements they have not taken yet. Picking one of
+/// those makes it theirs.
 struct ExercisePicker: View {
     @ObservedObject var model: TrainingModel
     let title: String
+    /// The exercises already in the session or routine being built.
+    var inUse: [String] = []
     let onClose: () -> Void
     let onPick: (Exercise) -> Void
 
@@ -368,12 +375,16 @@ struct ExercisePicker: View {
             TField(label: "", placeholder: "Search exercises", text: $query)
             ScrollView {
                 VStack(spacing: 0) {
-                    let found = ExercisesView.matching(query, in: model.snapshot.exercises.filter { !$0.archived })
+                    let found = ExerciseSearch.owned(query, in: model.snapshot, archived: false, now: model.clock)
+                    let standard = ExerciseSearch.standard(
+                        query, in: model.snapshot, covered: ExerciseSearch.mainMuscles(of: inUse, in: model.snapshot))
                     ForEach(Array(found.enumerated()), id: \.element.id) { index, exercise in
                         if index > 0 { TRule() }
                         TRow(title: exercise.name, detail: ExercisesView.detail(exercise), chevron: false) { onPick(exercise) }
                     }
-                    if found.isEmpty {
+                    StandardMovements(model: model, entries: standard, chevron: false, onPick: onPick)
+                        .padding(.top, found.isEmpty ? 0 : 10)
+                    if found.isEmpty, standard.isEmpty {
                         Text("No exercise matches.").font(TrainingStyle.body(12)).foregroundStyle(Palette.dim)
                             .frame(maxWidth: .infinity, minHeight: 60)
                     }
@@ -381,6 +392,39 @@ struct ExercisePicker: View {
             }
             .frame(maxHeight: 360)
         }
+    }
+}
+
+/// Catalog entries under their label. A tap takes the entry as one of the
+/// owner's exercises and hands that on.
+struct StandardMovements: View {
+    @ObservedObject var model: TrainingModel
+    let entries: [CatalogEntry]
+    var chevron = true
+    let onPick: (Exercise) -> Void
+
+    var body: some View {
+        if !entries.isEmpty {
+            VStack(spacing: 0) {
+                TLabel("Standard movements", size: 9)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.bottom, 2)
+                    .accessibilityAddTraits(.isHeader)
+                ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
+                    if index > 0 { TRule() }
+                    TRow(title: entry.name, detail: Self.detail(entry, in: model.snapshot), chevron: chevron) {
+                        if let exercise = model.adopt(entry) { onPick(exercise) }
+                    }
+                    .accessibilityHint("Adds it to your exercises")
+                }
+            }
+        }
+    }
+
+    /// The start weight when the server suggests one, else what the
+    /// movement is done with and works.
+    static func detail(_ entry: CatalogEntry, in snapshot: TrainingSnapshot) -> String {
+        ExerciseSearch.start(for: entry.id, in: snapshot)?.line ?? ExercisesView.detail(entry.exercise)
     }
 }
 

@@ -51,6 +51,13 @@ public struct SyncAnswer: Equatable, Sendable {
     public var historyCursor: String?
     /// More pages wait after this one.
     public var historyMore: Bool
+    /// The revision of the server's catalog of standard movements. Nil:
+    /// the server has none (an older one), or was not asked.
+    public var catalogRev: Int?
+    /// The catalog, sent when this device's revision differs.
+    public var catalog: [CatalogEntry]?
+    /// First weights for catalog movements never logged. Nil: none.
+    public var starts: [StartWeight]?
 
     public struct Refusal: Equatable, Sendable {
         public var id: String
@@ -64,8 +71,12 @@ public struct SyncAnswer: Equatable, Sendable {
     public init(
         store: String = "", acked: [String] = [], refused: [Refusal] = [], programmeRev: Int = 0,
         programme: SyncProgramme? = nil, serverTime: String? = nil, history: SyncHistory? = nil,
-        historyCursor: String? = nil, historyMore: Bool = false
+        historyCursor: String? = nil, historyMore: Bool = false, catalogRev: Int? = nil, catalog: [CatalogEntry]? = nil,
+        starts: [StartWeight]? = nil
     ) {
+        self.catalogRev = catalogRev
+        self.catalog = catalog
+        self.starts = starts
         self.history = history
         self.historyCursor = historyCursor
         self.historyMore = historyMore
@@ -89,7 +100,8 @@ public struct SyncAnswer: Equatable, Sendable {
             history: wire.history.map {
                 SyncHistory(sessions: ($0.sessions ?? []).compactMap(\.model), sets: ($0.sets ?? []).compactMap(\.model))
             },
-            historyCursor: wire.history_cursor, historyMore: wire.history_more ?? false)
+            historyCursor: wire.history_cursor, historyMore: wire.history_more ?? false, catalogRev: wire.catalog_rev,
+            catalog: wire.catalog.map { $0.compactMap(\.model) }, starts: wire.starts.map { $0.compactMap(\.model) })
     }
 
     // swiftlint:disable identifier_name
@@ -103,6 +115,43 @@ public struct SyncAnswer: Equatable, Sendable {
         var history: WireHistory?
         var history_cursor: String?
         var history_more: Bool?
+        var catalog_rev: Int?
+        var catalog: [WireCatalogEntry]?
+        var starts: [WireStart]?
+    }
+
+    /// An exercise's fields with `aliases` beside them.
+    private struct WireCatalogEntry: Decodable {
+        var exercise: WireExercise
+        var aliases: [String]?
+
+        private enum Keys: String, CodingKey { case aliases }
+
+        init(from decoder: Decoder) throws {
+            exercise = try WireExercise(from: decoder)
+            aliases = try decoder.container(keyedBy: Keys.self).decodeIfPresent([String].self, forKey: .aliases)
+        }
+
+        var model: CatalogEntry? {
+            guard let exercise = exercise.model, !exercise.name.isEmpty else { return nil }
+            return CatalogEntry(exercise: exercise, aliases: aliases ?? [])
+        }
+    }
+
+    private struct WireStart: Decodable {
+        var catalog_id: String?
+        var weight: Double?
+        var unit: String?
+        var from_exercise_id: String?
+        var from_name: String?
+        var from_weight: Double?
+
+        var model: StartWeight? {
+            guard let catalog_id, !catalog_id.isEmpty, let weight, weight > 0 else { return nil }
+            return StartWeight(
+                catalogID: catalog_id, weight: weight, unit: WeightUnit(rawValue: unit ?? "") ?? .lb,
+                fromExerciseID: from_exercise_id ?? "", fromName: from_name ?? "", fromWeight: from_weight ?? 0)
+        }
     }
 
     private struct WireHistory: Decodable {

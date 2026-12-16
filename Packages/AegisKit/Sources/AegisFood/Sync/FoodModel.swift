@@ -95,15 +95,71 @@ public final class FoodModel: ObservableObject {
 
     /// Today's target, worked from the stored target and whether today
     /// is a training day.
-    public var todayTarget: DayTarget? {
+    public var todayTarget: DayTarget? { target(on: today) }
+
+    /// A day's target, worked from the stored target and whether that
+    /// day is a training day.
+    public func target(on day: String) -> DayTarget? {
         guard let t = snapshot.target else { return nil }
-        let training = Due.isTraining(today, settings: snapshot.settings)
+        let training = Due.isTraining(day, settings: snapshot.settings)
         let shifted = (t.trainingKcal ?? 0) > 0 && (t.restKcal ?? 0) > 0
         let kcal = shifted ? (training ? t.trainingKcal! : t.restKcal!) : t.avgKcal
         let carbs = shifted
             ? (training ? t.carbsTrainingG : t.carbsRestG) ?? 0
             : max(0, (kcal - 4 * t.proteinG - 9 * t.fatG) / 4)
         return DayTarget(kcal: kcal, proteinG: t.proteinG, fatG: t.fatG, carbsG: carbs.rounded(), training: training)
+    }
+
+    /// What the Home Screen and Lock Screen widgets draw from, as of
+    /// `at` (now, when nil): the caffeine of the last two days, and the
+    /// targets and totals of today and the days after it.
+    public func glance(at: Date? = nil) -> FoodGlance {
+        let moment = at ?? now()
+        let first = FoodTime.logDay(moment, dayEnd: dayEnd)
+        var glance = FoodGlance(dayEnd: dayEnd, doses: Caffeine.doses(in: snapshot, now: moment))
+        for n in 0..<FoodGlance.days {
+            let day = FoodTime.addDays(first, n)
+            if let target = target(on: day) {
+                let room = n == 0 ? todayRoom : nil
+                glance.targets[day] = MacroFigures(
+                    kcal: target.kcal, protein: target.proteinG, carbs: room?.carbsG ?? target.carbsG, fat: room?.fatG ?? target.fatG)
+            }
+            let logged = MacroFigures(snapshot.totals(on: day).totals)
+            if logged != .zero { glance.logged[day] = logged }
+        }
+        return glance
+    }
+
+    /// The plate against what a meal eaten at `at` (now, when nil) can
+    /// hold of its day's targets, with what to add or halve to get
+    /// closer. Nil while there is no target.
+    public func mealPlan(at: Date? = nil) -> MealPlan? {
+        let moment = at ?? now()
+        let day = FoodTime.logDay(moment, dayEnd: dayEnd)
+        guard let target = target(on: day) else { return nil }
+        let room = day == today ? todayRoom : nil
+        let goal = MacroFigures(
+            kcal: target.kcal, protein: target.proteinG, carbs: room?.carbsG ?? target.carbsG, fat: room?.fatG ?? target.fatG)
+        let logged = MacroFigures(snapshot.totals(on: day).totals)
+        let part = DayPart.at(moment, dayEnd: dayEnd)
+        let shares = MealBudget.shares(entries: snapshot.entries, days: snapshot.days, today: day)
+        let budget = MealBudget.budget(target: goal, logged: logged, part: part, shares: shares)
+        return MealPlan(
+            target: goal, logged: logged, plate: MacroFigures(Plate.total(plate)), part: part, budget: budget,
+            suggestions: MealSuggest.suggestions(plate: plate, budget: budget, snapshot: snapshot))
+    }
+
+    /// Does what a suggestion says: puts its item on the plate, or
+    /// halves the one it names.
+    public func apply(_ suggestion: MealSuggestion) {
+        switch suggestion.action {
+        case .add(var item):
+            item.id = FoodID.new()
+            plate.append(item)
+        case .halve(let id):
+            guard let index = plate.firstIndex(where: { $0.id == id }) else { return }
+            plate[index] = Plate.scaled(plate[index], by: 0.5, foods: snapshot.foods)
+        }
     }
 
     /// Today's alcohol.
@@ -225,6 +281,30 @@ public final class FoodModel: ObservableObject {
         log(Plate.entries([item], at: now(), dayEnd: dayEnd))
     }
 
+    /// Logs one of the coffee orders now. Its food is saved the first
+    /// time, and one the owner has since edited is used as it now is.
+    /// `at` and `id` are for a tap on the widget: when it was made, and
+    /// the id its entry takes.
+    public func log(coffee order: Coffee.Order, at: Date? = nil, id: String? = nil) {
+        let food = snapshot.foods[order.id] ?? order.food
+        if snapshot.foods[food.id] == nil { write { try store.save(food, now: now()) } }
+        var entries = Plate.entries(
+            [PlateItem(.food(food, grams: food.serving.first?.grams ?? order.grams))], at: at ?? now(), dayEnd: dayEnd)
+        if let id { entries[0].id = id }
+        log(entries)
+    }
+
+    /// Logs the coffees tapped on the widget, each at the time of its
+    /// tap. One already logged (the same id) is not logged again.
+    public func take(_ taps: [CoffeeTap]) {
+        for tap in taps {
+            guard let order = Coffee.orders.first(where: { $0.id == tap.order }),
+                !snapshot.entries.contains(where: { $0.id == tap.id })
+            else { continue }
+            log(coffee: order, at: tap.at, id: tap.id)
+        }
+    }
+
     public func remove(_ entry: Entry) {
         write { try store.removeEntry(id: entry.id, now: now()) }
         if let health { Task { await health.remove(id: entry.id) } }
@@ -262,6 +342,13 @@ public final class FoodModel: ObservableObject {
     public func save(_ food: Food) {
         write { try store.save(food, now: now()) }
         syncSoon()
+    }
+
+    /// Whether a found product is already one of the owner's foods: the
+    /// phone holds it, or the gateway found it among theirs.
+    public func inLibrary(_ hit: Hit) -> Bool {
+        guard let food = hit.food else { return hit.kind == "food" }
+        return snapshot.foods[food.id] != nil || hit.kind == "food"
     }
 
     public func save(_ meal: Meal) {

@@ -134,6 +134,15 @@ targets:
           NSAllowsLocalNetworking: true
         # Training's rest timer on the Lock Screen and in the Dynamic Island.
         NSSupportsLiveActivities: true
+        # Where the app leaves what the Home Screen and Lock Screen
+        # widgets draw from (GlanceStore in AegisCore). The same name is
+        # in the widget extension's Info.plist and in both entitlements.
+        AegisAppGroup: group.$(AEGIS_IOS_BUNDLE_PREFIX).ios
+        # A tap on a widget opens the app at aegis://widget/<name>.
+        CFBundleURLTypes:
+          - CFBundleURLName: $(AEGIS_IOS_BUNDLE_PREFIX).ios.widget
+            CFBundleURLSchemes:
+              - aegis
     entitlements:
       path: Apps/iOS/Aegis.entitlements
       properties:
@@ -141,13 +150,18 @@ targets:
         # Lets the health store wake the app when a type that is switched
         # on changes, so an upload does not wait for the app to be opened.
         com.apple.developer.healthkit.background-delivery: true
+        # Shared with the widget extension (see AegisAppGroup above).
+        com.apple.security.application-groups:
+          - group.$(AEGIS_IOS_BUNDLE_PREFIX).ios
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(AEGIS_IOS_BUNDLE_PREFIX).ios
         PRODUCT_NAME: Aegis
         TARGETED_DEVICE_FAMILY: "1,2"
   # The iPhone app's widget extension: the rest timer's Live Activity and
-  # nothing else. The views are in AegisTraining; this is the bundle.
+  # the Home Screen and Lock Screen widgets (caffeine, today's food,
+  # training). The views are in AegisTraining and AegisFood; this is the
+  # bundle. The widgets read files the app leaves in the App Group.
   AegisWidgets:
     type: app-extension
     platform: iOS
@@ -156,14 +170,24 @@ targets:
     dependencies:
       - package: AegisKit
         product: AegisTraining
+      - package: AegisKit
+        product: AegisFood
+      - package: AegisKit
+        product: AegisDesign
     info:
       path: Apps/iOSWidgets/Info.plist
       properties:
         CFBundleDisplayName: Aegis
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        AegisAppGroup: group.$(AEGIS_IOS_BUNDLE_PREFIX).ios
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    entitlements:
+      path: Apps/iOSWidgets/AegisWidgets.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.$(AEGIS_IOS_BUNDLE_PREFIX).ios
     settings:
       base:
         # Must be prefixed by the iPhone app's bundle identifier.

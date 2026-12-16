@@ -51,6 +51,7 @@ struct FoodMealBuilder: View {
             }
             FPanel(title: "Per serving") {
                 Text(FoodUI.line(per)).font(FoodStyle.mono(13)).foregroundStyle(Palette.text)
+                if !MacroShare.of(per).isEmpty { FMacroSplit(nutrients: per) }
             }
             FPanel(title: "Add an ingredient") {
                 FField(label: "", placeholder: "Search your foods", text: $query)
@@ -122,7 +123,8 @@ struct FoodEditor: View {
     @State private var flags: Set<String>
     @State private var showMicros = false
 
-    private static let basics = ["kcal", "protein", "carbs", "fat", "fiber"]
+    // Caffeine is here so a coffee made by hand counts toward the day's.
+    private static let basics = ["kcal", "protein", "carbs", "fat", "fiber", "caffeine"]
     private static let dietFlags = ["meat", "fish", "shellfish", "gelatin"]
 
     init(model: FoodModel, foodID: String?, barcode: String?, name: String?, plate: Bool) {

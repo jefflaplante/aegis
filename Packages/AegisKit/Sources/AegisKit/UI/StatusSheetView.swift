@@ -167,6 +167,11 @@ struct StatusSheetView: View {
             if case .running(let address) = model.tailnet {
                 row("Tailnet", address ?? "connected", Theme.accent)
             }
+            // How the last return from another app went, for judging the
+            // wait on a real device.
+            if let last = model.lastReturn {
+                row("Last return", last)
+            }
         }
         hostPanels
         HUDPanel(title: "This device") {

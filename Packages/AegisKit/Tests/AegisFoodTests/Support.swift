@@ -118,6 +118,8 @@ final class FakeFuel: FoodGateway, @unchecked Sendable {
     var checkin: [String: Any]?
     var expenditure: [String: Any]?
     var hits: [[String: Any]] = []
+    /// What a barcode finds, as fuel's hit. Nil: nothing.
+    var product: Hit?
 
     var requests: [[String: Any]] { lock.withLock { bodies } }
     var seq: Int { lock.withLock { counter } }
@@ -145,7 +147,11 @@ final class FakeFuel: FoodGateway, @unchecked Sendable {
     func query(_ body: Data) async throws -> Data {
         if offline { throw FoodSyncError.offline }
         let request = (try JSONSerialization.jsonObject(with: body) as? [String: Any]) ?? [:]
-        if request["op"] as? String == "barcode" { return Data(#"{"found":false}"#.utf8) }
+        if request["op"] as? String == "barcode" {
+            guard let product else { return Data(#"{"found":false}"#.utf8) }
+            let hit = try JSONSerialization.jsonObject(with: JSONEncoder().encode(product))
+            return try JSONSerialization.data(withJSONObject: ["found": true, "hit": hit])
+        }
         return try JSONSerialization.data(withJSONObject: ["hits": hits])
     }
 

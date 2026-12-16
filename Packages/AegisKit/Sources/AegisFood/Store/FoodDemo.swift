@@ -39,6 +39,8 @@ public enum FoodDemo {
              per100g: ["kcal": 65, "protein": 2.6, "carbs": 13, "fat": 0.3, "fiber": 4]),
         Food(id: id(1, 15), name: "Acme cheddar", serving: [Serving(label: "1 slice", grams: 20)],
              per100g: ["kcal": 403, "protein": 25, "carbs": 1.3, "fat": 33, "calcium": 720]),
+        Food(id: id(1, 16), name: "Acme coffee, brewed", serving: [Serving(label: "1 cup", grams: 240)],
+             per100g: ["kcal": 1, "protein": 0.1, "carbs": 0, "fat": 0, "caffeine": 40]),
     ]
 
     /// Invented drinks, made the way the drink builder makes them. The
@@ -140,6 +142,19 @@ public enum FoodDemo {
                 var entry = Plate.entries([item], at: at, dayEnd: dayEnd, zone: zone)[0]
                 entry.id = id(6, index * 10 + 5 + n)
                 entries.append(entry)
+            }
+            // The last three days have coffee: a cup with breakfast, a
+            // larger one mid-morning and, on days other than today, one
+            // after lunch.
+            if back < 3, let coffee = foodsByID[id(1, 16)] {
+                let cups: [(grams: Double, hour: Int, minute: Int)] = [(240, 7, 10), (350, 10, 20), (240, 13, 40)]
+                for (n, cup) in cups.enumerated() where n < 2 || back > 0 {
+                    guard let at = calendar.date(bySettingHour: cup.hour, minute: cup.minute, second: 0, of: midnight), at <= now
+                    else { continue }
+                    var entry = Plate.entries([PlateItem(.food(coffee, grams: cup.grams))], at: at, dayEnd: dayEnd, zone: zone)[0]
+                    entry.id = id(10, index * 10 + n)
+                    entries.append(entry)
+                }
             }
             for (n, s) in supplements.enumerated() where Due.isDue(s, on: day, settings: settings, zone: zone) {
                 for slot in s.schedule.slots where back > 0 ? index % 10 != n : slot == "morning" {

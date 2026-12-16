@@ -3,13 +3,15 @@ import SwiftUI
 
 /// The plate, pinned under the log sheet while anything is on it: each
 /// item with its amount, a meal's ingredients to change for this once,
-/// the totals, when it was eaten, and Log.
+/// the day's targets with the plate on them and what would bring it
+/// closer, when it was eaten, the split of its energy, the totals, and Log.
 struct FoodPlateView: View {
     @ObservedObject var model: FoodModel
     /// Nil is now, read at the moment Log is pressed.
     @State private var at: Date?
     @State private var open: Set<String> = []
     @State private var folded = false
+    @State private var targets = true
 
     var body: some View {
         if !model.plate.isEmpty {
@@ -31,15 +33,29 @@ struct FoodPlateView: View {
 
                 if !folded {
                     // As tall as what is on it, up to a limit; past that it scrolls.
-                    ScrollView(.vertical) { items }
-                        .frame(maxHeight: 230)
-                        .fixedSize(horizontal: false, vertical: true)
-                    HStack(spacing: 8) {
-                        FLabel("Eaten at", size: 9)
-                        Spacer(minLength: 4)
-                        FTimeStepper(date: Binding(get: { at ?? Date() }, set: { at = $0 }), showsDay: true, label: "Eaten at")
+                    ScrollView(.vertical) {
+                        VStack(alignment: .leading, spacing: 8) {
+                            items
+                            if let plan = model.mealPlan(at: at) {
+                                FRule()
+                                FMealTargets(model: model, plan: plan, open: $targets)
+                            }
+                        }
+                    }
+                    .frame(maxHeight: 270)
+                    .fixedSize(horizontal: false, vertical: true)
+                    // On a narrow phone the day and time take the whole row,
+                    // and the label gives way to them.
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 8) {
+                            FLabel("Eaten at", size: 9).fixedSize()
+                            Spacer(minLength: 4)
+                            eatenAt
+                        }
+                        eatenAt.frame(maxWidth: .infinity, alignment: .trailing)
                     }
                 }
+                FMacroSplit(nutrients: total)
                 HStack(spacing: 10) {
                     Text(FoodUI.line(total)).font(FoodStyle.mono(12)).foregroundStyle(Palette.text).lineLimit(1).minimumScaleFactor(0.7)
                     Spacer(minLength: 8)
@@ -55,6 +71,10 @@ struct FoodPlateView: View {
             .background(Palette.deep)
             .overlay(alignment: .top) { Rectangle().fill(Palette.accent.opacity(0.5)).frame(height: 1) }
         }
+    }
+
+    private var eatenAt: some View {
+        FTimeStepper(date: Binding(get: { at ?? Date() }, set: { at = $0 }), showsDay: true, label: "Eaten at")
     }
 
     private var items: some View {

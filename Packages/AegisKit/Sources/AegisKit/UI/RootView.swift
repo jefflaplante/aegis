@@ -23,14 +23,29 @@ struct InterfaceView: View {
 
     /// The tabs of the narrow layout. Training is the iPhone's: the gym
     /// logger, which reads its own store and never waits for the gateway.
+    /// Activity is not a tab: the bolt in the corner opens it, as on a
+    /// wide layout, and no tab is lit while it is open.
     private var paneOptions: [(value: Pane, label: String)] {
-        var options: [(value: Pane, label: String)] = [(.home, "Home"), (.chat, "Chat"), (.activity, "Activity")]
+        var options: [(value: Pane, label: String)] = [(.home, "Home"), (.chat, "Chat")]
         #if os(iOS)
         options.append((.training, "Training"))
         #endif
         return options
     }
     @State private var pane: Pane = .home
+    /// The tab the narrow layout returns to when Activity is closed.
+    @State private var paneBehindActivity: Pane = .home
+
+    /// Opens Activity over the narrow layout's tabs, or goes back to the
+    /// tab it was opened from.
+    private func toggleNarrowActivity() {
+        if pane == .activity {
+            pane = paneBehindActivity
+        } else {
+            paneBehindActivity = pane
+            pane = .activity
+        }
+    }
 
     // Width of the conversation column on a wide layout, saved per device.
     @AppStorage("aegis.sidebarWidth.v1") private var storedSidebarWidth: Double = 380
@@ -155,6 +170,10 @@ struct InterfaceView: View {
         #if os(iOS)
         // The food log sheet (AppModel+Food), from the store on this phone.
         .modifier(FoodLogHost(model: model))
+        // A tap on a Home Screen or Lock Screen widget.
+        .onOpenURL { url in
+            if model.openWidget(url) { pane = .training }
+        }
         #endif
         // A device command the gateway wants confirmed, or a code for:
         // above everything, the canvas and notifications included.
@@ -208,8 +227,9 @@ struct InterfaceView: View {
                 // --demo-health: Config > Health sync open (iPhone).
                 if arguments.contains("--demo-health"), HealthSync.shared.available { model.showHealthSync = true }
                 if arguments.contains("--demo-activity") {
-                    model.showActivity = true
-                    pane = .activity
+                    // A narrow layout opens Activity when the switch
+                    // changes; where it was already on, open it here.
+                    if model.showActivity { pane = .activity } else { model.showActivity = true }
                 }
                 if arguments.contains("--demo-chat") { pane = .chat }
                 // --demo-training: the Training pane; --demo-training=history
@@ -226,6 +246,9 @@ struct InterfaceView: View {
                 if let flag = arguments.first(where: { $0.hasPrefix("--demo-food") }) {
                     model.openDemoFood(flag.split(separator: "=").dropFirst().first.map(String.init))
                 }
+                // --demo-widgets: the demo's figures on the Home Screen
+                // and Lock Screen widgets.
+                if arguments.contains("--demo-widgets") { model.writeDemoWidgets() }
                 // --demo-subagent: a sub-agent's transcript open.
                 if arguments.contains("--demo-subagent") { model.loadDemoSubAgent() }
                 // --demo-report: a written, formatted answer on the canvas.
@@ -298,7 +321,7 @@ struct InterfaceView: View {
             VStack(alignment: .trailing, spacing: 6) {
                 // The corner controls get a row of their own, so nothing
                 // below (the canvas, the activity pane) can cover them.
-                if !model.kiosk { cornerControls(activity: true) }
+                if !model.kiosk { cornerControls(activityShown: model.showActivity) { model.showActivity.toggle() } }
                 HStack(alignment: .top, spacing: 0) {
                     // The canvas covers the home screen, not the conversation, so
                     // the user can keep talking about what is on it. Both follow the
@@ -378,8 +401,8 @@ struct InterfaceView: View {
                     }
                     Spacer()
                     if !model.kiosk {
-                        // Activity is one of the tabs below on this layout.
-                        cornerControls(activity: false)
+                        // Activity takes the place of the tab below.
+                        cornerControls(activityShown: pane == .activity) { toggleNarrowActivity() }
                     }
                 }
                 .contentShape(Rectangle())
@@ -405,6 +428,10 @@ struct InterfaceView: View {
                 }
             }
             .padding(14)
+            // The chips over the conversation ask for the activity pane by
+            // flipping the wide layout's switch: here that opens or closes
+            // Activity too.
+            .onChange(of: model.showActivity) { _, _ in if !model.kiosk { toggleNarrowActivity() } }
 
             if showsCanvas {
                 CanvasOverlay(model: model, inset: 10)
@@ -444,15 +471,12 @@ struct InterfaceView: View {
 
     /// Config (a gear) and Activity (a bolt): the window's upper right
     /// corner. Not on a wall display.
-    private func cornerControls(activity: Bool) -> some View {
+    private func cornerControls(activityShown: Bool, toggleActivity: @escaping () -> Void) -> some View {
         HStack(spacing: 6) {
-            if activity {
-                HUDIconButton(
-                    symbol: "bolt.fill",
-                    label: model.showActivity ? "Hide Activity (Shift-Command-A)" : "Show Activity (Shift-Command-A)",
-                    tint: model.showActivity ? Theme.info : Theme.dim, lit: model.showActivity
-                ) { model.showActivity.toggle() }
-            }
+            HUDIconButton(
+                symbol: "bolt.fill",
+                label: activityShown ? "Hide Activity (Shift-Command-A)" : "Show Activity (Shift-Command-A)",
+                tint: activityShown ? Theme.info : Theme.dim, lit: activityShown, action: toggleActivity)
             HUDIconButton(symbol: "gearshape.fill", label: "Config (Command-comma)") { model.showSettings = true }
         }
     }
