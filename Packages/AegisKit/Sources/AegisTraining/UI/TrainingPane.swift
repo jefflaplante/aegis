@@ -36,6 +36,7 @@ public struct TrainingPane: View {
         case .routineEditor(let id): RoutineEditorView(model: model, routineID: id)
         case .exercises: ExercisesView(model: model)
         case .exerciseEditor(let id): ExerciseEditorView(model: model, exerciseID: id)
+        case .sync: SyncView(model: model)
         }
     }
 }
@@ -200,24 +201,31 @@ struct TrainingHomeView: View {
 
     // MARK: Sync
 
-    /// Nothing is sent anywhere yet, and the screen says so.
+    /// Where the sync stands, in a line. It says only what is so: what is
+    /// waiting, what was refused, when the server last answered.
     private var syncLine: some View {
-        let waiting = model.snapshot.outboxCount
-        let text: String
-        if model.isDemo {
-            text = "Demo: invented sessions, kept until you quit. \(waiting) changed here."
-        } else if waiting == 0 {
-            text = "On this iPhone only. Nothing waiting to sync."
-        } else {
-            text = "On this iPhone only. \(waiting) \(waiting == 1 ? "record" : "records") waiting to sync."
+        let line = SyncLine(model: model)
+        return Button {
+            if model.canSync { model.open(.sync) }
+        } label: {
+            HStack(spacing: 8) {
+                Circle().fill(line.tint).frame(width: 6, height: 6)
+                Text(line.text).font(TrainingStyle.mono(11)).foregroundStyle(line.tint == Palette.dim ? Palette.faint : line.tint)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                if model.canSync {
+                    Spacer(minLength: 4)
+                    Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold)).foregroundStyle(Palette.faint)
+                        .accessibilityHidden(true)
+                }
+            }
+            .padding(.horizontal, 4)
+            .frame(minHeight: model.canSync ? TrainingStyle.minTarget : nil)
+            .contentShape(Rectangle())
         }
-        return HStack(spacing: 8) {
-            Circle().fill(Palette.dim).frame(width: 6, height: 6)
-            Text(text).font(TrainingStyle.mono(11)).foregroundStyle(Palette.faint)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .padding(.horizontal, 4)
+        .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
+        .accessibilityHint(model.canSync ? "Opens sync" : "")
     }
 }
 

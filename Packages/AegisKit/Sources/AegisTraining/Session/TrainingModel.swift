@@ -12,11 +12,13 @@ public enum TrainingRoute: Hashable, Sendable {
     case routineEditor(routineID: String?)
     case exercises
     case exerciseEditor(exerciseID: String?)
+    case sync
 }
 
 /// What the Training pane shows and does. Everything is read from the
-/// store on this device and written back to it: no call here leaves the
-/// device or waits for one.
+/// store on this device and written back to it, and nothing here waits for
+/// a network: a sync, when one is attached, runs beside it and the pane
+/// only shows where it stands.
 @MainActor
 public final class TrainingModel: ObservableObject {
     public let store: TrainingStore
@@ -30,6 +32,15 @@ public final class TrainingModel: ObservableObject {
     @Published public var path: [TrainingRoute] = []
     /// The last thing that could not be saved, in words.
     @Published public var problem: String?
+    /// Where the sync with the server stands.
+    @Published public private(set) var syncStatus = SyncStatus()
+    /// A sync is going on now.
+    @Published public private(set) var isSyncing = false
+    /// False: this build or this mode has no server to sync with (the
+    /// demo, a Mac).
+    public var canSync: Bool { sync != nil }
+
+    private var sync: TrainingSync?
 
     private let now: () -> Date
     private var surfaces: [RestSurface]
@@ -54,14 +65,22 @@ public final class TrainingModel: ObservableObject {
     /// The store the app uses: a file in Application Support, or, for the
     /// demo, invented content in memory. Falls back to an empty store in
     /// memory when the file cannot be opened, and says so.
-    public static func standard(demo: Bool) -> TrainingModel {
+    /// `fixture`: an empty store is filled with the demo's invented
+    /// sessions, all of them queued to send (for trying the sync against
+    /// a test gateway in the simulator).
+    public static func standard(demo: Bool, fixture: Bool = false) -> TrainingModel {
         if demo, let store = try? TrainingStore() {
             try? TrainingDemo.load(into: store)
             // No notification in the demo: it would ask for permission.
             return TrainingModel(store: store, isDemo: true, surfaces: liveSurfaces(notifications: false))
         }
         do {
-            return TrainingModel(store: try TrainingStore(url: TrainingStore.defaultURL()), surfaces: liveSurfaces(notifications: true))
+            let store = try TrainingStore(url: TrainingStore.defaultURL())
+            if fixture, try store.snapshot().exercises.isEmpty {
+                try TrainingDemo.load(into: store)
+                try store.queueEverythingForSync()
+            }
+            return TrainingModel(store: store, surfaces: liveSurfaces(notifications: true))
         } catch {
             // In memory so the pane still opens; nothing would be kept.
             let model = TrainingModel(store: (try? TrainingStore()) ?? Self.emptyStore, surfaces: [])
@@ -98,6 +117,7 @@ public final class TrainingModel: ObservableObject {
     public func reload() {
         do {
             snapshot = try store.snapshot()
+            syncStatus = try store.syncStatus()
         } catch {
             problem = "The training store could not be read."
         }
@@ -256,10 +276,11 @@ public final class TrainingModel: ObservableObject {
         restWatch?.cancel()
         for surface in surfaces { surface.restEnded() }
         if plan.loggedCount == 0 {
-            attempt("The session") { try store.discardEmptySession(id: plan.sessionID) }
+            attempt("The session") { try store.discardEmptySession(id: plan.sessionID, now: at) }
             workout.discard()
             keep(nil)
             path = []
+            requestSync()
             return
         }
         attempt("The session") {
@@ -269,10 +290,12 @@ public final class TrainingModel: ObservableObject {
         }
         keep(nil)
         path = [.summary(sessionID: plan.sessionID)]
+        requestSync()
         Task { [weak self] in
             // Later: heart rate and the Health workout land here.
             guard let self, let measured = await self.workout.end(at: at) else { return }
             self.apply(measured, to: plan.sessionID)
+            self.requestSync()
         }
     }
 
@@ -314,6 +337,15 @@ public final class TrainingModel: ObservableObject {
         }
     }
 
+    /// Removes a finished session and its sets. The server is told, when
+    /// it has heard of the session. Not for the session that is running.
+    public func removeSession(_ sessionID: String) {
+        guard plan?.sessionID != sessionID else { return }
+        attempt("The removal") { try store.removeSession(id: sessionID, now: now()) }
+        path.removeAll { $0 == .sessionDetail(sessionID: sessionID) || $0 == .summary(sessionID: sessionID) }
+        requestSync()
+    }
+
     public func setNote(_ note: String, sessionID: String) {
         guard let session = snapshot.session(sessionID), session.note != note else { return }
         var changed = session
@@ -333,6 +365,7 @@ public final class TrainingModel: ObservableObject {
                 try store.save(schedule, now: now())
             }
         }
+        requestSync()
     }
 
     public func moveInRotation(_ routineID: String, by offset: Int) {
@@ -342,6 +375,7 @@ public final class TrainingModel: ObservableObject {
         guard schedule.rotation.indices.contains(target) else { return }
         schedule.rotation.swapAt(index, target)
         attempt("The rotation") { try store.save(schedule, now: now()) }
+        requestSync()
     }
 
     public func setInRotation(_ routineID: String, _ included: Bool) {
@@ -349,14 +383,62 @@ public final class TrainingModel: ObservableObject {
         schedule.rotation.removeAll { $0 == routineID }
         if included { schedule.rotation.append(routineID) }
         attempt("The rotation") { try store.save(schedule, now: now()) }
+        requestSync()
     }
 
     public func save(_ exercise: Exercise) {
         attempt("The exercise") { try store.save(exercise, now: now()) }
+        requestSync()
     }
 
     public func save(_ settings: TrainingSettings) {
         guard settings != snapshot.settings else { return }
+        let turnedOn = settings.syncEnabled && !snapshot.settings.syncEnabled
         attempt("The setting") { try store.save(settings) }
+        if turnedOn { requestSync() }
+    }
+
+    // MARK: Sync
+
+    /// Gives the pane a server to sync with. The transport is the app's:
+    /// this module knows nothing of the gateway.
+    public func attachSync(_ transport: SyncTransport, device: String = "phone") {
+        guard !isDemo else { return }
+        sync = TrainingSync(
+            store: store, transport: transport, device: device, now: now,
+            onChange: { [weak self] in Task { @MainActor in self?.reload() } })
+    }
+
+    /// Sends what is waiting and takes the programme back, beside
+    /// whatever the pane is doing. `byHand` (Sync now) also tries again
+    /// what the server refused.
+    public func requestSync(byHand: Bool = false) {
+        guard let sync, snapshot.settings.syncEnabled else { return }
+        isSyncing = true
+        Task { [weak self] in
+            await sync.sync(byHand: byHand)
+            self?.isSyncing = false
+            self?.reload()
+        }
+    }
+
+    /// Runs a sync and waits for it (tests, and a caller that wants the result).
+    @discardableResult
+    public func syncNow(byHand: Bool = false) async -> SyncRun {
+        guard let sync else { return SyncRun(skipped: true) }
+        isSyncing = true
+        let run = await sync.sync(byHand: byHand)
+        isSyncing = false
+        reload()
+        return run
+    }
+
+    /// A change made here crossed with one on the server. Keep mine sends
+    /// it again on top of the server's; Take the server's drops it.
+    public func resolve(_ conflict: SyncConflict, keepMine: Bool) {
+        attempt("The choice") {
+            try store.resolveConflict(type: conflict.type, recordID: conflict.recordID, keepMine: keepMine, now: now())
+        }
+        requestSync()
     }
 }

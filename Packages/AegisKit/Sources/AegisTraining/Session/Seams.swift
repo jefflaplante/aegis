@@ -1,7 +1,7 @@
 import Foundation
 
-// What later steps plug into. Nothing here does anything yet; the shapes
-// are fixed so the session code does not change when they arrive.
+// What later steps plug into. The workout session does nothing yet; its
+// shape is fixed so the session code does not change when it arrives.
 
 /// What a workout session measured, to be written on the session record
 /// and its sets.
@@ -46,26 +46,6 @@ public final class NoWorkoutSession: WorkoutSession {
     public func setLogged(id: String, at: Date) {}
     public func end(at: Date) async -> WorkoutMeasurements? { nil }
     public func discard() {}
-}
-
-/// One queued record with its body, ready to send.
-public struct SyncRecord: Equatable, Sendable {
-    public var type: RecordType
-    public var id: String
-    /// The record as JSON, in the store's own names.
-    public var body: Data
-}
-
-public struct SyncAnswer: Equatable, Sendable {
-    public var acked: [String] = []
-    public var refused: [String: String] = [:]
-    public init() {}
-}
-
-/// Sends the outbox to the server (`reps` `sync`). Nothing implements it
-/// yet: the outbox fills and stays.
-public protocol SyncClient: Sendable {
-    func send(_ records: [SyncRecord], device: String) async throws -> SyncAnswer
 }
 
 /// Where a rest timer shows outside the app: the Live Activity and the

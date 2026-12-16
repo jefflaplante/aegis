@@ -297,7 +297,44 @@ struct TrainingSettingsPanel: View {
             Text("New exercises start in these units; a set already logged keeps the unit it was entered in. The rest applies where neither the routine nor the exercise names one. Both apply at once and are not part of what Save stores.")
                 .font(Theme.body(11)).foregroundStyle(Theme.dim)
                 .fixedSize(horizontal: false, vertical: true)
+            if training.canSync {
+                HUDSwitch(
+                    title: "Sync with the reps plugin on your gateway",
+                    isOn: Binding(
+                        get: { training.settings.syncEnabled },
+                        set: { enabled in
+                            var settings = training.settings
+                            settings.syncEnabled = enabled
+                            training.save(settings)
+                        }))
+                Text(syncLine)
+                    .font(Theme.body(11)).foregroundStyle(training.syncStatus.problem == nil ? Theme.dim : Theme.warn)
+                    .fixedSize(horizontal: false, vertical: true)
+                if training.settings.syncEnabled {
+                    HUDButton(title: training.isSyncing ? "Syncing" : "Sync now", tint: Theme.dim) {
+                        training.requestSync(byHand: true)
+                    }
+                    .disabled(training.isSyncing)
+                }
+            }
         }
+    }
+
+    /// Where the sync stands, from the store: nothing is called synced
+    /// that the server has not acknowledged.
+    private var syncLine: String {
+        let status = training.syncStatus
+        guard status.enabled else { return "Off: sessions stay on this iPhone. Logging works the same either way." }
+        var parts: [String] = []
+        if let last = status.lastSyncedAt {
+            parts.append("Last synced \(last.formatted(date: .abbreviated, time: .shortened)).")
+        } else {
+            parts.append("Not synced yet.")
+        }
+        parts.append("\(status.pending) waiting, \(status.refused.count) refused.")
+        if !status.conflicts.isEmpty { parts.append("\(status.conflicts.count) changed in two places: choose in Training.") }
+        if let problem = status.problem { parts.append(problem) }
+        return parts.joined(separator: " ")
     }
 
     private func setRest(_ seconds: Int) {

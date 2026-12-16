@@ -240,6 +240,7 @@ struct SessionDetailView: View {
     let sessionID: String
 
     @State private var editing: String?
+    @State private var confirmingRemoval = false
 
     var body: some View {
         ZStack {
@@ -276,6 +277,21 @@ struct SessionDetailView: View {
                         }
                         if figures.groups.isEmpty {
                             Text("Every set of this session was removed.").font(TrainingStyle.body(12)).foregroundStyle(Palette.dim)
+                        }
+                        if model.plan?.sessionID != sessionID {
+                            if confirmingRemoval {
+                                TPanel(title: "Remove this session?", tint: Palette.warn) {
+                                    Text("The session and its \(figures.setCount) \(figures.setCount == 1 ? "set" : "sets") are removed here\(model.canSync ? " and on your server" : ""). This cannot be undone.")
+                                        .font(TrainingStyle.body(12)).foregroundStyle(Palette.dim)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                    HStack(spacing: 10) {
+                                        TButton("Keep it", tint: Palette.dim, wide: true) { confirmingRemoval = false }
+                                        TButton("Remove", tint: Palette.warn, prominent: true, wide: true) { model.removeSession(sessionID) }
+                                    }
+                                }
+                            } else {
+                                TButton("Remove session", tint: Palette.dim, wide: true) { confirmingRemoval = true }
+                            }
                         }
                     }
                 } else {

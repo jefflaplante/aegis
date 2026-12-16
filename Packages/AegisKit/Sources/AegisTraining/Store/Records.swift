@@ -72,11 +72,15 @@ public struct Exercise: Codable, Equatable, Identifiable, Sendable {
     public var perSide: Bool
     /// Rest after a set, in seconds. Nil: the store's default.
     public var defaultRestS: Int?
-    /// What one press of a weight stepper adds. No unit of its own: it is
-    /// read in the unit the set is entered in. Nil: the unit's default.
+    /// What one press of a weight stepper adds, in `stepUnit`. Nil: the
+    /// default of the unit the set is entered in.
     public var step: Double?
-    /// The empty bar, for the plate line. Read like `step`.
+    /// The unit `step` is in. A set entered in the other unit moves by
+    /// that unit's default.
+    public var stepUnit: WeightUnit?
+    /// The empty bar, for the plate line, in `barUnit`. Read like `step`.
     public var barWeight: Double?
+    public var barUnit: WeightUnit?
     public var notes: String
     public var archived: Bool
     public var sourceRef: String?
@@ -85,8 +89,8 @@ public struct Exercise: Codable, Equatable, Identifiable, Sendable {
     public init(
         id: String = TrainingID.make(), name: String, equipment: Equipment = .other, muscles: [String] = [],
         kind: ExerciseKind = .weightReps, perSide: Bool = false, defaultRestS: Int? = nil, step: Double? = nil,
-        barWeight: Double? = nil, notes: String = "", archived: Bool = false, sourceRef: String? = nil,
-        updatedAt: String = TrainingTime.string(Date())
+        stepUnit: WeightUnit? = nil, barWeight: Double? = nil, barUnit: WeightUnit? = nil, notes: String = "",
+        archived: Bool = false, sourceRef: String? = nil, updatedAt: String = TrainingTime.string(Date())
     ) {
         self.id = id
         self.name = name
@@ -96,7 +100,9 @@ public struct Exercise: Codable, Equatable, Identifiable, Sendable {
         self.perSide = perSide
         self.defaultRestS = defaultRestS
         self.step = step
+        self.stepUnit = stepUnit
         self.barWeight = barWeight
+        self.barUnit = barUnit
         self.notes = notes
         self.archived = archived
         self.sourceRef = sourceRef
@@ -108,17 +114,22 @@ public struct Exercise: Codable, Equatable, Identifiable, Sendable {
         case perSide = "per_side"
         case defaultRestS = "default_rest_s"
         case barWeight = "bar_weight"
+        case stepUnit = "step_unit"
+        case barUnit = "bar_unit"
         case sourceRef = "source_ref"
         case updatedAt = "updated_at"
     }
 
+    /// The step for a set entered in `unit`: the exercise's own when it is
+    /// in that unit (or names none), else the unit's default. Never a
+    /// converted figure: 5 lb is not offered as 2.27 kg.
     public func step(in unit: WeightUnit) -> Double {
-        if let step, step > 0 { return step }
+        if let step, step > 0, stepUnit == nil || stepUnit == unit { return step }
         return unit.defaultStep
     }
 
     public func bar(in unit: WeightUnit) -> Double {
-        if let barWeight, barWeight > 0 { return barWeight }
+        if let barWeight, barWeight > 0, barUnit == nil || barUnit == unit { return barWeight }
         return unit.defaultBar
     }
 }
@@ -281,8 +292,8 @@ public struct Schedule: Codable, Equatable, Sendable {
     public static let recordID = "schedule"
 
     public var rotation: [String]
-    /// Routine ids pinned to weekdays, keyed "1" (Monday) to "7". Kept
-    /// for the server; nothing here reads it yet.
+    /// Routine ids pinned to weekdays, keyed "mon" to "sun" as the server
+    /// keys them. Kept for the server; nothing here reads it yet.
     public var pins: [String: String]
     public var rev: Int
 
@@ -290,6 +301,22 @@ public struct Schedule: Codable, Equatable, Sendable {
         self.rotation = rotation
         self.pins = pins
         self.rev = rev
+    }
+
+    public static let weekdays = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
+
+    /// Pins as an older store kept them ("1" for Monday to "7"), keyed by
+    /// weekday name. A key that is neither is dropped.
+    public static func namedPins(_ pins: [String: String]) -> [String: String] {
+        var out: [String: String] = [:]
+        for (key, routine) in pins {
+            if weekdays.contains(key) {
+                out[key] = routine
+            } else if let number = Int(key), (1...7).contains(number) {
+                out[weekdays[number - 1]] = routine
+            }
+        }
+        return out
     }
 }
 
@@ -308,12 +335,15 @@ public struct SessionRecord: Codable, Equatable, Identifiable, Sendable {
     public var hrMin: Double?
     public var hrMax: Double?
     public var sourceRef: String?
+    /// A removed session is kept as a tombstone until the server has
+    /// heard of it. Its sets go with it.
+    public var deleted: Bool
 
     public init(
         id: String = TrainingID.make(), routineID: String? = nil, routineRev: Int? = nil, startedAt: String,
         endedAt: String? = nil, hkWorkoutUUID: String? = nil, note: String = "", device: RecordDevice = .phone,
         energyKcal: Double? = nil, hrAvg: Double? = nil, hrMin: Double? = nil, hrMax: Double? = nil,
-        sourceRef: String? = nil
+        sourceRef: String? = nil, deleted: Bool = false
     ) {
         self.id = id
         self.routineID = routineID
@@ -328,10 +358,11 @@ public struct SessionRecord: Codable, Equatable, Identifiable, Sendable {
         self.hrMin = hrMin
         self.hrMax = hrMax
         self.sourceRef = sourceRef
+        self.deleted = deleted
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, note, device
+        case id, note, device, deleted
         case routineID = "routine_id"
         case routineRev = "routine_rev"
         case startedAt = "started_at"
@@ -432,6 +463,21 @@ public struct OutboxEntry: Equatable, Sendable {
     public var type: RecordType
     public var attempts: Int
     public var queuedAt: String
+    /// Why the server would not take it. Nil: not refused. A refused
+    /// record waits until it is changed or a sync is asked for by hand.
+    public var refused: String?
+    /// Goes up each time the record is written while it waits, so an
+    /// answer about an older copy does not clear the newer one.
+    public var gen: Int
+
+    public init(recordID: String, type: RecordType, attempts: Int = 0, queuedAt: String, refused: String? = nil, gen: Int = 0) {
+        self.recordID = recordID
+        self.type = type
+        self.attempts = attempts
+        self.queuedAt = queuedAt
+        self.refused = refused
+        self.gen = gen
+    }
 }
 
 public enum TrainingID {
@@ -471,15 +517,20 @@ public enum TrainingTime {
 public enum SettingKey {
     public static let units = "units"
     public static let defaultRest = "default_rest_s"
+    public static let sync = "sync"
 }
 
 /// What Config > Training holds.
 public struct TrainingSettings: Equatable, Sendable {
     public var units: WeightUnit
     public var defaultRestS: Int
+    /// Send sessions to the gateway's reps plugin and take the programme
+    /// from it. Off: everything stays on this device.
+    public var syncEnabled: Bool
 
-    public init(units: WeightUnit = .lb, defaultRestS: Int = 120) {
+    public init(units: WeightUnit = .lb, defaultRestS: Int = 120, syncEnabled: Bool = true) {
         self.units = units
         self.defaultRestS = defaultRestS
+        self.syncEnabled = syncEnabled
     }
 }

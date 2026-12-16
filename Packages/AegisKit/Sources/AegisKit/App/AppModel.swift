@@ -433,6 +433,8 @@ public final class AppModel: ObservableObject {
     /// The Training pane's model, made when the pane is first opened
     /// (AppModel+Training). The demo has one of its own, in memory.
     var trainingModels: [Bool: TrainingModel] = [:]
+    /// Tells the Training pane's sync when the network has come back.
+    var trainingReachability: ReachabilityWatch?
 
     /// In kiosk mode nobody is there to close the canvas window, so it
     /// closes by itself this long after the agent last drew on it.

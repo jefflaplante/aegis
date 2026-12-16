@@ -13,8 +13,29 @@ struct GatewayHealthUploader: HealthUploader {
     static let log = Logger(subsystem: "dev.aegis.client", category: "health")
 
     func upload(_ body: Data) async throws -> HealthReceipt {
+        let answer = try await GatewayIngest.post(body, path: Self.path, log: Self.log)
+        guard let ack = try? JSONDecoder().decode(HealthAck.self, from: answer.data) else {
+            throw HealthUploadError.unreachable("the answer could not be read")
+        }
+        return HealthReceipt(ack: ack, connectSeconds: answer.connectSeconds, uploadSeconds: answer.uploadSeconds)
+    }
+}
+
+/// One post to a plugin's ingest endpoint (`POST /api/plugins/<name>/ingest`)
+/// with the owner's token, for whichever part of the app has something to
+/// hand a plugin: health figures, training records. The failures are the
+/// endpoint's own, told apart by whether sending the same body again could
+/// help.
+enum GatewayIngest {
+    struct Answer {
+        var data: Data
+        var connectSeconds: Double
+        var uploadSeconds: Double
+    }
+
+    static func post(_ body: Data, path: String, log: Logger, tooLargeApart: Bool = false) async throws -> Answer {
         let settings = SettingsStore.shared.load()
-        guard let url = settings.endpoint.apiURL(Self.path),
+        guard let url = settings.endpoint.apiURL(path),
               let token = Keychain.read(.gatewayToken), !token.isEmpty,
               !settings.endpoint.isCleartextOffDevice else { throw HealthUploadError.notConfigured }
 
@@ -45,13 +66,12 @@ struct GatewayHealthUploader: HealthUploader {
         let upload = Date().timeIntervalSince(sent)
         guard let http = result.1 as? HTTPURLResponse else { throw HealthUploadError.unreachable("no answer") }
         // Seconds and sizes only: never what was sent.
-        Self.log.info("upload status \(http.statusCode) bytes \(body.count) node \(connect, format: .fixed(precision: 2))s post \(upload, format: .fixed(precision: 2))s")
+        log.info("upload status \(http.statusCode) bytes \(body.count) node \(connect, format: .fixed(precision: 2))s post \(upload, format: .fixed(precision: 2))s")
         switch http.statusCode {
         case 200:
-            guard let ack = try? JSONDecoder().decode(HealthAck.self, from: result.0) else {
-                throw HealthUploadError.unreachable("the answer could not be read")
-            }
-            return HealthReceipt(ack: ack, connectSeconds: connect, uploadSeconds: upload)
+            return Answer(data: result.0, connectSeconds: connect, uploadSeconds: upload)
+        case 413 where tooLargeApart:
+            throw TooLarge()
         case 400, 413, 422:
             throw HealthUploadError.refused(Self.reason(result.0) ?? "status \(http.statusCode)")
         case 401, 403:
@@ -65,6 +85,10 @@ struct GatewayHealthUploader: HealthUploader {
             throw HealthUploadError.unreachable(Self.reason(result.0) ?? "status \(http.statusCode)")
         }
     }
+
+    /// The body is over what the gateway takes in one post (413), for a
+    /// caller that can send less at a time.
+    struct TooLarge: Error {}
 
     private static func post(_ body: Data, to url: URL, token: String, session: URLSession) async throws -> (Data, URLResponse) {
         var request = URLRequest(url: url)
