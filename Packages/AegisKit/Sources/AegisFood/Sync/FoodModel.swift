@@ -501,6 +501,57 @@ public final class FoodModel: ObservableObject {
         syncSoon()
     }
 
+    // MARK: Sex, height and birth year (from Apple Health)
+
+    /// Reads the source and sends fuel what it should hear (see `apply`).
+    @discardableResult
+    public func takeBodyFacts(from source: BodyFactsSource) async -> Int {
+        apply(await source.bodyFacts())
+    }
+
+    /// Queues for fuel the body facts it should hear, and says how many.
+    /// A fact goes when fuel's settings have nothing for it, or when it
+    /// differs from the one Health gave the last time one was sent. So a
+    /// figure the owner set in fuel by hand is not sent over again and
+    /// again, and a change in Health follows through. A fact Health does
+    /// not give sends nothing. Nothing here asks for permission.
+    @discardableResult
+    public func apply(_ facts: BodyFacts) -> Int {
+        guard !isDemo else { return 0 }
+        var settings = snapshot.settings
+        let thisYear = Calendar(identifier: .gregorian).component(.year, from: now())
+        var sent: [(key: String, value: Any, text: String)] = []
+        for fact in facts.settings(thisYear: thisYear) {
+            let last = (try? store.text(Self.bodyKey(fact.key))).flatMap { $0 }
+            let held: Bool
+            switch fact.key {
+            case "sex": held = !(settings.sex ?? "").isEmpty
+            case "height_cm": held = (settings.heightCm ?? 0) > 0
+            default: held = (settings.birthYear ?? 0) > 0
+            }
+            guard !held || (last != nil && last != fact.text) else { continue }
+            switch fact.key {
+            case "sex": settings.sex = fact.value as? String
+            case "height_cm": settings.heightCm = fact.value as? Double
+            default: settings.birthYear = fact.value as? Int
+            }
+            sent.append(fact)
+        }
+        guard !sent.isEmpty else { return 0 }
+        write {
+            try store.setSettings(settings)
+            for fact in sent {
+                try store.queue(setting: fact.key, value: fact.value, now: now())
+                try store.setText(Self.bodyKey(fact.key), fact.text)
+            }
+        }
+        syncSoon()
+        return sent.count
+    }
+
+    /// Where the last fact sent from Health is remembered, by setting.
+    static func bodyKey(_ setting: String) -> String { "hk_body_\(setting)" }
+
     // MARK: Search and scan
 
     /// Searches the phone's own meals and foods at once, and the gateway
