@@ -177,10 +177,8 @@ extension TrainingCalendar {
         let pinned = Set(snapshot.schedule.pins.filter { !$0.value.isEmpty }.keys)
         var missed: Int?
         if !pinned.isEmpty {
-            // Sunday is 1 for the calendar; the schedule's week starts on Monday.
             missed = counted.filter { day in
-                let key = Schedule.weekdays[(calendar.component(.weekday, from: day.date) + 5) % 7]
-                return !day.isToday && day.sessionIDs.isEmpty && pinned.contains(key)
+                !day.isToday && day.sessionIDs.isEmpty && pinned.contains(Schedule.weekday(of: day.date, calendar: calendar))
             }.count
         }
         return HistoryFigures(sessions: sessions, perWeek: Double(sessions) / weeks, missed: missed)

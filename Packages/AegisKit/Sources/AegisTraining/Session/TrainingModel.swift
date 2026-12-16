@@ -124,7 +124,10 @@ public final class TrainingModel: ObservableObject {
     }
 
     public var settings: TrainingSettings { snapshot.settings }
-    public var nextRoutine: Routine? { Programme.nextRoutine(in: snapshot) }
+    /// The routine that comes up next and why: today's pin, else the
+    /// rotation's turn.
+    public var next: Programme.Next? { Programme.next(in: snapshot, now: now()) }
+    public var nextRoutine: Routine? { next?.routine }
 
     /// Beats per minute now, while a workout session measures it. Nil:
     /// not known.
@@ -405,6 +408,46 @@ public final class TrainingModel: ObservableObject {
         attempt("The note") { try store.save(changed, now: now()) }
     }
 
+    /// Changes when a finished session began and ended, and the routine
+    /// it is counted under (nil: none). The record is written whole under
+    /// its id, the way the server takes a session, so it is queued and
+    /// sent. Its sets are left as they are, with the times they were
+    /// logged at.
+    ///
+    /// Answers why nothing was saved, in words; nil when it was (or when
+    /// nothing differed). Not for the session that is running: its end is
+    /// not known yet.
+    @discardableResult
+    public func editSession(_ sessionID: String, started: Date, ended: Date, routineID: String?) -> String? {
+        guard plan?.sessionID != sessionID, var session = snapshot.session(sessionID), session.isFinished else {
+            return "This session cannot be changed here."
+        }
+        let at = now()
+        if let problem = SessionEdit.problem(started: started, ended: ended, now: at) { return problem }
+        let before = session
+        // A time that did not move keeps its text, and with it the offset
+        // of the place it was logged in.
+        if started != session.started { session.startedAt = TrainingTime.string(started) }
+        if ended != session.ended { session.endedAt = TrainingTime.string(ended) }
+        let routineID = routineID.flatMap { $0.isEmpty ? nil : $0 }
+        if routineID != session.routineID {
+            // The server keeps whatever routine a session names. Here it
+            // is one of the owner's, at the revision it stands at now.
+            if let routineID {
+                guard let routine = snapshot.routine(routineID) else { return "That routine is no longer here." }
+                session.routineRev = routine.rev
+            } else {
+                session.routineRev = nil
+            }
+            session.routineID = routineID
+        }
+        guard session != before else { return nil }
+        attempt("The session") { try store.save(session, now: at) }
+        if problem != nil { return problem }
+        requestSync()
+        return nil
+    }
+
     // MARK: Programme
 
     public func save(_ routine: Routine) {
@@ -452,6 +495,27 @@ public final class TrainingModel: ObservableObject {
         schedule.rotation.removeAll { $0 == routineID }
         if included { schedule.rotation.append(routineID) }
         attempt("The rotation") { try store.save(schedule, now: now()) }
+        requestSync()
+    }
+
+    /// Fixes a routine to a weekday ("mon" to "sun"), or with nil clears
+    /// the day so the rotation decides it again. Pins are part of the
+    /// schedule record: it is written and queued whole, as a change to the
+    /// rotation is. A cleared day has no key at all, since the server
+    /// refuses a schedule whose pin names no routine.
+    public func setPin(_ weekday: String, routineID: String?) {
+        guard Schedule.weekdays.contains(weekday) else { return }
+        var schedule = snapshot.schedule
+        if let routineID, !routineID.isEmpty {
+            // Only a routine that is here: the server refuses the whole
+            // schedule, rotation included, when a pin names one it lacks.
+            guard snapshot.routine(routineID) != nil else { return }
+            schedule.pins[weekday] = routineID
+        } else {
+            schedule.pins[weekday] = nil
+        }
+        guard schedule.pins != snapshot.schedule.pins else { return }
+        attempt("The fixed day") { try store.save(schedule, now: now()) }
         requestSync()
     }
 

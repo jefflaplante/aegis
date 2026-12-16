@@ -10,11 +10,12 @@ import SwiftUI
 enum FMacroTint {
     static let kcal = Palette.accent
     static let protein = Palette.ok
-    static let carbs = Palette.blue
+    // The same blue the server's tiles draw carbs in (their "info" tone).
+    static let carbs = Palette.info
     static let fat = Palette.warn
     static let alcohol = Palette.pink
     static let fiber = Palette.violet
-    static let caffeine = Palette.info
+    static let caffeine = Palette.blue
 
     /// The tint of a nutrient by its key; plain text for the rest.
     static func of(_ key: String) -> Color {

@@ -1,13 +1,16 @@
 import AegisDesign
 import SwiftUI
 
-/// The rotation: which routine comes after which.
+/// The rotation: which routine comes after which, and the weekdays that
+/// have a routine of their own.
 struct ProgrammeView: View {
     @ObservedObject var model: TrainingModel
 
     var body: some View {
         let rotation = Programme.rotation(in: model.snapshot)
-        let next = model.nextRoutine?.id
+        // On a fixed day the rotation waits: none of its rows is next.
+        let upcoming = model.next
+        let next = upcoming?.why == .rotation ? upcoming?.routine.id : nil
         let others = model.snapshot.routines
             .filter { routine in !rotation.contains { $0.id == routine.id } }
             .sorted { $0.name < $1.name }
@@ -50,6 +53,8 @@ struct ProgrammeView: View {
                     TButton("New routine", wide: true, icon: "plus") { model.open(.routineEditor(routineID: nil)) }
                 }
 
+                FixedDaysPanel(model: model)
+
                 if !others.isEmpty {
                     TPanel(title: "Not in the rotation", icon: "tray", trailing: "\(others.count)", tint: Palette.dim) {
                         VStack(spacing: 0) {
@@ -72,6 +77,117 @@ struct ProgrammeView: View {
                 }
             }
         }
+    }
+}
+
+/// The weekdays that have a routine of their own. On such a day that
+/// routine comes up, whatever the rotation's turn; every other day follows
+/// the rotation. A day is opened in place to fix a routine to it, change
+/// it or clear it, and clearing asks first.
+struct FixedDaysPanel: View {
+    @ObservedObject var model: TrainingModel
+
+    /// The day whose choices are open.
+    @State private var picking: String?
+    @State private var confirmClear = false
+
+    var body: some View {
+        let pins = model.snapshot.schedule.pins.filter { !$0.value.isEmpty }
+        let today = Schedule.weekday(of: model.clock)
+        TPanel(title: "Fixed days", icon: TrainingIcon.pin, trailing: pins.isEmpty ? "none" : "\(pins.count) of 7") {
+            Text("A routine fixed to a weekday comes up on that day, whatever the rotation's turn. Every other day follows the rotation.")
+                .font(TrainingStyle.body(12)).foregroundStyle(Palette.dim)
+                .fixedSize(horizontal: false, vertical: true)
+            VStack(spacing: 0) {
+                ForEach(Array(Schedule.weekdays.enumerated()), id: \.element) { index, day in
+                    if index > 0 { TRule() }
+                    row(day, pinned: pins[day], isToday: day == today)
+                    if picking == day { choices(day, pinned: pins[day]) }
+                }
+            }
+        }
+        .animation(.easeInOut(duration: 0.15), value: picking)
+    }
+
+    /// What stands in the way of a pin. Nil: its routine can be started.
+    private func trouble(_ routineID: String) -> String? {
+        guard let routine = model.snapshot.routine(routineID) else { return "Missing" }
+        return routine.archived ? "Archived" : nil
+    }
+
+    private func row(_ day: String, pinned: String?, isToday: Bool) -> some View {
+        let name = pinned.map { model.snapshot.routine($0)?.name ?? "A routine that is not on this iPhone" }
+        let trouble = pinned.flatMap(trouble)
+        let live = pinned != nil && trouble == nil
+        return TRow(
+            title: Schedule.dayName(day), detail: name ?? "Follows the rotation",
+            value: picking == day ? "close" : (pinned == nil ? "fix" : "change"),
+            tint: live ? Palette.text : Palette.dim,
+            icon: pinned == nil ? TrainingIcon.rotation : TrainingIcon.pin,
+            iconTint: live ? TrainingTint.load : Palette.dim,
+            badge: trouble ?? (isToday && live ? "Today" : nil),
+            badgeTint: trouble == nil ? TrainingTint.load : TrainingTint.caution,
+            badgeIcon: trouble == nil ? "play.fill" : TrainingIcon.caution,
+            chevron: false
+        ) {
+            confirmClear = false
+            picking = picking == day ? nil : day
+        }
+        .accessibilityLabel("\(Schedule.dayName(day)), \(name ?? "follows the rotation")\(trouble.map { ", \($0.lowercased())" } ?? "")\(isToday && live ? ", today" : "")")
+        .accessibilityHint(picking == day ? "Closes the choices" : "Opens the routines to fix to this day")
+    }
+
+    /// The routines a day can be fixed to: those of the rotation in its
+    /// order, then the others by name. Never an archived one.
+    private var offered: [Routine] {
+        let rotation = Programme.rotation(in: model.snapshot)
+        let others = model.snapshot.routines
+            .filter { routine in !routine.archived && !rotation.contains { $0.id == routine.id } }
+            .sorted { $0.name < $1.name }
+        return rotation + others
+    }
+
+    @ViewBuilder
+    private func choices(_ day: String, pinned: String?) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if let pinned, let trouble = trouble(pinned) {
+                TFigure(
+                    symbol: TrainingIcon.caution,
+                    text: trouble == "Archived" ? "Its routine is archived: the rotation decides this day." : "Its routine is not on this iPhone: the rotation decides this day.",
+                    tint: TrainingTint.caution, size: 11)
+            }
+            if offered.isEmpty {
+                Text("No routine to fix to a day yet.").font(TrainingStyle.body(12)).foregroundStyle(Palette.dim)
+            }
+            ForEach(offered) { routine in
+                let chosen = routine.id == pinned
+                TButton(routine.name, tint: chosen ? TrainingTint.load : Palette.dim, prominent: chosen, wide: true, icon: chosen ? TrainingIcon.pin : nil) {
+                    model.setPin(day, routineID: routine.id)
+                    picking = nil
+                }
+                .accessibilityLabel("\(routine.name)\(chosen ? ", fixed to this day" : "")")
+                .accessibilityHint("Fixes it to \(Schedule.dayName(day))")
+            }
+            if pinned != nil {
+                if confirmClear {
+                    Text("Clear \(Schedule.dayName(day))? It follows the rotation again\(model.canSync ? ", here and on your server" : "").")
+                        .font(TrainingStyle.body(12)).foregroundStyle(Palette.dim)
+                        .fixedSize(horizontal: false, vertical: true)
+                    HStack(spacing: 8) {
+                        TButton("Keep it", tint: Palette.dim, wide: true) { confirmClear = false }
+                        TButton("Clear", tint: TrainingTint.danger, prominent: true, wide: true, icon: TrainingIcon.danger) {
+                            model.setPin(day, routineID: nil)
+                            confirmClear = false
+                            picking = nil
+                        }
+                    }
+                } else {
+                    TButton("Clear this day", tint: TrainingTint.danger, wide: true, icon: TrainingIcon.danger) { confirmClear = true }
+                }
+            }
+        }
+        .padding(.leading, TrainingStyle.scaled(36))
+        .padding(.bottom, 10)
     }
 }
 

@@ -380,8 +380,8 @@ struct SessionRow: View {
 }
 
 /// One session, set by set. Any set can be corrected or removed here, a
-/// set or an exercise that was never logged can be added, and the note
-/// can be changed.
+/// set or an exercise that was never logged can be added, and its times,
+/// its routine and the note can be changed.
 struct SessionDetailView: View {
     @ObservedObject var model: TrainingModel
     let sessionID: String
@@ -409,6 +409,9 @@ struct SessionDetailView: View {
                             if figures.session.device == .imported {
                                 TBadge("Imported", tint: Palette.dim, icon: "square.and.arrow.down")
                             }
+                        }
+                        if !isRunning, figures.session.isFinished {
+                            SessionWhenPanel(model: model, session: figures.session)
                         }
                         ForEach(Array(figures.groups.enumerated()), id: \.offset) { _, group in
                             TPanel(
@@ -494,6 +497,136 @@ struct SessionDetailView: View {
         }
         .animation(.easeInOut(duration: 0.15), value: editing)
         .animation(.easeInOut(duration: 0.15), value: picking)
+    }
+}
+
+/// When a finished session began and ended and the routine it counts
+/// under, with a way to put them right after the fact: a session ended
+/// hours late, or started under the wrong routine. Nothing is written
+/// until Save, and Cancel leaves the session as it was.
+struct SessionWhenPanel: View {
+    @ObservedObject var model: TrainingModel
+    let session: SessionRecord
+
+    @State private var editing = false
+    @State private var started = Date()
+    @State private var ended = Date()
+    @State private var routineID: String?
+    @State private var pickingRoutine = false
+    /// Why the last Save did nothing.
+    @State private var refusal: String?
+
+    var body: some View {
+        TPanel(title: "When", icon: TrainingIcon.time, trailing: editing ? "not saved yet" : nil) {
+            if editing {
+                editor
+            } else {
+                TFigure(symbol: TrainingIcon.history, text: Self.span(session.started, session.ended ?? session.started), tint: Palette.text)
+                TFigure(
+                    symbol: TrainingIcon.programme, text: model.snapshot.routine(session.routineID)?.name ?? "No routine",
+                    tint: session.routineID == nil ? Palette.dim : Palette.text)
+                TButton("Change times or routine", tint: Palette.dim, wide: true, icon: "pencil") { begin() }
+            }
+        }
+    }
+
+    /// "Mon 2 Mar, 18:05 to 19:10"; the end's day too when it is another.
+    static func span(_ started: Date, _ ended: Date) -> String {
+        let sameDay = Calendar.current.isDate(started, inSameDayAs: ended)
+        return "\(Fmt.day(started)), \(Fmt.time(started)) to \(sameDay ? "" : "\(Fmt.day(ended)), ")\(Fmt.time(ended))"
+    }
+
+    private func begin() {
+        started = session.started
+        ended = session.ended ?? session.started
+        routineID = session.routineID
+        refusal = nil
+        pickingRoutine = false
+        editing = true
+    }
+
+    private var changed: Bool {
+        started != session.started || ended != session.ended || routineID != session.routineID
+    }
+
+    @ViewBuilder
+    private var editor: some View {
+        let problem = SessionEdit.problem(started: started, ended: ended, now: model.clock)
+        let sameDay = Calendar.current.isDate(started, inSameDayAs: ended)
+        // The day moves the whole session; each time moves on its own.
+        TStepper(label: "Day", value: Fmt.day(started), size: 32, onMinus: { moveDay(-1) }, onPlus: { moveDay(1) })
+        HStack(alignment: .bottom, spacing: 10) {
+            TStepper(
+                label: "Started", value: Fmt.time(started), size: 32,
+                onMinus: { started = SessionEdit.step(started, by: -1) }, onPlus: { started = SessionEdit.step(started, by: 1) })
+            TStepper(
+                label: "Ended", value: Fmt.time(ended), unit: sameDay ? nil : Fmt.day(ended), size: 32,
+                onMinus: { ended = SessionEdit.step(ended, by: -1) }, onPlus: { ended = SessionEdit.step(ended, by: 1) })
+        }
+        if let problem {
+            TFigure(symbol: TrainingIcon.caution, text: problem, tint: TrainingTint.caution, size: 11)
+        } else {
+            TFigure(symbol: TrainingIcon.time, text: "Lasts \(Fmt.duration(Int(ended.timeIntervalSince(started))))", tint: Palette.dim, size: 11)
+        }
+
+        TLabel("Routine", size: 9)
+        TRow(
+            title: model.snapshot.routine(routineID)?.name ?? "No routine", value: pickingRoutine ? "close" : "change",
+            tint: routineID == nil ? Palette.dim : Palette.text, icon: TrainingIcon.programme, chevron: false
+        ) { pickingRoutine.toggle() }
+        .accessibilityHint(pickingRoutine ? "Closes the routines" : "Opens the routines to choose from")
+        if pickingRoutine {
+            VStack(spacing: 6) {
+                choice("No routine", id: nil)
+                ForEach(offered) { routine in choice(routine.name, id: routine.id) }
+            }
+        }
+
+        if let refusal {
+            TFigure(symbol: TrainingIcon.caution, text: refusal, tint: TrainingTint.caution, size: 11)
+        }
+        Text(note).font(TrainingStyle.body(11)).foregroundStyle(Palette.faint)
+            .fixedSize(horizontal: false, vertical: true)
+        HStack(spacing: 8) {
+            TButton("Cancel", tint: Palette.dim, wide: true) { editing = false }
+            TButton("Save", prominent: changed && problem == nil, wide: true, icon: TrainingIcon.done) { save() }
+                .disabled(!changed || problem != nil)
+        }
+    }
+
+    /// What a change here does not reach, said before it is made.
+    private var note: String {
+        var text = "The sets keep the times they were logged at."
+        if model.saved(session.id).inHealth { text += " The workout in Apple Health keeps the times it was written with." }
+        return text
+    }
+
+    /// The routines a session can be counted under: every one that is not
+    /// archived, and the session's own even when it is.
+    private var offered: [Routine] {
+        model.snapshot.routines
+            .filter { !$0.archived || $0.id == session.routineID }
+            .sorted { $0.name < $1.name }
+    }
+
+    private func choice(_ name: String, id: String?) -> some View {
+        let chosen = id == routineID
+        return TButton(name, tint: chosen ? TrainingTint.load : Palette.dim, prominent: chosen, wide: true, icon: chosen ? TrainingIcon.done : nil) {
+            routineID = id
+            pickingRoutine = false
+        }
+        .accessibilityLabel("\(name)\(chosen ? ", chosen" : "")")
+    }
+
+    private func moveDay(_ days: Int) {
+        let calendar = Calendar.current
+        started = calendar.date(byAdding: .day, value: days, to: started) ?? started
+        ended = calendar.date(byAdding: .day, value: days, to: ended) ?? ended
+    }
+
+    private func save() {
+        refusal = model.editSession(session.id, started: started, ended: ended, routineID: routineID)
+        if refusal == nil { editing = false }
     }
 }
 

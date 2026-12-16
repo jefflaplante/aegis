@@ -318,7 +318,8 @@ final class ProgrammeChangeTests: XCTestCase {
 
         // The routine that comes next was changed by the invented
         // assistant two days ago, and the version before it is kept.
-        let next = try XCTUnwrap(Programme.nextRoutine(in: snapshot))
+        // Wednesday is not one of the demo's fixed days: the rotation decides.
+        let next = try XCTUnwrap(Programme.nextRoutine(in: snapshot, now: now, calendar: Fixture.utc))
         let change = try XCTUnwrap(Programme.changes(in: snapshot, now: now).first)
         XCTAssertEqual(change.routineID, next.id)
         XCTAssertEqual(change.by, .agent)

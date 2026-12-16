@@ -98,9 +98,21 @@ struct TrainingHomeView: View {
     // MARK: Next session
 
     private var next: some View {
-        TPanel(title: "Next session", icon: TrainingIcon.session, trailing: lastDone) {
-            if let routine = model.nextRoutine {
+        TPanel(title: model.next?.why == .pin ? "Today's session" : "Next session", icon: TrainingIcon.session, trailing: lastDone) {
+            if let upcoming = model.next {
+                let routine = upcoming.routine
                 Text(routine.name).font(TrainingStyle.heading(20)).foregroundStyle(Palette.text)
+                // A routine fixed to this weekday is today's, as the
+                // server's tile says; the rotation's is only next.
+                if upcoming.why == .pin {
+                    HStack(spacing: 6) {
+                        TBadge("Today", tint: TrainingTint.load, icon: TrainingIcon.pin)
+                        if upcoming.doneToday { TBadge("Done today", tint: TrainingTint.done, icon: TrainingIcon.done) }
+                        Spacer(minLength: 0)
+                    }
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("Fixed to \(Schedule.dayName(Schedule.weekday(of: model.clock)))s\(upcoming.doneToday ? ", done today" : "")")
+                }
                 NextFacts(routine: routine, snapshot: model.snapshot)
                 VStack(alignment: .leading, spacing: 6) {
                     ForEach(Array(routine.items.enumerated()), id: \.offset) { _, item in

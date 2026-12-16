@@ -7,17 +7,66 @@ public enum Programme {
         snapshot.schedule.rotation.compactMap { snapshot.routine($0) }.filter { !$0.archived }
     }
 
-    /// The routine after the one of the last finished session. The first
-    /// of the rotation when there is no such session, or its routine has
-    /// left the rotation.
-    public static func nextRoutine(in snapshot: TrainingSnapshot) -> Routine? {
+    /// The routine that comes up next, and how it was chosen.
+    public struct Next: Equatable, Sendable {
+        public enum Why: Equatable, Sendable {
+            /// Today's weekday is pinned to it.
+            case pin
+            /// It is the rotation's turn.
+            case rotation
+        }
+
+        public var routine: Routine
+        public var why: Why
+        /// The routine of the session the rotation stands after. Nil for
+        /// a pin, and when no session says where the rotation stands.
+        public var after: String?
+        /// For a pin: a finished session of the routine began today. The
+        /// routine is still the one named, as the server names it.
+        public var doneToday = false
+    }
+
+    /// How many of the newest finished sessions are looked at for where
+    /// the rotation stands. The server's figure.
+    static let rotationLookBack = 50
+
+    /// The routine that comes up next, by the server's rule (`reps`,
+    /// `NextRoutine`), so the phone and the server's tile name the same
+    /// one: the routine pinned to today's weekday; else the one after the
+    /// newest finished session whose routine is in the rotation; else the
+    /// first of the rotation.
+    ///
+    /// A pin holds all day, also once its routine has been done: the
+    /// server does not move on, so neither does this. A pin that names an
+    /// archived routine, or one that is not here, is passed over and the
+    /// rotation decides.
+    public static func next(in snapshot: TrainingSnapshot, now: Date, calendar: Calendar = .current) -> Next? {
+        let today = Schedule.weekday(of: now, calendar: calendar)
+        if let id = snapshot.schedule.pins[today], !id.isEmpty, let routine = snapshot.routine(id), !routine.archived {
+            let start = calendar.startOfDay(for: now)
+            let done = snapshot.sessions.contains {
+                $0.isFinished && $0.routineID == id && calendar.startOfDay(for: $0.started) == start
+            }
+            return Next(routine: routine, why: .pin, doneToday: done)
+        }
         let rotation = rotation(in: snapshot)
         guard !rotation.isEmpty else { return nil }
-        let last = snapshot.sessions
-            .filter { $0.isFinished && $0.routineID != nil }
-            .max { ($0.ended ?? $0.started) < ($1.ended ?? $1.started) }
-        guard let last, let index = rotation.firstIndex(where: { $0.id == last.routineID }) else { return rotation[0] }
-        return rotation[(index + 1) % rotation.count]
+        // A session from a routine outside the rotation (a pinned day's,
+        // an open one's) says nothing about where the rotation stands.
+        let newest = snapshot.sessions
+            .filter { $0.isFinished && !($0.routineID ?? "").isEmpty }
+            .sorted { ($0.started, $1.id) > ($1.started, $0.id) }
+            .prefix(rotationLookBack)
+        for session in newest {
+            if let index = rotation.firstIndex(where: { $0.id == session.routineID }) {
+                return Next(routine: rotation[(index + 1) % rotation.count], why: .rotation, after: session.routineID)
+            }
+        }
+        return Next(routine: rotation[0], why: .rotation)
+    }
+
+    public static func nextRoutine(in snapshot: TrainingSnapshot, now: Date, calendar: Calendar = .current) -> Routine? {
+        next(in: snapshot, now: now, calendar: calendar)?.routine
     }
 
     /// The sets of an exercise in the last session that had any, in
@@ -130,5 +179,35 @@ public enum TrainingCalendar {
                 volumeKg: sessions.reduce(0) { $0 + Records.volumeKg(sessionID: $1.id, in: snapshot) },
                 isToday: date == today, isFuture: date > today)
         }
+    }
+}
+
+/// A finished session's times and routine, changed after the fact.
+public enum SessionEdit {
+    /// What one press of a time stepper moves by.
+    public static let stepMinutes = 5
+
+    /// Why the times cannot be saved, in words; nil when they can.
+    ///
+    /// The server takes any two times that are written properly: it does
+    /// not compare them with each other or with its clock. These two
+    /// rules are the phone's own, kept because a session that ends before
+    /// it starts, or has not happened yet, reads as nonsense everywhere
+    /// (the server shows such a session with no duration at all).
+    public static func problem(started: Date, ended: Date, now: Date) -> String? {
+        if ended <= started { return "The end is not after the start." }
+        // A minute's grace for a clock that is a little behind.
+        if ended > now.addingTimeInterval(60) { return "The end is in the future." }
+        return nil
+    }
+
+    /// `date` moved `steps` presses of a time stepper: to the next (or
+    /// the one before) whole five minutes, so a time such as 18:07 lands
+    /// on 18:10 or 18:05 and then moves evenly.
+    public static func step(_ date: Date, by steps: Int) -> Date {
+        let unit = TimeInterval(stepMinutes * 60)
+        let at = date.timeIntervalSinceReferenceDate
+        let whole = (at / unit).rounded(steps > 0 ? .down : .up) * unit
+        return Date(timeIntervalSinceReferenceDate: whole + TimeInterval(steps) * unit)
     }
 }

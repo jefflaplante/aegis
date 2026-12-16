@@ -323,7 +323,8 @@ public struct Schedule: Codable, Equatable, Sendable {
 
     public var rotation: [String]
     /// Routine ids pinned to weekdays, keyed "mon" to "sun" as the server
-    /// keys them. Kept for the server; nothing here reads it yet.
+    /// keys them. A day with no pin has no key: the server refuses a
+    /// schedule whose pin names no routine, an empty id included.
     public var pins: [String: String]
     public var rev: Int
 
@@ -334,6 +335,18 @@ public struct Schedule: Codable, Equatable, Sendable {
     }
 
     public static let weekdays = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
+
+    /// The key of the weekday `date` falls on. Sunday is 1 for the
+    /// calendar; the schedule's week starts on Monday.
+    public static func weekday(of date: Date, calendar: Calendar = .current) -> String {
+        weekdays[(calendar.component(.weekday, from: date) + 5) % 7]
+    }
+
+    /// "Monday" for "mon".
+    public static func dayName(_ weekday: String) -> String {
+        let names = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+        return weekdays.firstIndex(of: weekday).map { names[$0] } ?? weekday
+    }
 
     /// Pins as an older store kept them ("1" for Monday to "7"), keyed by
     /// weekday name. A key that is neither is dropped.
