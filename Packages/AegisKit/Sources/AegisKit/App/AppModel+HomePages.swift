@@ -28,13 +28,18 @@ extension AppModel {
         HomePages.normalized(home.pages).map(\.name)
     }
 
+    /// How many pages the digit keys reach (Option-Command-1 to 9). The
+    /// View menu on the Mac lists every page and gives these a key.
+    public static var homePageDigitKeys: Int { HomePages.keyed }
+
     /// Whether the page keys do anything now: there is more than one page,
     /// and neither Config nor a sheet is open (like Tab for the canvas).
     public var homePageKeysActive: Bool {
         memberAccess.homePages && HomePages.normalized(home.pages).count > 1 && !showSettings && statusSheet == nil
     }
 
-    /// Option-Command-1 to 9. A page that does not exist is ignored.
+    /// Option-Command-1 to 9, and the View menu for any page. A page that
+    /// does not exist is ignored.
     public func showHomePage(number: Int) {
         guard homePageKeysActive, let page = HomePages.page(number: number, in: home.pages) else { return }
         showHomePage(page.id)

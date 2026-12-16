@@ -40,7 +40,10 @@ public enum HomePages {
     public static let op = "home.pages"
     /// The one page of a home screen whose gateway sent no pages.
     public static let defaultPage = HomePage(id: "main", name: "Home")
-    /// Pages the keyboard reaches (Option-Command-1 to 9).
+    /// Pages the digit keys reach (Option-Command-1 to 9). The gateway
+    /// decides how many pages there are, and there may be more: the rest
+    /// are reached from the strip, the View menu, a swipe, or
+    /// Option-Command-Left and Right.
     public static let keyed = 9
 
     /// The pages in a frame, read leniently: entries without a string id are

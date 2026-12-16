@@ -262,6 +262,27 @@ final class HomePagesTests: XCTestCase {
         XCTAssertEqual(HomePages.page(number: 1, in: nil), HomePages.defaultPage)
     }
 
+    /// The gateway may hold more pages than the digit keys reach. Every one
+    /// is laid out, numbered, selectable by number and reached by stepping.
+    func testMorePagesThanTheDigitKeysReach() {
+        let count = 16
+        XCTAssertGreaterThan(count, HomePages.keyed)
+        let raw = JSONValue.array((1...count).map { n in
+            .object(["id": .string("p\(n)"), "name": .string("Page \(n)")])
+        })
+        let pages = HomePages.lenient(raw)
+        XCTAssertEqual(pages?.count, count)
+        let board = HomePages.board([], pages: pages)
+        XCTAssertEqual(board.map(\.number), Array(1...count))
+        XCTAssertEqual(board.last?.spokenName, "Page 16, Page 16")
+        XCTAssertEqual(HomePages.page(number: 10, in: pages)?.id, "p10")
+        XCTAssertEqual(HomePages.page(number: count, in: pages)?.id, "p16")
+        XCTAssertNil(HomePages.page(number: count + 1, in: pages))
+        XCTAssertEqual(HomePages.step(from: "p9", by: 1, in: pages)?.id, "p10")
+        XCTAssertEqual(HomePages.step(from: "p10", by: -1, in: pages)?.id, "p9")
+        XCTAssertEqual(HomePages.inView("p12", pages: pages).id, "p12")
+    }
+
     // MARK: Moving a tile
 
     func testPlaceFrame() throws {

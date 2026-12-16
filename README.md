@@ -138,7 +138,7 @@ this device shows your order instead of the agent's, with tiles added later
 at the end; **Reset tile order** under the tiles goes back to the agent's.
 Kiosk mode has neither.
 
-**Pages.** The home screen can have up to nine pages, side by side, one
+**Pages.** The home screen can have up to 16 pages, side by side, one
 in view; for example Home, Energy and House. Until a second page is made
 there is one, and the home screen looks exactly as before. The gateway
 owns the list: ask the agent to make, rename, reorder or remove pages ("put
@@ -151,7 +151,10 @@ each built-in tile until it is moved, is on the first page.
   trackpad), click or tap a page in the strip above the tiles (its number
   and name, the page in view marked), or use Option-Command-1 to 9 and
   Option-Command-Left and Right on the Mac or with a hardware keyboard
-  (plain Command-1 to 9 still select threads). The clock and date stay put;
+  (plain Command-1 to 9 still select threads). The digit keys reach the
+  first nine pages; a page past the ninth is reached from the strip, the
+  Mac's View menu (which lists every page), a swipe or the arrow keys. The
+  clock and date stay put;
   only the tiles move, and each page scrolls up and down by itself. On a
   narrow screen the strip shows numbers and the name of the page in view.
 - **Moving a tile:** right-click a tile on the Mac, or press and hold its
@@ -2104,7 +2107,7 @@ is saved on the device.
 | Command-T | New thread |
 | Shift-Command-] and Shift-Command-[ | Next and previous thread |
 | Command-1 to Command-9 | Go to a thread by position |
-| Option-Command-1 to Option-Command-9 | Go to a home page by number (with more than one page; not while Config or a sheet is open) |
+| Option-Command-1 to Option-Command-9 | Go to one of the first nine home pages by number (with more than one page; not while Config or a sheet is open). The View menu lists every page |
 | Option-Command-Left and Option-Command-Right | Previous and next home page |
 | Control-Command-1 to Control-Command-9 | Open a saved canvas view by its place in the Views list (when the gateway lists views; not while Config or a sheet is open) |
 | Shift-Command-W | Close the thread (Archive Thread when the gateway keeps the thread list) |

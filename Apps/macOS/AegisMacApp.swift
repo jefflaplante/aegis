@@ -116,9 +116,14 @@ private struct ViewCommands: View {
             .keyboardShortcut(.rightArrow, modifiers: [.command, .option])
             .disabled(!model.homePageKeysActive)
         if model.homePageNames.count > 1 {
-            ForEach(Array(model.homePageNames.prefix(9).enumerated()), id: \.offset) { index, name in
+            // Every page is listed; the digit keys reach the first nine.
+            ForEach(Array(model.homePageNames.enumerated()), id: \.offset) { index, name in
                 Button("Page \(index + 1): \(name)") { model.showHomePage(number: index + 1) }
-                    .keyboardShortcut(KeyEquivalent(Character("\(index + 1)")), modifiers: [.command, .option])
+                    .keyboardShortcut(
+                        index < AppModel.homePageDigitKeys
+                            ? KeyboardShortcut(
+                                KeyEquivalent(Character("\(index + 1)")), modifiers: [.command, .option])
+                            : nil)
                     .disabled(!model.homePageKeysActive)
             }
         }
