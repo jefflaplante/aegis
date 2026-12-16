@@ -213,6 +213,39 @@ final class CaffeineTests: XCTestCase {
 
     // MARK: The file
 
+    // MARK: Coffee orders
+
+    func testTheCoffeeOrdersCarryTheirCaffeine() {
+        XCTAssertEqual(Coffee.orders.map(\.name), ["Latte, 12 oz, double shot, 2% milk", "Espresso, double", "Pour over, 12 oz"])
+        XCTAssertEqual(Coffee.standard, Coffee.latte)
+        XCTAssertEqual(Set(Coffee.orders.map(\.id)).count, 3)
+        // Two shots either way; the pour over is the strongest.
+        XCTAssertEqual(Coffee.latte.caffeine, 127, accuracy: 0.5)
+        XCTAssertEqual(Coffee.espresso.caffeine, 127, accuracy: 0.5)
+        XCTAssertEqual(Coffee.pourOver.caffeine, 142, accuracy: 0.5)
+        XCTAssertEqual(Coffee.latte.nutrients.kcal, 140, accuracy: 1)
+        XCTAssertEqual(Coffee.latte.nutrients.protein, 9, accuracy: 0.1)
+        XCTAssertLessThan(Coffee.espresso.nutrients.kcal, 10)
+    }
+
+    func testLoggingACoffeeSavesItsFoodOnceAndCountsItsCaffeine() throws {
+        let now = Fixture.at(4, 20)
+        let model = FoodModel(store: try Fixture.store(), now: { now })
+        model.log(coffee: Coffee.standard)
+        model.log(coffee: Coffee.standard)
+        XCTAssertEqual(model.snapshot.foods[Coffee.latte.id]?.name, Coffee.latte.name)
+        XCTAssertEqual(model.snapshot.entries.map(\.foodID), [Coffee.latte.id, Coffee.latte.id])
+        XCTAssertEqual(model.glance().caffeine(at: now).today, 254, accuracy: 1)
+
+        // Once it is in the library, the library's copy is what is logged.
+        var mine = try XCTUnwrap(model.snapshot.foods[Coffee.latte.id])
+        mine.per100g["caffeine"] = 20
+        try model.store.save(mine, now: now)
+        model.reload()
+        model.log(coffee: Coffee.standard)
+        XCTAssertEqual(model.snapshot.entries.compactMap { $0.nutrients["caffeine"] }.min() ?? 0, 66, accuracy: 0.5)
+    }
+
     func testTheGlanceIsWrittenOnceAndReadBack() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("glance-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: directory) }

@@ -347,12 +347,41 @@ struct FoodScanTab: View {
     }
 }
 
+/// The coffee orders, the standard one first. A tap logs one now.
+struct FoodCoffeePanel: View {
+    @ObservedObject var model: FoodModel
+    @State private var logged: String?
+
+    private func detail(_ order: Coffee.Order, standard: Bool) -> String {
+        let n = order.nutrients
+        return (standard ? "Standard · " : "") + "\(FoodFormat.whole(order.caffeine)) mg caffeine · \(FoodFormat.whole(n.kcal)) kcal"
+    }
+
+    var body: some View {
+        FPanel(title: "Coffee") {
+            FRows(data: Coffee.orders) { order in
+                Button {
+                    model.log(coffee: order)
+                    logged = order.name
+                } label: {
+                    FRow(title: order.name, detail: detail(order, standard: order.id == Coffee.standard.id), value: "LOG", chevron: false)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Log \(order.name)")
+                .accessibilityHint(detail(order, standard: order.id == Coffee.standard.id))
+            }
+            if let logged { FNote("Logged \(logged).", color: Palette.text) }
+        }
+    }
+}
+
 struct FoodQuickTab: View {
     @ObservedObject var model: FoodModel
     @Binding var text: String
     @State private var refusal: String?
 
     var body: some View {
+        FoodCoffeePanel(model: model)
         FPanel(title: "Quick") {
             FField(label: "Name kcal protein carbs fat", placeholder: "Acme oat bar 210 6 30 8", text: $text) { add() }
             if let refusal { FNote(refusal, color: Palette.text) }

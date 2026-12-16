@@ -281,6 +281,14 @@ public final class FoodModel: ObservableObject {
         log(Plate.entries([item], at: now(), dayEnd: dayEnd))
     }
 
+    /// Logs one of the coffee orders now. Its food is saved the first
+    /// time, and one the owner has since edited is used as it now is.
+    public func log(coffee order: Coffee.Order) {
+        let food = snapshot.foods[order.id] ?? order.food
+        if snapshot.foods[food.id] == nil { write { try store.save(food, now: now()) } }
+        log(Plate.entries([PlateItem(.food(food, grams: food.serving.first?.grams ?? order.grams))], at: now(), dayEnd: dayEnd))
+    }
+
     public func remove(_ entry: Entry) {
         write { try store.removeEntry(id: entry.id, now: now()) }
         if let health { Task { await health.remove(id: entry.id) } }
