@@ -1,5 +1,6 @@
 import AegisCore
 import AegisDesign
+import AegisTraining
 import SwiftUI
 
 #if os(macOS)
@@ -18,7 +19,17 @@ struct InterfaceView: View {
     /// is, and the window draws the avatar there.
     private let slot: AvatarSlot
 
-    private enum Pane: Hashable { case home, chat, activity }
+    private enum Pane: Hashable { case home, chat, activity, training }
+
+    /// The tabs of the narrow layout. Training is the iPhone's: the gym
+    /// logger, which reads its own store and never waits for the gateway.
+    private var paneOptions: [(value: Pane, label: String)] {
+        var options: [(value: Pane, label: String)] = [(.home, "Home"), (.chat, "Chat"), (.activity, "Activity")]
+        #if os(iOS)
+        options.append((.training, "Training"))
+        #endif
+        return options
+    }
     @State private var pane: Pane = .home
 
     // Width of the conversation column on a wide layout, saved per device.
@@ -191,13 +202,20 @@ struct InterfaceView: View {
                     pane = .activity
                 }
                 if arguments.contains("--demo-chat") { pane = .chat }
+                // --demo-training: the Training pane; --demo-training=history
+                // (or session, summary, programme, exercises) opens a screen.
+                if let flag = arguments.first(where: { $0.hasPrefix("--demo-training") }) {
+                    pane = .training
+                    model.openDemoTraining(screen: flag.split(separator: "=").dropFirst().first.map(String.init))
+                }
                 // --demo-subagent: a sub-agent's transcript open.
                 if arguments.contains("--demo-subagent") { model.loadDemoSubAgent() }
                 // --demo-report: a written, formatted answer on the canvas.
                 if arguments.contains("--demo-report") { model.loadDemoReport() }
                 if arguments.contains("--demo-canvas") || arguments.contains("--demo-report") {
                     model.canvasPresented = true
-                } else if arguments.contains("--demo-home") || arguments.contains("--demo-chat") {
+                } else if arguments.contains("--demo-home") || arguments.contains("--demo-chat")
+                    || arguments.contains(where: { $0.hasPrefix("--demo-training") }) {
                     model.canvasPresented = false
                 } else {
                     #if os(macOS)
@@ -354,13 +372,7 @@ struct InterfaceView: View {
                     HomeView(model: model).equatable()
                         .modifier(CoveredByCanvas(covered: showsCanvas))
                 } else {
-                    HUDSegments(
-                        options: [
-                            (Pane.home, "Home"),
-                            (Pane.chat, "Chat"),
-                            (Pane.activity, "Activity"),
-                        ],
-                        selection: $pane)
+                    HUDSegments(options: paneOptions, selection: $pane)
                     switch pane {
                     case .home:
                         HomeView(model: model).equatable()
@@ -369,6 +381,8 @@ struct InterfaceView: View {
                         ChatView(model: model).id(model.activeThreadID)
                     case .activity:
                         ActivityView(model: model)
+                    case .training:
+                        TrainingPane(model: model.training())
                     }
                 }
             }

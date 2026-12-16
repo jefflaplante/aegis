@@ -1318,6 +1318,43 @@ live view plays through a small proxy inside the app
 system picks, answers only under a random path, and exists for as long as
 one live view is open.
 
+## Training (iPhone)
+
+The fourth pane on the iPhone is a gym logger. It keeps its own store on
+the phone (SQLite, in Application Support) and never waits for the
+gateway: starting a session, logging a set and the rest timer all work
+with no connection, and nothing in it asks the assistant anything.
+
+- **Training** shows the next routine in the rotation with its targets,
+  the week, and the records of the last 30 days.
+- **Session** has each set filled in from the routine's targets and the
+  last session of that exercise, so one tap logs it. The steppers move by
+  the exercise's own step, effort (RPE 6 to 10) is optional, and a barbell
+  exercise shows the plates for each side. You can jump to another
+  exercise, skip one, swap one for today, add a set or add an exercise.
+- **Rest timer.** Logging a set starts it and the next log cancels it;
+  +30 s and Skip rest change it. It is kept as an end time, so it is right
+  after the app has been in the background. It also shows as a Live
+  Activity on the Lock Screen and in the Dynamic Island, and a
+  notification arrives at zero.
+- **Summary, History** and each exercise's page (estimated one-rep
+  maximum over time, records) read from the same store. Any set in any
+  session can be corrected or removed.
+- **Programme** holds the rotation, the routines (sets, rep range, rest,
+  supersets) and the exercise list.
+
+Config > Training has the units (lb or kg) for new exercises and the
+default rest. Weights stay in the unit they were entered in.
+
+Sets and programme changes are queued on the phone for a server that this
+version does not yet talk to. Heart rate, the Health workout and the Watch
+are not part of it yet.
+
+**Demo:** `--demo --demo-training` opens the pane with an invented
+programme and eight weeks of invented sessions, kept in memory.
+`--demo-training=session` (also `summary`, `history`, `exercise`,
+`programme`, `routine`, `exercises`) opens one screen.
+
 ## Health sync (iPhone)
 
 Aegis on an iPhone can read Apple Health and upload it to your own Conduit

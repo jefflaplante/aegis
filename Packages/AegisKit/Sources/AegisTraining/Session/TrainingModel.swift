@@ -1,0 +1,362 @@
+import Foundation
+import SwiftUI
+
+/// Where the pane is.
+public enum TrainingRoute: Hashable, Sendable {
+    case session
+    case summary(sessionID: String)
+    case history
+    case sessionDetail(sessionID: String)
+    case exerciseDetail(exerciseID: String)
+    case programme
+    case routineEditor(routineID: String?)
+    case exercises
+    case exerciseEditor(exerciseID: String?)
+}
+
+/// What the Training pane shows and does. Everything is read from the
+/// store on this device and written back to it: no call here leaves the
+/// device or waits for one.
+@MainActor
+public final class TrainingModel: ObservableObject {
+    public let store: TrainingStore
+    /// True for the demo: an invented store in memory.
+    public let isDemo: Bool
+
+    @Published public private(set) var snapshot = TrainingSnapshot()
+    /// The session that is running, if any.
+    @Published public private(set) var plan: SessionPlan?
+    /// The screens open over Training, the last one in view.
+    @Published public var path: [TrainingRoute] = []
+    /// The last thing that could not be saved, in words.
+    @Published public var problem: String?
+
+    private let now: () -> Date
+    private var surfaces: [RestSurface]
+    private let workout: WorkoutSession
+    private var restWatch: Task<Void, Never>?
+
+    public init(
+        store: TrainingStore, isDemo: Bool = false, surfaces: [RestSurface] = [], workout: WorkoutSession? = nil,
+        now: @escaping () -> Date = Date.init
+    ) {
+        self.store = store
+        self.isDemo = isDemo
+        self.surfaces = surfaces
+        self.workout = workout ?? NoWorkoutSession()
+        self.now = now
+        reload()
+        plan = try? store.activePlan()
+        // A rest that ran out while the app was away.
+        if let rest = plan?.rest, rest.isOver(now: now()) { plan?.rest = nil }
+    }
+
+    /// The store the app uses: a file in Application Support, or, for the
+    /// demo, invented content in memory. Falls back to an empty store in
+    /// memory when the file cannot be opened, and says so.
+    public static func standard(demo: Bool) -> TrainingModel {
+        if demo, let store = try? TrainingStore() {
+            try? TrainingDemo.load(into: store)
+            // No notification in the demo: it would ask for permission.
+            return TrainingModel(store: store, isDemo: true, surfaces: liveSurfaces(notifications: false))
+        }
+        do {
+            return TrainingModel(store: try TrainingStore(url: TrainingStore.defaultURL()), surfaces: liveSurfaces(notifications: true))
+        } catch {
+            // In memory so the pane still opens; nothing would be kept.
+            let model = TrainingModel(store: (try? TrainingStore()) ?? Self.emptyStore, surfaces: [])
+            model.problem = "The training store could not be opened. Nothing logged now will be kept."
+            return model
+        }
+    }
+
+    private static var emptyStore: TrainingStore {
+        // An in-memory SQLite database cannot fail to open in practice.
+        // swiftlint:disable:next force_try
+        try! TrainingStore()
+    }
+
+    private static func liveSurfaces(notifications: Bool) -> [RestSurface] {
+        var surfaces: [RestSurface] = []
+        #if os(iOS) && canImport(ActivityKit)
+        surfaces.append(RestActivityController(sessionID: { "" }))
+        #endif
+        #if canImport(UserNotifications) && !os(macOS)
+        if notifications { surfaces.append(RestNotifier()) }
+        #endif
+        return surfaces
+    }
+
+    public var route: TrainingRoute? { path.last }
+    public func open(_ route: TrainingRoute) { path.append(route) }
+    public func back() { if !path.isEmpty { path.removeLast() } }
+    public func home() { path.removeAll() }
+    public var clock: Date { now() }
+
+    // MARK: Reading
+
+    public func reload() {
+        do {
+            snapshot = try store.snapshot()
+        } catch {
+            problem = "The training store could not be read."
+        }
+    }
+
+    public var settings: TrainingSettings { snapshot.settings }
+    public var nextRoutine: Routine? { Programme.nextRoutine(in: snapshot) }
+
+    /// The exercise of the set in hand.
+    public var currentExercise: Exercise? {
+        guard let plan, let current = plan.current else { return nil }
+        return snapshot.exercise(plan.items[current.item].exerciseID)
+    }
+
+    private func attempt(_ what: String, _ work: () throws -> Void) {
+        do {
+            try work()
+            problem = nil
+        } catch {
+            problem = "\(what) could not be saved."
+        }
+        reload()
+    }
+
+    private func keep(_ plan: SessionPlan?) {
+        self.plan = plan
+        try? store.saveActivePlan(plan)
+    }
+
+    // MARK: Session
+
+    /// Starts a session from a routine (nil: an open session, exercises
+    /// added as they are done). One at a time: with a session running,
+    /// this opens it.
+    public func start(_ routine: Routine?) {
+        if plan == nil {
+            let at = now()
+            let new = SessionPlan.start(routine: routine, in: snapshot, now: at)
+            attempt("The session") {
+                try store.save(SessionRecord(
+                    id: new.sessionID, routineID: routine?.id, routineRev: routine?.rev, startedAt: TrainingTime.string(at),
+                    device: .phone), now: at)
+            }
+            keep(new)
+            workout.begin(sessionID: new.sessionID, at: at)
+        }
+        if route != .session { path = [.session] }
+    }
+
+    public func stepWeight(_ steps: Int) {
+        guard var plan, let current = plan.current else { return }
+        let unit = plan.items[current.item].sets[current.set].unit
+        plan.stepWeight(steps, step: currentExercise?.step(in: unit) ?? unit.defaultStep)
+        keep(plan)
+    }
+
+    public func stepReps(_ steps: Int) {
+        guard var plan else { return }
+        // A timed set moves five seconds at a time.
+        plan.stepReps(currentExercise?.kind == .timed ? steps * 5 : steps)
+        keep(plan)
+    }
+
+    public func setRPE(_ rpe: Double?) {
+        guard var plan else { return }
+        plan.setRPE(rpe)
+        keep(plan)
+    }
+
+    /// One tap: the set in hand is written as it stands, the rest starts.
+    public func logSet() {
+        guard var plan else { return }
+        let at = now()
+        guard let logged = plan.log(exercise: currentExercise, now: at) else { return }
+        attempt("The set") { try store.save(logged.record, now: at) }
+        keep(plan)
+        workout.setLogged(id: logged.record.id, at: at)
+        announceRest()
+    }
+
+    public func addRest(_ seconds: Int = 30) {
+        guard var plan, let rest = plan.rest else { return }
+        plan.rest = rest.adding(seconds, now: now())
+        keep(plan)
+        announceRest()
+    }
+
+    public func skipRest() {
+        guard var plan, plan.rest != nil else { return }
+        plan.rest = nil
+        keep(plan)
+        announceRest()
+    }
+
+    /// The rest ran out with the app open.
+    public func restRanOut() {
+        guard var plan, let rest = plan.rest, rest.isOver(now: now()) else { return }
+        plan.rest = nil
+        keep(plan)
+        for surface in surfaces { surface.restEnded() }
+    }
+
+    private func announceRest() {
+        restWatch?.cancel()
+        guard let plan, let rest = plan.rest else {
+            for surface in surfaces { surface.restEnded() }
+            return
+        }
+        let exercise = plan.current.map { snapshot.exerciseName(plan.items[$0.item].exerciseID) } ?? plan.routineName
+        let next = plan.nextLine(in: snapshot)
+        for surface in surfaces { surface.restStarted(rest, exercise: exercise, next: next) }
+        // With the app still running at the end, the timer clears itself.
+        let wait = rest.remaining(now: now())
+        restWatch = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(max(0, wait) * 1_000_000_000) + 200_000_000)
+            guard !Task.isCancelled else { return }
+            self?.restRanOut()
+        }
+    }
+
+    public func jump(to itemID: String) {
+        guard var plan else { return }
+        plan.jump(to: itemID)
+        keep(plan)
+    }
+
+    public func skip(_ itemID: String) {
+        guard var plan else { return }
+        plan.skip(itemID)
+        keep(plan)
+    }
+
+    public func addSet(to itemID: String) {
+        guard var plan else { return }
+        plan.addSet(to: itemID)
+        keep(plan)
+    }
+
+    public func addExercise(_ exercise: Exercise) {
+        guard var plan else { return }
+        plan.add(exercise, in: snapshot)
+        keep(plan)
+    }
+
+    public func swap(_ itemID: String, to exercise: Exercise) {
+        guard var plan else { return }
+        plan.swap(itemID, to: exercise, in: snapshot)
+        keep(plan)
+    }
+
+    /// Ends the session and shows its summary. With nothing logged there
+    /// is nothing to keep: the session is taken back.
+    public func finish() {
+        guard let plan else { return }
+        let at = now()
+        restWatch?.cancel()
+        for surface in surfaces { surface.restEnded() }
+        if plan.loggedCount == 0 {
+            attempt("The session") { try store.discardEmptySession(id: plan.sessionID) }
+            workout.discard()
+            keep(nil)
+            path = []
+            return
+        }
+        attempt("The session") {
+            guard var session = try store.session(id: plan.sessionID) else { return }
+            session.endedAt = TrainingTime.string(at)
+            try store.save(session, now: at)
+        }
+        keep(nil)
+        path = [.summary(sessionID: plan.sessionID)]
+        Task { [weak self] in
+            // Later: heart rate and the Health workout land here.
+            guard let self, let measured = await self.workout.end(at: at) else { return }
+            self.apply(measured, to: plan.sessionID)
+        }
+    }
+
+    private func apply(_ measured: WorkoutMeasurements, to sessionID: String) {
+        attempt("The workout") {
+            guard var session = try store.session(id: sessionID) else { return }
+            session.hkWorkoutUUID = measured.hkWorkoutUUID
+            session.energyKcal = measured.energyKcal
+            session.hrAvg = measured.hrAvg
+            session.hrMin = measured.hrMin
+            session.hrMax = measured.hrMax
+            try store.save(session)
+            for (id, heart) in measured.sets {
+                guard var set = try store.set(id: id) else { continue }
+                set.hrAvg = heart.avg
+                set.hrPeak = heart.peak
+                try store.save(set)
+            }
+        }
+    }
+
+    // MARK: Any session
+
+    /// Corrects a set, in the running session or any other.
+    public func update(_ set: SetRecord) {
+        attempt("The set") { try store.save(set, now: now()) }
+        if var plan, plan.sessionID == set.sessionID {
+            plan.reflect(set)
+            keep(plan)
+        }
+    }
+
+    /// Removes a set: a tombstone, so the removal can be sent on.
+    public func remove(_ set: SetRecord) {
+        attempt("The removal") { try store.removeSet(id: set.id, now: now()) }
+        if var plan, plan.sessionID == set.sessionID {
+            plan.forget(setID: set.id)
+            keep(plan)
+        }
+    }
+
+    public func setNote(_ note: String, sessionID: String) {
+        guard let session = snapshot.session(sessionID), session.note != note else { return }
+        var changed = session
+        changed.note = note
+        attempt("The note") { try store.save(changed, now: now()) }
+    }
+
+    // MARK: Programme
+
+    public func save(_ routine: Routine) {
+        let isNew = snapshot.routine(routine.id) == nil
+        attempt("The routine") {
+            try store.save(routine, by: .device, now: now())
+            if isNew {
+                var schedule = try store.snapshot().schedule
+                schedule.rotation.append(routine.id)
+                try store.save(schedule, now: now())
+            }
+        }
+    }
+
+    public func moveInRotation(_ routineID: String, by offset: Int) {
+        var schedule = snapshot.schedule
+        guard let index = schedule.rotation.firstIndex(of: routineID) else { return }
+        let target = index + offset
+        guard schedule.rotation.indices.contains(target) else { return }
+        schedule.rotation.swapAt(index, target)
+        attempt("The rotation") { try store.save(schedule, now: now()) }
+    }
+
+    public func setInRotation(_ routineID: String, _ included: Bool) {
+        var schedule = snapshot.schedule
+        schedule.rotation.removeAll { $0 == routineID }
+        if included { schedule.rotation.append(routineID) }
+        attempt("The rotation") { try store.save(schedule, now: now()) }
+    }
+
+    public func save(_ exercise: Exercise) {
+        attempt("The exercise") { try store.save(exercise, now: now()) }
+    }
+
+    public func save(_ settings: TrainingSettings) {
+        guard settings != snapshot.settings else { return }
+        attempt("The setting") { try store.save(settings) }
+    }
+}

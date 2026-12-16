@@ -1,0 +1,485 @@
+import Foundation
+
+// The records the training store keeps. The shapes are the server's
+// (`reps`): the same names, the same units, so a record can be sent as it
+// is stored. Ids are made here (UUID text). Times are RFC 3339 with the
+// offset of the device at that moment (`TrainingTime`).
+
+public enum WeightUnit: String, Codable, CaseIterable, Sendable {
+    case lb, kg
+
+    /// Kilograms in one of this unit.
+    public var kilograms: Double { self == .kg ? 1 : 0.45359237 }
+
+    /// What one press of a stepper adds when the exercise names no step.
+    public var defaultStep: Double { self == .kg ? 2.5 : 5 }
+
+    /// An empty barbell, when the exercise names no bar weight.
+    public var defaultBar: Double { self == .kg ? 20 : 45 }
+}
+
+public enum Equipment: String, Codable, CaseIterable, Sendable {
+    case barbell, dumbbell, machine, cable, bodyweight, other
+
+    public var label: String { rawValue.capitalized }
+}
+
+public enum ExerciseKind: String, Codable, CaseIterable, Sendable {
+    case weightReps = "weight_reps"
+    case bodyweightLoad = "bodyweight_load"
+    case timed
+
+    public var label: String {
+        switch self {
+        case .weightReps: return "Weight and reps"
+        case .bodyweightLoad: return "Bodyweight plus load"
+        case .timed: return "Timed"
+        }
+    }
+}
+
+public enum SetKind: String, Codable, CaseIterable, Sendable {
+    case warmup, work, drop, failure
+
+    public var label: String { rawValue.capitalized }
+}
+
+public enum WeightRule: String, Codable, CaseIterable, Sendable {
+    /// What was lifted last time.
+    case last
+    /// The weight the routine names.
+    case fixed
+    /// A share of the best estimated one-rep maximum.
+    case pct1RM = "pct_1rm"
+}
+
+public enum RecordDevice: String, Codable, Sendable {
+    case phone, watch
+    case imported = "import"
+}
+
+public enum UpdatedBy: String, Codable, Sendable {
+    case device, agent, cli
+}
+
+public struct Exercise: Codable, Equatable, Identifiable, Sendable {
+    public var id: String
+    public var name: String
+    public var equipment: Equipment
+    public var muscles: [String]
+    public var kind: ExerciseKind
+    /// Logged one side at a time (a single-arm row).
+    public var perSide: Bool
+    /// Rest after a set, in seconds. Nil: the store's default.
+    public var defaultRestS: Int?
+    /// What one press of a weight stepper adds. No unit of its own: it is
+    /// read in the unit the set is entered in. Nil: the unit's default.
+    public var step: Double?
+    /// The empty bar, for the plate line. Read like `step`.
+    public var barWeight: Double?
+    public var notes: String
+    public var archived: Bool
+    public var sourceRef: String?
+    public var updatedAt: String
+
+    public init(
+        id: String = TrainingID.make(), name: String, equipment: Equipment = .other, muscles: [String] = [],
+        kind: ExerciseKind = .weightReps, perSide: Bool = false, defaultRestS: Int? = nil, step: Double? = nil,
+        barWeight: Double? = nil, notes: String = "", archived: Bool = false, sourceRef: String? = nil,
+        updatedAt: String = TrainingTime.string(Date())
+    ) {
+        self.id = id
+        self.name = name
+        self.equipment = equipment
+        self.muscles = muscles
+        self.kind = kind
+        self.perSide = perSide
+        self.defaultRestS = defaultRestS
+        self.step = step
+        self.barWeight = barWeight
+        self.notes = notes
+        self.archived = archived
+        self.sourceRef = sourceRef
+        self.updatedAt = updatedAt
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case id, name, equipment, muscles, kind, step, notes, archived
+        case perSide = "per_side"
+        case defaultRestS = "default_rest_s"
+        case barWeight = "bar_weight"
+        case sourceRef = "source_ref"
+        case updatedAt = "updated_at"
+    }
+
+    public func step(in unit: WeightUnit) -> Double {
+        if let step, step > 0 { return step }
+        return unit.defaultStep
+    }
+
+    public func bar(in unit: WeightUnit) -> Double {
+        if let barWeight, barWeight > 0 { return barWeight }
+        return unit.defaultBar
+    }
+}
+
+/// One set a routine asks for. Either `reps`, or a range
+/// (`reps_min` to `reps_max`).
+public struct SetTarget: Codable, Equatable, Sendable {
+    public var kind: SetKind
+    public var reps: Int?
+    public var repsMin: Int?
+    public var repsMax: Int?
+    public var weightRule: WeightRule
+    /// For `fixed`.
+    public var weight: Double?
+    public var unit: WeightUnit?
+    /// For `pct_1rm`: percent of the best estimated one-rep maximum (80
+    /// means 80 %).
+    public var pct: Double?
+
+    public init(
+        kind: SetKind = .work, reps: Int? = nil, repsMin: Int? = nil, repsMax: Int? = nil,
+        weightRule: WeightRule = .last, weight: Double? = nil, unit: WeightUnit? = nil, pct: Double? = nil
+    ) {
+        self.kind = kind
+        self.reps = reps
+        self.repsMin = repsMin
+        self.repsMax = repsMax
+        self.weightRule = weightRule
+        self.weight = weight
+        self.unit = unit
+        self.pct = pct
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case kind, reps, weight, unit, pct
+        case repsMin = "reps_min"
+        case repsMax = "reps_max"
+        case weightRule = "weight_rule"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        kind = try c.decodeIfPresent(SetKind.self, forKey: .kind) ?? .work
+        reps = try c.decodeIfPresent(Int.self, forKey: .reps)
+        repsMin = try c.decodeIfPresent(Int.self, forKey: .repsMin)
+        repsMax = try c.decodeIfPresent(Int.self, forKey: .repsMax)
+        weightRule = try c.decodeIfPresent(WeightRule.self, forKey: .weightRule) ?? .last
+        weight = try c.decodeIfPresent(Double.self, forKey: .weight)
+        unit = try c.decodeIfPresent(WeightUnit.self, forKey: .unit)
+        pct = try c.decodeIfPresent(Double.self, forKey: .pct)
+    }
+
+    /// "5" or "8-12".
+    public var repsText: String {
+        if let reps { return "\(reps)" }
+        if let repsMin, let repsMax { return repsMin == repsMax ? "\(repsMin)" : "\(repsMin)-\(repsMax)" }
+        if let only = repsMin ?? repsMax { return "\(only)" }
+        return "-"
+    }
+}
+
+/// One exercise in a routine.
+public struct RoutineItem: Codable, Equatable, Sendable {
+    public var exerciseID: String
+    public var sets: [SetTarget]
+    /// Rest after each set, in seconds. Nil: the exercise's, else the
+    /// store's default.
+    public var restS: Int?
+    /// Items that share a group are done as a superset, a set of each in
+    /// turn. Nil or empty: on its own.
+    public var group: String?
+    public var note: String?
+
+    public init(exerciseID: String, sets: [SetTarget], restS: Int? = nil, group: String? = nil, note: String? = nil) {
+        self.exerciseID = exerciseID
+        self.sets = sets
+        self.restS = restS
+        self.group = group
+        self.note = note
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case sets, group, note
+        case exerciseID = "exercise_id"
+        case restS = "rest_s"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        exerciseID = try c.decode(String.self, forKey: .exerciseID)
+        sets = try c.decodeIfPresent([SetTarget].self, forKey: .sets) ?? []
+        restS = try c.decodeIfPresent(Int.self, forKey: .restS)
+        // Text here; a number from another writer is read as its text.
+        if let text = try? c.decodeIfPresent(String.self, forKey: .group) {
+            group = text.isEmpty ? nil : text
+        } else if let number = try? c.decodeIfPresent(Int.self, forKey: .group) {
+            group = "\(number)"
+        } else {
+            group = nil
+        }
+        note = try c.decodeIfPresent(String.self, forKey: .note)
+    }
+
+    /// "3 x 5" or "1 + 3 x 8-12" (warm-ups first).
+    public var summary: String {
+        let warmups = sets.filter { $0.kind == .warmup }.count
+        let rest = sets.filter { $0.kind != .warmup }
+        let reps = rest.first?.repsText ?? "-"
+        let same = rest.allSatisfy { $0.repsText == reps }
+        let main = same ? "\(rest.count) x \(reps)" : rest.map(\.repsText).joined(separator: ", ")
+        return warmups > 0 ? "\(warmups) + \(main)" : main
+    }
+}
+
+public struct Routine: Codable, Equatable, Identifiable, Sendable {
+    public var id: String
+    public var name: String
+    /// Goes up by one on every write; the previous items are kept in
+    /// `routine_revs`.
+    public var rev: Int
+    public var items: [RoutineItem]
+    public var note: String
+    public var archived: Bool
+    public var updatedAt: String
+    public var updatedBy: UpdatedBy
+
+    public init(
+        id: String = TrainingID.make(), name: String, rev: Int = 1, items: [RoutineItem] = [], note: String = "",
+        archived: Bool = false, updatedAt: String = TrainingTime.string(Date()), updatedBy: UpdatedBy = .device
+    ) {
+        self.id = id
+        self.name = name
+        self.rev = rev
+        self.items = items
+        self.note = note
+        self.archived = archived
+        self.updatedAt = updatedAt
+        self.updatedBy = updatedBy
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case id, name, rev, items, note, archived
+        case updatedAt = "updated_at"
+        case updatedBy = "updated_by"
+    }
+}
+
+/// An earlier version of a routine.
+public struct RoutineRev: Equatable, Sendable {
+    public var routineID: String
+    public var rev: Int
+    public var items: [RoutineItem]
+    public var at: String
+    public var by: UpdatedBy
+}
+
+/// The one schedule: the order routines come round in.
+public struct Schedule: Codable, Equatable, Sendable {
+    /// The record id a schedule is queued under.
+    public static let recordID = "schedule"
+
+    public var rotation: [String]
+    /// Routine ids pinned to weekdays, keyed "1" (Monday) to "7". Kept
+    /// for the server; nothing here reads it yet.
+    public var pins: [String: String]
+    public var rev: Int
+
+    public init(rotation: [String] = [], pins: [String: String] = [:], rev: Int = 0) {
+        self.rotation = rotation
+        self.pins = pins
+        self.rev = rev
+    }
+}
+
+public struct SessionRecord: Codable, Equatable, Identifiable, Sendable {
+    public var id: String
+    public var routineID: String?
+    public var routineRev: Int?
+    public var startedAt: String
+    /// Nil while it is running.
+    public var endedAt: String?
+    public var hkWorkoutUUID: String?
+    public var note: String
+    public var device: RecordDevice
+    public var energyKcal: Double?
+    public var hrAvg: Double?
+    public var hrMin: Double?
+    public var hrMax: Double?
+    public var sourceRef: String?
+
+    public init(
+        id: String = TrainingID.make(), routineID: String? = nil, routineRev: Int? = nil, startedAt: String,
+        endedAt: String? = nil, hkWorkoutUUID: String? = nil, note: String = "", device: RecordDevice = .phone,
+        energyKcal: Double? = nil, hrAvg: Double? = nil, hrMin: Double? = nil, hrMax: Double? = nil,
+        sourceRef: String? = nil
+    ) {
+        self.id = id
+        self.routineID = routineID
+        self.routineRev = routineRev
+        self.startedAt = startedAt
+        self.endedAt = endedAt
+        self.hkWorkoutUUID = hkWorkoutUUID
+        self.note = note
+        self.device = device
+        self.energyKcal = energyKcal
+        self.hrAvg = hrAvg
+        self.hrMin = hrMin
+        self.hrMax = hrMax
+        self.sourceRef = sourceRef
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case id, note, device
+        case routineID = "routine_id"
+        case routineRev = "routine_rev"
+        case startedAt = "started_at"
+        case endedAt = "ended_at"
+        case hkWorkoutUUID = "hk_workout_uuid"
+        case energyKcal = "energy_kcal"
+        case hrAvg = "hr_avg"
+        case hrMin = "hr_min"
+        case hrMax = "hr_max"
+        case sourceRef = "source_ref"
+    }
+
+    public var started: Date { TrainingTime.date(startedAt) ?? .distantPast }
+    public var ended: Date? { endedAt.flatMap(TrainingTime.date) }
+    public var isFinished: Bool { endedAt != nil }
+}
+
+public struct SetRecord: Codable, Equatable, Identifiable, Sendable {
+    public var id: String
+    public var sessionID: String
+    public var exerciseID: String
+    /// Place among this exercise's sets in the session, from 1 (warm-ups
+    /// included).
+    public var ord: Int
+    public var kind: SetKind
+    /// As entered, in `unit`. Never converted when stored.
+    public var weight: Double?
+    public var unit: WeightUnit
+    public var reps: Int?
+    /// For a timed exercise.
+    public var seconds: Int?
+    /// 6 to 10 in half steps. Nil: not given.
+    public var rpe: Double?
+    public var doneAt: String?
+    /// Seconds between the set before it in the session and this one.
+    public var restBeforeS: Int?
+    /// Heart rate over the set. Nil until a workout session supplies it.
+    public var hrAvg: Double?
+    public var hrPeak: Double?
+    public var device: RecordDevice
+    public var note: String
+    /// A removed set is kept as a tombstone.
+    public var deleted: Bool
+    public var sourceRef: String?
+
+    public init(
+        id: String = TrainingID.make(), sessionID: String, exerciseID: String, ord: Int, kind: SetKind = .work,
+        weight: Double? = nil, unit: WeightUnit = .lb, reps: Int? = nil, seconds: Int? = nil, rpe: Double? = nil,
+        doneAt: String? = nil, restBeforeS: Int? = nil, hrAvg: Double? = nil, hrPeak: Double? = nil,
+        device: RecordDevice = .phone, note: String = "", deleted: Bool = false, sourceRef: String? = nil
+    ) {
+        self.id = id
+        self.sessionID = sessionID
+        self.exerciseID = exerciseID
+        self.ord = ord
+        self.kind = kind
+        self.weight = weight
+        self.unit = unit
+        self.reps = reps
+        self.seconds = seconds
+        self.rpe = rpe
+        self.doneAt = doneAt
+        self.restBeforeS = restBeforeS
+        self.hrAvg = hrAvg
+        self.hrPeak = hrPeak
+        self.device = device
+        self.note = note
+        self.deleted = deleted
+        self.sourceRef = sourceRef
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case id, ord, kind, weight, unit, reps, seconds, rpe, device, note, deleted
+        case sessionID = "session_id"
+        case exerciseID = "exercise_id"
+        case doneAt = "done_at"
+        case restBeforeS = "rest_before_s"
+        case hrAvg = "hr_avg"
+        case hrPeak = "hr_peak"
+        case sourceRef = "source_ref"
+    }
+
+    public var done: Date? { doneAt.flatMap(TrainingTime.date) }
+    /// Counts toward history and records: done and not removed.
+    public var counts: Bool { !deleted && doneAt != nil }
+    public var weightKg: Double { (weight ?? 0) * unit.kilograms }
+}
+
+/// What a queued record is, as the server's `sync` names it.
+public enum RecordType: String, Codable, CaseIterable, Sendable {
+    case exercise, routine, schedule, session, set
+}
+
+/// One record waiting to be sent. A record written twice is queued once:
+/// what is sent is the record as it stands then.
+public struct OutboxEntry: Equatable, Sendable {
+    public var recordID: String
+    public var type: RecordType
+    public var attempts: Int
+    public var queuedAt: String
+}
+
+public enum TrainingID {
+    public static func make() -> String { UUID().uuidString.lowercased() }
+}
+
+/// RFC 3339 with an offset, as the device sees the time ("2026-03-02T18:05:00-08:00").
+public enum TrainingTime {
+    public static func string(_ date: Date, zone: TimeZone = .current) -> String {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime]
+        formatter.timeZone = zone
+        let text = formatter.string(from: date)
+        // The formatter writes UTC as "Z"; an offset is asked for.
+        return text.hasSuffix("Z") ? String(text.dropLast()) + "+00:00" : text
+    }
+
+    public static func date(_ text: String) -> Date? {
+        if let date = plain.date(from: text) { return date }
+        return fractional.date(from: text)
+    }
+
+    // Reading only, which the formatter allows from any thread.
+    private static let plain: ISO8601DateFormatter = {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime]
+        return formatter
+    }()
+
+    private static let fractional: ISO8601DateFormatter = {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return formatter
+    }()
+}
+
+public enum SettingKey {
+    public static let units = "units"
+    public static let defaultRest = "default_rest_s"
+}
+
+/// What Config > Training holds.
+public struct TrainingSettings: Equatable, Sendable {
+    public var units: WeightUnit
+    public var defaultRestS: Int
+
+    public init(units: WeightUnit = .lb, defaultRestS: Int = 120) {
+        self.units = units
+        self.defaultRestS = defaultRestS
+    }
+}

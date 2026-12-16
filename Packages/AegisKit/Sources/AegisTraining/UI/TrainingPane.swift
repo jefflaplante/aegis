@@ -1,0 +1,285 @@
+import AegisDesign
+import SwiftUI
+
+/// The Training pane. It reads the store on this device and nothing else:
+/// it is drawn at once, with or without a gateway.
+public struct TrainingPane: View {
+    @ObservedObject private var model: TrainingModel
+
+    public init(model: TrainingModel) {
+        self.model = model
+    }
+
+    public var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if let problem = model.problem {
+                Text(problem)
+                    .font(TrainingStyle.body(11)).foregroundStyle(Palette.warn)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            screen
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .animation(.easeInOut(duration: 0.18), value: model.route)
+    }
+
+    @ViewBuilder
+    private var screen: some View {
+        switch model.route {
+        case nil: TrainingHomeView(model: model)
+        case .session: SessionView(model: model)
+        case .summary(let id): SummaryView(model: model, sessionID: id)
+        case .history: HistoryView(model: model)
+        case .sessionDetail(let id): SessionDetailView(model: model, sessionID: id)
+        case .exerciseDetail(let id): ExerciseDetailView(model: model, exerciseID: id)
+        case .programme: ProgrammeView(model: model)
+        case .routineEditor(let id): RoutineEditorView(model: model, routineID: id)
+        case .exercises: ExercisesView(model: model)
+        case .exerciseEditor(let id): ExerciseEditorView(model: model, exerciseID: id)
+        }
+    }
+}
+
+/// A screen's content, scrolling under its header.
+struct TScreen<Content: View>: View {
+    @ViewBuilder var content: () -> Content
+
+    var body: some View {
+        ScrollView(.vertical, showsIndicators: false) {
+            VStack(alignment: .leading, spacing: 12, content: content)
+                .padding(.bottom, 24)
+        }
+        #if os(iOS)
+        .scrollDismissesKeyboard(.interactively)
+        #endif
+    }
+}
+
+/// A change the agent made to the programme, waiting to be looked at.
+/// Nothing makes one yet: the card on the Training screen is drawn when
+/// there is one and absent otherwise.
+public struct ProgrammeChange: Equatable, Sendable {
+    public var routineID: String
+    public var routineName: String
+    public var summary: String
+    public var fromRev: Int
+}
+
+struct TrainingHomeView: View {
+    @ObservedObject var model: TrainingModel
+    /// Later: filled from routines whose last write was the agent's.
+    private var change: ProgrammeChange? { nil }
+
+    var body: some View {
+        TScreen {
+            if let plan = model.plan {
+                running(plan)
+            } else {
+                next
+            }
+            if let change { changeCard(change) }
+            week
+            records
+            TPanel {
+                TRow(title: "History", detail: "\(model.snapshot.finished.count) sessions") { model.open(.history) }
+                TRule()
+                TRow(title: "Programme", detail: "\(Programme.rotation(in: model.snapshot).count) routines in rotation") {
+                    model.open(.programme)
+                }
+            }
+            syncLine
+        }
+    }
+
+    // MARK: Next session
+
+    private var next: some View {
+        TPanel(title: "Next session", trailing: lastDone) {
+            if let routine = model.nextRoutine {
+                Text(routine.name).font(TrainingStyle.heading(20)).foregroundStyle(Palette.text)
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(Array(routine.items.enumerated()), id: \.offset) { _, item in
+                        HStack(spacing: 8) {
+                            // Items of a superset share a bar.
+                            Rectangle()
+                                .fill(item.group?.isEmpty == false ? Palette.info : Color.clear)
+                                .frame(width: 2, height: 14)
+                            Text(model.snapshot.exerciseName(item.exerciseID))
+                                .font(TrainingStyle.body(13)).foregroundStyle(Palette.text).lineLimit(1)
+                            Spacer(minLength: 8)
+                            Text(item.summary).font(TrainingStyle.mono(12)).foregroundStyle(Palette.dim)
+                        }
+                    }
+                }
+                TButton("Start", prominent: true, big: true) { model.start(routine) }
+                    .padding(.top, 4)
+            } else {
+                Text("No routine in the rotation yet. Build one in Programme, or start without a routine and add exercises as you go.")
+                    .font(TrainingStyle.body(12)).foregroundStyle(Palette.dim)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            TButton("Start without a routine", tint: Palette.dim, wide: true) { model.start(nil) }
+        }
+    }
+
+    private var lastDone: String? {
+        guard let last = model.snapshot.finished.first else { return nil }
+        let days = Calendar.current.dateComponents(
+            [.day], from: Calendar.current.startOfDay(for: last.started), to: Calendar.current.startOfDay(for: model.clock)
+        ).day ?? 0
+        switch days {
+        case 0: return "last: today"
+        case 1: return "last: yesterday"
+        default: return "last: \(days) days ago"
+        }
+    }
+
+    private func running(_ plan: SessionPlan) -> some View {
+        TPanel(title: "Session running", trailing: "\(plan.loggedCount) of \(plan.plannedCount) sets", tint: Palette.ok) {
+            Text(plan.routineName).font(TrainingStyle.heading(20)).foregroundStyle(Palette.text)
+            HStack(spacing: 6) {
+                TLabel("Elapsed")
+                Text(plan.startedAt, style: .timer).font(TrainingStyle.mono(13)).foregroundStyle(Palette.text)
+            }
+            TBar(fraction: plan.progress, tint: Palette.ok)
+            TButton("Resume", tint: Palette.ok, prominent: true, big: true) { model.start(nil) }
+        }
+    }
+
+    private func changeCard(_ change: ProgrammeChange) -> some View {
+        TPanel(title: "Programme changed", trailing: change.routineName, tint: Palette.info) {
+            Text(change.summary).font(TrainingStyle.body(13)).foregroundStyle(Palette.text)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack {
+                TButton("Look", tint: Palette.info) { model.open(.routineEditor(routineID: change.routineID)) }
+                TButton("Revert", tint: Palette.warn) {}
+            }
+        }
+    }
+
+    // MARK: Week
+
+    private var week: some View {
+        let days = TrainingCalendar.days(weeks: 1, now: model.clock, in: model.snapshot)
+        let count = days.reduce(0) { $0 + $1.sessionIDs.count }
+        let volume = days.reduce(0) { $0 + $1.volumeKg }
+        return TPanel(
+            title: "This week",
+            trailing: count == 0 ? "no sessions yet" : "\(count) \(count == 1 ? "session" : "sessions"), \(Fmt.volume(volume, in: model.settings.units))"
+        ) {
+            HStack(spacing: 6) {
+                ForEach(days) { day in DayCell(day: day, tall: true) { open(day) } }
+            }
+        }
+    }
+
+    private func open(_ day: TrainingDay) {
+        if let id = day.sessionIDs.last { model.open(.sessionDetail(sessionID: id)) }
+    }
+
+    // MARK: Records
+
+    private var records: some View {
+        let since = model.clock.addingTimeInterval(-30 * 86400)
+        let recent = Records.recent(in: model.snapshot, since: since, limit: 5)
+        return TPanel(title: "Recent PRs", trailing: "30 days") {
+            if recent.isEmpty {
+                Text("None in the last 30 days.").font(TrainingStyle.body(12)).foregroundStyle(Palette.dim)
+            } else {
+                VStack(spacing: 0) {
+                    ForEach(Array(recent.enumerated()), id: \.offset) { index, pr in
+                        if index > 0 { TRule() }
+                        PRRow(pr: pr, name: model.snapshot.exerciseName(pr.exerciseID)) {
+                            model.open(.exerciseDetail(exerciseID: pr.exerciseID))
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // MARK: Sync
+
+    /// Nothing is sent anywhere yet, and the screen says so.
+    private var syncLine: some View {
+        let waiting = model.snapshot.outboxCount
+        let text: String
+        if model.isDemo {
+            text = "Demo: invented sessions, kept until you quit. \(waiting) changed here."
+        } else if waiting == 0 {
+            text = "On this iPhone only. Nothing waiting to sync."
+        } else {
+            text = "On this iPhone only. \(waiting) \(waiting == 1 ? "record" : "records") waiting to sync."
+        }
+        return HStack(spacing: 8) {
+            Circle().fill(Palette.dim).frame(width: 6, height: 6)
+            Text(text).font(TrainingStyle.mono(11)).foregroundStyle(Palette.faint)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.horizontal, 4)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// One record that was beaten: the exercise, the figure, when.
+struct PRRow: View {
+    let pr: PR
+    let name: String
+    var showName = true
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 10) {
+                // A shape as well as a colour: a record is a filled diamond.
+                Image(systemName: "diamond.fill").font(.system(size: 8)).foregroundStyle(Palette.ok)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 3) {
+                    if showName {
+                        Text(name).font(TrainingStyle.body(13)).foregroundStyle(Palette.text).lineLimit(1)
+                    }
+                    TLabel(pr.kind.label, size: 9)
+                }
+                Spacer(minLength: 8)
+                VStack(alignment: .trailing, spacing: 3) {
+                    Text(pr.text).font(TrainingStyle.mono(13)).foregroundStyle(Palette.ok).lineLimit(1)
+                    Text(Fmt.day(pr.at)).font(TrainingStyle.mono(10)).foregroundStyle(Palette.faint)
+                }
+            }
+            .frame(minHeight: TrainingStyle.minTarget)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+/// A day of the week strip or the calendar: lit when there was a session.
+struct DayCell: View {
+    let day: TrainingDay
+    var tall = false
+    let action: () -> Void
+
+    private static let letters = ["S", "M", "T", "W", "T", "F", "S"]
+
+    var body: some View {
+        let trained = !day.sessionIDs.isEmpty
+        let calendar = Calendar.current
+        Button(action: action) {
+            VStack(spacing: 4) {
+                if tall {
+                    TLabel(Self.letters[calendar.component(.weekday, from: day.date) - 1], color: day.isToday ? Palette.accent : Palette.faint, size: 9)
+                }
+                Text("\(calendar.component(.day, from: day.date))")
+                    .font(TrainingStyle.mono(12))
+                    .foregroundStyle(trained ? Palette.void : (day.isFuture ? Palette.ghost : Palette.dim))
+                    .frame(maxWidth: .infinity, minHeight: tall ? 34 : 30)
+                    .background(Chamfer(cut: 5).fill(trained ? Palette.accent : Color.clear))
+                    .overlay(Chamfer(cut: 5).strokeBorder(day.isToday ? Palette.accent : Palette.line.opacity(trained ? 0 : 0.7), lineWidth: 1))
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!trained)
+        .accessibilityLabel("\(Fmt.day(day.date))\(trained ? ", session" : "")\(day.isToday ? ", today" : "")")
+    }
+}

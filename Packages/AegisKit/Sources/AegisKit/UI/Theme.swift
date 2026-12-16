@@ -1,5 +1,6 @@
 import AegisCore
 import AegisDesign
+import AegisTraining
 import SwiftUI
 
 /// The visual language: a dark instrument panel. Thin luminous lines on a
@@ -61,7 +62,11 @@ public enum Theme {
     /// Multiplier on every font size (and the few fixed boxes that hold
     /// text), set from the user's text-size choice. Views are rebuilt when
     /// it changes (see RootView), so reading it here is enough.
-    public static var textScale: CGFloat = 1
+    public static var textScale: CGFloat = 1 {
+        // The Training pane draws its own controls (AegisTraining) and
+        // sizes them by the same choice.
+        didSet { TrainingStyle.textScale = textScale }
+    }
 
     /// A length that should grow and shrink with the text.
     public static func scaled(_ length: CGFloat) -> CGFloat { length * textScale }
