@@ -88,6 +88,24 @@ struct HomeView: View, Equatable {
     /// on them, as they do inside the vertical scroll; a swipe that starts
     /// anywhere else turns the page.
     private func pager(_ board: [HomePageTiles], now: Date) -> some View {
+        ScrollViewReader { proxy in
+            pagerScroll(board, now: now)
+                // The model's page in view is the one drawn. A pager that
+                // changes width (the window, the conversation or the canvas
+                // beside it) keeps its offset in points, which is another
+                // page at the new width, and says nothing about it: it is
+                // put back on the model's page once it has its new size.
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { _ in
+                    DispatchQueue.main.async {
+                        let wanted = model.homePageInView.id
+                        if scrolledPage != wanted { scrolledPage = wanted }
+                        proxy.scrollTo(wanted, anchor: .leading)
+                    }
+                }
+        }
+    }
+
+    private func pagerScroll(_ board: [HomePageTiles], now: Date) -> some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(alignment: .top, spacing: 0) {
                 ForEach(board) { entry in
@@ -122,11 +140,6 @@ struct HomeView: View, Equatable {
         .scrollTargetBehavior(.paging)
         .scrollPosition(id: $scrolledPage)
         .onAppear { scrolledPage = model.homePageInView.id }
-        // A window or display that changed size can leave the pager naming
-        // no page: it goes back to the one this device means to show.
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { _ in
-            if scrolledPage == nil { scrolledPage = model.homePageInView.id }
-        }
         .onChange(of: scrolledPage) { _, shown in
             if let shown { return model.showHomePage(shown) }
             // Naming no page for any other reason: put back once the
