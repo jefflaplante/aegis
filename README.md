@@ -1373,19 +1373,27 @@ it, works out your targets and draws the Nutrition page.
 - **Sync.** The phone sends what is waiting and takes what changed
   elsewhere when the app comes to the front, when the sheet opens and
   shortly after each change. With no gateway it waits and sends later.
-- **Supplement reminders** are local notifications, one for each slot of
-  the day that has something due. **Taken** on a reminder records the
-  doses without opening the app. The phone asks to send notifications
-  when you save your first supplement, not at launch.
-- **Weight and waist.** With Health sync's Body category on, each
-  weighing and waist measurement read from Apple Health also goes to
-  fuel, which your goal and weekly check-in are worked from.
+- **Supplement reminders** are local notifications that repeat every
+  week: one for each slot on each weekday that has something due, so
+  they go on whether or not you open the app. **Taken** on a reminder
+  records the doses without opening the app. A slot you record before
+  its time does not remind you that day. The phone asks to send
+  notifications when you save your first supplement, not at launch.
+  What the phone cannot know without running stays as it was: a
+  supplement changed or a dose recorded somewhere else is followed the
+  next time the app runs.
+- **Weight and waist.** With **Food and supplements** on, or Health
+  sync's Body category, every weighing and waist measurement Apple
+  Health will give the app goes to fuel: the whole history the first
+  time, in pages, then what changes. Your trend, goal and weekly
+  check-in are worked from it. iOS decides how much history an app may
+  read.
 - **Apple Health.** Config > Health sync > **Food and supplements** is
   off until you switch it on. On, the nutrients of what you log here are
   written to Health (one amount for each nutrient, replaced when you
-  change the entry and removed when you remove it), and vitamin and
+  change the entry and removed when you remove it), vitamin and
   mineral amounts that other apps wrote there are read so your totals
-  count them. Switching it on is the only time the app asks to write to
+  count them, and body weight and waist are read. Switching it on is the only time the app asks to write to
   Health. Medications are never read or written.
 
 **Demo:** `--demo --demo-food` opens the sheet on invented pescatarian
