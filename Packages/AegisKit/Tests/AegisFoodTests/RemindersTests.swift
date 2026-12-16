@@ -1,3 +1,4 @@
+import UserNotifications
 import XCTest
 @testable import AegisFood
 
@@ -29,100 +30,159 @@ final class RemindersTests: XCTestCase {
         XCTAssertFalse(settings.time("teatime").on)
     }
 
-    func testThePlanForTwoDays() {
-        // 07:00 on Monday: nothing has passed yet.
-        let now = Fixture.at(2, 7, 0, zone: zone)
-        let plan = ReminderPlan.planned(from: now, days: 2, snapshot: snapshot(), settings: ReminderSettings(), zone: zone)
+    private func schedule(_ now: Date, doses: [Dose] = [], settings: ReminderSettings = ReminderSettings()) -> [ScheduledReminder] {
+        ReminderPlan.schedule(from: now, snapshot: snapshot(doses: doses), settings: settings, zone: zone)
+    }
+
+    func testEverySlotRepeatsWeeklyOnItsWeekdays() {
+        // 07:00 on Monday. Weekday 2 is Monday.
+        let plan = schedule(Fixture.at(2, 7, 0, zone: zone))
+        // Training days (Mon, Wed, Fri) have morning, midday and bed;
+        // rest days have morning, evening and bed: 7 x 3.
+        XCTAssertEqual(plan.count, 21)
+        XCTAssertTrue(plan.allSatisfy(\.repeats))
         XCTAssertEqual(
-            plan.map(\.id),
+            plan.prefix(6).map(\.id),
             [
-                // Monday: no evening, zinc is for rest days.
-                "food.supplements.2026-03-02.morning", "food.supplements.2026-03-02.midday", "food.supplements.2026-03-02.bed",
-                // Tuesday: no midday, creatine is for training days.
-                "food.supplements.2026-03-03.morning", "food.supplements.2026-03-03.evening", "food.supplements.2026-03-03.bed",
+                "food.supplements.w2.morning", "food.supplements.w2.midday", "food.supplements.w2.bed",
+                "food.supplements.w3.morning", "food.supplements.w3.evening", "food.supplements.w3.bed",
             ])
-        XCTAssertEqual(
-            plan.map(\.fire),
-            [
-                Fixture.at(2, 8, 0, zone: zone), Fixture.at(2, 12, 30, zone: zone), Fixture.at(2, 21, 30, zone: zone),
-                Fixture.at(3, 8, 0, zone: zone), Fixture.at(3, 18, 0, zone: zone), Fixture.at(3, 21, 30, zone: zone),
-            ])
-        XCTAssertEqual(plan.map(\.day), ["2026-03-02", "2026-03-02", "2026-03-02", "2026-03-03", "2026-03-03", "2026-03-03"])
-        XCTAssertEqual(plan.map(\.slot), ["morning", "midday", "bed", "morning", "evening", "bed"])
+        XCTAssertEqual(plan[0].when, .weekly(weekday: 2))
         XCTAssertEqual(plan[0].names, ["Acme algae omega-3", "Acme vitamin D3"])
         XCTAssertEqual(plan[0].title, "Morning supplements")
         XCTAssertEqual(plan[0].body, "Acme algae omega-3, Acme vitamin D3")
         XCTAssertEqual(plan[1].names, ["Acme creatine"])
         XCTAssertEqual(plan[4].names, ["Acme zinc"])
-        XCTAssertEqual(ReminderPlan.id(day: "2026-03-02", slot: "bed"), "food.supplements.2026-03-02.bed")
-        // The default is a week.
-        XCTAssertEqual(Set(ReminderPlan.planned(from: now, snapshot: snapshot(), settings: ReminderSettings(), zone: zone).map(\.day)).count, 7)
+        XCTAssertEqual(plan[0].matching, DateComponents(hour: 8, minute: 0, weekday: 2))
+        XCTAssertEqual(plan[2].matching, DateComponents(hour: 21, minute: 30, weekday: 2))
+        // Midday only on the training days, evening only on the others.
+        XCTAssertEqual(Set(plan.filter { $0.slot == "midday" }.map(\.when)), [.weekly(weekday: 2), .weekly(weekday: 4), .weekly(weekday: 6)])
+        XCTAssertEqual(
+            Set(plan.filter { $0.slot == "evening" }.map(\.when)),
+            [.weekly(weekday: 1), .weekly(weekday: 3), .weekly(weekday: 5), .weekly(weekday: 7)])
+        XCTAssertEqual(Set(plan.map(\.id)).count, plan.count)
     }
 
-    func testATimeAlreadyPastTodayIsSkippedButTomorrowsIsThere() {
-        // 09:00 on Monday: the morning's 08:00 has gone.
-        let now = Fixture.at(2, 9, 0, zone: zone)
-        let plan = ReminderPlan.planned(from: now, days: 2, snapshot: snapshot(), settings: ReminderSettings(), zone: zone)
+    func testATimeAlreadyPastTodayChangesNothing() {
+        // 09:00 on Monday: the morning's 08:00 has gone. Its weekly
+        // reminder is still kept, and fires next Monday first.
+        XCTAssertEqual(schedule(Fixture.at(2, 9, 0, zone: zone)), schedule(Fixture.at(2, 7, 0, zone: zone)))
+        // The plan is the same from any day of the week but for its order.
         XCTAssertEqual(
-            plan.map(\.id),
-            [
-                "food.supplements.2026-03-02.midday", "food.supplements.2026-03-02.bed",
-                "food.supplements.2026-03-03.morning", "food.supplements.2026-03-03.evening", "food.supplements.2026-03-03.bed",
-            ])
-        XCTAssertTrue(plan.allSatisfy { $0.fire > now })
-        // On the minute is past too.
-        let onTheMinute = ReminderPlan.planned(
-            from: Fixture.at(2, 12, 30, zone: zone), days: 1, snapshot: snapshot(), settings: ReminderSettings(), zone: zone)
-        XCTAssertEqual(onTheMinute.map(\.slot), ["bed"])
-        // The same moment read in UTC is 17:00 on Monday: only the bed
-        // slot is left that day.
-        let utc = ReminderPlan.planned(from: now, days: 1, snapshot: snapshot(), settings: ReminderSettings(), zone: Fixture.utc)
-        XCTAssertEqual(utc.map(\.id), ["food.supplements.2026-03-02.bed"])
-        XCTAssertEqual(utc.map(\.fire), [Fixture.at(2, 21, 30, zone: Fixture.utc)])
+            Set(schedule(Fixture.at(5, 13, 0, zone: zone)).map(\.id)), Set(schedule(Fixture.at(2, 7, 0, zone: zone)).map(\.id)))
     }
 
     func testASlotWithNothingDueGetsNone() {
         var s = snapshot()
         s.supplements = [Fixture.magnesium]
-        let plan = ReminderPlan.planned(from: Fixture.at(2, 7, 0, zone: zone), days: 1, snapshot: s, settings: ReminderSettings(), zone: zone)
-        XCTAssertEqual(plan.map(\.slot), ["bed"])
+        let plan = ReminderPlan.schedule(from: Fixture.at(2, 7, 0, zone: zone), snapshot: s, settings: ReminderSettings(), zone: zone)
+        XCTAssertEqual(plan.count, 7)
+        XCTAssertEqual(Set(plan.map(\.slot)), ["bed"])
         s.supplements = []
-        XCTAssertEqual(ReminderPlan.planned(from: Fixture.at(2, 7, 0, zone: zone), snapshot: s, settings: ReminderSettings(), zone: zone), [])
+        XCTAssertEqual(ReminderPlan.schedule(from: Fixture.at(2, 7, 0, zone: zone), snapshot: s, settings: ReminderSettings(), zone: zone), [])
     }
 
-    func testASlotAlreadyRecordedGetsNone() {
+    func testASlotRecordedAheadOfItsTimeDoesNotFireThatDay() {
         let now = Fixture.at(2, 7, 0, zone: zone)
         // Magnesium recorded for Monday's bed slot; D3 alone of the two
-        // morning ones.
+        // morning ones. 2 March is the first Monday of the month.
         let doses = [dose(Fixture.magnesium, day: 2, slot: "bed"), dose(Fixture.d3, day: 2, slot: "morning")]
-        let plan = ReminderPlan.planned(from: now, days: 2, snapshot: snapshot(doses: doses), settings: ReminderSettings(), zone: zone)
+        let plan = schedule(now, doses: doses)
+        let monday = plan.filter { $0.id.contains(".w2") || $0.id.contains("2026-03-02") }
         XCTAssertEqual(
-            plan.map(\.id),
+            monday.map(\.id),
             [
-                "food.supplements.2026-03-02.morning", "food.supplements.2026-03-02.midday",
-                "food.supplements.2026-03-03.morning", "food.supplements.2026-03-03.evening", "food.supplements.2026-03-03.bed",
+                // Morning: once today for what is open, then every Monday
+                // but the first of a month.
+                "food.supplements.2026-03-02.morning",
+                "food.supplements.w2o2.morning", "food.supplements.w2o3.morning", "food.supplements.w2o4.morning",
+                "food.supplements.w2o5.morning",
+                "food.supplements.w2.midday",
+                // Bed: nothing today.
+                "food.supplements.w2o2.bed", "food.supplements.w2o3.bed", "food.supplements.w2o4.bed", "food.supplements.w2o5.bed",
             ])
-        // The morning reminder names only what is still open.
-        XCTAssertEqual(plan[0].names, ["Acme algae omega-3"])
-        XCTAssertEqual(plan[2].names, ["Acme algae omega-3", "Acme vitamin D3"])
+        XCTAssertEqual(monday[0].when, .once(day: "2026-03-02"))
+        XCTAssertFalse(monday[0].repeats)
+        XCTAssertEqual(monday[0].names, ["Acme algae omega-3"])
+        XCTAssertEqual(monday[0].matching, DateComponents(year: 2026, month: 3, day: 2, hour: 8, minute: 0))
+        XCTAssertEqual(monday[1].when, .monthly(weekday: 2, ordinal: 2))
+        XCTAssertEqual(monday[1].names, ["Acme algae omega-3", "Acme vitamin D3"])
+        XCTAssertEqual(monday[1].matching, DateComponents(hour: 8, minute: 0, weekday: 2, weekdayOrdinal: 2))
+        // Nothing that can fire on Monday 2 March names the bed slot.
+        XCTAssertFalse(monday.contains { $0.slot == "bed" && ($0.when == .weekly(weekday: 2) || $0.when == .monthly(weekday: 2, ordinal: 1)) })
+        // The other days are weekly as before.
+        XCTAssertEqual(plan.count, 21 - 2 + 5 + 4)
 
-        // A dose that was undone leaves the slot open.
+        // A dose that was undone leaves the slot weekly.
         var undone = dose(Fixture.magnesium, day: 2, slot: "bed")
         undone.deleted = true
-        let again = ReminderPlan.planned(from: now, days: 1, snapshot: snapshot(doses: [undone]), settings: ReminderSettings(), zone: zone)
-        XCTAssertEqual(again.map(\.slot), ["morning", "midday", "bed"])
+        XCTAssertEqual(schedule(now, doses: [undone]), schedule(now))
+
+        // Recorded, and its time has passed: weekly again.
+        let both = [dose(Fixture.d3, day: 2, slot: "morning"), dose(Fixture.omega, day: 2, slot: "morning")]
+        XCTAssertEqual(schedule(Fixture.at(2, 9, 0, zone: zone), doses: both), schedule(Fixture.at(2, 9, 0, zone: zone)))
+    }
+
+    func testThePlanStaysWithinTheBudgetAndCoversEveryWeekday() {
+        // Every slot of the coming week recorded ahead of time.
+        var doses: [Dose] = []
+        for day in 2...8 {
+            for supplement in [Fixture.d3, Fixture.omega, Fixture.creatine, Fixture.magnesium, Fixture.zinc] {
+                for slot in ["morning", "midday", "evening", "bed"] { doses.append(dose(supplement, day: day, slot: slot)) }
+            }
+        }
+        let plan = schedule(Fixture.at(2, 0, 30, zone: zone), doses: doses)
+        XCTAssertLessThanOrEqual(plan.count, ReminderPlan.budget)
+        XCTAssertEqual(Set(plan.map(\.id)).count, plan.count)
+        // Whatever was left out of the budget is weekly: no weekday and
+        // slot is without a reminder.
+        func weekday(_ item: ScheduledReminder) -> Int? {
+            switch item.when {
+            case .weekly(let weekday), .monthly(let weekday, _): return weekday
+            case .once: return nil
+            }
+        }
+        let covered = Set(plan.compactMap { item in weekday(item).map { "\($0).\(item.slot)" } })
+        XCTAssertEqual(covered.count, 21)
+        XCTAssertTrue(plan.contains { $0.when == .weekly(weekday: 1) })
     }
 
     func testASlotSwitchedOffGetsNone() {
         var settings = ReminderSettings()
         settings.slots["bed"]?.on = false
-        let plan = ReminderPlan.planned(from: Fixture.at(2, 7, 0, zone: zone), days: 2, snapshot: snapshot(), settings: settings, zone: zone)
-        XCTAssertEqual(plan.map(\.slot), ["morning", "midday", "morning", "evening"])
+        let plan = schedule(Fixture.at(2, 7, 0, zone: zone), settings: settings)
+        XCTAssertEqual(plan.count, 14)
+        XCTAssertFalse(plan.contains { $0.slot == "bed" })
 
         // A changed time is the one used.
         settings.slots["morning"] = .init(hour: 6, minute: 45)
-        let moved = ReminderPlan.planned(from: Fixture.at(2, 6, 0, zone: zone), days: 1, snapshot: snapshot(), settings: settings, zone: zone)
-        XCTAssertEqual(moved.first?.fire, Fixture.at(2, 6, 45, zone: zone))
+        let moved = schedule(Fixture.at(2, 6, 0, zone: zone), settings: settings)
+        XCTAssertEqual(moved.first?.matching, DateComponents(hour: 6, minute: 45, weekday: 2))
+    }
+
+    func testTheSystemReadsTheTriggersAsMeant() throws {
+        // What iOS will do with them, asked of the trigger itself.
+        let calendar = Calendar.current
+        let weekly = ScheduledReminder(id: "a", slot: "morning", hour: 8, minute: 0, when: .weekly(weekday: 2), names: [])
+        let next = try XCTUnwrap(UNCalendarNotificationTrigger(dateMatching: weekly.matching, repeats: true).nextTriggerDate())
+        XCTAssertEqual(calendar.component(.weekday, from: next), 2)
+        XCTAssertEqual(calendar.component(.hour, from: next), 8)
+        XCTAssertLessThanOrEqual(next.timeIntervalSinceNow, 7 * 86_400 + 3_700)
+        let monthly = ScheduledReminder(id: "b", slot: "bed", hour: 21, minute: 30, when: .monthly(weekday: 5, ordinal: 3), names: [])
+        let third = try XCTUnwrap(UNCalendarNotificationTrigger(dateMatching: monthly.matching, repeats: true).nextTriggerDate())
+        XCTAssertEqual(calendar.component(.weekday, from: third), 5)
+        XCTAssertEqual(calendar.component(.weekdayOrdinal, from: third), 3)
+        XCTAssertEqual(calendar.component(.minute, from: third), 30)
+    }
+
+    func testTakenWithoutADayIsForTheDayTheReminderCame() throws {
+        let store = try FoodStore()
+        try store.save(Fixture.magnesium, now: Fixture.at(1, 9, 0, zone: zone))
+        // Delivered on Monday night, answered after midnight.
+        XCTAssertTrue(SupplementReminders.handle(
+            action: ReminderPlan.takenAction, userInfo: ["food_slot": "bed"], delivered: Fixture.at(2, 21, 30, zone: zone),
+            store: store, now: Fixture.at(3, 0, 20, zone: zone), zone: zone))
+        XCTAssertEqual(try store.snapshot().doses.map(\.day), ["2026-03-02"])
     }
 
     func testTakenMakesOneDoseForEachOpenSupplementInTheSlot() {

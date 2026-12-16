@@ -69,6 +69,9 @@ final class FoodBridge {
                     .weight, id: id, WeightReading(id: id, at: FoodTime.stamp(now), kg: 0, source: "health", deleted: true), now: now)
             }
             model.syncSoon()
+            // A wake in the background is a chance to bring the
+            // reminders in line with what has been recorded.
+            await model.rescheduleReminders()
         }
     }
 }

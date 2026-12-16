@@ -52,7 +52,8 @@ final class SystemNotifier: NSObject, UNUserNotificationCenterDelegate, @uncheck
     ) {
         if response.actionIdentifier == ReminderPlan.takenAction {
             SupplementReminders.handle(
-                action: response.actionIdentifier, userInfo: response.notification.request.content.userInfo)
+                action: response.actionIdentifier, userInfo: response.notification.request.content.userInfo,
+                delivered: response.notification.date)
             Task { @MainActor in FoodBridge.shared.app?.refreshFood() }
         }
         completionHandler()

@@ -273,7 +273,7 @@ public final class FoodModel: ObservableObject {
 
     public func rescheduleReminders() async {
         guard schedulesReminders else { return }
-        await SupplementReminders.reschedule(ReminderPlan.planned(from: now(), snapshot: snapshot, settings: reminders))
+        await SupplementReminders.reschedule(ReminderPlan.schedule(from: now(), snapshot: snapshot, settings: reminders))
     }
 
     // MARK: Goals (the owner's decisions; fuel applies them)

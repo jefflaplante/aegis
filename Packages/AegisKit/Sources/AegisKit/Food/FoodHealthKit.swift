@@ -36,7 +36,8 @@ public final class FoodHealthLink: ObservableObject {
 #if os(iOS) && canImport(HealthKit)
 /// Apple Health for the food log. Written: the nutrients of what is logged
 /// here, one sample for each, tagged with the entry's or dose's id. Read:
-/// vitamin and mineral amounts other apps wrote, and the waist. Nothing
+/// vitamin and mineral amounts other apps wrote, body weight and the
+/// waist. Nothing
 /// is read from or written to Apple's Medications.
 enum FoodHealthKit {
     /// On every sample this app writes: the entry or dose it came from.
@@ -46,7 +47,6 @@ enum FoodHealthKit {
     /// How far back the first read of what other apps wrote goes: as far
     /// as the phone keeps a food log.
     static let firstReadDays = FoodStore.keepDays
-    static let waistAnchorKey = "hk_anchor_waist"
 
     struct Kind {
         var key: String
@@ -90,16 +90,18 @@ enum FoodHealthKit {
         return Kind(key: info.key, unitName: info.unit, micro: info.micro, type: HKQuantityType(identifier), unit: unit)
     }
 
+    static let weightType = HKQuantityType(.bodyMass)
     static let waistType = HKQuantityType(.waistCircumference)
 
     static let health: HKHealthStore? = HKHealthStore.isHealthDataAvailable() ? HKHealthStore() : nil
 
     /// The iOS sheet for writing the dietary types and reading the vitamin
-    /// and mineral ones. Only ever called from the switch.
+    /// and mineral ones, body weight and waist. Only ever called from the
+    /// switch.
     static func authorize() async {
         guard let health else { return }
         let share = Set<HKSampleType>(kinds.map(\.type))
-        let read = Set<HKObjectType>(kinds.filter(\.micro).map(\.type))
+        let read = Set<HKObjectType>(kinds.filter(\.micro).map(\.type) + [weightType, waistType])
         try? await health.requestAuthorization(toShare: share, read: read)
     }
 
@@ -117,16 +119,20 @@ enum FoodHealthKit {
     // MARK: Reading
 
     /// Reads what changed in Health since the last time and queues it for
-    /// fuel: other apps' vitamins and minerals when the switch is on, the
-    /// waist when Health sync's Body category is.
+    /// fuel: other apps' vitamins and minerals when the switch is on, and
+    /// body weight and waist when it or Health sync's Body category is.
     @MainActor
     static func refresh() async {
         guard let health, !FoodBridge.launchedAsDemo, !HealthSync.shared.demo, !HealthFixture.requested else { return }
         let model = FoodBridge.shared.model
         var queued = 0
         if FoodHealthLink.isOn { queued += await readIntake(into: model.store, health: health) }
-        if HealthSync.shared.status.state.activeCategories.contains(.body) {
-            queued += await readWaist(into: model.store, health: health)
+        // The weight history is what the trend and the expenditure figure
+        // are worked from, so all of it is read, not only what Health
+        // sync sends from now on.
+        if FoodHealthLink.isOn || HealthSync.shared.status.state.activeCategories.contains(.body) {
+            queued += await readBody(.weight, into: model.store, health: health)
+            queued += await readBody(.waist, into: model.store, health: health)
         }
         if queued > 0 { model.syncSoon() }
     }
@@ -166,38 +172,40 @@ enum FoodHealthKit {
         return queued
     }
 
-    static func readWaist(into store: FoodStore, health: HKHealthStore, now: Date = Date()) async -> Int {
-        guard let found = try? await changes(of: waistType, anchor: anchor(store, waistAnchorKey), from: nil, health: health)
-        else { return 0 }
-        var queued = 0
-        do {
-            for sample in found.added {
-                guard let sample = sample as? HKQuantitySample else { continue }
-                let id = sample.uuid.uuidString.lowercased()
-                try store.send(.waist, id: id, WaistReading(
-                    id: id, at: FoodTime.stamp(sample.startDate),
-                    cm: FoodMath.round2(sample.quantity.doubleValue(for: .meterUnit(with: .centi)))), now: now)
-                queued += 1
-            }
-            for gone in found.deleted {
-                let id = gone.uuid.uuidString.lowercased()
-                try store.send(.waist, id: id, WaistReading(id: id, at: FoodTime.stamp(now), cm: 0, deleted: true), now: now)
-                queued += 1
-            }
-            try save(found.anchor, store, waistAnchorKey)
-        } catch {}
-        return queued
+    /// Body weight or waist: the whole history Health will give the first
+    /// time, in pages, then what changed.
+    static func readBody(_ kind: HealthBackfill.Kind, into store: FoodStore, health: HKHealthStore, now: Date = Date()) async -> Int {
+        let type = kind == .weight ? weightType : waistType
+        let unit: HKUnit = kind == .weight ? .gramUnit(with: .kilo) : .meterUnit(with: .centi)
+        return await HealthBackfill.run(kind, into: store, now: now) { text, limit in
+            let found = try await changes(of: type, anchor: text.flatMap(anchor(text:)), from: nil, limit: limit, health: health)
+            return HealthBackfill.Page(
+                added: found.added.compactMap { sample in
+                    guard let sample = sample as? HKQuantitySample else { return nil }
+                    return HealthBackfill.Reading(
+                        id: sample.uuid.uuidString, at: sample.startDate, value: sample.quantity.doubleValue(for: unit))
+                },
+                deleted: found.deleted.map(\.uuid.uuidString),
+                anchor: try found.anchor.map(text(of:)))
+        }
+    }
+
+    private static func anchor(text: String) -> HKQueryAnchor? {
+        guard let data = Data(base64Encoded: text) else { return nil }
+        return try? NSKeyedUnarchiver.unarchivedObject(ofClass: HKQueryAnchor.self, from: data)
+    }
+
+    private static func text(of anchor: HKQueryAnchor) throws -> String {
+        try NSKeyedArchiver.archivedData(withRootObject: anchor, requiringSecureCoding: true).base64EncodedString()
     }
 
     private static func anchor(_ store: FoodStore, _ key: String) -> HKQueryAnchor? {
-        guard let text = try? store.text(key), let data = Data(base64Encoded: text) else { return nil }
-        return try? NSKeyedUnarchiver.unarchivedObject(ofClass: HKQueryAnchor.self, from: data)
+        (try? store.text(key)).flatMap { $0 }.flatMap(anchor(text:))
     }
 
     private static func save(_ anchor: HKQueryAnchor?, _ store: FoodStore, _ key: String) throws {
         guard let anchor else { return }
-        let data = try NSKeyedArchiver.archivedData(withRootObject: anchor, requiringSecureCoding: true)
-        try store.setText(key, data.base64EncodedString())
+        try store.setText(key, try text(of: anchor))
     }
 
     private struct Changes: @unchecked Sendable {
@@ -207,12 +215,12 @@ enum FoodHealthKit {
     }
 
     private static func changes(
-        of type: HKSampleType, anchor: HKQueryAnchor?, from start: Date?, health: HKHealthStore
+        of type: HKSampleType, anchor: HKQueryAnchor?, from start: Date?, limit: Int = HKObjectQueryNoLimit, health: HKHealthStore
     ) async throws -> Changes {
         let predicate = start.map { HKQuery.predicateForSamples(withStart: $0, end: nil, options: .strictStartDate) }
         return try await withCheckedThrowingContinuation { continuation in
             let query = HKAnchoredObjectQuery(
-                type: type, predicate: predicate, anchor: anchor, limit: HKObjectQueryNoLimit
+                type: type, predicate: predicate, anchor: anchor, limit: limit
             ) { _, samples, deleted, next, error in
                 if let error {
                     continuation.resume(throwing: error)
