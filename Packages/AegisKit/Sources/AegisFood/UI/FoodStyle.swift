@@ -424,7 +424,9 @@ struct FNumberField: View {
             if let v = FoodUI.parse(new), v != value { value = v }
         }
         .onChange(of: value) { _, new in
-            if !focused { text = FoodUI.plain(new) }
+            // Also while it is being typed in, when the figure was changed
+            // from somewhere else (a suggestion that halves it).
+            if !focused || FoodUI.parse(text) != new { text = FoodUI.plain(new) }
         }
         .accessibilityLabel(label.isEmpty ? (unit ?? "Amount") : label)
     }

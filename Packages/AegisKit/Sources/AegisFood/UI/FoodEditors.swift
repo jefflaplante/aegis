@@ -51,6 +51,7 @@ struct FoodMealBuilder: View {
             }
             FPanel(title: "Per serving") {
                 Text(FoodUI.line(per)).font(FoodStyle.mono(13)).foregroundStyle(Palette.text)
+                if !MacroShare.of(per).isEmpty { FMacroSplit(nutrients: per) }
             }
             FPanel(title: "Add an ingredient") {
                 FField(label: "", placeholder: "Search your foods", text: $query)
