@@ -1,5 +1,6 @@
 import AegisCore
 import AegisDesign
+import AegisTraining
 import AVFoundation
 import Combine
 import Foundation
@@ -427,6 +428,9 @@ public final class AppModel: ObservableObject {
     let homeCache = HomeCacheWriter()
     private var canvasAutoClose: Task<Void, Never>?
     var demoMode = false
+    /// The Training pane's model, made when the pane is first opened
+    /// (AppModel+Training). The demo has one of its own, in memory.
+    var trainingModels: [Bool: TrainingModel] = [:]
 
     /// In kiosk mode nobody is there to close the canvas window, so it
     /// closes by itself this long after the agent last drew on it.

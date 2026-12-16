@@ -188,7 +188,7 @@ ios-spec:
 	  if ls -d $(FRAMEWORK)/ios-* >/dev/null 2>&1; then echo "    IPHONEOS_DEPLOYMENT_TARGET: \"18.1\""; fi; \
 	  if [ -n "$(TEAM)" ]; then \
 	    echo "targets:"; \
-	    for target in AegisIOS AegisWatch; do \
+	    for target in AegisIOS AegisWatch AegisWidgets; do \
 	      echo "  $$target:"; echo "    settings:"; echo "      base:"; \
 	      echo "        DEVELOPMENT_TEAM: $(TEAM)"; \
 	    done; \

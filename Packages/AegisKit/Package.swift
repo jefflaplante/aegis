@@ -4,6 +4,9 @@ import PackageDescription
 
 // AegisCore:     Foundation-only (wire protocol, scene model, reducers). Fast to test.
 // AegisDesign:   palette and the avatar, shared by every app.
+// AegisTraining: the gym logger (store, derived figures, screens). It knows
+//                nothing of the gateway: AegisCore, AegisDesign and GRDB only
+//                (a test reads its imports).
 // AegisKit:      the Mac and iPhone client (network, voice, UI, watch relay).
 // AegisWatchKit: the watch app, a remote for the iPhone app.
 //
@@ -21,13 +24,17 @@ let hasTailscale = FileManager.default.fileExists(atPath: packageRoot + "/" + ve
 let tailscaleSlices = (try? FileManager.default.contentsOfDirectory(atPath: packageRoot + "/" + vendoredTailscale)) ?? []
 let hasTailscaleForIOS = tailscaleSlices.contains { $0.hasPrefix("ios-") }
 
-var kitDependencies: [Target.Dependency] = ["AegisCore", "AegisDesign"]
+var kitDependencies: [Target.Dependency] = ["AegisCore", "AegisDesign", "AegisTraining"]
 var targets: [Target] = [
     .target(name: "AegisCore"),
     .target(name: "AegisDesign"),
     .target(name: "AegisWatchKit", dependencies: ["AegisCore", "AegisDesign"]),
     .testTarget(name: "AegisCoreTests", dependencies: ["AegisCore"], resources: [.copy("Fixtures")]),
     .testTarget(name: "AegisDesignTests", dependencies: ["AegisDesign"]),
+    .target(
+        name: "AegisTraining",
+        dependencies: ["AegisCore", "AegisDesign", .product(name: "GRDB", package: "GRDB.swift")]),
+    .testTarget(name: "AegisTrainingTests", dependencies: ["AegisTraining"]),
 ]
 if hasTailscale {
     targets.append(.binaryTarget(name: "TailscaleKit", path: vendoredTailscale))
@@ -56,6 +63,11 @@ let package = Package(
         .library(name: "AegisDesign", targets: ["AegisDesign"]),
         .library(name: "AegisKit", targets: ["AegisKit"]),
         .library(name: "AegisWatchKit", targets: ["AegisWatchKit"]),
+        .library(name: "AegisTraining", targets: ["AegisTraining"]),
+    ],
+    dependencies: [
+        // SQLite for the training store. One exact release, moved by hand.
+        .package(url: "https://github.com/groue/GRDB.swift", exact: "7.12.1"),
     ],
     targets: targets,
     swiftLanguageVersions: [.v5]

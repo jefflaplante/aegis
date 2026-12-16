@@ -1,5 +1,6 @@
 import AegisCore
 import AegisDesign
+import AegisTraining
 import SwiftUI
 
 /// Configuration overlay. Secrets are write-only here: a stored token or
@@ -190,6 +191,10 @@ struct SettingsView: View {
                             .fixedSize(horizontal: false, vertical: true)
                     }
 
+                    #if os(iOS)
+                    TrainingSettingsPanel(training: model.training())
+                    #endif
+
                     #if canImport(Metal) && !os(watchOS)
                     if CoreMetalAvatar.available {
                         HUDPanel(title: "Avatar") {
@@ -252,5 +257,45 @@ struct SettingsView: View {
         case .running(let address): return address ?? "up"
         case .failed: return "failed"
         }
+    }
+}
+
+/// Config > Training: the unit new sets are entered in and the rest that
+/// follows a set when neither the routine nor the exercise says. Kept in
+/// the training store and applied at once: not part of what Save stores.
+struct TrainingSettingsPanel: View {
+    @ObservedObject var training: TrainingModel
+
+    var body: some View {
+        HUDPanel(title: "Training") {
+            HUDLabel(text: "Units")
+            HUDSegments(
+                options: [(value: WeightUnit.lb, label: "Pounds (lb)"), (value: WeightUnit.kg, label: "Kilograms (kg)")],
+                selection: Binding(
+                    get: { training.settings.units },
+                    set: { unit in
+                        var settings = training.settings
+                        settings.units = unit
+                        training.save(settings)
+                    }))
+            HUDLabel(text: "Default rest")
+            HStack(spacing: 10) {
+                HUDButton(title: "-15 s", tint: Theme.dim) { setRest(training.settings.defaultRestS - 15) }
+                Text(Fmt.clock(training.settings.defaultRestS))
+                    .font(Theme.display(24)).foregroundStyle(Theme.text).monospacedDigit()
+                    .frame(maxWidth: .infinity)
+                    .accessibilityLabel("Default rest, \(training.settings.defaultRestS) seconds")
+                HUDButton(title: "+15 s", tint: Theme.dim) { setRest(training.settings.defaultRestS + 15) }
+            }
+            Text("New exercises start in these units; a set already logged keeps the unit it was entered in. The rest applies where neither the routine nor the exercise names one. Both apply at once and are not part of what Save stores.")
+                .font(Theme.body(11)).foregroundStyle(Theme.dim)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func setRest(_ seconds: Int) {
+        var settings = training.settings
+        settings.defaultRestS = min(600, max(15, seconds))
+        training.save(settings)
     }
 }
