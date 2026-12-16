@@ -54,6 +54,12 @@ public actor TailnetManager {
         #endif
     }
 
+    /// How long the node's local proxy has to accept a connection before
+    /// the node is taken for dead. A live one answered in 389 ms on an
+    /// iPhone just woken after two minutes away, so half a second was too
+    /// close: a slower wake would have restarted a working node.
+    public static let proxyCheckTimeout: TimeInterval = 1.5
+
     /// Whether a TCP connection to a loopback port is accepted within
     /// `timeout`.
     static func accepts(host: String, port: Int, timeout: TimeInterval) async -> Bool {
@@ -112,7 +118,7 @@ public actor TailnetManager {
     /// After the app was suspended the node can look up while its
     /// listener is gone; this tells the two apart without tearing
     /// anything down. False when no node is running.
-    public func proxyAlive(timeout: TimeInterval = 0.5) async -> Bool {
+    public func proxyAlive(timeout: TimeInterval = TailnetManager.proxyCheckTimeout) async -> Bool {
         guard let loopback else { return false }
         return await Self.accepts(host: loopback.host, port: loopback.port, timeout: timeout)
     }
@@ -262,7 +268,7 @@ public actor TailnetManager {
 
     public func restart() async {}
 
-    public func proxyAlive(timeout: TimeInterval = 0.5) async -> Bool { false }
+    public func proxyAlive(timeout: TimeInterval = TailnetManager.proxyCheckTimeout) async -> Bool { false }
 
     public func reset() async throws {
         publish(.off)

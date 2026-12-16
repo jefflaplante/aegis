@@ -92,10 +92,14 @@ final class ReturnPlanTests: XCTestCase {
         XCTAssertEqual(ReturnPlan.survivingNodeDeadline, 3)
     }
 
+    func testTheProxyCheckLeavesRoomForASlowWake() {
+        XCTAssertEqual(TailnetManager.proxyCheckTimeout, 1.5)
+    }
+
     func testAProbeOfAPortNothingListensOnSaysSoQuickly() async {
         let began = Date()
-        let alive = await TailnetManager.accepts(host: "127.0.0.1", port: 9, timeout: 0.5)
+        let alive = await TailnetManager.accepts(host: "127.0.0.1", port: 9, timeout: TailnetManager.proxyCheckTimeout)
         XCTAssertFalse(alive)
-        XCTAssertLessThan(Date().timeIntervalSince(began), 2)
+        XCTAssertLessThan(Date().timeIntervalSince(began), 3)
     }
 }
