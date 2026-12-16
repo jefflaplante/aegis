@@ -920,6 +920,19 @@ the gateway sends the nearest thing an older client draws.
 - **Action icons on an `icon` node**: `speaker`, `speaker-mute`, `play`
   and the rest of a button's icons, as well as the weather symbols, in the
   node's tone and size.
+- **Food and training symbols**: `flame`, `fork`, `drop`, `cup`, `pill`,
+  `scale`, `target`, `calendar`, `dumbbell`, `trophy`, `timer`,
+  `chart-up`, `bolt` and `leaf`. One table (`RichIcon.symbol`) is read
+  wherever a scene names an icon: the `icon` node, a `metric`'s `icon`, a
+  `kv` pair's `icon` and a list row's `icon` (which keeps the list's own
+  names too), so the weather and action names work in all four places as
+  well.
+- **Tones on icons and figures**: an `icon` node, and a symbol beside a
+  `metric` or a `kv` pair, is drawn in the tone of its node or pair
+  (accent beside a metric or pair without one); a weather symbol beside
+  a reading keeps its own colours. A `metric`'s value is drawn in its
+  tone. A list row's `tone` colours its icon and its `value`, so rows of
+  protein, carbohydrate and fat can each have their colour.
 - **`center` on a ring `gauge`**: `value` large and `label` small under
   it inside the ring, in place of the number.
 - **`chart`**: `kind: "dots"` draws a dot a point; a series' own `kind`

@@ -49,6 +49,9 @@ struct ListValueColumn: View {
     let meta: String?
     let value: String
     let detail: String?
+    /// The row's tone: the figure is drawn in it (protein in one colour,
+    /// fat in another). Without one it is plain text.
+    var tone: Tone? = nil
 
     var body: some View {
         VStack(alignment: .trailing, spacing: 3) {
@@ -58,7 +61,7 @@ struct ListValueColumn: View {
             Text(verbatim: value)
                 .font(.system(size: Theme.scaled(14), weight: .medium))
                 .monospacedDigit()
-                .foregroundStyle(Theme.text)
+                .foregroundStyle(Theme.color(tone))
             if let detail {
                 Text(verbatim: detail)
                     .font(Theme.body(11))

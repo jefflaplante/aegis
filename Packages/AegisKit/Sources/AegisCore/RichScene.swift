@@ -134,14 +134,42 @@ public enum ChipText {
     }
 }
 
-/// The names an `icon` node may have: the weather symbols, and the icons
-/// of a button (`MediaAction.symbols`).
+/// The one table of icon names a scene draws (`surface.rich.v1`): the
+/// weather symbols, the icons of a button (`MediaAction.symbols`) and the
+/// symbols of food and training. An `icon` node, a metric's `icon`, a kv
+/// pair's `icon` and (beside the list's own names) a list item's `icon`
+/// all read it, so a name drawn in one place is drawn in the others.
 public enum RichIcon {
+    /// The symbols of a day's food and training: the gateway's
+    /// `surface.RichIcons`, name for name.
+    public static let symbols: [String: String] = [
+        "flame": "flame.fill",
+        "fork": "fork.knife",
+        "drop": "drop.fill",
+        "cup": "cup.and.saucer.fill",
+        "pill": "pills.fill",
+        "scale": "scalemass.fill",
+        "target": "target",
+        "calendar": "calendar",
+        "dumbbell": "dumbbell.fill",
+        "trophy": "trophy.fill",
+        "timer": "timer",
+        "chart-up": "chart.line.uptrend.xyaxis",
+        "bolt": "bolt.fill",
+        "leaf": "leaf.fill",
+    ]
+
     /// The system symbol for a name; nil for one this build does not know
     /// (nothing is drawn).
     public static func symbol(_ name: String?) -> String? {
         guard let name else { return nil }
-        return WeatherIcon.symbols[name] ?? MediaAction.symbols[name]
+        return WeatherIcon.symbols[name] ?? MediaAction.symbols[name] ?? symbols[name]
+    }
+
+    /// The symbol of a list item's icon: one of the list's own names
+    /// (`ListIcon.symbols`), else any name above.
+    public static func listSymbol(_ name: String?) -> String? {
+        ListIcon.symbol(name) ?? symbol(name)
     }
 
     /// Whether the name is a weather symbol, drawn in its own colours when

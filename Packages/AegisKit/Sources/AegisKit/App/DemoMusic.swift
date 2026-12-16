@@ -174,7 +174,7 @@ enum DemoMusic {
     ]}},
     {"id": "plugin.spot.recent", "slot": "home", "page": "music", "column": 1, "detail": "From spot's history", "title": "Recently", "order": 5, "root": {"type": "list", "id": "history", "empty": "Nothing played yet.", "items": [
       {"id": "h1", "title": "Northbound Ferries", "subtitle": "Kestrel & Wren Motel", "meta": "6:52 PM", "preview": "Kitchen, Living Room · 3 plays"},
-      {"id": "h2", "title": "Borrowed Umbrella", "subtitle": "Odalie Quince", "meta": "6:48 PM", "preview": "Kitchen", "badge": "NEVER"},
+      {"id": "h2", "title": "Borrowed Umbrella", "subtitle": "Odalie Quince", "meta": "6:48 PM", "preview": "Kitchen", "badge": "NEVER", "tone": "warn"},
       {"id": "h3", "title": "Glasshouse Minutes", "subtitle": "Bram Okonjo-Vale", "meta": "6:44 PM", "preview": "Office"},
       {"id": "h4", "title": "Halfway Lighthouse", "subtitle": "Hollow Pines Radio Club", "meta": "6:39 PM"}
     ]}},

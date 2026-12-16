@@ -175,6 +175,31 @@ final class RichSceneTests: XCTestCase {
         }
     }
 
+    /// The gateway's `surface.RichIcons`, name for name: one table for the
+    /// `icon` node, a metric, a kv pair and a list row.
+    func testTheFoodAndTrainingSymbolsAreDrawnEverywhereAnIconIs() {
+        let names = [
+            "flame", "fork", "drop", "cup", "pill", "scale", "target", "calendar",
+            "dumbbell", "trophy", "timer", "chart-up", "bolt", "leaf",
+        ]
+        XCTAssertEqual(Set(RichIcon.symbols.keys), Set(names))
+        for name in names {
+            XCTAssertNotNil(RichIcon.symbol(name), name)
+            XCTAssertEqual(RichIcon.listSymbol(name), RichIcon.symbol(name), name)
+            XCTAssertFalse(RichIcon.isWeather(name), name)
+            // No name means two things.
+            XCTAssertNil(WeatherIcon.symbol(name), name)
+            XCTAssertNil(MediaAction.symbols[name], name)
+            XCTAssertNil(ListIcon.symbol(name), name)
+        }
+        // A list row keeps the list's own names, and takes the others.
+        XCTAssertEqual(RichIcon.listSymbol("archive"), ListIcon.symbol("archive"))
+        XCTAssertEqual(RichIcon.listSymbol("rain"), "cloud.rain.fill")
+        XCTAssertEqual(RichIcon.listSymbol("speaker"), "speaker.wave.2.fill")
+        XCTAssertNil(RichIcon.listSymbol("no-such-icon"))
+        XCTAssertEqual(RichIcon.spoken("chart-up"), "chart up")
+    }
+
     func testARingGaugesCentreReplacesTheNumber() throws {
         let ring = try node(#"""
         {"type": "gauge", "style": "ring", "value": 1140, "max": 2000, "center": {"value": "860", "label": "kcal left"}}

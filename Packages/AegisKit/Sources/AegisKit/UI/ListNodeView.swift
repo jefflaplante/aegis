@@ -1072,7 +1072,7 @@ private struct ListRowView: View {
             }
             VStack(alignment: .leading, spacing: 3) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    if !journal, let symbol = ListIcon.symbol(item.icon) {
+                    if !journal, let symbol = RichIcon.listSymbol(item.icon) {
                         Image(systemName: symbol)
                             .font(.system(size: Theme.scaled(11)))
                             .foregroundStyle(Theme.mark(item.tone))
@@ -1138,7 +1138,7 @@ private struct ListRowView: View {
             // A figure at the far end, with the row's meta over it; the
             // chevron of a row that opens a sheet comes after it.
             if let value = item.value {
-                ListValueColumn(meta: item.meta, value: value, detail: item.valueDetail)
+                ListValueColumn(meta: item.meta, value: value, detail: item.valueDetail, tone: item.tone)
                     .padding(.leading, 8)
                     .opacity(slideTravel == nil ? 1 : 0.6)
                 if opens, slideTravel == nil {

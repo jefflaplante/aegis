@@ -420,10 +420,11 @@ struct MetricView: View {
             VStack(alignment: .leading, spacing: 4) {
                 HUDLabel(text: node.string("label") ?? "", size: 10)
                 HStack(alignment: .firstTextBaseline, spacing: 5) {
-                    if let symbol = WeatherIcon.symbol(node.string("icon")) {
-                        WeatherSymbol(symbol: symbol, points: 28, tone: nil)
+                    // A weather symbol keeps its own colours; any other
+                    // symbol takes the reading's tone, like the value.
+                    if RichIcon.symbol(node.string("icon")) != nil {
+                        SceneIcon(name: node.string("icon"), points: 28, tone: Self.iconTone(node))
                             .padding(.trailing, 3)
-                            .accessibilityLabel(WeatherIcon.spoken(node.string("icon") ?? ""))
                     }
                     Text(SceneFormat.metricText(node) ?? "–")
                         .font(Theme.display(32))
@@ -448,16 +449,21 @@ struct MetricView: View {
         return Text("\(glyph) \(delta)").font(Theme.label(size)).foregroundStyle(tint.opacity(0.8))
     }
 
+    /// The tone of a reading's symbol: none for a weather symbol (its own
+    /// colours, as always), else the reading's, accent when it has none.
+    static func iconTone(_ node: SceneNode) -> Tone? {
+        RichIcon.isWeather(node.string("icon")) ? nil : (node.tone ?? .accent)
+    }
+
     /// The widest a compact reading's name-to-value row gets, in points.
     static let compactWidth: CGFloat = 230
 
     private func compact(tint: Color) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(alignment: .center, spacing: 7) {
-                if let symbol = WeatherIcon.symbol(node.string("icon")) {
-                    WeatherSymbol(symbol: symbol, points: 17, tone: nil)
+                if RichIcon.symbol(node.string("icon")) != nil {
+                    SceneIcon(name: node.string("icon"), points: 17, tone: Self.iconTone(node))
                         .frame(width: Theme.scaled(20))
-                        .accessibilityLabel(WeatherIcon.spoken(node.string("icon") ?? ""))
                 }
                 HUDLabel(text: node.string("label") ?? "", color: Theme.dim, size: 11)
                     .lineLimit(1)
@@ -604,23 +610,39 @@ struct WeatherSymbol: View {
     }
 }
 
+/// Any icon a scene names (`RichIcon.symbol`), wherever it stands: a
+/// weather symbol in its own colours unless a tone is given, every other
+/// symbol in one colour, the tone's. Draws nothing for an unknown name.
+struct SceneIcon: View {
+    let name: String?
+    let points: Double
+    let tone: Tone?
+
+    var body: some View {
+        if let name, let symbol = RichIcon.symbol(name) {
+            Group {
+                if RichIcon.isWeather(name) {
+                    WeatherSymbol(symbol: symbol, points: points, tone: tone)
+                } else {
+                    Image(systemName: symbol)
+                        .font(.system(size: Theme.scaled(CGFloat(points))))
+                        .foregroundStyle(Theme.color(tone))
+                }
+            }
+            .accessibilityLabel(RichIcon.spoken(name))
+        }
+    }
+}
+
 /// An `icon` node: one symbol, with an optional caption under it.
 private struct IconNodeView: View {
     let node: SceneNode
 
     var body: some View {
         let name = node.string("name") ?? ""
-        if let symbol = RichIcon.symbol(name) {
+        if RichIcon.symbol(name) != nil {
             VStack(spacing: 4) {
-                if RichIcon.isWeather(name) {
-                    WeatherSymbol(symbol: symbol, points: WeatherIcon.points(size: node.string("size")), tone: node.tone)
-                } else {
-                    // A button's icon (speaker, play): one colour, the
-                    // node's tone.
-                    Image(systemName: symbol)
-                        .font(.system(size: Theme.scaled(CGFloat(WeatherIcon.points(size: node.string("size"))))))
-                        .foregroundStyle(Theme.color(node.tone))
-                }
+                SceneIcon(name: name, points: WeatherIcon.points(size: node.string("size")), tone: node.tone)
                 if let label = node.string("label"), !label.isEmpty {
                     HUDLabel(text: label, color: Theme.dim, size: 9)
                 }
@@ -956,7 +978,7 @@ private struct KeyValueView: View {
 
     var body: some View {
         let pairs = node.objects("pairs")
-        let hasIcons = pairs.contains { WeatherIcon.symbol($0["icon"]?.stringValue) != nil }
+        let hasIcons = pairs.contains { RichIcon.symbol($0["icon"]?.stringValue) != nil }
         // Not SwiftUI's Grid: it can report a shorter height than it draws
         // when values wrap, and the next node then lands on top of the
         // last rows.
@@ -967,9 +989,13 @@ private struct KeyValueView: View {
                 HUDLabel(text: pair["k"]?.stringValue ?? "")
                 if hasIcons {
                     // One column for the symbols, so they line up.
-                    if let symbol = WeatherIcon.symbol(pair["icon"]?.stringValue) {
-                        WeatherSymbol(symbol: symbol, points: 14, tone: nil)
-                            .accessibilityLabel(WeatherIcon.spoken(pair["icon"]?.stringValue ?? ""))
+                    if let name = pair["icon"]?.stringValue, RichIcon.symbol(name) != nil {
+                        // The pair's tone colours its symbol as it does
+                        // its value; a weather symbol keeps its own.
+                        SceneIcon(
+                            name: name, points: 14,
+                            tone: RichIcon.isWeather(name)
+                                ? nil : (pair["tone"]?.stringValue.flatMap(Tone.init(rawValue:)) ?? .accent))
                     } else {
                         Color.clear.frame(width: 1, height: 1)
                     }

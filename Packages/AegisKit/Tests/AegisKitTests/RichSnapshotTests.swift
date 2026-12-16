@@ -50,8 +50,88 @@ final class RichSnapshotTests: XCTestCase {
           {"name": "goal", "kind": "dots", "tone": "warn", "values": [2000, 2000, 2000, 2000, 2000, 2000, 2000]}]}]}]}}
     """#
 
-    private func widget() throws -> SurfaceWidget {
-        try JSONDecoder().decode(SurfaceWidget.self, from: Data(Self.tile.utf8))
+    /// A day of food and training: every food and training symbol, on an
+    /// `icon` node, a metric, a kv pair and a list row, each in a tone.
+    static let day = #"""
+    {"id": "plugin.demo.day", "title": "Today", "detail": "Wed", "root":
+     {"type": "stack", "gap": 12, "children": [
+      {"type": "grid", "columns": 7, "gap": 8, "children": [
+        {"type": "icon", "name": "flame", "tone": "warn", "label": "flame"},
+        {"type": "icon", "name": "fork", "tone": "accent", "label": "fork"},
+        {"type": "icon", "name": "drop", "tone": "info", "label": "drop"},
+        {"type": "icon", "name": "cup", "label": "cup"},
+        {"type": "icon", "name": "pill", "tone": "crit", "label": "pill"},
+        {"type": "icon", "name": "scale", "tone": "muted", "label": "scale"},
+        {"type": "icon", "name": "target", "tone": "ok", "label": "target"},
+        {"type": "icon", "name": "calendar", "label": "calendar"},
+        {"type": "icon", "name": "dumbbell", "tone": "accent", "label": "dumbbell"},
+        {"type": "icon", "name": "trophy", "tone": "warn", "label": "trophy"},
+        {"type": "icon", "name": "timer", "tone": "info", "label": "timer"},
+        {"type": "icon", "name": "chart-up", "tone": "ok", "label": "chart-up"},
+        {"type": "icon", "name": "bolt", "tone": "warn", "label": "bolt"},
+        {"type": "icon", "name": "leaf", "tone": "ok", "label": "leaf"}]},
+      {"type": "stack", "axis": "h", "gap": 14, "children": [
+        {"type": "metric", "label": "Energy", "value": "1,240", "unit": "kcal", "icon": "flame", "tone": "warn"},
+        {"type": "metric", "label": "Session", "value": "48", "unit": "min", "icon": "dumbbell"},
+        {"type": "metric", "label": "Outside", "value": "9°", "icon": "rain"}]},
+      {"type": "grid", "columns": 2, "gap": 8, "children": [
+        {"type": "metric", "size": "s", "label": "Protein", "value": "92 g", "icon": "bolt", "tone": "ok"},
+        {"type": "metric", "size": "s", "label": "Carbs", "value": "148 g", "icon": "leaf", "tone": "warn"},
+        {"type": "metric", "size": "s", "label": "Fat", "value": "41 g", "icon": "drop", "tone": "info"},
+        {"type": "metric", "size": "s", "label": "Water", "value": "1.4 L", "icon": "cup"}]},
+      {"type": "kv", "pairs": [
+        {"k": "Weight", "v": "80.9 kg", "icon": "scale"},
+        {"k": "Goal", "v": "2,100 kcal", "icon": "target", "tone": "ok"},
+        {"k": "Streak", "v": "12 days", "icon": "trophy", "tone": "warn"},
+        {"k": "Wind", "v": "12 km/h", "icon": "wind"}]},
+      {"type": "list", "id": "day", "max_rows": 6, "items": [
+        {"id": "d1", "title": "Oats and berries", "subtitle": "Breakfast", "icon": "fork", "tone": "ok",
+         "value": "420 kcal", "value_detail": "18 g P"},
+        {"id": "d2", "title": "Squat 5 × 5", "subtitle": "Lower body", "icon": "dumbbell", "tone": "accent",
+         "value": "100 kg", "value_detail": "PR"},
+        {"id": "d3", "title": "Creatine", "subtitle": "With lunch", "icon": "pill", "tone": "info", "value": "5 g"},
+        {"id": "d4", "title": "Rest", "subtitle": "Between sets", "icon": "timer", "value": "1:30"},
+        {"id": "d5", "title": "Archived note", "icon": "archive", "meta": "9:41"}]}]}}
+    """#
+
+    private func widget(_ json: String = RichSnapshotTests.tile) throws -> SurfaceWidget {
+        try JSONDecoder().decode(SurfaceWidget.self, from: Data(json.utf8))
+    }
+
+    /// Every icon the day's tile names is one this build draws, wherever
+    /// it stands, and the tones are read.
+    func testTheDaysIconsAndTonesAreTheContract() throws {
+        var nodes = Set<String>(), metrics = 0, pairs = 0, rows = 0, toned = 0
+        walk(try XCTUnwrap(SceneNode(try widget(Self.day).root))) { node in
+            switch node.type {
+            case "icon":
+                XCTAssertNotNil(RichIcon.symbol(node.string("name")), node.string("name") ?? "")
+                nodes.insert(node.string("name") ?? "")
+                if node.tone != nil { toned += 1 }
+            case "metric":
+                XCTAssertNotNil(RichIcon.symbol(node.string("icon")), node.string("label") ?? "")
+                // A weather symbol keeps its colours; another takes the
+                // reading's tone, accent without one.
+                XCTAssertEqual(
+                    MetricView.iconTone(node),
+                    node.string("icon") == "rain" ? nil : (node.tone ?? .accent), node.string("label") ?? "")
+                metrics += 1
+            case "kv":
+                for pair in node.objects("pairs") {
+                    XCTAssertNotNil(RichIcon.symbol(pair["icon"]?.stringValue))
+                    pairs += 1
+                }
+            case ListSpec.nodeType:
+                for item in ListSpec(node).items {
+                    XCTAssertNotNil(RichIcon.listSymbol(item.icon), item.title)
+                    rows += 1
+                }
+                XCTAssertEqual(ListSpec(node).items.map(\.tone), [.ok, .accent, .info, nil, nil])
+            default: break
+            }
+        }
+        XCTAssertEqual(nodes, Set(RichIcon.symbols.keys))
+        XCTAssertEqual([metrics, pairs, rows, toned], [7, 4, 5, 12])
     }
 
     private func walk(_ node: SceneNode, _ visit: (SceneNode) -> Void) {
@@ -113,7 +193,7 @@ final class RichSnapshotTests: XCTestCase {
             guard let media = DemoContent.media(id) else { throw MediaAPIError.notConnected }
             return media
         }
-        func page(width: CGFloat) -> some View {
+        func page(width: CGFloat, _ widget: SurfaceWidget = widget) -> some View {
             HUDPanel(title: widget.title ?? "", trailing: "now", detail: widget.detail, padding: 12) {
                 if let root = SceneNode(widget.root) {
                     SceneNodeView(node: root)
@@ -127,6 +207,9 @@ final class RichSnapshotTests: XCTestCase {
         }
         try writeHosted(page(width: 390), size: CGSize(width: 390, height: 900), to: out.appendingPathComponent("rich-tile-phone.png"))
         try writeHosted(page(width: 620), size: CGSize(width: 620, height: 860), to: out.appendingPathComponent("rich-tile-wide.png"))
+        let day = try self.widget(Self.day)
+        try writeHosted(page(width: 390, day), size: CGSize(width: 390, height: 860), to: out.appendingPathComponent("rich-icons-phone.png"))
+        try writeHosted(page(width: 620, day), size: CGSize(width: 620, height: 760), to: out.appendingPathComponent("rich-icons-wide.png"))
     }
 
     @MainActor
