@@ -92,4 +92,26 @@ final class HangWatchdogTests: XCTestCase {
         throw XCTSkip("stacks are read on arm64 and x86_64")
         #endif
     }
+
+    func testTheTrailKeepsTheLastNotesAndCountsRepeats() {
+        let trail = HangTrail()
+        let start = Date()
+        for index in 0..<100 { trail.note("frame kind\(index)", now: start.addingTimeInterval(Double(index))) }
+        let piece = start.addingTimeInterval(100)
+        for step in 0..<30 { trail.note("frame streamDelta", now: piece.addingTimeInterval(Double(step) * 0.01)) }
+        let lines = trail.lines(now: piece.addingTimeInterval(2))
+        XCTAssertEqual(lines.count, HangTrail.kept)
+        XCTAssertTrue(lines.last?.hasSuffix("frame streamDelta x30") ?? false, lines.last ?? "")
+        XCTAssertTrue(lines.first?.contains("frame kind21") ?? false, lines.first ?? "")
+        XCTAssertTrue(lines.last?.contains("2.00") ?? false)
+    }
+
+    func testAReportSaysWhatCameBefore() {
+        HangTrail.shared.clear()
+        HangTrail.shared.note("thread chosen, 12 rows in it, 5 threads open")
+        let text = HangWatchdog.report(silent: 5, main: mach_thread_self())
+        HangTrail.shared.clear()
+        XCTAssertTrue(text.contains("Before it"))
+        XCTAssertTrue(text.contains("thread chosen, 12 rows in it, 5 threads open"))
+    }
 }

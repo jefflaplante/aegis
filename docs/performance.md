@@ -135,6 +135,16 @@ So a size that is asked for in layout costs nothing:
 Any `NSViewRepresentable` or `UIViewRepresentable` inside a `ViewThatFits`
 or a few stacks deep wants the same care in its `sizeThatFits`.
 
+That made each pass cheaper and did not end the freeze: it came back the
+same day with no dot in the stack. What the two freezes share is the
+conversation's lazy rows being placed again and again inside one turn of
+the run loop (`LazyLayoutCacheItem.AllItemsPhaseMutation` applied on every
+pass), right after a thread was chosen, with its transcript still blank;
+the second also has the Mac's selectable text (`SelectionOverlay`) updated
+on each pass and asking for layout again. It does not happen on iOS, does
+not happen every time the same thread is opened, and no invented
+conversation has made it happen in a test. The cause is not known.
+
 ### A hang
 
 When the main thread has not answered for five seconds, the app writes the
@@ -146,8 +156,15 @@ administrator to read, where the system's own hang reports do. If the
 main thread answers again the file ends with after how long: a long
 hitch, not a hang.
 
+A report also says what came before it (`HangTrail`): the kinds of the
+last frames from the gateway, a thread chosen and how many rows it had, a
+page of history put in, each with how many seconds earlier. A freeze
+depends on what the conversation was doing just then, and the stacks do
+not say.
+
 A report has addresses, each with its image and offset and the nearest
-symbol, and the names of threads: nothing written or received, no ids.
+symbol, the names of threads, and those kinds and counts: nothing written
+or received, no ids.
 Swift symbols are as the binary has them (`swift demangle` reads them);
 `atos -o <the build's dSYM> -l <load address>` gives lines.
 

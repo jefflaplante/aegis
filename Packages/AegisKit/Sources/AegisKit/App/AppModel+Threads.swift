@@ -55,6 +55,8 @@ extension AppModel {
     /// Delivers a frame to the thread it belongs to.
     func route(_ frame: Inbound) {
         perfObserve(frame)
+        // The frame's kind, for a hang report.
+        if let kind = Mirror(reflecting: frame).children.first?.label { HangTrail.shared.note("frame \(kind)") }
         // Streamed text is gathered and shown a few dozen times a second
         // (`streamed`). Any other frame may read or change a reply, so
         // what is waiting goes into its row first: frames keep their

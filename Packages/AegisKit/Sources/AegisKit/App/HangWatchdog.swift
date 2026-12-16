@@ -159,6 +159,8 @@ final class HangWatchdog: @unchecked Sendable {
         text += "The main thread has not answered for \(Int(silent.rounded())) seconds.\n"
         if let megabytes = footprint() { text += "Memory: \(megabytes) MB\n" }
         text += "Threads read: \(threads.count)\n"
+        let trail = HangTrail.shared.lines(now: now)
+        if !trail.isEmpty { text += "\nBefore it (seconds before this report, newest last)\n" + trail.joined(separator: "\n") + "\n" }
         for thread in threads {
             let title = thread.isMain ? "main thread" : (thread.name.isEmpty ? "thread" : "thread \(thread.name)")
             text += "\n\(title)\n"
@@ -212,6 +214,49 @@ final class HangWatchdog: @unchecked Sendable {
         defer { try? handle.close() }
         _ = try? handle.seekToEnd()
         try? handle.write(contentsOf: Data(text.utf8))
+    }
+}
+
+/// What the app did last, for a hang report: the kinds of the last frames
+/// from the gateway, a thread coming on screen, a page of history put in.
+/// Kinds and counts only, as the rest of a report: nothing a person wrote
+/// or was sent, no ids.
+///
+/// A hang depends on what came just before it (the conversation shown
+/// while its history arrives, a reply streaming into it), and the stacks
+/// do not say.
+final class HangTrail: @unchecked Sendable {
+    static let shared = HangTrail()
+    /// Notes kept; the oldest go.
+    static let kept = 80
+
+    private let lock = NSLock()
+    private var notes: [(at: Date, what: String, times: Int)] = []
+
+    /// Records `what`. The same note again within a second counts up
+    /// instead (a reply's pieces come dozens of times a second).
+    func note(_ what: String, now: Date = Date()) {
+        lock.withLock {
+            if let last = notes.last, last.what == what, now.timeIntervalSince(last.at) < 1 {
+                notes[notes.count - 1].times += 1
+                return
+            }
+            notes.append((now, what, 1))
+            if notes.count > Self.kept { notes.removeFirst(notes.count - Self.kept) }
+        }
+    }
+
+    func lines(now: Date = Date()) -> [String] {
+        lock.withLock {
+            notes.map { note in
+                let ago = String(format: "%7.2f", now.timeIntervalSince(note.at))
+                return "\(ago)  \(note.what)" + (note.times > 1 ? " x\(note.times)" : "")
+            }
+        }
+    }
+
+    func clear() {
+        lock.withLock { notes = [] }
     }
 }
 

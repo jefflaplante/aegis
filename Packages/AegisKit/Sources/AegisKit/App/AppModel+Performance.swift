@@ -130,6 +130,7 @@ extension AppModel {
     /// its three parts.
     func perfHistoryApplied(_ page: ThreadHistoryIn) {
         Perf.registry.record(.historyPageRows, Double(page.messages.count))
+        HangTrail.shared.note("history page of \(page.messages.count) rows put in; the thread on screen has \(items.count)")
         guard let phases = Perf.requests.applied(page.requestID, now: Perf.registry.now()) else { return }
         Perf.registry.record(.historyPage, phases.totalMS)
         Perf.registry.record(.historyPageQueue, phases.queueMS)
@@ -158,6 +159,8 @@ extension AppModel {
 
     /// Another thread is coming on screen.
     func perfThreadSwitch(to id: String) {
+        let rows = threads.first(where: { $0.id == id })?.items.count ?? 0
+        HangTrail.shared.note("thread chosen, \(rows) rows in it, \(threads.count) threads open\(busy ? ", a reply under way" : "")")
         MainThreadWatch.shared.threadSwitchBegan(threadSwipeEntry?.id == id ? .swipe : .select)
     }
 
