@@ -91,6 +91,13 @@ struct SceneAction: Equatable {
     func callAsFunction(_ actionID: String, plugin: Bool = false, form: [String: String]? = nil) {
         model.activate(actionID: actionID, widgetID: widgetID, plugin: plugin, form: form)
     }
+
+    /// A `slider` node was let go at `value`. False when nothing was sent.
+    @MainActor
+    func slider(_ nodeID: String, value: Double) -> Bool {
+        guard let widgetID else { return false }
+        return model.setSlider(widgetID: widgetID, nodeID: nodeID, value: value)
+    }
 }
 
 private struct SceneBusyActionsKey: EnvironmentKey {
@@ -126,7 +133,7 @@ func sceneNumber(_ value: Double) -> String { SceneFormat.number(value) }
 struct SceneNodeView: View, Equatable {
     /// Nodes that are small by nature and keep their own size in a row.
     static func hugs(_ node: SceneNode) -> Bool {
-        (node.type == "icon" || node.type == "badge" || isPill(node))
+        (node.type == "icon" || node.type == "badge" || isPill(node) || MediaAction.isRound(node))
             && node.number("grow") == nil && node.number("width") == nil
     }
 
@@ -205,7 +212,15 @@ struct SceneNodeView: View, Equatable {
         // (SourcedNodeView.swift); without one the node is drawn as always.
         case "metric": if EntitySourceSpec(node) == nil { MetricView(node: node) } else { SourcedNodeView(node: node) }
         case "gauge": if EntitySourceSpec(node) == nil { GaugeView(node: node) } else { SourcedNodeView(node: node) }
-        case "progress": ProgressBarView(node: node)
+        case "progress":
+            // With a `playhead` the bar moves with its track (SceneMediaViews.swift).
+            if let playhead = Playhead(node) {
+                PlayheadProgressView(node: node, playhead: playhead)
+            } else {
+                ProgressBarView(node: node)
+            }
+        // A number set by dragging (SceneMediaViews.swift).
+        case SliderSpec.nodeType: SliderNodeView(node: node)
         case "spark": if EntitySourceSpec(node) == nil { SparkNodeView(node: node) } else { SourcedNodeView(node: node) }
         case "chart": ChartView(node: node)
         // Goal rings and time on lanes (SceneHealthViews.swift).
@@ -256,6 +271,13 @@ struct SceneNodeView: View, Equatable {
                 // another line when the tile is narrower than the row.
                 FlowLayout(spacing: gap) { children }
                     .frame(maxWidth: .infinity, alignment: .leading)
+            } else if !node.children.isEmpty, node.children.allSatisfy({ SceneNodeView.hugs($0) && MediaAction.isRound($0) }) {
+                // A row of round buttons (previous, pause, next): they keep
+                // their size and sit together, in the middle unless the
+                // scene says which side.
+                let side = node.string("align")
+                HStack(spacing: gap) { children }
+                    .frame(maxWidth: .infinity, alignment: side == "start" ? .leading : (side == "end" ? .trailing : .center))
             } else if node.children.contains(where: { $0.number("grow") != nil }) {
                 // The agent weighted the children: share the width as asked.
                 WeightedRowLayout(spacing: gap, weights: node.children.map { $0.number("grow") ?? 0 }) {
@@ -956,7 +978,9 @@ private struct KeyValueView: View {
 /// answers: the button is busy until then. Actions that carry a `confirm`
 /// text need a second, deliberate tap; a plugin's button asks its question
 /// in the app's dialog instead (DecisionDialog). `style: "square"` is a small square
-/// that is filled in (`on`) or not: one day of a tracker.
+/// that is filled in (`on`) or not: one day of a tracker. `style: "round"`
+/// with an `icon` is a round button that shows only the symbol; an `icon`
+/// on a plain button is drawn before its label.
 private struct ActionView: View {
     let node: SceneNode
 
@@ -1008,7 +1032,8 @@ private struct ActionView: View {
 
     private func send(_ actionID: String, form: [String: String]?) {
         if demo, plugin {
-            withAnimation(.easeInOut(duration: 0.15)) { flipped.toggle() }
+            // A round button (pause, next) changes nothing in the demo.
+            if !MediaAction.isRound(node) { withAnimation(.easeInOut(duration: 0.15)) { flipped.toggle() } }
             return
         }
         action?(actionID, plugin: plugin, form: form)
@@ -1035,12 +1060,24 @@ private struct ActionView: View {
         let label = node.string("label") ?? "Run"
         if node.string("style") == "square" {
             square(label)
+        } else if MediaAction.isRound(node), let symbol = MediaAction.symbol(node) {
+            // A round button that shows its icon (SceneMediaViews.swift).
+            // Armed by a `confirm` text it turns to the warning colour and
+            // says so to assistive technology.
+            RoundIconButton(
+                symbol: symbol, label: armed ? "Confirm: \(node.string("confirm") ?? label)" : label,
+                tint: armed ? Theme.warn : Theme.mark(node.tone), on: armed || MediaAction.isOn(node),
+                enabled: enabled && !busy, action: press)
+                .opacity(busy ? 0.55 : 1)
+                .animation(.easeInOut(duration: 0.15), value: busy)
+                .decision(question)
+                .sheet(item: $formAsk) { ActionFormSheet(ask: $0) }
         } else {
             let confirm = node.string("confirm")
             let tint = armed ? Theme.warn : Theme.mark(node.tone)
             HUDButton(
-                title: armed ? "Confirm: \(confirm ?? label)" : label, tint: tint, prominent: armed,
-                enabled: enabled && !busy, action: press)
+                title: armed ? "Confirm: \(confirm ?? label)" : label, symbol: MediaAction.symbol(node), tint: tint,
+                prominent: armed, enabled: enabled && !busy, action: press)
                 .opacity(busy ? 0.55 : 1)
                 .animation(.easeInOut(duration: 0.15), value: busy)
                 .decision(question)

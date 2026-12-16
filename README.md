@@ -840,6 +840,51 @@ A plain list row (one in a list with no journal bullets) whose `tap` names an ac
 
 `--demo --demo-page=7` shows the Board page with invented content: a board going through three messages, and the board plugin's Compose, Up next, assistant limits and History tiles. In the demo's Compose tile Send writes what was typed on the demo board, Save adds it to the saved messages under the field and Schedule adds it to Up next, all on this device only.
 
+### Sliders, playheads and round buttons
+
+Three things Conduit added for a music page, which any plugin's tile or
+sheet may use. Aegis says it draws them by declaring `surface.media.v1`;
+without that the gateway sends minus and plus buttons, a still bar and
+plain labelled buttons instead.
+
+- **`slider`**: a number set by dragging, on the thin line the home
+  devices' sliders use, with the value beside it in the mono face. `tone`
+  colours it (`accent` for something that is playing, `muted` for one that
+  is not). The value follows the drag on this device and is sent once, when
+  you let go, as `surface_slider` (`widget_id`, `node_id`, `value`,
+  `request_id`); the gateway runs the node's `plugin` call and answers as
+  it does for a plugin's button (`surface_ack`, or an `error_response`
+  whose text shows on the tile). What you set stays shown until the tile
+  is drawn again; a value that was refused or capped goes back to what the
+  tile says. Let go again before the answer and the newer value is sent
+  when it arrives, so the last one wins. VoiceOver reads the `label` and
+  steps the value by a twentieth of the range. A drag up or down that
+  starts on a slider still scrolls the page. On a tile shared with a
+  household member the slider is drawn and cannot be moved.
+- **`playhead` on `progress`**: the bar becomes a thin line with the time
+  gone by under its left end and the time left under its right
+  (`1:48`, `−2:07`). While `playing`, the position is worked out again once
+  a second from `position_ms` and the time since `as_of`, never past
+  `duration_ms`; an `as_of` ahead of this device's clock counts as now.
+  Nothing is worked out for a bar on a page that is not in view, in a
+  window that cannot be seen or while the app is in the background. A
+  `progress` without `playhead` is drawn as before.
+- **`icon` and `style: "round"` on `action`**: a round button, 52 points
+  across, that shows only a symbol; `on` fills it (the pause button of a
+  row). Its `label` is what VoiceOver reads and what the pointer shows.
+  A row of nothing but round buttons sits in the middle of its tile. The
+  icons are `play`, `pause`, `stop`, `next`, `previous`, `heart`,
+  `heart-fill`, `playlist-add`, `speaker`, `speaker-mute`, `shuffle`,
+  `move`, `group`, `plus` and `minus`. An `icon` on a button that is not
+  round is drawn before its label; a round button whose icon this build
+  does not know is the plain labelled button.
+
+`--demo --demo-page=8` shows the Music page with invented content: Now
+playing, Rooms, Up next, For you, Recently and the assistant's limits, as
+a music plugin draws them, and the demo's Home page has the compact Now
+playing tile. Sliders moved in the demo keep their value on this device
+only, and the invented track starts again when it ends.
+
 ### Node types this app adds
 
 Most node types are built into Conduit. A purely presentational one can live
@@ -2092,8 +2137,8 @@ are saved) fills the app with invented content, makes no network
 connection and lasts until the app is quit. It is there on the Mac, iPhone
 and iPad. The `--demo` launch argument does the same from the start. Add `--demo-home` for the home screen alone,
 `--demo-canvas` to open the canvas window, or `--demo-chat` for the
-conversation on a narrow layout. The demo home screen has seven pages
-(Home, House, Desk, Styles, Journal, Health, Board); `--demo-page=2` opens on the
+conversation on a narrow layout. The demo home screen has eight pages
+(Home, House, Desk, Styles, Journal, Health, Board, Music); `--demo-page=2` opens on the
 second, and `--demo-health` opens Config > Health sync on an iPhone. Moving a tile to
 another page works in the demo without a gateway. The demo also lists
 three saved canvas views (capacity, on-call, service-alpha) under Views and
@@ -2198,8 +2243,9 @@ gateway takes up, so one build works against an older Conduit with less.
 The current Conduit `main` has all of these. This build declares
 `surface.v1`, `surface.home.v1`, `surface.home.pages.v1`,
 `surface.views.v1`, `surface.list.v1`, `surface.list.v2`,
-`surface.health.v1`, `session.info.v1`, `entities`, `shared.v1`,
-`threads.v1` and `cameras.v1` (`Capability.declared`, `AegisCore/Entities.swift`); a household
+`surface.sheet.v1`, `surface.health.v1`, `session.info.v1`, `entities`,
+`shared.v1`, `threads.v1`, `cameras.v1`, `surface.flap.v1` and
+`surface.media.v1` (`Capability.declared`, `AegisCore/Entities.swift`); a household
 member's connection declares fewer (see [Household](#household)).
 `threads.live.v1` is asked for only when the gateway lists it in
 `gateway_info.supports`, and `threads.memos.v1` is never declared: Aegis
@@ -2213,6 +2259,7 @@ reads it from `supports`.
 | `surface.views.v1` (wire revision 2, owner token) | [Saved views](#home-screen) | No saved views on the Canvas button, menu entries or keys |
 | The vitals plugin with `ingest` set (`POST /api/plugins/vitals/ingest`, owner token) | [Health sync](#health-sync-iphone) | The Health sync screen says the gateway takes no health uploads; nothing is marked as sent |
 | `surface.health.v1` | [Rings, spans and range charts](#rings-spans-and-range-charts) | An older gateway refuses a scene that uses them, so none arrives; nothing else changes |
+| `surface.media.v1` | [Sliders, playheads and round buttons](#sliders-playheads-and-round-buttons) | The gateway sends the legacy form: − and + buttons for a slider, a still progress bar, labelled buttons |
 | `session.info.v1` | [Model list, command list, context meter](#commands-model-and-context) | Typed commands work, the menu has a built-in list, the meter appears after the first reply |
 | `entities` and Conduit's `home` section | [Home devices](#home-devices), live values | Device rows show as unavailable; a bound node shows its own value, dimmed |
 | `gateway_info.principal` and `features` | [Member mode](#signed-in-as-a-member) | The connection is the owner's, as before members |

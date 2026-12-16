@@ -146,7 +146,9 @@ public struct MemberAccess: Codable, Equatable, Sendable {
             case Capability.camerasV1: return false
             case Capability.sharedV1: return householdSpace || relay
             // A split-flap board is only drawn: a member's scenes may hold
-            // one, so a member declares surface.flap.v1 like the owner.
+            // one, so a member declares surface.flap.v1 like the owner. So
+            // with surface.media.v1: a shared tile's slider and buttons
+            // are drawn, and disabled like its other actions.
             default: return true
             }
         }

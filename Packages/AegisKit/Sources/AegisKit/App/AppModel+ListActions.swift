@@ -161,11 +161,13 @@ extension AppModel {
     func pluginButtonTake(_ frame: Inbound) -> Bool {
         switch frame {
         case .surfaceAck(let ack):
-            guard pluginButtons.finish(requestID: ack.requestID) != nil else { return false }
+            guard let tap = pluginButtons.finish(requestID: ack.requestID) else { return false }
+            sliderAnswered(tap)
             return true
         case .error(let error):
             guard let tap = pluginButtons.finish(requestID: error.requestID) else { return false }
             showTileNotice(error.message.isEmpty ? "It did not go through" : error.message, on: tap.widgetID)
+            sliderAnswered(tap)
             return true
         default:
             return false
@@ -180,6 +182,7 @@ extension AppModel {
             try? await Task.sleep(nanoseconds: UInt64((PluginButtons.patience + 0.5) * 1_000_000_000))
             guard !Task.isCancelled, let self else { return }
             self.pluginButtons.expire(now: Date())
+            self.slidersExpired()
             self.schedulePluginButtonExpiry()
         }
     }

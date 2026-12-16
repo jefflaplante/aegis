@@ -208,6 +208,8 @@ struct HUDIconButton: View {
 
 struct HUDButton: View {
     let title: String
+    /// A symbol drawn before the title.
+    var symbol: String?
     var tint: Color = Theme.accent
     var prominent = false
     var enabled = true
@@ -219,10 +221,11 @@ struct HUDButton: View {
     @State private var hovering = false
 
     init(
-        title: String, tint: Color = Theme.accent, prominent: Bool = false, enabled: Bool = true,
-        onLongPress: (() -> Void)? = nil, action: @escaping () -> Void
+        title: String, symbol: String? = nil, tint: Color = Theme.accent, prominent: Bool = false,
+        enabled: Bool = true, onLongPress: (() -> Void)? = nil, action: @escaping () -> Void
     ) {
         self.title = title
+        self.symbol = symbol
         self.tint = tint
         self.prominent = prominent
         self.enabled = enabled
@@ -232,9 +235,14 @@ struct HUDButton: View {
 
     var body: some View {
         let lit = pressed || hovering
-        Text(title.uppercased())
-            .font(Theme.label(11))
-            .tracking(1.8)
+        HStack(spacing: 7) {
+            if let symbol {
+                Image(systemName: symbol).font(.system(size: Theme.scaled(11), weight: .semibold))
+            }
+            Text(title.uppercased())
+                .font(Theme.label(11))
+                .tracking(1.8)
+        }
             .foregroundStyle(prominent ? Theme.void : tint.opacity(enabled ? 1 : 0.35))
             // Under a finger the label brightens with the frame.
             .brightness(pressed && !prominent ? 0.25 : 0)

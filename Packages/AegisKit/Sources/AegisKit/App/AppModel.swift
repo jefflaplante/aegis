@@ -302,6 +302,9 @@ public final class AppModel: ObservableObject {
     @Published var listOutbox = ListOutbox()
     /// Buttons of plugin tiles tapped and not yet answered.
     @Published var pluginButtons = PluginButtons()
+    /// The value a slider was let go at while its last one was still on
+    /// its way: sent when that one is answered (AppModel+Sliders).
+    var sliderQueue: [String: Double] = [:]
     /// The sheet a plugin draws over the window, while one is up
     /// (AppModel+Sheets).
     @Published var openSheet: OpenSheet?
@@ -354,6 +357,8 @@ public final class AppModel: ObservableObject {
     var cuePlayer: AVAudioPlayer?
     /// Demo only: changes the Board page's board every few seconds.
     var demoBoardTicker: Task<Void, Never>?
+    /// Demo only: starts the invented track again when it ends (DemoMusic).
+    var demoMusicTicker: Task<Void, Never>?
     var failedAttempts = 0
     var revivingTailnet = false
     var backgroundedAt: Date?
@@ -643,6 +648,7 @@ public final class AppModel: ObservableObject {
         savedViews = SavedViewList(all: SavedViewsDemo.views)
         startDemoEntities()
         startDemoBoard()
+        startDemoMusic()
         updateCameraSupport()
         household = HouseholdState(items: HouseholdDemo.items(now: Date()))
         relayInbox = RelayInbox()
@@ -840,6 +846,7 @@ public final class AppModel: ObservableObject {
                 // A view being opened gets no answer now.
                 savedViewsWentOffline()
                 pluginButtons.reset()
+                sliderQueue = [:]
                 householdWentOffline()
                 threadSyncWentOffline()
                 if busy, !wasLive { onTurnError?("The connection to the gateway dropped.") }
