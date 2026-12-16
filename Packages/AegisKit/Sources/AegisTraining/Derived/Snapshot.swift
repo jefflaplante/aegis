@@ -18,14 +18,22 @@ public struct TrainingSnapshot: Equatable, Sendable {
     public var catalog: [CatalogEntry]
     /// First weights the server suggests for catalog movements never logged.
     public var starts: [StartWeight]
+    /// The earlier versions of every routine that are kept on this device.
+    public var routineRevs: [RoutineRev]
+    /// The revision of a routine the owner has looked at and kept, by
+    /// routine id: a change up to it is no longer news.
+    public var seenRevs: [String: Int]
 
     public init(
         exercises: [Exercise] = [], routines: [Routine] = [], schedule: Schedule = Schedule(),
         sessions: [SessionRecord] = [], sets: [SetRecord] = [], settings: TrainingSettings = TrainingSettings(),
-        outboxCount: Int = 0, catalog: [CatalogEntry] = [], starts: [StartWeight] = []
+        outboxCount: Int = 0, catalog: [CatalogEntry] = [], starts: [StartWeight] = [], routineRevs: [RoutineRev] = [],
+        seenRevs: [String: Int] = [:]
     ) {
         self.catalog = catalog
         self.starts = starts
+        self.routineRevs = routineRevs
+        self.seenRevs = seenRevs
         self.exercises = exercises
         self.routines = routines
         self.schedule = schedule

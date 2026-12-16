@@ -529,6 +529,8 @@ struct FRow: View {
                     .accessibilityHidden(true)
             }
         }
+        // Three lines need air above and below the rules.
+        .padding(.vertical, figures == nil ? 0 : 5)
         .frame(minHeight: FoodStyle.minTarget)
         .contentShape(Rectangle())
         .opacity(enabled ? 1 : 0.4)

@@ -284,6 +284,36 @@ public struct RoutineRev: Equatable, Sendable {
     public var items: [RoutineItem]
     public var at: String
     public var by: UpdatedBy
+
+    public init(routineID: String, rev: Int, items: [RoutineItem], at: String, by: UpdatedBy = .device) {
+        self.routineID = routineID
+        self.rev = rev
+        self.items = items
+        self.at = at
+        self.by = by
+    }
+}
+
+/// Where a session's records are, as far as this device knows.
+public struct SessionSaved: Equatable, Sendable {
+    /// Records of the session (itself and its sets) still waiting to go.
+    public var waiting: Int
+    /// Some of them were refused by the server.
+    public var refused: Bool
+    /// The server has been sent the session at least once.
+    public var sent: Bool
+    /// A workout was written to Health for it.
+    public var inHealth: Bool
+
+    public init(waiting: Int = 0, refused: Bool = false, sent: Bool = false, inHealth: Bool = false) {
+        self.waiting = waiting
+        self.refused = refused
+        self.sent = sent
+        self.inHealth = inHealth
+    }
+
+    /// Everything of it has been sent and acknowledged.
+    public var onServer: Bool { sent && waiting == 0 }
 }
 
 /// The one schedule: the order routines come round in.
@@ -518,6 +548,9 @@ public enum SettingKey {
     public static let units = "units"
     public static let defaultRest = "default_rest_s"
     public static let sync = "sync"
+    /// The routine revisions the owner has looked at and kept, as JSON
+    /// (`{"<routine id>": 3}`). This device's own: never sent.
+    public static let programmeSeen = "programme_seen"
 }
 
 /// What Config > Training holds.

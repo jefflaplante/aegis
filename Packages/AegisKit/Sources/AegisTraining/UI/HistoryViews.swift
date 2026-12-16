@@ -39,21 +39,18 @@ struct SummaryView: View {
             TScreenHeader(title: "Summary", backLabel: "Training", onBack: close)
             if let figures = SessionFigures(sessionID, in: model.snapshot, now: model.clock) {
                 TScreen {
-                    TPanel(title: model.snapshot.routine(figures.session.routineID)?.name ?? "Open session", trailing: Fmt.day(figures.session.started), tint: Palette.ok) {
-                        HStack(alignment: .top) {
-                            TMetric(label: "Duration") { Text(Fmt.clock(figures.seconds)) }
-                            TMetric(label: "Sets") { Text("\(figures.setCount)") }
-                        }
-                        HStack(alignment: .top) {
-                            TMetric(label: "Volume") { Text(Fmt.volume(figures.volumeKg, in: model.settings.units)) }
-                            TMetric(label: "Heart", color: Palette.dim) {
-                                Text(figures.session.hrAvg.map { "\(Int($0)) avg" } ?? "--")
-                            }
-                        }
+                    TPanel(
+                        title: model.snapshot.routine(figures.session.routineID)?.name ?? "Open session", icon: TrainingIcon.done,
+                        trailing: Fmt.day(figures.session.started), tint: TrainingTint.done
+                    ) {
+                        SessionMetrics(figures: figures, units: model.settings.units)
                     }
 
                     let records = Records.events(sessionID: sessionID, in: model.snapshot)
-                    TPanel(title: "PRs hit", trailing: records.isEmpty ? nil : "\(records.count)", tint: Palette.ok) {
+                    TPanel(
+                        title: "PRs hit", icon: TrainingIcon.record, trailing: records.isEmpty ? nil : "\(records.count)",
+                        tint: TrainingTint.record
+                    ) {
                         if records.isEmpty {
                             Text("None this time.").font(TrainingStyle.body(12)).foregroundStyle(Palette.dim)
                         } else {
@@ -68,13 +65,14 @@ struct SummaryView: View {
                         }
                     }
 
-                    TPanel(title: "Exercises", trailing: "\(figures.groups.count)") {
+                    TPanel(title: "Exercises", icon: TrainingIcon.exercise, trailing: "\(figures.groups.count)") {
                         VStack(spacing: 0) {
                             ForEach(Array(figures.groups.enumerated()), id: \.offset) { index, group in
                                 if index > 0 { TRule() }
                                 TRow(
                                     title: model.snapshot.exerciseName(group.exerciseID), detail: SessionFigures.line(group.sets),
-                                    value: "\(group.sets.count)"
+                                    value: "\(group.sets.count)",
+                                    icon: TrainingIcon.equipment(model.snapshot.exercise(group.exerciseID)?.equipment ?? .other)
                                 ) { model.open(.exerciseDetail(exerciseID: group.exerciseID)) }
                             }
                         }
@@ -82,22 +80,15 @@ struct SummaryView: View {
 
                     HeartBySetPanel(sets: figures.groups.flatMap(\.sets))
 
-                    TPanel(title: "Note") {
+                    TPanel(title: "Note", icon: TrainingIcon.note) {
                         TField(label: "", placeholder: "How it went", text: $note, multiline: true)
                             .onChange(of: note) { model.setNote(note, sessionID: sessionID) }
                     }
 
-                    TPanel(title: "Saved to") {
-                        SavedRow(place: "This iPhone", state: "Saved", tint: Palette.ok, symbol: "checkmark")
-                        TRule()
-                        // Nothing sends the outbox yet.
-                        SavedRow(place: "Server", state: "Waiting", tint: Palette.warn, symbol: "clock")
-                        TRule()
-                        SavedRow(place: "Health", state: "Not yet", tint: Palette.dim, symbol: "minus")
-                    }
+                    SavedPanel(model: model, sessionID: sessionID)
 
-                    TButton("Edit sets", tint: Palette.dim, wide: true) { model.open(.sessionDetail(sessionID: sessionID)) }
-                    TButton("Done", prominent: true, big: true, action: close)
+                    TButton("Edit sets", tint: Palette.dim, wide: true, icon: "pencil") { model.open(.sessionDetail(sessionID: sessionID)) }
+                    TButton("Done", prominent: true, big: true, icon: TrainingIcon.done, action: close)
                 }
                 .onAppear {
                     guard !loaded else { return }
@@ -115,6 +106,86 @@ struct SummaryView: View {
     }
 }
 
+/// A session's figures in a grid: time, sets and volume, and under them
+/// the heart rate, when it was measured. A figure nobody measured is not
+/// drawn as a dash: it is left out.
+struct SessionMetrics: View {
+    let figures: SessionFigures
+    let units: WeightUnit
+
+    var body: some View {
+        let session = figures.session
+        HStack(alignment: .top) {
+            TMetric(label: "Duration", icon: TrainingIcon.time) { Text(Fmt.clock(figures.seconds)) }
+            TMetric(label: "Sets", color: TrainingTint.done, icon: TrainingIcon.sets) { Text("\(figures.setCount)") }
+            TMetric(label: "Volume", color: TrainingTint.load, icon: TrainingIcon.volume) {
+                Text(Fmt.volume(figures.volumeKg, in: units))
+            }
+        }
+        if session.hrAvg != nil || session.hrMax != nil || session.energyKcal != nil {
+            HStack(alignment: .top) {
+                if let avg = session.hrAvg {
+                    TMetric(label: "Avg heart", color: TrainingTint.heart, icon: TrainingIcon.heart) { Text("\(Int(avg.rounded()))") }
+                        .accessibilityLabel("Average heart rate \(Int(avg.rounded())) beats a minute")
+                }
+                if let peak = session.hrMax {
+                    TMetric(label: "Peak heart", color: TrainingTint.heart, icon: "waveform.path.ecg") { Text("\(Int(peak.rounded()))") }
+                        .accessibilityLabel("Peak heart rate \(Int(peak.rounded())) beats a minute")
+                }
+                if let energy = session.energyKcal {
+                    TMetric(label: "Energy", icon: "flame.fill") { Text("\(Int(energy.rounded())) kcal") }
+                }
+            }
+        } else {
+            TFigure(symbol: "heart.slash", text: "No heart rate was measured.", tint: Palette.dim, size: 11)
+        }
+    }
+}
+
+/// Where a finished session is kept. Every line is read from the store:
+/// the server is named as holding it only once it has acknowledged every
+/// record, and Health only when a workout was written.
+struct SavedPanel: View {
+    @ObservedObject var model: TrainingModel
+    let sessionID: String
+
+    var body: some View {
+        let saved = model.saved(sessionID)
+        TPanel(title: "Saved to", icon: TrainingIcon.saved) {
+            SavedRow(place: "This iPhone", state: "Saved", tint: TrainingTint.done, symbol: TrainingIcon.done)
+            TRule()
+            server(saved)
+            if saved.inHealth {
+                TRule()
+                SavedRow(place: "Apple Health", state: "Workout written", tint: TrainingTint.done, symbol: TrainingIcon.done)
+            }
+        }
+    }
+
+    private func server(_ saved: SessionSaved) -> SavedRow {
+        if model.isDemo {
+            return SavedRow(place: "Server", state: "Demo: not sent", tint: Palette.dim, symbol: "minus")
+        }
+        guard model.canSync else {
+            return SavedRow(place: "Server", state: "None on this device", tint: Palette.dim, symbol: "minus")
+        }
+        guard model.settings.syncEnabled else {
+            return SavedRow(place: "Server", state: "Sync is off", tint: Palette.dim, symbol: "minus")
+        }
+        if saved.refused {
+            return SavedRow(place: "Server", state: "Refused: see Sync", tint: TrainingTint.caution, symbol: TrainingIcon.caution)
+        }
+        if saved.waiting > 0 {
+            let records = "\(saved.waiting) \(saved.waiting == 1 ? "record" : "records")"
+            return SavedRow(place: "Server", state: "Waiting, \(records)", tint: Palette.text, symbol: TrainingIcon.time)
+        }
+        if saved.onServer {
+            return SavedRow(place: "Server", state: "Synced", tint: TrainingTint.done, symbol: TrainingIcon.done)
+        }
+        return SavedRow(place: "Server", state: "Not sent", tint: Palette.dim, symbol: "minus")
+    }
+}
+
 private struct SavedRow: View {
     let place: String
     let state: String
@@ -123,7 +194,7 @@ private struct SavedRow: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            Image(systemName: symbol).font(.system(size: 10, weight: .bold)).foregroundStyle(tint).frame(width: 16)
+            Image(systemName: symbol).font(TrainingStyle.icon(10, weight: .bold)).foregroundStyle(tint).frame(width: 16)
                 .accessibilityHidden(true)
             Text(place).font(TrainingStyle.body(13)).foregroundStyle(Palette.text)
             Spacer()
@@ -134,54 +205,99 @@ private struct SavedRow: View {
     }
 }
 
-/// Heart rate over each set. Empty until a workout session measures it.
+/// Heart rate over each set, as small bars: the solid part is the average
+/// over the set, the pale part above it reaches the peak. Drawn only when
+/// a workout session measured it; with nothing measured there is no panel.
 struct HeartBySetPanel: View {
     let sets: [SetRecord]
 
+    private struct Bar: Identifiable {
+        let id: Int
+        let avg: Double
+        let peak: Double
+        let warmup: Bool
+    }
+
     var body: some View {
-        let measured = sets.enumerated().compactMap { index, set in set.hrAvg.map { (index + 1, $0, set.hrPeak ?? $0) } }
-        TPanel(title: "Heart rate by set") {
-            if measured.isEmpty {
-                VStack(spacing: 6) {
-                    HStack(alignment: .bottom, spacing: 5) {
-                        ForEach(0..<max(4, min(sets.count, 16)), id: \.self) { _ in
-                            Rectangle().fill(Palette.line.opacity(0.5)).frame(height: 6)
+        let bars = sets.enumerated().compactMap { index, set in
+            set.hrAvg.map { Bar(id: index + 1, avg: $0, peak: max($0, set.hrPeak ?? $0), warmup: set.kind == .warmup) }
+        }
+        if !bars.isEmpty {
+            let low = (bars.map(\.avg).min() ?? 0) - 12
+            let high = max((bars.map(\.peak).max() ?? 1), low + 1)
+            let top = bars.max { $0.peak < $1.peak }
+            TPanel(title: "Heart rate by set", icon: TrainingIcon.heart, trailing: "avg and peak", tint: TrainingTint.heart) {
+                HStack(alignment: .bottom, spacing: 3) {
+                    ForEach(bars) { bar in
+                        VStack(spacing: 3) {
+                            GeometryReader { geometry in
+                                ZStack(alignment: .bottom) {
+                                    Rectangle().fill(TrainingTint.heart.opacity(0.28))
+                                        .frame(height: geometry.size.height * CGFloat((bar.peak - low) / (high - low)))
+                                    Rectangle().fill(TrainingTint.heart.opacity(bar.warmup ? 0.55 : 1))
+                                        .frame(height: geometry.size.height * CGFloat((bar.avg - low) / (high - low)))
+                                }
+                                .frame(maxHeight: .infinity, alignment: .bottom)
+                            }
+                            // The numbers crowd when there are many sets.
+                            if bars.count <= 14 {
+                                Text("\(bar.id)").font(TrainingStyle.label(8)).foregroundStyle(Palette.faint).lineLimit(1)
+                            }
                         }
+                        .frame(maxWidth: .infinity)
                     }
-                    .frame(height: 40, alignment: .bottom)
-                    .accessibilityHidden(true)
-                    Text("No heart rate was measured for this session.")
-                        .font(TrainingStyle.body(11)).foregroundStyle(Palette.dim)
-                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
-            } else {
-                Chart(measured, id: \.0) { point in
-                    BarMark(x: .value("Set", "\(point.0)"), yStart: .value("Average", point.1), yEnd: .value("Peak", point.2))
-                        .foregroundStyle(Palette.crit)
+                .frame(height: 72)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(
+                    "Heart rate over \(bars.count) sets: averages from \(Int(bars.map(\.avg).min() ?? 0)) to \(Int(bars.map(\.avg).max() ?? 0)), highest peak \(Int(top?.peak ?? 0)) on set \(top?.id ?? 0)")
+                HStack(spacing: 12) {
+                    TFigure(symbol: "square.fill", text: "average", tint: TrainingTint.heart, size: 10)
+                    TFigure(symbol: "square.fill", text: "peak", tint: TrainingTint.heart.opacity(0.45), size: 10)
+                    Spacer()
+                    if let top {
+                        TFigure(symbol: "waveform.path.ecg", text: "\(Int(top.peak.rounded())) on set \(top.id)", tint: TrainingTint.heart, size: 10)
+                    }
                 }
-                .frame(height: 120)
+                .accessibilityHidden(true)
             }
         }
     }
 }
 
-/// The last five weeks at a glance, and the sessions in them.
+/// The last five weeks at a glance, the best lifts, and the sessions.
 struct HistoryView: View {
     @ObservedObject var model: TrainingModel
     @State private var shown = 12
+    @State private var allLifts = false
 
     var body: some View {
         VStack(spacing: 8) {
             TScreenHeader(title: "History", onBack: model.back)
             TScreen {
                 let days = TrainingCalendar.days(weeks: 5, now: model.clock, in: model.snapshot)
-                let count = days.reduce(0) { $0 + $1.sessionIDs.count }
-                TPanel(title: "Five weeks", trailing: "\(count) sessions") {
+                let figures = TrainingCalendar.figures(days, in: model.snapshot)
+                TPanel(title: "Five weeks", icon: TrainingIcon.history) {
+                    HStack(alignment: .top) {
+                        TMetric(label: "Sessions", color: TrainingTint.load, icon: TrainingIcon.session) { Text("\(figures.sessions)") }
+                        TMetric(label: "Per week", icon: "chart.line.uptrend.xyaxis") {
+                            Text(String(format: "%.1f", figures.perWeek))
+                        }
+                        // Only when weekdays are pinned: the rotation
+                        // alone names no day that could be missed.
+                        if let missed = figures.missed {
+                            TMetric(
+                                label: "Missed", color: missed > 0 ? TrainingTint.caution : TrainingTint.done,
+                                icon: missed > 0 ? TrainingIcon.caution : TrainingIcon.done
+                            ) { Text("\(missed)") }
+                        }
+                    }
                     HStack(spacing: 6) {
                         ForEach(days.prefix(7)) { day in
                             TLabel(Self.letter(day.date), color: Palette.faint, size: 9).frame(maxWidth: .infinity)
                         }
                     }
+                    .accessibilityHidden(true)
                     VStack(spacing: 6) {
                         ForEach(0..<(days.count / 7), id: \.self) { week in
                             HStack(spacing: 6) {
@@ -195,8 +311,34 @@ struct HistoryView: View {
                     }
                 }
 
+                let bests = Records.bestOneRMs(in: model.snapshot)
+                TPanel(
+                    title: "Estimated 1RM", icon: TrainingIcon.record, trailing: bests.isEmpty ? nil : "best of each exercise",
+                    tint: TrainingTint.record
+                ) {
+                    if bests.isEmpty {
+                        Text("No work sets of ten reps or fewer yet.").font(TrainingStyle.body(12)).foregroundStyle(Palette.dim)
+                    }
+                    VStack(spacing: 0) {
+                        ForEach(Array(bests.prefix(allLifts ? bests.count : 5).enumerated()), id: \.element.id) { index, pr in
+                            if index > 0 { TRule() }
+                            TRow(
+                                title: model.snapshot.exerciseName(pr.exerciseID),
+                                detail: "\(pr.reps ?? 0) \(pr.reps == 1 ? "rep" : "reps"), \(Fmt.day(pr.at))",
+                                value: Fmt.weight((pr.value * 10).rounded() / 10, pr.unit),
+                                icon: TrainingIcon.equipment(model.snapshot.exercise(pr.exerciseID)?.equipment ?? .other),
+                                iconTint: TrainingTint.record, valueTint: TrainingTint.record
+                            ) { model.open(.exerciseDetail(exerciseID: pr.exerciseID)) }
+                            .accessibilityHint("Opens the exercise's history")
+                        }
+                    }
+                    if bests.count > 5, !allLifts {
+                        TButton("Show all \(bests.count)", tint: Palette.dim, wide: true) { allLifts = true }
+                    }
+                }
+
                 let sessions = model.snapshot.finished
-                TPanel(title: "Sessions", trailing: "\(sessions.count)") {
+                TPanel(title: "Sessions", icon: TrainingIcon.session, trailing: "\(sessions.count)") {
                     if sessions.isEmpty {
                         Text("No finished session yet.").font(TrainingStyle.body(12)).foregroundStyle(Palette.dim)
                     }
@@ -226,21 +368,32 @@ struct SessionRow: View {
     var body: some View {
         let sets = model.snapshot.sets(in: session.id)
         let volume = Records.volumeKg(sessionID: session.id, in: model.snapshot)
+        let records = Records.events(sessionID: session.id, in: model.snapshot).count
         TRow(
             title: model.snapshot.routine(session.routineID)?.name ?? "Open session",
             detail: "\(Fmt.day(session.started)), \(sets.count) sets, \(Fmt.volume(volume, in: model.settings.units))",
-            value: session.ended.map { Fmt.duration(Int($0.timeIntervalSince(session.started))) }
+            value: session.ended.map { Fmt.duration(Int($0.timeIntervalSince(session.started))) },
+            icon: session.device == .imported ? "square.and.arrow.down" : TrainingIcon.session,
+            badge: records > 0 ? "\(records) PR" : nil, badgeTint: TrainingTint.record, badgeIcon: TrainingIcon.record
         ) { model.open(.sessionDetail(sessionID: session.id)) }
     }
 }
 
-/// One session, set by set. Any set can be corrected or removed here.
+/// One session, set by set. Any set can be corrected or removed here, a
+/// set or an exercise that was never logged can be added, and the note
+/// can be changed.
 struct SessionDetailView: View {
     @ObservedObject var model: TrainingModel
     let sessionID: String
 
     @State private var editing: String?
+    @State private var picking = false
     @State private var confirmingRemoval = false
+    @State private var note = ""
+    @State private var loaded = false
+
+    /// The session that is running is changed on its own screen.
+    private var isRunning: Bool { model.plan?.sessionID == sessionID }
 
     var body: some View {
         ZStack {
@@ -248,54 +401,77 @@ struct SessionDetailView: View {
                 TScreenHeader(title: "Session", onBack: model.back)
                 if let figures = SessionFigures(sessionID, in: model.snapshot, now: model.clock) {
                     TScreen {
-                        TPanel(title: model.snapshot.routine(figures.session.routineID)?.name ?? "Open session", trailing: Fmt.day(figures.session.started)) {
-                            HStack(alignment: .top) {
-                                TMetric(label: "Duration") { Text(Fmt.clock(figures.seconds)) }
-                                TMetric(label: "Sets") { Text("\(figures.setCount)") }
-                                TMetric(label: "Volume") { Text(Fmt.volume(figures.volumeKg, in: model.settings.units)) }
-                            }
+                        TPanel(
+                            title: model.snapshot.routine(figures.session.routineID)?.name ?? "Open session",
+                            icon: TrainingIcon.session, trailing: Fmt.day(figures.session.started)
+                        ) {
+                            SessionMetrics(figures: figures, units: model.settings.units)
                             if figures.session.device == .imported {
-                                TLabel("Imported", color: Palette.faint, size: 9)
-                            }
-                            if !figures.session.note.isEmpty {
-                                Text(figures.session.note).font(TrainingStyle.body(12)).foregroundStyle(Palette.dim)
-                                    .fixedSize(horizontal: false, vertical: true)
+                                TBadge("Imported", tint: Palette.dim, icon: "square.and.arrow.down")
                             }
                         }
                         ForEach(Array(figures.groups.enumerated()), id: \.offset) { _, group in
-                            TPanel(title: model.snapshot.exerciseName(group.exerciseID), trailing: "tap a set to edit") {
+                            TPanel(
+                                title: model.snapshot.exerciseName(group.exerciseID),
+                                icon: TrainingIcon.equipment(model.snapshot.exercise(group.exerciseID)?.equipment ?? .other),
+                                trailing: "tap a set to edit"
+                            ) {
                                 VStack(spacing: 0) {
                                     ForEach(Array(group.sets.enumerated()), id: \.element.id) { index, set in
                                         if index > 0 { TRule() }
-                                        TRow(
-                                            title: "\(set.kind == .warmup ? "W" : "\(index + 1)")   \(Fmt.set(set))\(set.seconds != nil && set.reps == nil ? "" : " \(set.unit.rawValue)")",
-                                            value: Fmt.rpe(set.rpe)
-                                        ) { editing = set.id }
+                                        LoggedSetRow(set: set, number: group.sets[...index].filter { $0.kind != .warmup }.count) {
+                                            editing = set.id
+                                        }
                                     }
                                 }
-                                TButton("Exercise history", tint: Palette.dim, wide: true) {
-                                    model.open(.exerciseDetail(exerciseID: group.exerciseID))
+                                HStack(spacing: 6) {
+                                    if !isRunning {
+                                        TButton("Add set", tint: Palette.dim, wide: true, icon: "plus") {
+                                            editing = model.addSet(toSession: sessionID, exerciseID: group.exerciseID)?.id
+                                        }
+                                    }
+                                    TButton("History", tint: Palette.dim, wide: true, icon: TrainingIcon.history) {
+                                        model.open(.exerciseDetail(exerciseID: group.exerciseID))
+                                    }
                                 }
                             }
                         }
                         if figures.groups.isEmpty {
                             Text("Every set of this session was removed.").font(TrainingStyle.body(12)).foregroundStyle(Palette.dim)
                         }
-                        if model.plan?.sessionID != sessionID {
+                        if !isRunning {
+                            TButton("Add exercise", tint: Palette.dim, wide: true, icon: "plus") { picking = true }
+                            TPanel(title: "Note", icon: TrainingIcon.note) {
+                                TField(label: "", placeholder: "How it went", text: $note, multiline: true)
+                                    .onChange(of: note) { model.setNote(note, sessionID: sessionID) }
+                            }
+                            SavedPanel(model: model, sessionID: sessionID)
                             if confirmingRemoval {
-                                TPanel(title: "Remove this session?", tint: Palette.warn) {
+                                TPanel(title: "Remove this session?", icon: TrainingIcon.caution, tint: TrainingTint.danger) {
                                     Text("The session and its \(figures.setCount) \(figures.setCount == 1 ? "set" : "sets") are removed here\(model.canSync ? " and on your server" : ""). This cannot be undone.")
                                         .font(TrainingStyle.body(12)).foregroundStyle(Palette.dim)
                                         .fixedSize(horizontal: false, vertical: true)
                                     HStack(spacing: 10) {
                                         TButton("Keep it", tint: Palette.dim, wide: true) { confirmingRemoval = false }
-                                        TButton("Remove", tint: Palette.warn, prominent: true, wide: true) { model.removeSession(sessionID) }
+                                        TButton("Remove", tint: TrainingTint.danger, prominent: true, wide: true, icon: TrainingIcon.danger) {
+                                            model.removeSession(sessionID)
+                                        }
                                     }
                                 }
                             } else {
-                                TButton("Remove session", tint: Palette.dim, wide: true) { confirmingRemoval = true }
+                                TButton("Remove session", tint: TrainingTint.danger, wide: true, icon: TrainingIcon.danger) {
+                                    confirmingRemoval = true
+                                }
                             }
+                        } else if !figures.session.note.isEmpty {
+                            Text(figures.session.note).font(TrainingStyle.body(12)).foregroundStyle(Palette.dim)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
+                    }
+                    .onAppear {
+                        guard !loaded else { return }
+                        loaded = true
+                        note = figures.session.note
                     }
                 } else {
                     Text("This session is no longer here.").font(TrainingStyle.body(13)).foregroundStyle(Palette.dim)
@@ -304,8 +480,68 @@ struct SessionDetailView: View {
             if let editing, let set = model.snapshot.sets.first(where: { $0.id == editing }) {
                 SetEditor(model: model, set: set) { self.editing = nil }
             }
+            if picking {
+                // A new exercise in a past session starts with one set,
+                // opened at once to be corrected.
+                ExercisePicker(
+                    model: model, title: "Add exercise", inUse: model.snapshot.setsByExercise(in: sessionID).map(\.exerciseID),
+                    onClose: { picking = false }
+                ) { exercise in
+                    picking = false
+                    editing = model.addSet(toSession: sessionID, exerciseID: exercise.id)?.id
+                }
+            }
         }
         .animation(.easeInOut(duration: 0.15), value: editing)
+        .animation(.easeInOut(duration: 0.15), value: picking)
+    }
+}
+
+/// A logged set in a past session: its number (a flame for a warm-up),
+/// its figures, and what was measured or said of it.
+struct LoggedSetRow: View {
+    let set: SetRecord
+    /// The set's place among those that are not warm-ups, from 1.
+    let number: Int
+    let action: () -> Void
+
+    var body: some View {
+        let warmup = set.kind == .warmup
+        let tint = TrainingTint.set(set.kind)
+        let timed = set.seconds != nil && set.reps == nil
+        let figures = "\(Fmt.set(set))\(timed ? "" : " \(set.unit.rawValue)")"
+        Button(action: action) {
+            HStack(spacing: 10) {
+                Group {
+                    if warmup {
+                        Image(systemName: TrainingIcon.warmup).font(TrainingStyle.icon(11))
+                    } else {
+                        Text("\(number)").font(TrainingStyle.label(11))
+                    }
+                }
+                .foregroundStyle(tint)
+                .frame(width: TrainingStyle.scaled(24), height: TrainingStyle.scaled(24))
+                .background(Chamfer(cut: 5).fill(tint.opacity(0.08)))
+                .overlay(Chamfer(cut: 5).strokeBorder(tint.opacity(0.6), lineWidth: 1))
+                Text(figures).font(TrainingStyle.mono(14)).foregroundStyle(warmup ? Palette.dim : Palette.text).monospacedDigit()
+                    .lineLimit(1)
+                if set.kind == .drop || set.kind == .failure { TBadge(set.kind.label, tint: TrainingTint.load) }
+                Spacer(minLength: 6)
+                if let heart = set.hrAvg {
+                    TFigure(symbol: TrainingIcon.heart, text: "\(Int(heart.rounded()))", tint: TrainingTint.heart, size: 11)
+                }
+                if let rpe = Fmt.rpe(set.rpe) { TBadge(rpe, tint: TrainingTint.effort, icon: TrainingIcon.effort) }
+                Image(systemName: "chevron.right").font(TrainingStyle.icon(10)).foregroundStyle(Palette.faint)
+            }
+            .frame(minHeight: TrainingStyle.minTarget)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(
+            "\(warmup ? "Warm-up" : "Set \(number)"), \(figures)\(Fmt.rpe(set.rpe).map { ", \($0)" } ?? "")\(set.hrAvg.map { ", heart rate \(Int($0.rounded()))" } ?? "")")
+        .accessibilityHint("Opens the set to correct or remove it")
+        .accessibilityAddTraits(.isButton)
     }
 }
 
@@ -322,10 +558,21 @@ struct ExerciseDetailView: View {
         let records = Records.records(exerciseID: exerciseID, in: model.snapshot)
         VStack(spacing: 8) {
             TScreenHeader(title: exercise?.name ?? "Exercise", onBack: model.back) {
-                TButton("Edit", tint: Palette.dim) { model.open(.exerciseEditor(exerciseID: exerciseID)) }
+                TButton("Edit", tint: Palette.dim, icon: "pencil") { model.open(.exerciseEditor(exerciseID: exerciseID)) }
             }
             TScreen {
-                TPanel(title: "Estimated 1RM", trailing: series.last.map { Fmt.weight(($0.value * 10).rounded() / 10, unit) }) {
+                if let exercise {
+                    HStack(spacing: 6) {
+                        TBadge(exercise.equipment.label, tint: TrainingTint.load, icon: TrainingIcon.equipment(exercise.equipment))
+                        ForEach(exercise.muscles.prefix(3), id: \.self) { TBadge($0, tint: Palette.dim) }
+                        if exercise.archived { TBadge("Archived", tint: Palette.dim, icon: "archivebox") }
+                        Spacer(minLength: 0)
+                    }
+                }
+                TPanel(
+                    title: "Estimated 1RM", icon: TrainingIcon.record,
+                    trailing: series.last.map { Fmt.weight(($0.value * 10).rounded() / 10, unit) }, tint: TrainingTint.record
+                ) {
                     if series.count < 2 {
                         Text(series.isEmpty ? "No work sets of ten reps or fewer yet." : "One session so far. The line starts with the second.")
                             .font(TrainingStyle.body(12)).foregroundStyle(Palette.dim)
@@ -335,7 +582,7 @@ struct ExerciseDetailView: View {
                     }
                 }
 
-                TPanel(title: "Records", tint: Palette.ok) {
+                TPanel(title: "Records", icon: TrainingIcon.record, tint: TrainingTint.record) {
                     if records.isEmpty {
                         Text("None yet.").font(TrainingStyle.body(12)).foregroundStyle(Palette.dim)
                     } else {
@@ -351,13 +598,14 @@ struct ExerciseDetailView: View {
                                 ForEach(Array(records.repsAtWeight.prefix(6).enumerated()), id: \.offset) { index, pr in
                                     if index > 0 { TRule() }
                                     HStack {
-                                        Text(Fmt.weight(pr.value, pr.unit)).font(TrainingStyle.mono(13)).foregroundStyle(Palette.text)
+                                        Text(Fmt.weight(pr.value, pr.unit)).font(TrainingStyle.mono(13)).foregroundStyle(TrainingTint.load)
                                         Spacer()
-                                        Text("\(pr.reps ?? 0) reps").font(TrainingStyle.mono(13)).foregroundStyle(Palette.ok)
+                                        Text("\(pr.reps ?? 0) reps").font(TrainingStyle.mono(13)).foregroundStyle(TrainingTint.record)
                                         Text(Fmt.day(pr.at)).font(TrainingStyle.mono(10)).foregroundStyle(Palette.faint)
-                                            .frame(width: 84, alignment: .trailing)
+                                            .frame(width: TrainingStyle.scaled(84), alignment: .trailing)
                                     }
                                     .frame(minHeight: 30)
+                                    .accessibilityElement(children: .combine)
                                 }
                             }
                         }
@@ -365,7 +613,7 @@ struct ExerciseDetailView: View {
                 }
 
                 let past = pastSessions
-                TPanel(title: "Past sessions", trailing: "\(past.count)") {
+                TPanel(title: "Past sessions", icon: TrainingIcon.history, trailing: "\(past.count)") {
                     if past.isEmpty {
                         Text("Not done yet.").font(TrainingStyle.body(12)).foregroundStyle(Palette.dim)
                     }
@@ -404,10 +652,10 @@ struct OneRMChart: View {
         let high = (values.max() ?? 1) * 1.02
         Chart(series) { point in
             LineMark(x: .value("Date", point.at), y: .value("Est 1RM", point.value))
-                .foregroundStyle(Palette.accent)
+                .foregroundStyle(TrainingTint.record)
                 .interpolationMethod(.linear)
             PointMark(x: .value("Date", point.at), y: .value("Est 1RM", point.value))
-                .foregroundStyle(Palette.accent)
+                .foregroundStyle(TrainingTint.record)
                 .symbolSize(18)
         }
         .chartYScale(domain: low...high)

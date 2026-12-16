@@ -188,7 +188,8 @@ struct FoodTargetEditor: View {
     init(model: FoodModel) {
         self.model = model
         let t = model.snapshot.target
-        func text(_ v: Double?) -> String { v.map { $0 > 0 ? FoodFormat.whole($0) : "" } ?? "" }
+        // Plain digits: a grouped "2,350" would not read back as a number.
+        func text(_ v: Double?) -> String { v.map { $0 > 0 ? FoodUI.plain($0.rounded()) : "" } ?? "" }
         _kcal = State(initialValue: text(t?.avgKcal))
         _protein = State(initialValue: text(t?.proteinG))
         _fat = State(initialValue: text(t?.fatG))

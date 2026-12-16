@@ -153,6 +153,8 @@ public enum TrainingDemo {
         public var schedule: Schedule
         public var sessions: [SessionRecord]
         public var sets: [SetRecord]
+        /// Earlier versions of routines, for the programme change.
+        public var revs: [RoutineRev] = []
     }
 
     /// Fills an empty store. Nothing is queued: the demo's history is
@@ -162,7 +164,7 @@ public enum TrainingDemo {
         let content = content(now: now, calendar: calendar)
         try store.load(
             exercises: content.exercises, routines: content.routines, schedule: content.schedule, sessions: content.sessions,
-            sets: content.sets)
+            sets: content.sets, revs: content.revs)
         try store.saveCatalog(content.catalog, rev: 1, starts: content.starts)
         try store.save(TrainingSettings(units: .lb, defaultRestS: 120))
     }
@@ -189,7 +191,7 @@ public enum TrainingDemo {
             return RoutineItem(exerciseID: exercise.id, sets: targets, restS: exercise.defaultRestS, group: group)
         }
 
-        let routines = [
+        var routines = [
             Routine(id: rng.id(), name: "Upper A", items: [
                 item("Bench Press", warmups: 1, reps: 5),
                 item("Barbell Row", reps: 8),
@@ -217,7 +219,11 @@ public enum TrainingDemo {
                 item("Plank", reps: 45),
             ], updatedAt: stamp),
         ]
-        let schedule = Schedule(rotation: routines.map(\.id), pins: [:], rev: 1)
+        // The four days of the week the invented owner trains, so History
+        // can say which were missed.
+        let schedule = Schedule(
+            rotation: routines.map(\.id),
+            pins: Dictionary(uniqueKeysWithValues: zip(["mon", "tue", "thu", "fri"], routines.map(\.id))), rev: 1)
 
         // Four sessions a week (Monday, Tuesday, Thursday, Friday), the
         // newest no later than yesterday. Two were missed.
@@ -244,6 +250,8 @@ public enum TrainingDemo {
                 .addingTimeInterval(TimeInterval(rng.below(900)))
             let started = clock
             var previous: Date?
+            // Invented heart rates: higher on later work sets.
+            var hearts: [(avg: Double, peak: Double)] = []
             for routineItem in routine.items {
                 guard let lift = lifts.first(where: { ex($0.name).id == routineItem.exerciseID }) else { continue }
                 let exercise = ex(lift.name)
@@ -275,6 +283,11 @@ public enum TrainingDemo {
                         // Effort on most work sets, harder toward the last.
                         if rng.below(4) != 0 { set.rpe = min(10, 7 + Double(workIndex) * 0.5 + Double(rng.below(2)) * 0.5) }
                     }
+                    let work = routineItem.sets[..<offset].filter { $0.kind != .warmup }.count
+                    let avg = Double((target.kind == .warmup ? 92 : 104 + work * 7) + rng.below(9))
+                    set.hrAvg = avg
+                    set.hrPeak = avg + Double(9 + rng.below(8))
+                    hearts.append((avg, set.hrPeak ?? avg))
                     sets.append(set)
                     previous = clock
                     clock = clock.addingTimeInterval(TimeInterval((routineItem.restS ?? 120) + rng.below(30)))
@@ -283,11 +296,32 @@ public enum TrainingDemo {
             sessions.append(SessionRecord(
                 id: sessionID, routineID: routine.id, routineRev: 1,
                 startedAt: TrainingTime.string(started, zone: calendar.timeZone),
-                endedAt: TrainingTime.string(clock.addingTimeInterval(-60), zone: calendar.timeZone), device: .phone))
+                endedAt: TrainingTime.string(clock.addingTimeInterval(-60), zone: calendar.timeZone), device: .phone,
+                hrAvg: hearts.isEmpty ? nil : (hearts.reduce(0) { $0 + $1.avg } / Double(hearts.count)).rounded(),
+                hrMin: hearts.map(\.avg).min().map { $0 - 14 }, hrMax: hearts.map(\.peak).max()))
+        }
+
+        // A programme change to look at: two days ago the invented
+        // assistant added an exercise to the routine that comes next and
+        // gave another a fourth set. The version before it is kept, so the
+        // demo can show Revert.
+        var revs: [RoutineRev] = []
+        if let index = routines.firstIndex(where: { $0.name == "Upper B" }) {
+            let before = routines[index]
+            revs.append(RoutineRev(routineID: before.id, rev: before.rev, items: before.items, at: before.updatedAt, by: .device))
+            var items = before.items
+            if let pulldown = items.firstIndex(where: { $0.exerciseID == ex("Lat Pulldown").id }) {
+                items[pulldown] = item("Lat Pulldown", sets: 4, range: 10...12)
+                items.insert(item("Incline Dumbbell Press", range: 8...12), at: pulldown)
+            }
+            let changed = (calendar.date(byAdding: .day, value: -2, to: today) ?? today).addingTimeInterval(7 * 3600)
+            routines[index] = Routine(
+                id: before.id, name: before.name, rev: before.rev + 1, items: items,
+                updatedAt: TrainingTime.string(changed, zone: calendar.timeZone), updatedBy: .agent)
         }
         let catalog = catalog()
         return Content(
             catalog: catalog, starts: starts(catalog, exercises: exercises, sessions: sessions, sets: sets),
-            exercises: exercises, routines: routines, schedule: schedule, sessions: sessions, sets: sets)
+            exercises: exercises, routines: routines, schedule: schedule, sessions: sessions, sets: sets, revs: revs)
     }
 }

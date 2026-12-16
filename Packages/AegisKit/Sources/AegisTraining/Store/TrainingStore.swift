@@ -233,9 +233,35 @@ public final class TrainingStore: @unchecked Sendable {
                 db, sql: "SELECT * FROM sets WHERE deleted = 0 AND session_id NOT IN (SELECT id FROM sessions WHERE deleted = 1)"
             ).map(Self.set)
             let outbox = try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM outbox") ?? 0
+            let revs = try Row.fetchAll(db, sql: "SELECT * FROM routine_revs ORDER BY routine_id, rev DESC").map(Self.routineRev)
             return TrainingSnapshot(
                 exercises: exercises, routines: routines, schedule: schedule, sessions: sessions, sets: sets,
-                settings: try Self.settings(db), outboxCount: outbox, catalog: try Self.catalog(db), starts: try Self.starts(db))
+                settings: try Self.settings(db), outboxCount: outbox, catalog: try Self.catalog(db), starts: try Self.starts(db),
+                routineRevs: revs, seenRevs: try Self.seenRevs(db))
+        }
+    }
+
+    static func seenRevs(_ db: Database) throws -> [String: Int] {
+        try String.fetchOne(db, sql: "SELECT value FROM settings WHERE key = ?", arguments: [SettingKey.programmeSeen])
+            .flatMap { decode([String: Int].self, $0) } ?? [:]
+    }
+
+    /// Where a session's records are: what of it waits to be sent, whether
+    /// the server has been sent it, whether Health has its workout.
+    public func saved(sessionID: String) throws -> SessionSaved {
+        try db.read { db in
+            let mine = """
+                (type = 'session' AND record_id = ?)
+                OR (type = 'set' AND record_id IN (SELECT id FROM sets WHERE session_id = ?))
+                """
+            let waiting = try Int.fetchOne(
+                db, sql: "SELECT COUNT(*) FROM outbox WHERE \(mine)", arguments: [sessionID, sessionID]) ?? 0
+            let refused = try Int.fetchOne(
+                db, sql: "SELECT COUNT(*) FROM outbox WHERE refused IS NOT NULL AND (\(mine))", arguments: [sessionID, sessionID]) ?? 0
+            let sent = try Int.fetchOne(
+                db, sql: "SELECT COUNT(*) FROM sync_known WHERE type = 'session' AND record_id = ?", arguments: [sessionID]) ?? 0
+            let workout = try String.fetchOne(db, sql: "SELECT hk_workout_uuid FROM sessions WHERE id = ?", arguments: [sessionID])
+            return SessionSaved(waiting: waiting, refused: refused > 0, sent: sent > 0, inHealth: !(workout ?? "").isEmpty)
         }
     }
 
@@ -266,11 +292,7 @@ public final class TrainingStore: @unchecked Sendable {
         try db.read { db in
             try Row.fetchAll(
                 db, sql: "SELECT * FROM routine_revs WHERE routine_id = ? ORDER BY rev DESC", arguments: [id]
-            ).map { row in
-                RoutineRev(
-                    routineID: row["routine_id"], rev: row["rev"], items: Self.decode([RoutineItem].self, row["items"]) ?? [],
-                    at: row["at"], by: UpdatedBy(rawValue: row["by"]) ?? .device)
-            }
+            ).map(Self.routineRev)
         }
     }
 
@@ -426,6 +448,19 @@ public final class TrainingStore: @unchecked Sendable {
         }
     }
 
+    /// The owner has looked at a routine as it stands at `rev` and keeps
+    /// it: its change is no longer shown as news. This device's own note,
+    /// not a record: nothing is queued.
+    public func markSeen(routineID: String, rev: Int) throws {
+        try db.write { db in
+            var seen = try Self.seenRevs(db)
+            seen[routineID] = max(rev, seen[routineID] ?? 0)
+            try db.execute(
+                sql: "INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)",
+                arguments: [SettingKey.programmeSeen, Self.encode(seen)])
+        }
+    }
+
     /// Settings are the device's own: not queued.
     public func save(_ settings: TrainingSettings) throws {
         try db.write { db in
@@ -443,11 +478,16 @@ public final class TrainingStore: @unchecked Sendable {
     /// sync brings down.
     public func load(
         exercises: [Exercise] = [], routines: [Routine] = [], schedule: Schedule? = nil,
-        sessions: [SessionRecord] = [], sets: [SetRecord] = []
+        sessions: [SessionRecord] = [], sets: [SetRecord] = [], revs: [RoutineRev] = []
     ) throws {
         try db.write { db in
             for exercise in exercises { try Self.write(exercise, db) }
             for routine in routines { try Self.write(routine, db) }
+            for rev in revs {
+                try db.execute(
+                    sql: "INSERT OR REPLACE INTO routine_revs (routine_id, rev, items, at, by) VALUES (?, ?, ?, ?, ?)",
+                    arguments: [rev.routineID, rev.rev, Self.encode(rev.items), rev.at, rev.by.rawValue])
+            }
             if let schedule { try Self.write(schedule, db) }
             for session in sessions { try Self.write(session, db) }
             for set in sets { try Self.write(set, db) }
@@ -595,6 +635,12 @@ public final class TrainingStore: @unchecked Sendable {
             id: row["id"], name: row["name"], rev: row["rev"], items: decode([RoutineItem].self, row["items"]) ?? [],
             note: row["note"], archived: row["archived"], updatedAt: row["updated_at"],
             updatedBy: UpdatedBy(rawValue: row["updated_by"]) ?? .device)
+    }
+
+    static func routineRev(_ row: Row) -> RoutineRev {
+        RoutineRev(
+            routineID: row["routine_id"], rev: row["rev"], items: decode([RoutineItem].self, row["items"]) ?? [],
+            at: row["at"], by: UpdatedBy(rawValue: row["by"]) ?? .device)
     }
 
     static func schedule(_ row: Row) -> Schedule {
