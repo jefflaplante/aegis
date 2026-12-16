@@ -49,6 +49,9 @@ if hasTailscale {
         ? "TailscaleKit"
         : .target(name: "TailscaleKit", condition: .when(platforms: [.macOS])))
 }
+// The stacks of this process's threads, for the hang watchdog. C: see its header.
+targets.append(.target(name: "AegisStacks"))
+kitDependencies.append("AegisStacks")
 targets.append(.target(name: "AegisKit", dependencies: kitDependencies))
 targets.append(.testTarget(name: "AegisKitTests", dependencies: ["AegisKit"]))
 

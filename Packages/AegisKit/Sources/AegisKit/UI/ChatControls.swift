@@ -693,7 +693,7 @@ private struct ThreadChip: View {
             if let marker {
                 let dot = Circle().fill(marker).frame(width: 6, height: 6)
                     .shadow(color: marker.opacity(0.8), radius: 3)
-                if thread.busy { Breathing(period: .pi / 2) { dot } } else { dot }
+                if thread.busy { Breathing(period: .pi / 2, size: CGSize(width: 6, height: 6)) { dot } } else { dot }
             }
             if !compact || active {
                 Text(thread.title)

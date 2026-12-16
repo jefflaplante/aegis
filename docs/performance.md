@@ -109,6 +109,53 @@ A `TimelineView(.animation)` that stays on screen inside the interface
 brings the cost back. Check with Time Profiler: the main thread under
 `ViewGraphRootValueUpdater.render` for most of its samples is this.
 
+### The thread bar's dots
+
+A window that stops answering with several threads at work was this (two
+freezes on the Mac, the second sampled). The main thread was in layout for
+every sample: two thirds of it under the thread bar's `ViewThatFits`, a
+third inside `Breathing`'s answer to "how big are you".
+
+The bar tries its chips with titles and then with numbers, and the stacks
+around it ask again for each of their own passes, so one pass of the
+window asked a chip's dot its size along dozens of paths. SwiftUI keeps no
+answer for a platform view, and the dot answered by asking its hosting
+view for `fittingSize`, which builds an Auto Layout engine each time and
+leaves it to be freed when the run loop next turns. With the main thread
+never back at the run loop, nothing was freed: the app held 32 GB.
+
+So a size that is asked for in layout costs nothing:
+
+- `Breathing` takes its content's size from the caller where it is known
+  (the dots are 6 points), and otherwise measures the content once each
+  time it changes and keeps the answer. It never asks Auto Layout.
+- `BreathingTests` lays the bar out again and again with threads at work
+  and fails if a dot is measured at all.
+
+Any `NSViewRepresentable` or `UIViewRepresentable` inside a `ViewThatFits`
+or a few stacks deep wants the same care in its `sizeThatFits`.
+
+### A hang
+
+When the main thread has not answered for five seconds, the app writes the
+stack of every thread, the main thread's first, to
+`Application Support/Aegis/hangs/hang-<date>-<time>.txt` (on the Mac under
+`~/Library/Containers/<bundle id>/Data/Library`), and the ten newest are
+kept (`HangWatchdog`). The file is there after a force quit and needs no
+administrator to read, where the system's own hang reports do. If the
+main thread answers again the file ends with after how long: a long
+hitch, not a hang.
+
+A report has addresses, each with its image and offset and the nearest
+symbol, and the names of threads: nothing written or received, no ids.
+Swift symbols are as the binary has them (`swift demangle` reads them);
+`atos -o <the build's dSYM> -l <load address>` gives lines.
+
+The stacks are read by a few lines of C (`AegisStacks`): a thread is held
+still while it is read, and may be holding the allocator's lock or the
+Swift runtime's, so nothing between holding it and letting it go may
+allocate or call into a runtime.
+
 ### A hitch for every tool call
 
 Hitches of a tenth of a second and more, a few a second while a reply

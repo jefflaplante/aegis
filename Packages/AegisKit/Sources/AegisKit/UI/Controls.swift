@@ -432,7 +432,7 @@ struct StatusPill: View {
                 .fill(color)
                 .frame(width: 6, height: 6)
                 .shadow(color: color.opacity(0.8), radius: 4)
-            if pulsing { Breathing(period: .pi / 2) { dot } } else { dot }
+            if pulsing { Breathing(period: .pi / 2, size: CGSize(width: 6, height: 6)) { dot } } else { dot }
             HUDLabel(text: label, color: color.opacity(0.9), size: 9)
         }
         .padding(.horizontal, 9)

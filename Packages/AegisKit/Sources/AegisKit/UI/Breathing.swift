@@ -16,6 +16,16 @@ import UIKit
 ///
 /// The content is drawn once, as a view tree of its own: hand it what it
 /// needs, it sees no environment. It takes no touches or clicks.
+///
+/// Its size is asked for often: a row that tries one layout and then
+/// another (`ViewThatFits`), inside stacks that ask again for each of
+/// their own passes, asks hundreds of times for one pass of the window,
+/// and nothing remembers the answer for a platform view. So the answer
+/// must cost nothing. Give `size` where the content's size is known (a
+/// dot); otherwise the content is measured once each time it changes and
+/// the answer kept. It was once measured through Auto Layout on every
+/// ask, which with a few threads at work took the whole main thread (see
+/// docs/performance.md, "The thread bar's dots").
 struct Breathing<Content: View>: View {
     /// False holds it steady at full (nothing going on; Reduce Motion
     /// where the caller says so).
@@ -27,12 +37,43 @@ struct Breathing<Content: View>: View {
     /// True takes the room it is given (an overlay); false is the size of
     /// the content.
     var fills = false
+    /// The content's size, where the caller knows it: it is then never
+    /// measured.
+    var size: CGSize?
     @ViewBuilder let content: () -> Content
 
     var body: some View {
         BreathingHost(
-            fade: BreathingFade(active: active, low: low, period: period), fills: fills, content: content())
+            fade: BreathingFade(active: active, low: low, period: period),
+            sizing: fills ? .fills : size.map(BreathingSizing.fixed) ?? .content, content: content())
     }
+}
+
+/// How a breathing view answers when asked its size.
+enum BreathingSizing: Equatable {
+    /// The room it is given.
+    case fills
+    /// This, whatever the content.
+    case fixed(CGSize)
+    /// The content's own size, measured when the content changes.
+    case content
+
+    /// The answer, measuring only when nothing else gives it. `kept` is
+    /// the last measurement, nil when the content has changed since.
+    func size(proposed: ProposedViewSize, kept: CGSize?, measure: () -> CGSize) -> (size: CGSize, measured: Bool) {
+        switch self {
+        case .fills: return (proposed.replacingUnspecifiedDimensions(), false)
+        case .fixed(let size): return (size, false)
+        case .content:
+            if let kept { return (kept, false) }
+            return (measure(), true)
+        }
+    }
+}
+
+/// How many times content was measured, for the tests that keep it rare.
+enum BreathingMeasurements {
+    @MainActor static var count = 0
 }
 
 struct BreathingFade: Equatable {
@@ -75,7 +116,7 @@ struct BreathingFade: Equatable {
 #if os(macOS)
 private struct BreathingHost<Content: View>: NSViewRepresentable {
     let fade: BreathingFade
-    let fills: Bool
+    let sizing: BreathingSizing
     let content: Content
 
     func makeNSView(context: Context) -> BreathingView<Content> {
@@ -84,16 +125,29 @@ private struct BreathingHost<Content: View>: NSViewRepresentable {
 
     func updateNSView(_ view: BreathingView<Content>, context: Context) {
         view.hosted.rootView = content
+        view.kept = nil
         view.fade = fade
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, nsView: BreathingView<Content>, context: Context) -> CGSize? {
-        fills ? proposal.replacingUnspecifiedDimensions() : nsView.hosted.fittingSize
+        let answer = sizing.size(proposed: proposal, kept: nsView.kept) {
+            // The hosting view's own answer, from its view tree. Not
+            // `fittingSize`: that builds an Auto Layout engine for every
+            // ask, and leaves it to be freed when the run loop turns.
+            nsView.hosted.intrinsicContentSize
+        }
+        if answer.measured {
+            nsView.kept = answer.size
+            BreathingMeasurements.count += 1
+        }
+        return answer.size
     }
 }
 
 final class BreathingView<Content: View>: NSView {
     let hosted: NSHostingView<Content>
+    /// The content's size as last measured; nil when it has changed since.
+    var kept: CGSize?
     var fade: BreathingFade {
         didSet { if fade != oldValue { fade.apply(to: layer, inWindow: window != nil) } }
     }
@@ -127,7 +181,7 @@ final class BreathingView<Content: View>: NSView {
 #else
 private struct BreathingHost<Content: View>: UIViewRepresentable {
     let fade: BreathingFade
-    let fills: Bool
+    let sizing: BreathingSizing
     let content: Content
 
     func makeUIView(context: Context) -> BreathingView<Content> {
@@ -136,17 +190,26 @@ private struct BreathingHost<Content: View>: UIViewRepresentable {
 
     func updateUIView(_ view: BreathingView<Content>, context: Context) {
         view.hosted.rootView = content
+        view.kept = nil
         view.fade = fade
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, uiView: BreathingView<Content>, context: Context) -> CGSize? {
-        if fills { return proposal.replacingUnspecifiedDimensions() }
-        return uiView.hosted.sizeThatFits(in: CGSize(width: CGFloat.infinity, height: .infinity))
+        let answer = sizing.size(proposed: proposal, kept: uiView.kept) {
+            uiView.hosted.sizeThatFits(in: CGSize(width: CGFloat.infinity, height: .infinity))
+        }
+        if answer.measured {
+            uiView.kept = answer.size
+            BreathingMeasurements.count += 1
+        }
+        return answer.size
     }
 }
 
 final class BreathingView<Content: View>: UIView {
     let hosted: UIHostingController<Content>
+    /// The content's size as last measured; nil when it has changed since.
+    var kept: CGSize?
     var fade: BreathingFade {
         didSet { if fade != oldValue { fade.apply(to: layer, inWindow: window != nil) } }
     }

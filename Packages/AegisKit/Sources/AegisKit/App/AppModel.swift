@@ -474,6 +474,8 @@ public final class AppModel: ObservableObject {
         self.settings = loaded
         FlapSound.shared.enabled = loaded.flapSound
         MainThreadWatch.shared.start()
+        // A main thread that stops answering leaves its stacks behind.
+        HangWatchdog.shared.start()
         self.hasToken = !(token ?? "").isEmpty
         self.sessionBox = SessionBox(nil)
         let storedScale = UserDefaults.standard.double(forKey: TextScale.defaultsKey)
