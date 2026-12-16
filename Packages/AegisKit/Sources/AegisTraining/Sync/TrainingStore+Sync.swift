@@ -11,7 +11,7 @@ public struct SyncBatch: Equatable, Sendable {
     }
 
     public var entries: [Entry]
-    /// `{"device", "have": {"programme_rev", "history", "catalog_rev"}, "records": [...]}`.
+    /// `{"device", "tz", "have": {"programme_rev", "history", "catalog_rev"}, "records": [...]}`.
     public var body: Data
     public var haveProgrammeRev: Int
 }
@@ -116,7 +116,12 @@ extension TrainingStore {
     ///
     /// Refused records are left out unless `retryRefused`. A queued record
     /// that no longer exists is dropped from the queue here.
-    public func syncBatch(device: String, limit: Int, retryRefused: Bool = false) throws -> SyncBatch {
+    ///
+    /// `timeZone` goes along by its IANA name, so the server can put a
+    /// session on the owner's day and not its own.
+    public func syncBatch(
+        device: String, limit: Int, retryRefused: Bool = false, timeZone: TimeZone = .current
+    ) throws -> SyncBatch {
         try db.write { db in
             if retryRefused { try db.execute(sql: "UPDATE outbox SET refused = NULL, gen = gen + 1 WHERE refused IS NOT NULL") }
             let rows = try Row.fetchAll(
@@ -150,6 +155,7 @@ extension TrainingStore {
             // too: 0 asks for all of it.
             let request: [String: Any] = [
                 "device": device,
+                "tz": timeZone.identifier,
                 "have": ["programme_rev": have, "history": cursor, "catalog_rev": try Self.catalogRev(db)] as [String: Any],
                 "records": records,
             ]
