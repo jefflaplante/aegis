@@ -362,6 +362,13 @@ public final class AppModel: ObservableObject {
     var failedAttempts = 0
     var revivingTailnet = false
     var backgroundedAt: Date?
+    /// The last return to the front, timed (AppModel+Revive).
+    @Published public internal(set) var lastReturn: String?
+    var returnRecord: ReturnRecord?
+    var returnedAt: Date?
+    /// The time iOS grants after the app leaves the front, held so the
+    /// connection outlives a short hop to another app. 0 is none.
+    var gatewayBackgroundTask = 0
     var lifecycleObservers: [NSObjectProtocol] = []
     /// Text size as a multiple of the designed size, one of
     /// `TextScale.steps`. Saved on this device.

@@ -100,6 +100,37 @@ public final class GatewayConnection: @unchecked Sendable {
         sent?()
     }
 
+    /// Asks the gateway for a pong on the open socket. True when it came
+    /// within `timeout`; false when there is no socket, the ping failed
+    /// or nothing came back. For a socket that may have died while the
+    /// app was suspended and has not said so yet.
+    public func ping(timeout: TimeInterval = 2) async -> Bool {
+        guard outbox == nil else { return true }
+        guard let socket = currentTask() else { return false }
+        let once = Once()
+        return await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
+            socket.sendPing { error in
+                if once.first() { continuation.resume(returning: error == nil) }
+            }
+            DispatchQueue.global().asyncAfter(deadline: .now() + timeout) {
+                if once.first() { continuation.resume(returning: false) }
+            }
+        }
+    }
+
+    /// True for the first caller only.
+    private final class Once: @unchecked Sendable {
+        private let lock = NSLock()
+        private var done = false
+        func first() -> Bool {
+            lock.withLock {
+                if done { return false }
+                done = true
+                return true
+            }
+        }
+    }
+
     private var isStopped: Bool {
         lock.withLock { stopped }
     }
