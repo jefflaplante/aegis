@@ -8,11 +8,11 @@ final class StoreTests: XCTestCase {
             .appendingPathComponent("training.sqlite")
         defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
         let first = try TrainingStore(url: url)
-        XCTAssertEqual(try first.appliedMigrations(), ["1 records", "2 active session"])
+        XCTAssertEqual(try first.appliedMigrations(), ["1 records", "2 active session", "3 sync"])
         try first.save(Fixture.squat)
         // Opened again: nothing is run twice and what was written is there.
         let second = try TrainingStore(url: url)
-        XCTAssertEqual(try second.appliedMigrations(), ["1 records", "2 active session"])
+        XCTAssertEqual(try second.appliedMigrations(), ["1 records", "2 active session", "3 sync"])
         XCTAssertEqual(try second.snapshot().exercises.map(\.name), ["Back Squat"])
     }
 
@@ -33,6 +33,9 @@ final class StoreTests: XCTestCase {
         // Stamped by the store, in the device's own zone.
         XCTAssertEqual(snapshot.exercises.first.flatMap { TrainingTime.date($0.updatedAt) }, Fixture.at(2))
         exercise.updatedAt = snapshot.exercises.first?.updatedAt ?? ""
+        // A step and a bar are kept with the unit they are in.
+        exercise.stepUnit = .lb
+        exercise.barUnit = .lb
         XCTAssertEqual(snapshot.exercises, [exercise])
         XCTAssertEqual(snapshot.sessions, [session])
         XCTAssertEqual(snapshot.sets, [set])

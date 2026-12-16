@@ -304,8 +304,21 @@ struct ExerciseEditorView: View {
         _muscles = State(initialValue: (existing?.muscles ?? []).joined(separator: ", "))
     }
 
+    /// A step and a bar are kept with the unit they were set in.
+    private func setStep(_ value: Double, _ unit: WeightUnit) {
+        draft.step = value
+        draft.stepUnit = unit
+    }
+
+    private func setBar(_ value: Double, _ unit: WeightUnit) {
+        draft.barWeight = value
+        draft.barUnit = unit
+    }
+
     var body: some View {
-        let unit = model.settings.units
+        // The unit the exercise's own figures are in, else the one new
+        // exercises start in.
+        let unit = draft.stepUnit ?? draft.barUnit ?? model.settings.units
         let valid = !draft.name.trimmingCharacters(in: .whitespaces).isEmpty
         VStack(spacing: 8) {
             TScreenHeader(title: isNew ? "New exercise" : "Exercise", onBack: model.back) {
@@ -328,14 +341,14 @@ struct ExerciseEditorView: View {
                         TStepper(
                             label: "Weight step", value: Fmt.number(draft.step(in: unit)), unit: draft.step == nil ? "\(unit.rawValue), default" : unit.rawValue,
                             size: 32,
-                            onMinus: { draft.step = max(0.25, draft.step(in: unit) - (draft.step(in: unit) > 5 ? 5 : (draft.step(in: unit) > 1 ? 1.25 : 0.25))) },
-                            onPlus: { draft.step = draft.step(in: unit) + (draft.step(in: unit) >= 5 ? 5 : (draft.step(in: unit) >= 1.25 ? 1.25 : 0.25)) })
+                            onMinus: { setStep(max(0.25, draft.step(in: unit) - (draft.step(in: unit) > 5 ? 5 : (draft.step(in: unit) > 1 ? 1.25 : 0.25))), unit) },
+                            onPlus: { setStep(draft.step(in: unit) + (draft.step(in: unit) >= 5 ? 5 : (draft.step(in: unit) >= 1.25 ? 1.25 : 0.25)), unit) })
                     }
                     if draft.equipment == .barbell {
                         TStepper(
                             label: "Bar", value: Fmt.number(draft.bar(in: unit)), unit: draft.barWeight == nil ? "\(unit.rawValue), default" : unit.rawValue,
                             size: 32,
-                            onMinus: { draft.barWeight = max(0, draft.bar(in: unit) - 5) }, onPlus: { draft.barWeight = draft.bar(in: unit) + 5 })
+                            onMinus: { setBar(max(0, draft.bar(in: unit) - 5), unit) }, onPlus: { setBar(draft.bar(in: unit) + 5, unit) })
                     }
                     TStepper(
                         label: "Rest", value: Fmt.clock(draft.defaultRestS ?? model.settings.defaultRestS), unit: draft.defaultRestS == nil ? "default" : nil,

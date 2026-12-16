@@ -438,6 +438,8 @@ public final class AppModel: ObservableObject {
     /// demo's food model. The real one is `FoodBridge.shared.model`.
     @Published var foodLog: FoodLogRequest?
     var demoFoodModel: FoodModel?
+    /// Tells the Training pane's sync when the network has come back.
+    var trainingReachability: ReachabilityWatch?
 
     /// In kiosk mode nobody is there to close the canvas window, so it
     /// closes by itself this long after the agent last drew on it.

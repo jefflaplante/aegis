@@ -4,11 +4,10 @@ import GRDB
 /// The training store: one SQLite file on this device. Every screen reads
 /// from here and nowhere else, so nothing waits for a network.
 ///
-/// Every write of a record also queues it in `outbox`. Nothing sends the
-/// queue yet (`SyncClient`); it is there so that the first sync has
-/// everything to send.
+/// Every write of a record also queues it in `outbox`, which
+/// `TrainingSync` drains to the server when there is one.
 public final class TrainingStore: @unchecked Sendable {
-    private let db: DatabaseQueue
+    let db: DatabaseQueue
 
     /// A store in a file. The folder is made when missing and marked so
     /// the file can be read once the device has been unlocked after a
@@ -153,7 +152,66 @@ public final class TrainingStore: @unchecked Sendable {
                 );
                 """)
         }
+        // What a sync needs to know: the server's revision of a routine
+        // and of the schedule, which records it has heard of, what it
+        // refused, and the changes of its own that crossed with ours.
+        migrator.registerMigration("3 sync") { db in
+            try db.execute(sql: """
+                ALTER TABLE exercises ADD COLUMN step_unit TEXT;
+                ALTER TABLE exercises ADD COLUMN bar_unit TEXT;
+                ALTER TABLE routines ADD COLUMN server_rev INTEGER NOT NULL DEFAULT 0;
+                ALTER TABLE schedule ADD COLUMN server_rev INTEGER NOT NULL DEFAULT 0;
+                ALTER TABLE sessions ADD COLUMN deleted INTEGER NOT NULL DEFAULT 0;
+                ALTER TABLE outbox ADD COLUMN refused TEXT;
+                ALTER TABLE outbox ADD COLUMN gen INTEGER NOT NULL DEFAULT 0;
+                CREATE TABLE sync_known (
+                    type TEXT NOT NULL,
+                    record_id TEXT NOT NULL,
+                    PRIMARY KEY (type, record_id)
+                );
+                CREATE TABLE sync_conflicts (
+                    type TEXT NOT NULL,
+                    record_id TEXT NOT NULL,
+                    server TEXT NOT NULL,
+                    at TEXT NOT NULL,
+                    PRIMARY KEY (type, record_id)
+                );
+                CREATE TABLE sync_state (
+                    key TEXT PRIMARY KEY NOT NULL,
+                    value TEXT NOT NULL
+                );
+                """)
+            // A step and a bar had no unit: they were read in the unit of
+            // the set. Give each the unit its exercise was last logged in.
+            let fallback = try String.fetchOne(db, sql: "SELECT value FROM settings WHERE key = 'units'") ?? "lb"
+            for row in try Row.fetchAll(db, sql: "SELECT id FROM exercises WHERE step IS NOT NULL OR bar_weight IS NOT NULL") {
+                let id: String = row["id"]
+                let unit = try lastUnit(of: id, db) ?? fallback
+                try db.execute(
+                    sql: """
+                        UPDATE exercises SET step_unit = CASE WHEN step IS NULL THEN NULL ELSE ? END,
+                            bar_unit = CASE WHEN bar_weight IS NULL THEN NULL ELSE ? END WHERE id = ?
+                        """,
+                    arguments: [unit, unit, id])
+            }
+            // Weekday pins were keyed "1" to "7"; the server keys them
+            // "mon" to "sun".
+            if let text = try String.fetchOne(db, sql: "SELECT pins FROM schedule WHERE id = 1"),
+               let pins = decode([String: String].self, text) {
+                let named = Schedule.namedPins(pins)
+                if named != pins {
+                    try db.execute(sql: "UPDATE schedule SET pins = ? WHERE id = 1", arguments: [encode(named)])
+                }
+            }
+        }
         return migrator
+    }
+
+    /// The unit of the newest set of an exercise, removed ones included.
+    static func lastUnit(of exerciseID: String, _ db: Database) throws -> String? {
+        try String.fetchOne(
+            db, sql: "SELECT unit FROM sets WHERE exercise_id = ? ORDER BY done_at IS NULL, done_at DESC, rowid DESC LIMIT 1",
+            arguments: [exerciseID])
     }
 
     /// The migrations applied, in order (for a test and for diagnostics).
@@ -170,8 +228,10 @@ public final class TrainingStore: @unchecked Sendable {
             let exercises = try Row.fetchAll(db, sql: "SELECT * FROM exercises").map(Self.exercise)
             let routines = try Row.fetchAll(db, sql: "SELECT * FROM routines").map(Self.routine)
             let schedule = try Row.fetchOne(db, sql: "SELECT * FROM schedule WHERE id = 1").map(Self.schedule) ?? Schedule()
-            let sessions = try Row.fetchAll(db, sql: "SELECT * FROM sessions").map(Self.session)
-            let sets = try Row.fetchAll(db, sql: "SELECT * FROM sets WHERE deleted = 0").map(Self.set)
+            let sessions = try Row.fetchAll(db, sql: "SELECT * FROM sessions WHERE deleted = 0").map(Self.session)
+            let sets = try Row.fetchAll(
+                db, sql: "SELECT * FROM sets WHERE deleted = 0 AND session_id NOT IN (SELECT id FROM sessions WHERE deleted = 1)"
+            ).map(Self.set)
             let outbox = try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM outbox") ?? 0
             return TrainingSnapshot(
                 exercises: exercises, routines: routines, schedule: schedule, sessions: sessions, sets: sets,
@@ -219,7 +279,9 @@ public final class TrainingStore: @unchecked Sendable {
         try db.read { db in
             try Row.fetchAll(db, sql: "SELECT * FROM outbox ORDER BY queued_at, rowid").compactMap { row in
                 guard let type = RecordType(rawValue: row["type"]) else { return nil }
-                return OutboxEntry(recordID: row["record_id"], type: type, attempts: row["attempts"], queuedAt: row["queued_at"])
+                return OutboxEntry(
+                    recordID: row["record_id"], type: type, attempts: row["attempts"], queuedAt: row["queued_at"],
+                    refused: row["refused"], gen: row["gen"])
             }
         }
     }
@@ -228,7 +290,7 @@ public final class TrainingStore: @unchecked Sendable {
         try db.read { db in try Self.settings(db) }
     }
 
-    private static func settings(_ db: Database) throws -> TrainingSettings {
+    static func settings(_ db: Database) throws -> TrainingSettings {
         var settings = TrainingSettings()
         for row in try Row.fetchAll(db, sql: "SELECT key, value FROM settings") {
             let key: String = row["key"]
@@ -236,6 +298,7 @@ public final class TrainingStore: @unchecked Sendable {
             switch key {
             case SettingKey.units: settings.units = WeightUnit(rawValue: value) ?? settings.units
             case SettingKey.defaultRest: settings.defaultRestS = Int(value) ?? settings.defaultRestS
+            case SettingKey.sync: settings.syncEnabled = value != "off"
             default: break
             }
         }
@@ -248,6 +311,16 @@ public final class TrainingStore: @unchecked Sendable {
         try db.write { db in
             var exercise = exercise
             exercise.updatedAt = TrainingTime.string(now)
+            // A step or a bar always has a unit: the one the exercise was
+            // last logged in, else the one new exercises start in.
+            if exercise.step == nil { exercise.stepUnit = nil }
+            if exercise.barWeight == nil { exercise.barUnit = nil }
+            if (exercise.step != nil && exercise.stepUnit == nil) || (exercise.barWeight != nil && exercise.barUnit == nil) {
+                let last = try Self.lastUnit(of: exercise.id, db).flatMap(WeightUnit.init)
+                let unit = try last ?? Self.settings(db).units
+                if exercise.step != nil, exercise.stepUnit == nil { exercise.stepUnit = unit }
+                if exercise.barWeight != nil, exercise.barUnit == nil { exercise.barUnit = unit }
+            }
             try Self.write(exercise, db)
             try Self.queue(.exercise, exercise.id, now, db)
         }
@@ -261,6 +334,10 @@ public final class TrainingStore: @unchecked Sendable {
             var routine = routine
             if let row = try Row.fetchOne(db, sql: "SELECT * FROM routines WHERE id = ?", arguments: [routine.id]) {
                 let old = Self.routine(row)
+                // Saved with nothing changed: not a new revision.
+                if old.name == routine.name, old.items == routine.items, old.note == routine.note, old.archived == routine.archived {
+                    return old
+                }
                 try db.execute(
                     sql: "INSERT OR REPLACE INTO routine_revs (routine_id, rev, items, at, by) VALUES (?, ?, ?, ?, ?)",
                     arguments: [old.id, old.rev, Self.encode(old.items), old.updatedAt, old.updatedBy.rawValue])
@@ -279,6 +356,7 @@ public final class TrainingStore: @unchecked Sendable {
     public func save(_ schedule: Schedule, now: Date = Date()) throws {
         try db.write { db in
             var schedule = schedule
+            schedule.pins = Schedule.namedPins(schedule.pins)
             let rev = try Int.fetchOne(db, sql: "SELECT rev FROM schedule WHERE id = 1") ?? 0
             schedule.rev = rev + 1
             try Self.write(schedule, db)
@@ -313,14 +391,38 @@ public final class TrainingStore: @unchecked Sendable {
     /// Takes back a session that was started and never used: no set was
     /// logged in it. Refused (false) when it has any set row.
     @discardableResult
-    public func discardEmptySession(id: String) throws -> Bool {
+    public func discardEmptySession(id: String, now: Date = Date()) throws -> Bool {
         try db.write { db in
             let sets = try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM sets WHERE session_id = ?", arguments: [id]) ?? 0
             guard sets == 0 else { return false }
+            try Self.remove(sessionID: id, now, db)
+            return true
+        }
+    }
+
+    /// Removes a session and its sets. A session the server may have
+    /// heard of stays as a tombstone and is queued, so the server removes
+    /// it too; one that never left this device is simply deleted.
+    public func removeSession(id: String, now: Date = Date()) throws {
+        try db.write { db in try Self.remove(sessionID: id, now, db) }
+    }
+
+    private static func remove(sessionID id: String, _ now: Date, _ db: Database) throws {
+        // The server removes a session's sets with it: none need sending.
+        try db.execute(
+            sql: "DELETE FROM outbox WHERE type = 'set' AND record_id IN (SELECT id FROM sets WHERE session_id = ?)",
+            arguments: [id])
+        try db.execute(sql: "DELETE FROM active_session WHERE session_id = ?", arguments: [id])
+        let known = try Int.fetchOne(
+            db, sql: "SELECT COUNT(*) FROM sync_known WHERE type = 'session' AND record_id = ?", arguments: [id]) ?? 0
+        if known > 0 {
+            try db.execute(sql: "UPDATE sessions SET deleted = 1 WHERE id = ?", arguments: [id])
+            try db.execute(sql: "UPDATE sets SET deleted = 1 WHERE session_id = ?", arguments: [id])
+            try queue(.session, id, now, db)
+        } else {
+            try db.execute(sql: "DELETE FROM sets WHERE session_id = ?", arguments: [id])
             try db.execute(sql: "DELETE FROM sessions WHERE id = ?", arguments: [id])
             try db.execute(sql: "DELETE FROM outbox WHERE type = 'session' AND record_id = ?", arguments: [id])
-            try db.execute(sql: "DELETE FROM active_session WHERE session_id = ?", arguments: [id])
-            return true
         }
     }
 
@@ -329,6 +431,7 @@ public final class TrainingStore: @unchecked Sendable {
         try db.write { db in
             for (key, value) in [
                 (SettingKey.units, settings.units.rawValue), (SettingKey.defaultRest, "\(settings.defaultRestS)"),
+                (SettingKey.sync, settings.syncEnabled ? "on" : "off"),
             ] {
                 try db.execute(sql: "INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)", arguments: [key, value])
             }
@@ -374,55 +477,66 @@ public final class TrainingStore: @unchecked Sendable {
 
     // MARK: Rows
 
-    private static func queue(_ type: RecordType, _ id: String, _ now: Date, _ db: Database) throws {
-        // A record already waiting keeps its place and its attempts.
+    static func queue(_ type: RecordType, _ id: String, _ now: Date, _ db: Database) throws {
+        // A record already waiting keeps its place and its attempts. It is
+        // a new copy, so an old refusal no longer holds and an answer about
+        // the copy before it must not clear it.
         try db.execute(
-            sql: "INSERT OR IGNORE INTO outbox (type, record_id, attempts, queued_at) VALUES (?, ?, 0, ?)",
+            sql: """
+                INSERT INTO outbox (type, record_id, attempts, queued_at) VALUES (?, ?, 0, ?)
+                ON CONFLICT(type, record_id) DO UPDATE SET gen = gen + 1, refused = NULL
+                """,
             arguments: [type.rawValue, id, TrainingTime.string(now)])
     }
 
-    private static func write(_ e: Exercise, _ db: Database) throws {
+    static func write(_ e: Exercise, _ db: Database) throws {
         try db.execute(
             sql: """
                 INSERT OR REPLACE INTO exercises
-                (id, name, equipment, muscles, kind, per_side, default_rest_s, step, bar_weight, notes, archived, source_ref, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                (id, name, equipment, muscles, kind, per_side, default_rest_s, step, step_unit, bar_weight, bar_unit, notes, archived, source_ref, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
             arguments: [
                 e.id, e.name, e.equipment.rawValue, encode(e.muscles), e.kind.rawValue, e.perSide, e.defaultRestS, e.step,
-                e.barWeight, e.notes, e.archived, e.sourceRef, e.updatedAt,
+                e.stepUnit?.rawValue, e.barWeight, e.barUnit?.rawValue, e.notes, e.archived, e.sourceRef, e.updatedAt,
             ])
     }
 
-    private static func write(_ r: Routine, _ db: Database) throws {
+    static func write(_ r: Routine, _ db: Database) throws {
         try db.execute(
             sql: """
-                INSERT OR REPLACE INTO routines (id, name, rev, items, note, archived, updated_at, updated_by)
+                INSERT INTO routines (id, name, rev, items, note, archived, updated_at, updated_by)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(id) DO UPDATE SET name = excluded.name, rev = excluded.rev, items = excluded.items,
+                    note = excluded.note, archived = excluded.archived, updated_at = excluded.updated_at,
+                    updated_by = excluded.updated_by
                 """,
             arguments: [r.id, r.name, r.rev, encode(r.items), r.note, r.archived, r.updatedAt, r.updatedBy.rawValue])
     }
 
-    private static func write(_ s: Schedule, _ db: Database) throws {
+    static func write(_ s: Schedule, _ db: Database) throws {
         try db.execute(
-            sql: "INSERT OR REPLACE INTO schedule (id, rotation, pins, rev) VALUES (1, ?, ?, ?)",
+            sql: """
+                INSERT INTO schedule (id, rotation, pins, rev) VALUES (1, ?, ?, ?)
+                ON CONFLICT(id) DO UPDATE SET rotation = excluded.rotation, pins = excluded.pins, rev = excluded.rev
+                """,
             arguments: [encode(s.rotation), encode(s.pins), s.rev])
     }
 
-    private static func write(_ s: SessionRecord, _ db: Database) throws {
+    static func write(_ s: SessionRecord, _ db: Database) throws {
         try db.execute(
             sql: """
                 INSERT OR REPLACE INTO sessions
-                (id, routine_id, routine_rev, started_at, ended_at, hk_workout_uuid, note, device, energy_kcal, hr_avg, hr_min, hr_max, source_ref)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                (id, routine_id, routine_rev, started_at, ended_at, hk_workout_uuid, note, device, energy_kcal, hr_avg, hr_min, hr_max, source_ref, deleted)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
             arguments: [
                 s.id, s.routineID, s.routineRev, s.startedAt, s.endedAt, s.hkWorkoutUUID, s.note, s.device.rawValue,
-                s.energyKcal, s.hrAvg, s.hrMin, s.hrMax, s.sourceRef,
+                s.energyKcal, s.hrAvg, s.hrMin, s.hrMax, s.sourceRef, s.deleted,
             ])
     }
 
-    private static func write(_ s: SetRecord, _ db: Database) throws {
+    static func write(_ s: SetRecord, _ db: Database) throws {
         try db.execute(
             sql: """
                 INSERT OR REPLACE INTO sets
@@ -435,36 +549,38 @@ public final class TrainingStore: @unchecked Sendable {
             ])
     }
 
-    private static func exercise(_ row: Row) -> Exercise {
+    static func exercise(_ row: Row) -> Exercise {
         Exercise(
             id: row["id"], name: row["name"], equipment: Equipment(rawValue: row["equipment"]) ?? .other,
             muscles: decode([String].self, row["muscles"]) ?? [], kind: ExerciseKind(rawValue: row["kind"]) ?? .weightReps,
-            perSide: row["per_side"], defaultRestS: row["default_rest_s"], step: row["step"], barWeight: row["bar_weight"],
+            perSide: row["per_side"], defaultRestS: row["default_rest_s"], step: row["step"],
+            stepUnit: (row["step_unit"] as String?).flatMap(WeightUnit.init), barWeight: row["bar_weight"],
+            barUnit: (row["bar_unit"] as String?).flatMap(WeightUnit.init),
             notes: row["notes"], archived: row["archived"], sourceRef: row["source_ref"], updatedAt: row["updated_at"])
     }
 
-    private static func routine(_ row: Row) -> Routine {
+    static func routine(_ row: Row) -> Routine {
         Routine(
             id: row["id"], name: row["name"], rev: row["rev"], items: decode([RoutineItem].self, row["items"]) ?? [],
             note: row["note"], archived: row["archived"], updatedAt: row["updated_at"],
             updatedBy: UpdatedBy(rawValue: row["updated_by"]) ?? .device)
     }
 
-    private static func schedule(_ row: Row) -> Schedule {
+    static func schedule(_ row: Row) -> Schedule {
         Schedule(
             rotation: decode([String].self, row["rotation"]) ?? [], pins: decode([String: String].self, row["pins"]) ?? [:],
             rev: row["rev"])
     }
 
-    private static func session(_ row: Row) -> SessionRecord {
+    static func session(_ row: Row) -> SessionRecord {
         SessionRecord(
             id: row["id"], routineID: row["routine_id"], routineRev: row["routine_rev"], startedAt: row["started_at"],
             endedAt: row["ended_at"], hkWorkoutUUID: row["hk_workout_uuid"], note: row["note"],
             device: RecordDevice(rawValue: row["device"]) ?? .phone, energyKcal: row["energy_kcal"], hrAvg: row["hr_avg"],
-            hrMin: row["hr_min"], hrMax: row["hr_max"], sourceRef: row["source_ref"])
+            hrMin: row["hr_min"], hrMax: row["hr_max"], sourceRef: row["source_ref"], deleted: row["deleted"])
     }
 
-    private static func set(_ row: Row) -> SetRecord {
+    static func set(_ row: Row) -> SetRecord {
         SetRecord(
             id: row["id"], sessionID: row["session_id"], exerciseID: row["exercise_id"], ord: row["ord"],
             kind: SetKind(rawValue: row["kind"]) ?? .work, weight: row["weight"],

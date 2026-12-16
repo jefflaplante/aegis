@@ -94,5 +94,6 @@ extension AppModel {
         if away >= Self.staleAfterBackground || connection != .online {
             reviveConnection()
         }
+        syncTraining()
     }
 }
