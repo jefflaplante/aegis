@@ -208,6 +208,9 @@ struct SceneNodeView: View, Equatable {
         case "progress": ProgressBarView(node: node)
         case "spark": if EntitySourceSpec(node) == nil { SparkNodeView(node: node) } else { SourcedNodeView(node: node) }
         case "chart": ChartView(node: node)
+        // Goal rings and time on lanes (SceneHealthViews.swift).
+        case RingsSpec.nodeType: RingsView(node: node)
+        case SpansSpec.nodeType: SpansView(node: node)
         case "status_list": StatusListView(node: node)
         case "timeline": TimelineListView(node: node)
         case "log": LogView(node: node)
