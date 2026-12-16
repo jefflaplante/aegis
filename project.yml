@@ -117,10 +117,20 @@ targets:
           - UIInterfaceOrientationLandscapeRight
         NSMicrophoneUsageDescription: Aegis listens when you press the microphone control.
         NSSpeechRecognitionUsageDescription: Aegis turns what you say into text on this device.
+        # Health sync (Config > Health sync on an iPhone). Read only: the
+        # app never asks to write, so there is no update description.
+        NSHealthShareUsageDescription: Aegis reads the health categories you switch on and sends them to your own Conduit server for your Health page. It never writes to Health.
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
         # Training's rest timer on the Lock Screen and in the Dynamic Island.
         NSSupportsLiveActivities: true
+    entitlements:
+      path: Apps/iOS/Aegis.entitlements
+      properties:
+        com.apple.developer.healthkit: true
+        # Lets the health store wake the app when a type that is switched
+        # on changes, so an upload does not wait for the app to be opened.
+        com.apple.developer.healthkit.background-delivery: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(AEGIS_IOS_BUNDLE_PREFIX).ios

@@ -9,6 +9,13 @@ struct AegisIOSApp: App {
     /// it themselves.
     @State private var model = AppModel()
 
+    init() {
+        // Before anything else: the system may have started the app in
+        // the background because the health store changed, and delivers
+        // that wake only to observers that are already in place.
+        HealthSync.shared.start()
+    }
+
     var body: some Scene {
         WindowGroup {
             RootView(model: model)

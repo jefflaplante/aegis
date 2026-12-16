@@ -320,8 +320,13 @@ public final class AppModel: ObservableObject {
     @Published public var showSettings = false {
         // Config opened over Diagnostics closes it: it does not come back
         // when Config is closed.
-        didSet { if showSettings, showDiagnostics { showDiagnostics = false } }
+        didSet {
+            if showSettings, showDiagnostics { showDiagnostics = false }
+            if showSettings, showHealthSync { showHealthSync = false }
+        }
     }
+    /// Config > Health sync (HealthSyncView), on an iPhone.
+    @Published public var showHealthSync = false
     /// The app's own measurements (DiagnosticsView), opened from Config.
     @Published public var showDiagnostics = false
     /// The connection details opened from a status badge, if any.
@@ -592,6 +597,7 @@ public final class AppModel: ObservableObject {
     /// argument). Everything shown is invented.
     public func loadDemo() {
         demoMode = true
+        HealthSync.shared.loadDemo()
         voice.disarmWake()
         disconnect()
         connection = .online
