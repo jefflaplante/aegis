@@ -301,6 +301,9 @@ public final class AppModel: ObservableObject {
     @Published var listOutbox = ListOutbox()
     /// Buttons of plugin tiles tapped and not yet answered.
     @Published var pluginButtons = PluginButtons()
+    /// The value a slider was let go at while its last one was still on
+    /// its way: sent when that one is answered (AppModel+Sliders).
+    var sliderQueue: [String: Double] = [:]
     /// The sheet a plugin draws over the window, while one is up
     /// (AppModel+Sheets).
     @Published var openSheet: OpenSheet?
@@ -834,6 +837,7 @@ public final class AppModel: ObservableObject {
                 // A view being opened gets no answer now.
                 savedViewsWentOffline()
                 pluginButtons.reset()
+                sliderQueue = [:]
                 householdWentOffline()
                 threadSyncWentOffline()
                 if busy, !wasLive { onTurnError?("The connection to the gateway dropped.") }
