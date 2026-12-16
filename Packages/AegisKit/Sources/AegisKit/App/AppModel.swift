@@ -1,5 +1,6 @@
 import AegisCore
 import AegisDesign
+import AegisFood
 import AegisTraining
 import AVFoundation
 import Combine
@@ -438,6 +439,10 @@ public final class AppModel: ObservableObject {
     /// The Training pane's model, made when the pane is first opened
     /// (AppModel+Training). The demo has one of its own, in memory.
     var trainingModels: [Bool: TrainingModel] = [:]
+    /// The food log sheet, while it is asked for (AppModel+Food), and the
+    /// demo's food model. The real one is `FoodBridge.shared.model`.
+    @Published var foodLog: FoodLogRequest?
+    var demoFoodModel: FoodModel?
     /// Tells the Training pane's sync when the network has come back.
     var trainingReachability: ReachabilityWatch?
 
@@ -451,6 +456,7 @@ public final class AppModel: ObservableObject {
 
     public convenience init(store: SettingsStore = .shared) {
         self.init(store: store, token: Keychain.read(.gatewayToken))
+        startFood()
     }
 
     /// `token`: the gateway token as the Keychain holds it now. Handed in

@@ -104,6 +104,17 @@ struct HomeView: View, Equatable {
                             pages: board.map(\.id)))
                         .accessibilityElement(children: .contain)
                         .accessibilityLabel(entry.spokenName)
+                        #if os(iOS)
+                        // The Nutrition page has the food log's way in.
+                        .overlay(alignment: .bottomTrailing) {
+                            if entry.page.name.caseInsensitiveCompare("Nutrition") == .orderedSame, !model.kiosk {
+                                HUDButton(title: "Log", prominent: true) { model.openFoodLog() }
+                                    .fixedSize()
+                                    .padding(.bottom, 16)
+                                    .accessibilityLabel("Log food")
+                            }
+                        }
+                        #endif
                 }
             }
             .scrollTargetLayout()

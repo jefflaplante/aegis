@@ -117,9 +117,19 @@ targets:
           - UIInterfaceOrientationLandscapeRight
         NSMicrophoneUsageDescription: Aegis listens when you press the microphone control.
         NSSpeechRecognitionUsageDescription: Aegis turns what you say into text on this device.
-        # Health sync (Config > Health sync on an iPhone). Read only: the
-        # app never asks to write, so there is no update description.
-        NSHealthShareUsageDescription: Aegis reads the health categories you switch on and sends them to your own Conduit server for your Health page. It never writes to Health.
+        # Health sync (Config > Health sync on an iPhone). Its categories
+        # are read only. The one thing the app writes is the food log, and
+        # only after "Food and supplements" is switched on there: that
+        # switch is what asks, with the update description.
+        NSHealthShareUsageDescription: Aegis reads the health categories you switch on and sends them to your own Conduit server for your Health page and your food log. It writes to Health only if you switch on Food and supplements.
+        NSHealthUpdateUsageDescription: Aegis writes the food and supplements you log to Health when you switch that on.
+        NSCameraUsageDescription: Aegis uses the camera to scan a barcode when you log food.
+        # The Home Screen quick action that opens the food log sheet
+        # (FoodShortcut in AegisKit).
+        UIApplicationShortcutItems:
+          - UIApplicationShortcutItemType: dev.aegis.ios.logfood
+            UIApplicationShortcutItemTitle: Log food
+            UIApplicationShortcutItemIconSymbolName: fork.knife
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
         # Training's rest timer on the Lock Screen and in the Dynamic Island.

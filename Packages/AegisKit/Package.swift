@@ -7,6 +7,9 @@ import PackageDescription
 // AegisTraining: the gym logger (store, derived figures, screens). It knows
 //                nothing of the gateway: AegisCore, AegisDesign and GRDB only
 //                (a test reads its imports).
+// AegisFood:     the food log (store, plate and copy logic, sync, screens).
+//                The same rule as AegisTraining: it reaches the gateway
+//                only through a protocol the app fills in.
 // AegisKit:      the Mac and iPhone client (network, voice, UI, watch relay).
 // AegisWatchKit: the watch app, a remote for the iPhone app.
 //
@@ -24,7 +27,7 @@ let hasTailscale = FileManager.default.fileExists(atPath: packageRoot + "/" + ve
 let tailscaleSlices = (try? FileManager.default.contentsOfDirectory(atPath: packageRoot + "/" + vendoredTailscale)) ?? []
 let hasTailscaleForIOS = tailscaleSlices.contains { $0.hasPrefix("ios-") }
 
-var kitDependencies: [Target.Dependency] = ["AegisCore", "AegisDesign", "AegisTraining"]
+var kitDependencies: [Target.Dependency] = ["AegisCore", "AegisDesign", "AegisTraining", "AegisFood"]
 var targets: [Target] = [
     .target(name: "AegisCore"),
     .target(name: "AegisDesign"),
@@ -35,6 +38,10 @@ var targets: [Target] = [
         name: "AegisTraining",
         dependencies: ["AegisCore", "AegisDesign", .product(name: "GRDB", package: "GRDB.swift")]),
     .testTarget(name: "AegisTrainingTests", dependencies: ["AegisTraining"]),
+    .target(
+        name: "AegisFood",
+        dependencies: ["AegisCore", "AegisDesign", .product(name: "GRDB", package: "GRDB.swift")]),
+    .testTarget(name: "AegisFoodTests", dependencies: ["AegisFood"]),
 ]
 if hasTailscale {
     targets.append(.binaryTarget(name: "TailscaleKit", path: vendoredTailscale))
@@ -64,9 +71,10 @@ let package = Package(
         .library(name: "AegisKit", targets: ["AegisKit"]),
         .library(name: "AegisWatchKit", targets: ["AegisWatchKit"]),
         .library(name: "AegisTraining", targets: ["AegisTraining"]),
+        .library(name: "AegisFood", targets: ["AegisFood"]),
     ],
     dependencies: [
-        // SQLite for the training store. One exact release, moved by hand.
+        // SQLite for the training and food stores. One exact release, moved by hand.
         .package(url: "https://github.com/groue/GRDB.swift", exact: "7.12.1"),
     ],
     targets: targets,

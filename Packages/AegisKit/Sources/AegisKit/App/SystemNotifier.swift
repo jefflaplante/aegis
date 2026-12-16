@@ -1,3 +1,4 @@
+import AegisFood
 import Foundation
 import UserNotifications
 
@@ -41,5 +42,20 @@ final class SystemNotifier: NSObject, UNUserNotificationCenterDelegate, @uncheck
         withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
     ) {
         completionHandler([.banner, .list, .sound])
+    }
+
+    // "Taken" on a supplement reminder records the doses, also when the
+    // tap is what started the app; they are sent when it can be.
+    func userNotificationCenter(
+        _ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+        withCompletionHandler completionHandler: @escaping () -> Void
+    ) {
+        if response.actionIdentifier == ReminderPlan.takenAction {
+            SupplementReminders.handle(
+                action: response.actionIdentifier, userInfo: response.notification.request.content.userInfo,
+                delivered: response.notification.date)
+            Task { @MainActor in FoodBridge.shared.app?.refreshFood() }
+        }
+        completionHandler()
     }
 }
