@@ -50,6 +50,11 @@ extension AppModel {
                         ListRowKey(widgetID: widgetID, nodeID: nodeID, itemID: item.id), title: item.title)
                 }
                 : nil,
+            openButtonSheet: sheetButtonsOffered
+                ? { [weak self] actionID, title in
+                    self?.openButtonSheet(widgetID: widgetID, actionID: actionID, title: title)
+                }
+                : nil,
             askApproval: { [weak self] nodeID, item, action in
                 self?.askListApproval(ListRowKey(widgetID: widgetID, nodeID: nodeID, itemID: item.id), action: action)
             })
@@ -263,6 +268,10 @@ struct SceneListLive {
     /// Opens the sheet of a row that has one. Nil where the gateway opens
     /// none: such a row shows its details, as any row does.
     var openSheet: ((String, ListItem) -> Void)?
+    /// Opens the sheet of a button that has one (`surface.rich.v1`): its
+    /// `action_id`, and what to call the sheet until it says. Nil where
+    /// the gateway opens none: the button is drawn disabled.
+    var openButtonSheet: ((String, String) -> Void)?
     /// Asks the assistant to get the action's chain approved again. Nil
     /// where nothing can be asked.
     var askApproval: ((String, ListItem, ListAction) -> Void)?

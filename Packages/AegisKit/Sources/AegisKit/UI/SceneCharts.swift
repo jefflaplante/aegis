@@ -100,45 +100,57 @@ struct ChartView: View {
 
     var body: some View {
         let all = series
-        let kind = node.string("kind") ?? "line"
-        let labels = node.strings("x_labels")
-        let ranged = kind == "range"
+        // Dots, a kind per series, one point brought out, the axis and the
+        // legend left out (`surface.rich.v1`, AegisCore/RichScene.swift).
+        let rich = RichChart(node)
+        let labels = rich.axis ? node.strings("x_labels") : []
+        let ranged = rich.ranged
         let reference = ChartHealth.reference(node)
         let range = ChartHealth.scale(
             bands: ranged ? all.map(\.band) : [], lines: ranged ? [] : all.map(\.values), reference: reference)
         // Bars read from zero; lines read from their own range.
-        let low = kind == "bar" ? min(0, range.low) : range.low
+        let low = rich.hasBars ? min(0, range.low) : range.low
         let high = range.high
+        // Where the axis labels stand, and what lines up under them.
+        let gutter: CGFloat = rich.axis ? 40 : 0
 
         VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 14) {
-                if let title = node.string("title") { HUDLabel(text: title, color: Theme.text.opacity(0.85)) }
-                Spacer()
-                ForEach(Array(all.enumerated()), id: \.offset) { _, item in
-                    if let name = item.name {
-                        HStack(spacing: 5) {
-                            Rectangle().fill(item.tint).frame(width: 8, height: 2)
-                            HUDLabel(text: name, size: 9)
+            if rich.legend || node.string("title") != nil {
+                HStack(spacing: 14) {
+                    if let title = node.string("title") { HUDLabel(text: title, color: Theme.text.opacity(0.85)) }
+                    Spacer()
+                    if rich.legend {
+                        ForEach(Array(all.enumerated()), id: \.offset) { _, item in
+                            if let name = item.name {
+                                HStack(spacing: 5) {
+                                    Rectangle().fill(item.tint).frame(width: 8, height: 2)
+                                    HUDLabel(text: name, size: 9)
+                                }
+                            }
                         }
                     }
                 }
             }
             HStack(alignment: .top, spacing: 6) {
-                VStack(alignment: .trailing) {
-                    Text(sceneNumber(high)).font(Theme.mono(9)).foregroundStyle(Theme.faint)
-                    Spacer()
-                    Text(sceneNumber(low)).font(Theme.mono(9)).foregroundStyle(Theme.faint)
+                if rich.axis {
+                    VStack(alignment: .trailing) {
+                        Text(sceneNumber(high)).font(Theme.mono(9)).foregroundStyle(Theme.faint)
+                        Spacer()
+                        Text(sceneNumber(low)).font(Theme.mono(9)).foregroundStyle(Theme.faint)
+                    }
+                    .frame(width: 34)
                 }
-                .frame(width: 34)
                 Canvas { context, size in
                     let rect = CGRect(origin: .zero, size: size).insetBy(dx: 1, dy: 4)
-                    var rules = Path()
-                    for index in 0...4 {
-                        let y = rect.minY + rect.height * CGFloat(index) / 4
-                        rules.move(to: CGPoint(x: rect.minX, y: y))
-                        rules.addLine(to: CGPoint(x: rect.maxX, y: y))
+                    if rich.axis {
+                        var rules = Path()
+                        for index in 0...4 {
+                            let y = rect.minY + rect.height * CGFloat(index) / 4
+                            rules.move(to: CGPoint(x: rect.minX, y: y))
+                            rules.addLine(to: CGPoint(x: rect.maxX, y: y))
+                        }
+                        context.stroke(rules, with: .color(Theme.line.opacity(0.7)), style: StrokeStyle(lineWidth: 0.5, dash: [2, 4]))
                     }
-                    context.stroke(rules, with: .color(Theme.line.opacity(0.7)), style: StrokeStyle(lineWidth: 0.5, dash: [2, 4]))
 
                     // The reference line, over the marks whichever way they
                     // were drawn: dashed, edge to edge.
@@ -167,52 +179,91 @@ struct ChartView: View {
                                 let top = y(item.band.high[index]), bottom = y(item.band.low[index])
                                 // A point whose low is its high still shows.
                                 let bar = CGRect(x: x - width / 2, y: top, width: width, height: max(2, bottom - top))
-                                context.fill(Path(roundedRect: bar, cornerRadius: width / 2), with: .color(item.tint.opacity(0.45)))
+                                let strength = rich.strength(index)
+                                context.fill(Path(roundedRect: bar, cornerRadius: width / 2), with: .color(item.tint.opacity(0.45 * strength)))
                                 if index < item.band.middle.count {
                                     let dot = CGRect(x: x - width / 2 - 0.5, y: y(item.band.middle[index]) - width / 2 - 0.5, width: width + 1, height: width + 1)
-                                    context.fill(Path(ellipseIn: dot), with: .color(item.tint))
+                                    context.fill(Path(ellipseIn: dot), with: .color(item.tint.opacity(strength)))
                                 }
                             }
                         }
-                    } else if kind == "bar" {
-                        let groups = all.map(\.values.count).max() ?? 0
-                        guard groups > 0, high > low else { return }
-                        let groupWidth = rect.width / CGFloat(groups)
-                        let barWidth = max(1, (groupWidth * 0.7) / CGFloat(max(1, all.count)))
-                        let zeroY = rect.maxY - CGFloat((0 - low) / (high - low)) * rect.height
-                        for (seriesIndex, item) in all.enumerated() {
+                    } else {
+                        // Each series its own way: bars first, so lines
+                        // and dots lie over them.
+                        let slots = all.map(\.values.count).max() ?? 0
+                        guard slots > 0, high > low else { return }
+                        func y(_ value: Double) -> CGFloat { rect.maxY - CGFloat((value - low) / (high - low)) * rect.height }
+                        func x(_ index: Int, of count: Int) -> CGFloat {
+                            rect.minX + CGFloat(rich.position(index, count: count, slots: slots)) * rect.width
+                        }
+                        let groupWidth = rect.width / CGFloat(slots)
+                        let zeroY = y(0)
+                        for (seriesIndex, item) in all.enumerated() where rich.marks[seriesIndex] == .bar {
+                            let (place, count) = rich.barPlace(seriesIndex)
+                            let barWidth = max(1, (groupWidth * 0.7) / CGFloat(count))
                             for (index, value) in item.values.enumerated() {
-                                let x = rect.minX + CGFloat(index) * groupWidth + groupWidth * 0.15 + CGFloat(seriesIndex) * barWidth
-                                let y = rect.maxY - CGFloat((value - low) / (high - low)) * rect.height
-                                let bar = CGRect(x: x, y: min(y, zeroY), width: max(1, barWidth - 1), height: abs(zeroY - y))
-                                context.fill(Path(bar), with: .color(item.tint.opacity(0.85)))
+                                let left = rect.minX + CGFloat(index) * groupWidth + groupWidth * 0.15 + CGFloat(place) * barWidth
+                                let top = y(value)
+                                let bar = CGRect(x: left, y: min(top, zeroY), width: max(1, barWidth - 1), height: abs(zeroY - top))
+                                let strength = rich.highlight == nil ? 0.85 : rich.strength(index)
+                                context.fill(Path(bar), with: .color(item.tint.opacity(strength)))
                             }
                         }
-                    } else {
-                        for item in all {
-                            let line = linePath(item.values, in: rect, low: low, high: high)
-                            if kind == "area" {
+                        for (seriesIndex, item) in all.enumerated() {
+                            let mark = rich.marks[seriesIndex]
+                            guard mark == .line || mark == .area else { continue }
+                            // With bars on the chart a line runs through
+                            // the middles of their slots.
+                            let line = rich.hasBars
+                                ? Path { path in
+                                    for (index, value) in item.values.enumerated() {
+                                        let point = CGPoint(x: x(index, of: item.values.count), y: y(value))
+                                        if index == 0 { path.move(to: point) } else { path.addLine(to: point) }
+                                    }
+                                }
+                                : linePath(item.values, in: rect, low: low, high: high)
+                            // A line is one mark: with a point brought out
+                            // it steps back whole, and that point is dotted.
+                            let strength = rich.highlight == nil ? 1 : RichChart.quiet + 0.2
+                            if mark == .area {
                                 context.fill(
                                     areaPath(under: line, in: rect),
                                     with: .linearGradient(
-                                        Gradient(colors: [item.tint.opacity(0.25), .clear]),
+                                        Gradient(colors: [item.tint.opacity(0.25 * strength), .clear]),
                                         startPoint: CGPoint(x: 0, y: rect.minY), endPoint: CGPoint(x: 0, y: rect.maxY)))
                             }
                             context.drawLayer { layer in
-                                layer.addFilter(.shadow(color: item.tint.opacity(0.6), radius: 4))
-                                layer.stroke(line, with: .color(item.tint), style: StrokeStyle(lineWidth: 1.6, lineJoin: .round))
+                                layer.addFilter(.shadow(color: item.tint.opacity(0.6 * strength), radius: 4))
+                                layer.stroke(line, with: .color(item.tint.opacity(strength)), style: StrokeStyle(lineWidth: 1.6, lineJoin: .round))
+                            }
+                            if let index = rich.highlight, index < item.values.count, item.values.count > 1 {
+                                let point = CGPoint(x: x(index, of: item.values.count), y: y(item.values[index]))
+                                context.fill(Path(ellipseIn: CGRect(x: point.x - 3.5, y: point.y - 3.5, width: 7, height: 7)), with: .color(item.tint))
+                            }
+                        }
+                        for (seriesIndex, item) in all.enumerated() where rich.marks[seriesIndex] == .dots {
+                            for (index, value) in item.values.enumerated() {
+                                // Kept inside the chart at its two ends.
+                                let center = CGPoint(
+                                    x: min(rect.maxX - 3, max(rect.minX + 3, x(index, of: item.values.count))),
+                                    y: min(rect.maxY - 3, max(rect.minY + 3, y(value))))
+                                let dot = Path(ellipseIn: CGRect(x: center.x - 3, y: center.y - 3, width: 6, height: 6))
+                                // On a bar of its own colour a dot would be lost.
+                                context.stroke(dot, with: .color(Theme.void.opacity(0.9)), lineWidth: 1.5)
+                                context.fill(dot, with: .color(item.tint.opacity(rich.strength(index))))
                             }
                         }
                     }
                 }
-                .frame(minHeight: 120, idealHeight: 160, maxHeight: 220)
+                // Without its axis a chart is a small one, in a row of a tile.
+                .frame(minHeight: rich.axis ? 120 : 56, idealHeight: rich.axis ? 160 : 84, maxHeight: 220)
             }
             if let label = reference?.label {
                 HStack(spacing: 5) {
                     Rectangle().fill(Theme.text.opacity(0.55)).frame(width: 10, height: 1)
                     HUDLabel(text: label, size: 9)
                 }
-                .padding(.leading, 40)
+                .padding(.leading, gutter)
             }
             if !labels.isEmpty {
                 HStack {

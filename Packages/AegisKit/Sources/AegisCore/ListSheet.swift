@@ -45,13 +45,16 @@ public enum PluginSheet {
     }
 }
 
-/// The user opened a row that has a `sheet`.
+/// The user opened a row that has a `sheet`, or pressed a button that has
+/// one (`surface.rich.v1`). A row is named by its list and its own id; a
+/// button by its `action_id` alone, with neither of the other two.
 public struct SurfaceSheetOpenOut: Encodable, Equatable, Sendable {
     public let type = "surface_sheet_open"
     public var scope = "home"
     public var widgetID: String
-    public var nodeID: String
-    public var itemID: String
+    public var nodeID: String?
+    public var itemID: String?
+    public var actionID: String?
     public var requestID: String
 
     enum CodingKeys: String, CodingKey {
@@ -59,14 +62,47 @@ public struct SurfaceSheetOpenOut: Encodable, Equatable, Sendable {
         case widgetID = "widget_id"
         case nodeID = "node_id"
         case itemID = "item_id"
+        case actionID = "action_id"
         case requestID = "request_id"
     }
 
+    /// A row's sheet.
     public init(widgetID: String, nodeID: String, itemID: String, requestID: String) {
         self.widgetID = widgetID
         self.nodeID = nodeID
         self.itemID = itemID
         self.requestID = requestID
+    }
+
+    /// A button's sheet.
+    public init(widgetID: String, actionID: String, requestID: String) {
+        self.widgetID = widgetID
+        self.actionID = actionID
+        self.requestID = requestID
+    }
+
+    /// The frame that asks for the sheet `origin` opens.
+    public init(origin: SheetOrigin, requestID: String) {
+        switch origin {
+        case .row(let key):
+            self.init(widgetID: key.widgetID, nodeID: key.nodeID, itemID: key.itemID, requestID: requestID)
+        case .button(let widgetID, let actionID):
+            self.init(widgetID: widgetID, actionID: actionID, requestID: requestID)
+        }
+    }
+}
+
+/// What a sheet was opened from: a row of a list, or a button.
+public enum SheetOrigin: Equatable, Sendable {
+    case row(ListRowKey)
+    case button(widgetID: String, actionID: String)
+
+    /// The tile, or the sheet, the row or button is on.
+    public var widgetID: String {
+        switch self {
+        case .row(let key): return key.widgetID
+        case .button(let widgetID, _): return widgetID
+        }
     }
 }
 
@@ -129,21 +165,25 @@ public struct SurfaceSheetIn: Decodable, Equatable, Sendable {
 
 /// The sheet this device has up, or is waiting for.
 public struct OpenSheet: Equatable, Sendable {
-    /// A sheet asked for from a row of the one that is up.
+    /// A sheet asked for from a row or a button of the one that is up.
     public struct Pending: Equatable, Sendable {
-        public var origin: ListRowKey
+        public var origin: SheetOrigin
         public var requestID: String
         public var title: String
 
-        public init(origin: ListRowKey, requestID: String, title: String) {
+        public init(origin: SheetOrigin, requestID: String, title: String) {
             self.origin = origin
             self.requestID = requestID
             self.title = title
         }
+
+        public init(origin: ListRowKey, requestID: String, title: String) {
+            self.init(origin: .row(origin), requestID: requestID, title: title)
+        }
     }
 
-    /// The row that opened it: asked for again after a reconnect.
-    public var origin: ListRowKey
+    /// The row or button that opened it: asked for again after a reconnect.
+    public var origin: SheetOrigin
     public var requestID: String
     /// Shown until the sheet itself says what it is called.
     public var title: String
@@ -154,11 +194,15 @@ public struct OpenSheet: Equatable, Sendable {
     /// Why it could not be opened.
     public var failure: String?
 
-    public init(origin: ListRowKey, requestID: String, title: String, sheetID: String? = nil) {
+    public init(origin: SheetOrigin, requestID: String, title: String, sheetID: String? = nil) {
         self.origin = origin
         self.requestID = requestID
         self.title = title
         self.sheetID = sheetID
+    }
+
+    public init(origin: ListRowKey, requestID: String, title: String, sheetID: String? = nil) {
+        self.init(origin: .row(origin), requestID: requestID, title: title, sheetID: sheetID)
     }
 
     /// What an answer to `requestID` is for: this sheet while it has not

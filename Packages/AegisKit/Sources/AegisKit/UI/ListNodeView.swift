@@ -198,6 +198,7 @@ struct ListNodeView: View {
         let rows = visible(spec)
         let journal = spec.isJournal
         let slots = rows.map(\.signifiers.count).max() ?? 0
+        let leadSlot = ListSpec.leadSlot(rows)
         VStack(alignment: .leading, spacing: 0) {
           VStack(alignment: .leading, spacing: 0) {
             // A list that is only a line to type into says nothing of its
@@ -226,7 +227,7 @@ struct ListNodeView: View {
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(Array(rows.enumerated()), id: \.element.id) { index, item in
-                        row(item, spec: spec, last: index == rows.count - 1, journal: journal, slots: slots)
+                        row(item, spec: spec, last: index == rows.count - 1, journal: journal, slots: slots, leadSlot: leadSlot)
                             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { heights[item.id] = $0 }
                             .transition(.opacity)
                     }
@@ -470,7 +471,9 @@ struct ListNodeView: View {
         return ListSlider(track: Double(width - start - Theme.scaled(26)), stops: stops)
     }
 
-    private func row(_ item: ListItem, spec: ListSpec, last: Bool, journal: Bool, slots: Int) -> some View {
+    private func row(
+        _ item: ListItem, spec: ListSpec, last: Bool, journal: Bool, slots: Int, leadSlot: String?
+    ) -> some View {
         let dragging = drag?.id == item.id ? drag : nil
         let all = enabled ? spec.allActions(for: item) : []
         // At rest only: a row whose buttons are showing is closed first.
@@ -489,6 +492,7 @@ struct ListNodeView: View {
             done: done,
             journal: journal,
             slots: slots,
+            leadSlot: leadSlot,
             bullet: pendingIcon(item, spec: spec) ?? item.icon,
             tapAction: enabled ? spec.tapAction(for: item) : nil,
             stops: stops,
@@ -883,6 +887,9 @@ private struct ListRowView: View {
     var journal = false
     /// How many marks the list keeps room for before a bullet.
     var slots = 0
+    /// The longest `lead` of the list: the width every row keeps for its
+    /// own. Nil when no row has one.
+    var leadSlot: String?
     /// The icon drawn as the row's bullet.
     var bullet: String?
     /// The action a tap on the bullet runs.
@@ -1011,9 +1018,12 @@ private struct ListRowView: View {
         if item.unread { parts.append("Unread") }
         if journal, let kind = ListGlyph.spoken(bullet) { parts.append(kind) }
         parts.append(contentsOf: item.signifiers.compactMap(ListGlyph.spoken))
+        if let lead = item.lead { parts.append(lead) }
         parts.append(item.title)
         if let subtitle = item.subtitle { parts.append(subtitle) }
         if let meta = item.meta { parts.append(meta) }
+        if let value = item.value { parts.append(value) }
+        if let detail = item.valueDetail { parts.append(detail) }
         if item.flagged { parts.append("Flagged") }
         if let badge = item.badge { parts.append(badge) }
         if let pending { parts.append("\(pending), pending") }
@@ -1051,6 +1061,15 @@ private struct ListRowView: View {
                     .frame(width: Self.gutter, alignment: .leading)
                     .padding(.top, Theme.scaled(5))
             }
+            // A time in its own column, then the picture (ListRichViews.swift).
+            if let leadSlot {
+                ListLeadColumn(lead: item.lead, slot: leadSlot)
+                    .padding(.top, Theme.scaled(1.5))
+                    .padding(.trailing, 10)
+            }
+            if let thumb = item.image {
+                ListThumbnail(thumb: thumb).padding(.trailing, 10)
+            }
             VStack(alignment: .leading, spacing: 3) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     if !journal, let symbol = ListIcon.symbol(item.icon) {
@@ -1084,10 +1103,10 @@ private struct ListRowView: View {
                             .foregroundStyle(slideStop.map { Theme.mark($0.tone) } ?? Theme.dim)
                             .lineLimit(1)
                             .fixedSize()
-                    } else if let meta = item.meta {
+                    } else if let meta = item.meta, item.value == nil {
                         Text(verbatim: meta).font(Theme.mono(11)).foregroundStyle(Theme.dim).lineLimit(1).fixedSize()
                     }
-                    if opens, slideTravel == nil {
+                    if opens, slideTravel == nil, item.value == nil {
                         Image(systemName: "chevron.right")
                             .font(.system(size: Theme.scaled(10), weight: .semibold))
                             .foregroundStyle(Theme.faint)
@@ -1116,6 +1135,21 @@ private struct ListRowView: View {
             // The words step back, still readable, while the bullet is
             // out on its track.
             .opacity(slideTravel == nil ? 1 : 0.6)
+            // A figure at the far end, with the row's meta over it; the
+            // chevron of a row that opens a sheet comes after it.
+            if let value = item.value {
+                ListValueColumn(meta: item.meta, value: value, detail: item.valueDetail)
+                    .padding(.leading, 8)
+                    .opacity(slideTravel == nil ? 1 : 0.6)
+                if opens, slideTravel == nil {
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: Theme.scaled(10), weight: .semibold))
+                        .foregroundStyle(Theme.faint)
+                        .padding(.leading, 6)
+                        .padding(.top, Theme.scaled(4))
+                        .accessibilityHidden(true)
+                }
+            }
         }
       }
         .padding(.vertical, journal ? 7 : 9)
@@ -1236,7 +1270,12 @@ private struct ListDetailSheet: View {
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                         HStack(spacing: 8) {
+                            if let lead = item.lead { Text(verbatim: lead).font(Theme.mono(11)).foregroundStyle(Theme.dim) }
                             if let meta = item.meta { Text(verbatim: meta).font(Theme.mono(11)).foregroundStyle(Theme.dim) }
+                            if let value = item.value {
+                                Text(verbatim: [value, item.valueDetail].compactMap { $0 }.joined(separator: " \u{00B7} "))
+                                    .font(Theme.mono(11)).foregroundStyle(Theme.text.opacity(0.9))
+                            }
                             if item.unread { HUDLabel(text: "Unread", color: Theme.accent, size: 9) }
                             if item.flagged { HUDLabel(text: "Flagged", color: Theme.warn, size: 9) }
                             if let badge = item.badge { HUDLabel(text: badge, color: Theme.mark(item.tone), size: 9) }

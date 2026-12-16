@@ -163,6 +163,16 @@ public struct ListItem: Identifiable, Equatable, Sendable {
     /// What an action that asks for a line starts from, when that is not
     /// the row's title (`input_text`): a record as it is typed.
     public var inputText: String?
+    /// A small square picture before the title (`surface.rich.v1`,
+    /// RichScene.swift); nil for a row without one.
+    public var image: ListThumb?
+    /// A few characters in a column of their own before the title and the
+    /// picture: a time.
+    public var lead: String?
+    /// A figure at the right of the row, and a quieter line under it
+    /// ("420 kcal" over "18 g P").
+    public var value: String?
+    public var valueDetail: String?
 
     public init(
         id: String, title: String, subtitle: String? = nil, preview: String? = nil, meta: String? = nil,
@@ -298,7 +308,7 @@ public struct ListSpec: Equatable, Sendable {
                 return value
             }
             func ids(_ key: String) -> [String]? { raw[key]?.arrayValue?.compactMap(\.stringValue) }
-            return ListItem(
+            var item = ListItem(
                 id: id, title: raw["title"]?.stringValue ?? "", subtitle: text("subtitle"), preview: text("preview"),
                 meta: text("meta"), unread: flag("unread"), flagged: flag("flagged"), badge: text("badge"),
                 icon: text("icon"), tone: text("tone").flatMap(Tone.init(rawValue:)), href: text("href"),
@@ -307,6 +317,8 @@ public struct ListSpec: Equatable, Sendable {
                 indent: raw["indent"]?.numberValue.map { Int($0.rounded()) } ?? 0,
                 opensSheet: raw["sheet"]?.objectValue != nil, inputText: text("input_text"),
                 mono: raw["title_style"]?.stringValue == "mono")
+            item.readRich(raw)
+            return item
         }
         empty = node.string("empty")
         menu = node.strings("menu")

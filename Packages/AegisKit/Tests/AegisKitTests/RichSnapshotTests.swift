@@ -1,0 +1,147 @@
+#if os(macOS)
+@testable import AegisCore
+import AegisDesign
+import AppKit
+import SwiftUI
+import XCTest
+@testable import AegisKit
+
+/// What `surface.rich.v1` adds, on one tile: that the scene is one this
+/// build reads, and, when AEGIS_SNAPSHOT_DIR names a directory, PNG files
+/// of it as a phone and a wide window show it.
+final class RichSnapshotTests: XCTestCase {
+    /// A plugin's tile as a gateway would send it to a client that
+    /// declared `surface.rich.v1`. Invented content.
+    static let tile = #"""
+    {"id": "plugin.demo.rich", "title": "Kitchen", "detail": "2 rooms", "root":
+     {"type": "stack", "gap": 12, "children": [
+      {"type": "stack", "axis": "h", "gap": 8, "children": [
+        {"type": "icon", "name": "speaker", "size": "s", "tone": "accent"},
+        {"type": "text", "value": "Kitchen", "style": "chip", "tone": "accent"},
+        {"type": "text", "value": "Den", "style": "chip"},
+        {"type": "text", "value": "Live", "style": "chip", "tone": "ok"}]},
+      {"type": "stack", "axis": "h", "children": [
+        {"type": "action", "action_id": "move", "label": "Move music…", "icon": "move", "tone": "accent",
+         "sheet": {"view": "rooms_sheet", "args": {"mode": "move"}}},
+        {"type": "action", "action_id": "group", "label": "Group…", "icon": "group",
+         "sheet": {"view": "rooms_sheet", "args": {"mode": "group"}}}]},
+      {"type": "list", "id": "meals", "max_rows": 6, "items": [
+        {"id": "m1", "title": "Oats and berries", "subtitle": "Breakfast", "lead": "7:30",
+         "value": "420 kcal", "value_detail": "18 g P"},
+        {"id": "m2", "title": "Lentil soup", "subtitle": "Lunch", "lead": "12:15",
+         "value": "510 kcal", "value_detail": "24 g P", "meta": "logged"},
+        {"id": "m3", "title": "Paper Lanterns", "subtitle": "The Tin Kites", "lead": "3:05",
+         "image": {"url": "https://covers.example.com/a.jpg", "alt": "Cover"},
+         "value": "3:42", "value_detail": "11 plays"},
+        {"id": "m4", "title": "Tin Roof Weather", "subtitle": "The Tin Kites",
+         "image": {"url": "https://covers.example.com/b.jpg", "alt": "Cover",
+                   "media": "d00000000000000000000000000000a1", "media_type": "image/png", "w": 240, "h": 240},
+         "value": "4:10"},
+        {"id": "m5", "title": "A row as it always was", "subtitle": "No lead, picture or value", "meta": "9:41"}]},
+      {"type": "progress", "label": "Protein", "value": 0.62, "tone": "ok"},
+      {"type": "progress", "label": "Carbs", "value": 0.88, "tone": "warn"},
+      {"type": "progress", "label": "Paper Lanterns", "value": 0.46, "tone": "info",
+       "playhead": {"position_ms": 108000, "duration_ms": 235000, "playing": false, "as_of": "2026-12-16T03:10:00Z"}},
+      {"type": "stack", "axis": "h", "gap": 14, "children": [
+        {"type": "gauge", "style": "ring", "value": 1140, "min": 0, "max": 2000, "tone": "ok",
+         "label": "Today", "center": {"value": "860", "label": "kcal left"}},
+        {"type": "chart", "kind": "bar", "highlight": 6, "axis": false, "legend": false, "grow": 2, "series": [
+          {"name": "kcal", "tone": "accent", "values": [1800, 2100, 1950, 2240, 1700, 2050, 1140]},
+          {"name": "goal", "kind": "dots", "tone": "warn", "values": [2000, 2000, 2000, 2000, 2000, 2000, 2000]}]}]}]}}
+    """#
+
+    private func widget() throws -> SurfaceWidget {
+        try JSONDecoder().decode(SurfaceWidget.self, from: Data(Self.tile.utf8))
+    }
+
+    private func walk(_ node: SceneNode, _ visit: (SceneNode) -> Void) {
+        visit(node)
+        for child in node.children { walk(child, visit) }
+    }
+
+    /// Every addition in the tile is one this build reads.
+    func testTheTileIsTheContract() throws {
+        let widget = try widget()
+        XCTAssertEqual(widget.detail, "2 rooms")
+        var chips = 0, sheets = 0, prominent = 0, icons = 0, toned = 0, centres = 0, charts = 0
+        walk(try XCTUnwrap(SceneNode(widget.root))) { node in
+            switch node.type {
+            case "text": if ChipText.isChip(node) { chips += 1 }
+            case "action":
+                XCTAssertNotNil(SheetButton.actionID(node), node.string("label") ?? "")
+                XCTAssertNotNil(MediaAction.symbol(node))
+                sheets += 1
+                if SheetButton.isProminent(node) { prominent += 1 }
+            case "icon":
+                XCTAssertNotNil(RichIcon.symbol(node.string("name")))
+                XCTAssertFalse(RichIcon.isWeather(node.string("name")))
+                icons += 1
+            case "progress": if node.tone != nil { toned += 1 }
+            case "gauge": if GaugeCenter(node) != nil { centres += 1 }
+            case "chart":
+                let chart = RichChart(node)
+                XCTAssertEqual(chart.marks, [.bar, .dots])
+                XCTAssertEqual(chart.highlight, 6)
+                XCTAssertFalse(chart.axis)
+                XCTAssertFalse(chart.legend)
+                charts += 1
+            case ListSpec.nodeType:
+                let rows = ListSpec(node).items
+                XCTAssertEqual(rows.map(\.lead), ["7:30", "12:15", "3:05", nil, nil])
+                XCTAssertEqual(rows.map(\.value), ["420 kcal", "510 kcal", "3:42", "4:10", nil])
+                XCTAssertEqual(rows.map(\.valueDetail), ["18 g P", "24 g P", "11 plays", nil, nil])
+                XCTAssertEqual(rows.map { $0.image != nil }, [false, false, false, true, false],
+                               "a picture the gateway stored nothing for is no thumbnail")
+                XCTAssertEqual(ListSpec.leadSlot(rows), "12:15")
+            default: break
+            }
+        }
+        XCTAssertEqual([chips, sheets, prominent, icons, toned, centres, charts], [3, 2, 1, 1, 3, 1, 1])
+    }
+
+    /// The tile in a narrow column and a wide one.
+    @MainActor
+    func testRenderRichTile() throws {
+        guard let directory = ProcessInfo.processInfo.environment["AEGIS_SNAPSHOT_DIR"], !directory.isEmpty else {
+            throw XCTSkip("Set AEGIS_SNAPSHOT_DIR to render rich snapshots.")
+        }
+        let out = URL(fileURLWithPath: directory, isDirectory: true)
+        try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
+        let widget = try widget()
+        let owner = NSObject()
+        let covers = MediaFetch(owner: owner) { id in
+            guard let media = DemoContent.media(id) else { throw MediaAPIError.notConnected }
+            return media
+        }
+        func page(width: CGFloat) -> some View {
+            HUDPanel(title: widget.title ?? "", trailing: "now", detail: widget.detail, padding: 12) {
+                if let root = SceneNode(widget.root) {
+                    SceneNodeView(node: root)
+                        .environment(\.sceneListActions, true)
+                        .environment(\.mediaFetch, covers)
+                }
+            }
+            .padding(16)
+            .frame(width: width, alignment: .top)
+            .background(Backdrop())
+        }
+        try writeHosted(page(width: 390), size: CGSize(width: 390, height: 900), to: out.appendingPathComponent("rich-tile-phone.png"))
+        try writeHosted(page(width: 620), size: CGSize(width: 620, height: 860), to: out.appendingPathComponent("rich-tile-wide.png"))
+    }
+
+    @MainActor
+    private func writeHosted<Content: View>(_ view: Content, size: CGSize, to url: URL) throws {
+        let host = NSHostingView(rootView: view.environment(\.colorScheme, .dark))
+        host.frame = CGRect(origin: .zero, size: size)
+        let window = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.contentView = host
+        host.layoutSubtreeIfNeeded()
+        // Long enough for the cover to be decoded.
+        RunLoop.main.run(until: Date().addingTimeInterval(1.0))
+        let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+        host.cacheDisplay(in: host.bounds, to: bitmap)
+        let data = try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
+        try data.write(to: url)
+    }
+}
+#endif

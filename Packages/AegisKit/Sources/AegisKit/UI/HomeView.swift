@@ -543,7 +543,7 @@ struct HomeTileView: View, Equatable {
             // as shared. Closing it hides it on this device only.
             HUDPanel(
                 title: tile.title, trailing: ["shared", inputs.freshness].compactMap { $0 }.joined(separator: " "),
-                tint: Theme.info, padding: 12, fillHeight: true,
+                detail: widget.detail, tint: Theme.info, padding: 12, fillHeight: true,
                 onClose: closer, collapsed: folded, onToggle: toggle, dragID: drag, menu: nil, accessory: sound
             ) {
                 VStack(alignment: .leading, spacing: 8) {
@@ -562,7 +562,7 @@ struct HomeTileView: View, Equatable {
             .accessibilityLabel("\(tile.title), shared by the owner, read-only")
         } else if let widget = tile.widget {
             HUDPanel(
-                title: tile.title, trailing: inputs.freshness, padding: 12, fillHeight: true,
+                title: tile.title, trailing: inputs.freshness, detail: widget.detail, padding: 12, fillHeight: true,
                 onClose: closer, collapsed: folded, onToggle: toggle, dragID: drag, menu: menu, accessory: sound
             ) {
                 VStack(alignment: .leading, spacing: 8) {

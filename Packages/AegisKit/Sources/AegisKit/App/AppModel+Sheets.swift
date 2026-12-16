@@ -2,8 +2,9 @@ import AegisCore
 import SwiftUI
 
 // Sheets a plugin draws (`surface.sheet.v1`, AegisCore/ListSheet.swift): a
-// tap on a row that carries `sheet` asks the gateway for it, and the sheet
-// is shown over the window until it is closed. One at a time. A row of a
+// tap on a row that carries `sheet`, or on a button that does
+// (`surface.rich.v1`), asks the gateway for it, and the sheet is shown over
+// the window until it is closed. One at a time. A row or a button of a
 // sheet may open another, which takes its place.
 
 extension AppModel {
@@ -22,27 +23,48 @@ extension AppModel {
         return home.sheets.first { $0.id == id }
     }
 
+    /// Whether buttons that carry `sheet` open it.
+    var sheetButtonsOffered: Bool {
+        listActionsOffered && PluginSheet.buttonsAvailable(supports: gatewaySupports)
+    }
+
     /// Opens the sheet of one row. From a row of the sheet that is up,
     /// that sheet stays until the new one arrives.
     func openListSheet(_ key: ListRowKey, title: String) {
         guard sheetsOffered else { return }
-        guard connection == .online, let gateway else {
+        guard connection == .online, gateway != nil else {
             withAnimation(.easeInOut(duration: 0.2)) {
                 listOutbox.note("Not connected. Nothing was opened", key: key, now: Date())
             }
             scheduleListExpiry()
             return
         }
+        requestSheet(.row(key), title: title)
+    }
+
+    /// Opens the sheet of the button `actionID` on a tile, or on the sheet
+    /// that is up.
+    func openButtonSheet(widgetID: String, actionID: String, title: String) {
+        guard sheetButtonsOffered else { return }
+        guard connection == .online, gateway != nil else {
+            showTileNotice("Not connected. Nothing was opened", on: widgetID)
+            return
+        }
+        requestSheet(.button(widgetID: widgetID, actionID: actionID), title: title)
+    }
+
+    /// Asks the gateway for the sheet `origin` opens, and waits for it.
+    private func requestSheet(_ origin: SheetOrigin, title: String) {
+        guard let gateway else { return }
         let requestID = UUID().uuidString.lowercased()
-        if var sheet = openSheet, let shown = sheet.sheetID, shown == key.widgetID {
-            sheet.next = OpenSheet.Pending(origin: key, requestID: requestID, title: title)
+        if var sheet = openSheet, let shown = sheet.sheetID, shown == origin.widgetID {
+            sheet.next = OpenSheet.Pending(origin: origin, requestID: requestID, title: title)
             openSheet = sheet
         } else {
             if let old = openSheet?.sheetID { releaseSheet(old) }
-            openSheet = OpenSheet(origin: key, requestID: requestID, title: title)
+            openSheet = OpenSheet(origin: origin, requestID: requestID, title: title)
         }
-        Task { try? await gateway.send(SurfaceSheetOpenOut(
-            widgetID: key.widgetID, nodeID: key.nodeID, itemID: key.itemID, requestID: requestID)) }
+        Task { try? await gateway.send(SurfaceSheetOpenOut(origin: origin, requestID: requestID)) }
         Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: UInt64(Self.sheetPatience * 1_000_000_000))
             self?.handleSurfaceSheet(SurfaceSheetIn(requestID: requestID, ok: false, code: "no_answer"))
@@ -103,8 +125,8 @@ extension AppModel {
     }
 
     /// A home snapshot arrived. After a reconnect the gateway no longer
-    /// holds this device's sheet: it is asked for again, from the row that
-    /// opened it.
+    /// holds this device's sheet: it is asked for again, from the row or
+    /// button that opened it.
     func sheetAfterSnapshot() {
         guard var sheet = openSheet, let id = sheet.sheetID, sheetWidget(id) == nil else { return }
         guard sheetsOffered, connection == .online, let gateway else { return }
@@ -113,8 +135,7 @@ extension AppModel {
         sheet.sheetID = nil
         sheet.next = nil
         openSheet = sheet
-        let key = sheet.origin
-        Task { try? await gateway.send(SurfaceSheetOpenOut(
-            widgetID: key.widgetID, nodeID: key.nodeID, itemID: key.itemID, requestID: requestID)) }
+        let origin = sheet.origin
+        Task { try? await gateway.send(SurfaceSheetOpenOut(origin: origin, requestID: requestID)) }
     }
 }

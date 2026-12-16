@@ -43,21 +43,26 @@ public struct SurfaceWidget: Codable, Equatable, Sendable, Identifiable {
     /// A member's home only: a tile the owner shares, read-only here
     /// (`MemberHome`). Never set on the owner's tiles.
     public var shared: Bool?
+    /// A short line at the right of the tile's header, quieter than the
+    /// title (`surface.rich.v1`): set on tiles and sheets the gateway
+    /// draws from a plugin's view.
+    public var detail: String?
     /// The scene. `.null` for a placement-only home tile: the gateway sent
     /// where one of this app's built-in tiles goes (page, order, span) and
     /// no content, so the app keeps drawing its own.
     public var root: JSONValue
 
     enum CodingKeys: String, CodingKey {
-        case id, title, slot, order, hidden, dismissed, refresh, root, span, page, shared
+        case id, title, slot, order, hidden, dismissed, refresh, root, span, page, shared, detail
         case updatedAt = "updated_at"
     }
 
     public init(
         id: String, title: String? = nil, slot: String? = nil, order: Int? = nil,
         hidden: Bool? = nil, refresh: Refresh? = nil, updatedAt: String? = nil, span: Int? = nil,
-        page: String? = nil, root: JSONValue
+        page: String? = nil, detail: String? = nil, root: JSONValue
     ) {
+        self.detail = detail
         self.page = page
         self.span = span
         self.id = id
@@ -87,6 +92,8 @@ public struct SurfaceWidget: Codable, Equatable, Sendable, Identifiable {
         let page = try? c.decodeIfPresent(String.self, forKey: .page)
         self.page = (page ?? "").isEmpty ? nil : page
         shared = (try? c.decodeIfPresent(Bool.self, forKey: .shared)) == true ? true : nil
+        let detail = try? c.decodeIfPresent(String.self, forKey: .detail)
+        self.detail = (detail ?? "").isEmpty ? nil : detail
         root = try c.decodeIfPresent(JSONValue.self, forKey: .root) ?? .null
     }
 

@@ -53,6 +53,13 @@ struct PluginSheetView: View {
                         .lineLimit(2)
                         .accessibilityAddTraits(.isHeader)
                     Spacer(minLength: 8)
+                    // The sheet's `detail`: quieter than its title.
+                    if let detail = widget?.detail {
+                        Text(verbatim: detail)
+                            .font(Theme.label(11))
+                            .foregroundStyle(Theme.dim)
+                            .lineLimit(1)
+                    }
                     if sheet?.next != nil {
                         ProgressView().controlSize(.small).tint(Theme.dim)
                     }

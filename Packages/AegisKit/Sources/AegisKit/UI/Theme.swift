@@ -137,6 +137,9 @@ struct HUDLabel: View {
 struct HUDPanel<Content: View>: View {
     var title: String?
     var trailing: String?
+    /// A short line at the right of the header, before `trailing` and
+    /// quieter than the title: a tile's `detail` ("2 rooms").
+    var detail: String?
     var tint: Color = Theme.accent
     var padding: CGFloat = 14
     /// Take all the height offered, so panels sharing a row end level.
@@ -159,7 +162,7 @@ struct HUDPanel<Content: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            if title != nil || trailing != nil || onClose != nil {
+            if title != nil || trailing != nil || detail != nil || onClose != nil {
                 HStack(spacing: 8) {
                     PanelHandle(name: title ?? "tile", collapsed: collapsed, onToggle: onToggle, dragID: dragID) {
                         HStack(spacing: 8) {
@@ -173,6 +176,7 @@ struct HUDPanel<Content: View>: View {
                                     .accessibilityHidden(true)
                             }
                             Spacer(minLength: 8)
+                            if let detail { HUDLabel(text: detail, color: Theme.dim).layoutPriority(-1) }
                             if let trailing { HUDLabel(text: trailing, color: Theme.faint, size: 9) }
                         }
                     }

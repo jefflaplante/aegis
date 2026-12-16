@@ -135,7 +135,7 @@ final class ListSheetTests: XCTestCase {
     func testWhichAnswerASheetWaitsFor() {
         let folder = ListRowKey(widgetID: "plugin.bujo.collections", nodeID: "folders", itemID: "books")
         var sheet = OpenSheet(origin: folder, requestID: "q1", title: "Books")
-        XCTAssertEqual(sheet.waiting(for: "q1")?.origin, folder)
+        XCTAssertEqual(sheet.waiting(for: "q1")?.origin, .row(folder))
         XCTAssertNil(sheet.waiting(for: "q0"))
         sheet.sheetID = sheetID
         // It has arrived: a late or second answer is nobody's.
@@ -143,7 +143,7 @@ final class ListSheetTests: XCTestCase {
         // Another page asked for from it.
         let page = ListRowKey(widgetID: sheetID, nodeID: "pages", itemID: "p2")
         sheet.next = OpenSheet.Pending(origin: page, requestID: "q2", title: "Books, page 2")
-        XCTAssertEqual(sheet.waiting(for: "q2")?.origin, page)
+        XCTAssertEqual(sheet.waiting(for: "q2")?.origin, .row(page))
         XCTAssertNil(sheet.waiting(for: "q1"))
         // One that failed waits for nothing.
         var failed = OpenSheet(origin: folder, requestID: "q3", title: "Books")

@@ -50,6 +50,10 @@ extension EnvironmentValues {
 /// pixels; SVG and GIF are drawn as documents (see `WebImage`).
 struct SceneImageView: View {
     let node: SceneNode
+    /// A list row's thumbnail (ListRichViews.swift): while the picture
+    /// loads, or when it cannot be had, its place is an empty box with no
+    /// words in it.
+    var thumbnail = false
 
     @Environment(\.mediaFetch) private var fetch
     @Environment(\.displayScale) private var displayScale
@@ -161,7 +165,16 @@ struct SceneImageView: View {
 
     /// Holds the picture's place: its shape while loading, the reason when
     /// it cannot be shown.
+    @ViewBuilder
     private func placeholder(_ problem: String?) -> some View {
+        if thumbnail {
+            Rectangle().fill(Theme.line.opacity(0.4)).frame(height: fixedHeight)
+        } else {
+            worded(problem)
+        }
+    }
+
+    private func worded(_ problem: String?) -> some View {
         ZStack {
             ChamferedRect(cut: 8).fill(Theme.void.opacity(0.5))
             ChamferedRect(cut: 8).strokeBorder(problem == nil ? Theme.line : Theme.warn.opacity(0.5), lineWidth: 1)

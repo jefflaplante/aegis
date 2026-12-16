@@ -19,7 +19,7 @@ extension Capability {
     public static let declared: [String] = [
         surfaceV1, surfaceHomeV1, surfaceHomePagesV1, surfaceViewsV1, surfaceListV1, surfaceListV2, surfaceSheetV1,
         surfaceHealthV1, sessionInfoV1, entities, sharedV1,
-        threadsV1, camerasV1, surfaceFlapV1, surfaceMediaV1,
+        threadsV1, camerasV1, surfaceFlapV1, surfaceMediaV1, surfaceRichV1,
     ]
 }
 

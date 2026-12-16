@@ -133,7 +133,8 @@ func sceneNumber(_ value: Double) -> String { SceneFormat.number(value) }
 struct SceneNodeView: View, Equatable {
     /// Nodes that are small by nature and keep their own size in a row.
     static func hugs(_ node: SceneNode) -> Bool {
-        (node.type == "icon" || node.type == "badge" || isPill(node) || MediaAction.isRound(node))
+        (node.type == "icon" || node.type == "badge" || isPill(node) || MediaAction.isRound(node)
+            || ChipText.isChip(node))
             && node.number("grow") == nil && node.number("width") == nil
     }
 
@@ -197,7 +198,8 @@ struct SceneNodeView: View, Equatable {
             Color.clear.frame(width: size, height: size)
         case "divider":
             Rectangle().fill(Theme.line).frame(height: 1)
-        case "text": text
+        // `style: "chip"` is a small boxed label (SceneRichViews.swift).
+        case "text": if ChipText.isChip(node) { ChipTextView(node: node) } else { text }
         case "markdown":
             MarkdownView(text: node.string("value") ?? "", color: Theme.color(node.tone))
         case "checklist": ChecklistView(node: node)
@@ -608,9 +610,17 @@ private struct IconNodeView: View {
 
     var body: some View {
         let name = node.string("name") ?? ""
-        if let symbol = WeatherIcon.symbol(name) {
+        if let symbol = RichIcon.symbol(name) {
             VStack(spacing: 4) {
-                WeatherSymbol(symbol: symbol, points: WeatherIcon.points(size: node.string("size")), tone: node.tone)
+                if RichIcon.isWeather(name) {
+                    WeatherSymbol(symbol: symbol, points: WeatherIcon.points(size: node.string("size")), tone: node.tone)
+                } else {
+                    // A button's icon (speaker, play): one colour, the
+                    // node's tone.
+                    Image(systemName: symbol)
+                        .font(.system(size: Theme.scaled(CGFloat(WeatherIcon.points(size: node.string("size"))))))
+                        .foregroundStyle(Theme.color(node.tone))
+                }
                 if let label = node.string("label"), !label.isEmpty {
                     HUDLabel(text: label, color: Theme.dim, size: 9)
                 }
@@ -688,10 +698,15 @@ struct GaugeView: View {
                             layer.stroke(arc, with: .color(tint), style: StrokeStyle(lineWidth: 5, lineCap: .butt))
                         }
                     }
-                    VStack(spacing: 0) {
-                        Text(figure).font(Theme.display(24)).foregroundStyle(tint)
-                        if let unit = node.string("unit") {
-                            Text(unit).font(Theme.label(9)).foregroundStyle(Theme.dim)
+                    if let center = GaugeCenter(node) {
+                        // The ring's own words, in place of the number.
+                        GaugeCenterText(center: center, tint: tint)
+                    } else {
+                        VStack(spacing: 0) {
+                            Text(figure).font(Theme.display(24)).foregroundStyle(tint)
+                            if let unit = node.string("unit") {
+                                Text(unit).font(Theme.label(9)).foregroundStyle(Theme.dim)
+                            }
                         }
                     }
                 }
@@ -704,7 +719,7 @@ struct GaugeView: View {
             .frame(maxWidth: .infinity)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(node.string("label") ?? "Gauge")
-            .accessibilityValue(figure + " " + (node.string("unit") ?? ""))
+            .accessibilityValue(GaugeCenter(node)?.spoken ?? (figure + " " + (node.string("unit") ?? "")))
         }
     }
 }
@@ -981,7 +996,9 @@ private struct KeyValueView: View {
 /// in the app's dialog instead (DecisionDialog). `style: "square"` is a small square
 /// that is filled in (`on`) or not: one day of a tracker. `style: "round"`
 /// with an `icon` is a round button that shows only the symbol; an `icon`
-/// on a plain button is drawn before its label.
+/// on a plain button is drawn before its label. A button with a `sheet`
+/// opens that sheet of its plugin, as a row with one does; it is filled in
+/// when its tone is the accent.
 private struct ActionView: View {
     let node: SceneNode
 
@@ -989,6 +1006,7 @@ private struct ActionView: View {
     @Environment(\.sceneAction) private var action
     @Environment(\.sceneBusyActions) private var busyActions
     @Environment(\.sceneListActions) private var demo
+    @Environment(\.sceneListLive) private var live
     @State private var armed = false
     /// Whether a plugin's button is asking its `confirm` question.
     @State private var asking = false
@@ -999,9 +1017,18 @@ private struct ActionView: View {
 
     private var plugin: Bool { PluginButtons.isPlugin(node) }
     private var busy: Bool { node.string("action_id").map(busyActions.contains) ?? false }
+    /// The id of a button that opens a sheet; nil for any other.
+    private var sheetID: String? { SheetButton.actionID(node) }
+    /// Whether the button does anything here: one that opens a sheet needs
+    /// a gateway that opens them (the demo has none, and opens nothing).
+    private var usable: Bool { enabled && !busy && (sheetID == nil || demo || live?.openButtonSheet != nil) }
 
     private func press() {
         guard enabled, !busy, let actionID = node.string("action_id") else { return }
+        if sheetID != nil {
+            live?.openButtonSheet?(actionID, SheetButton.title(node))
+            return
+        }
         if node.string("confirm") != nil, plugin {
             // A plugin's button asks in the app's own dialog.
             asking = true
@@ -1068,7 +1095,7 @@ private struct ActionView: View {
             RoundIconButton(
                 symbol: symbol, label: armed ? "Confirm: \(node.string("confirm") ?? label)" : label,
                 tint: armed ? Theme.warn : Theme.mark(node.tone), on: armed || MediaAction.isOn(node),
-                enabled: enabled && !busy, action: press)
+                enabled: usable, action: press)
                 .opacity(busy ? 0.55 : 1)
                 .animation(.easeInOut(duration: 0.15), value: busy)
                 .decision(question)
@@ -1078,7 +1105,7 @@ private struct ActionView: View {
             let tint = armed ? Theme.warn : Theme.mark(node.tone)
             HUDButton(
                 title: armed ? "Confirm: \(confirm ?? label)" : label, symbol: MediaAction.symbol(node), tint: tint,
-                prominent: armed, enabled: enabled && !busy, action: press)
+                prominent: armed || (sheetID != nil && SheetButton.isProminent(node)), enabled: usable, action: press)
                 .opacity(busy ? 0.55 : 1)
                 .animation(.easeInOut(duration: 0.15), value: busy)
                 .decision(question)

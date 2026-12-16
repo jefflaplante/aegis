@@ -888,6 +888,49 @@ a music plugin draws them, and the demo's Home page has the compact Now
 playing tile. Sliders moved in the demo keep their value on this device
 only, and the invented track starts again when it ends.
 
+### Tile details, thumbnails and compact charts
+
+More that Conduit added so a page of tiles reads like a designed page.
+Aegis says it draws all of it by declaring `surface.rich.v1`; without that
+the gateway sends the nearest thing an older client draws.
+
+- **A tile's `detail`**: a short line at the right of the tile's header,
+  before the "updated" time and quieter than the title ("2 rooms"). A
+  sheet shows its own beside its title.
+- **A list row's `image`**: a square thumbnail, 40 points, before the
+  title. It is the picture the gateway stored (`media`), fetched and
+  decoded as a scene's `image` is; a row whose picture the gateway could
+  not store has none and is otherwise unchanged.
+- **A list row's `lead`**: a few characters in a column of their own before
+  the thumbnail and the title (a time). Every row of the list keeps the
+  width of the longest, so the titles line up.
+- **A list row's `value` and `value_detail`**: a figure at the far end of
+  the row over a quieter line ("420 kcal" over "18 g P"), with the row's
+  `meta` above them when it has one. VoiceOver reads the lead before the
+  title and the value after the meta.
+- **`sheet` on `action`**: the button opens one of its plugin's sheets, as
+  a row with `sheet` does. Aegis sends `surface_sheet_open` with the
+  button's `action_id` and no `node_id` or `item_id`, and the answer is
+  the same `surface_sheet`. `tone: "accent"` fills the button in; any
+  other is outlined. On a tile shared with a household member, or against
+  a gateway that opens no sheets from buttons, the button is drawn and
+  does nothing.
+- **`style: "chip"` on `text`**: a small boxed label in capitals, outlined
+  in the node's tone; without a tone it is quiet.
+- **Action icons on an `icon` node**: `speaker`, `speaker-mute`, `play`
+  and the rest of a button's icons, as well as the weather symbols, in the
+  node's tone and size.
+- **`center` on a ring `gauge`**: `value` large and `label` small under
+  it inside the ring, in place of the number.
+- **`chart`**: `kind: "dots"` draws a dot a point; a series' own `kind`
+  (`line`, `area`, `bar`, `dots`) draws that series its own way over the
+  chart's, with lines and dots through the middle of the bars' slots;
+  `highlight` is the index of the one point drawn in full colour, the
+  others stepping back; `axis: false` leaves out the axis labels and the
+  grid (the chart is then a small one), `legend: false` the legend. A
+  `range` chart takes no series kinds.
+- **`tone` on `progress`** colours the bar, with or without a `playhead`.
+
 ### Node types this app adds
 
 Most node types are built into Conduit. A purely presentational one can live
@@ -2247,8 +2290,8 @@ The current Conduit `main` has all of these. This build declares
 `surface.v1`, `surface.home.v1`, `surface.home.pages.v1`,
 `surface.views.v1`, `surface.list.v1`, `surface.list.v2`,
 `surface.sheet.v1`, `surface.health.v1`, `session.info.v1`, `entities`,
-`shared.v1`, `threads.v1`, `cameras.v1`, `surface.flap.v1` and
-`surface.media.v1` (`Capability.declared`, `AegisCore/Entities.swift`); a household
+`shared.v1`, `threads.v1`, `cameras.v1`, `surface.flap.v1`,
+`surface.media.v1` and `surface.rich.v1` (`Capability.declared`, `AegisCore/Entities.swift`); a household
 member's connection declares fewer (see [Household](#household)).
 `threads.live.v1` is asked for only when the gateway lists it in
 `gateway_info.supports`, and `threads.memos.v1` is never declared: Aegis
@@ -2263,6 +2306,7 @@ reads it from `supports`.
 | The vitals plugin with `ingest` set (`POST /api/plugins/vitals/ingest`, owner token) | [Health sync](#health-sync-iphone) | The Health sync screen says the gateway takes no health uploads; nothing is marked as sent |
 | `surface.health.v1` | [Rings, spans and range charts](#rings-spans-and-range-charts) | An older gateway refuses a scene that uses them, so none arrives; nothing else changes |
 | `surface.media.v1` | [Sliders, playheads and round buttons](#sliders-playheads-and-round-buttons) | The gateway sends the legacy form: − and + buttons for a slider, a still progress bar, labelled buttons |
+| `surface.rich.v1` | [Tile details, thumbnails and compact charts](#tile-details-thumbnails-and-compact-charts) | The gateway sends the legacy form: no header detail, a row's lead and value in its meta and subtitle, sheet buttons as rows of a list, a chip as a label, dots as a line |
 | `session.info.v1` | [Model list, command list, context meter](#commands-model-and-context) | Typed commands work, the menu has a built-in list, the meter appears after the first reply |
 | `entities` and Conduit's `home` section | [Home devices](#home-devices), live values | Device rows show as unavailable; a bound node shows its own value, dimmed |
 | `gateway_info.principal` and `features` | [Member mode](#signed-in-as-a-member) | The connection is the owner's, as before members |
