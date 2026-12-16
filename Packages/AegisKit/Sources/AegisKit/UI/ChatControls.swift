@@ -663,6 +663,10 @@ private struct ThreadChip: View {
             .accessibilityElement(children: .contain)
             .accessibilityLabel(label)
             .accessibilityAddTraits(active ? [.isButton, .isSelected] : .isButton)
+            // A tap gesture is not a press to VoiceOver or to anything
+            // else that drives the app by its accessibility: the press is
+            // said here.
+            .accessibilityAction { onSelect() }
             .accessibilityAction(named: Text("Rename")) { if has(.rename) { perform(.rename) } }
             .accessibilityAction(named: Text("Move left")) { if has(.moveLeft) { perform(.moveLeft) } }
             .accessibilityAction(named: Text("Move right")) { if has(.moveRight) { perform(.moveRight) } }
@@ -718,6 +722,7 @@ private struct ThreadChip: View {
                     .onTapGesture(perform: onClose)
                     .accessibilityLabel("\(synced ? "Archive" : "Close") thread \(thread.title)")
                     .accessibilityAddTraits(.isButton)
+                    .accessibilityAction { onClose() }
             }
         }
         .padding(.horizontal, 9)
@@ -839,6 +844,7 @@ private struct ThreadArchiveChip: View {
             .accessibilityElement()
             .accessibilityLabel("Archived threads")
             .accessibilityAddTraits(.isButton)
+            .accessibilityAction { action() }
     }
 }
 
@@ -861,6 +867,7 @@ private struct ThreadAddChip: View {
             .accessibilityElement()
             .accessibilityLabel("New thread")
             .accessibilityAddTraits(.isButton)
+            .accessibilityAction { action() }
     }
 }
 
@@ -897,6 +904,7 @@ struct SubAgentStrip: View {
                             .contentShape(Rectangle())
                             .onTapGesture { onOpen(agent) }
                             .accessibilityAddTraits(.isButton)
+                            .accessibilityAction { onOpen(agent) }
                             .accessibilityHint("Opens this sub-agent's transcript")
                         if let onClose {
                             SubAgentCloseMark(running: agent.isRunning, name: agent.name) { onClose(agent) }
@@ -931,6 +939,7 @@ private struct SubAgentCloseMark: View {
             .accessibilityElement()
             .accessibilityLabel(running ? "Stop and close sub-agent \(name)" : "Close sub-agent \(name)")
             .accessibilityAddTraits(.isButton)
+            .accessibilityAction { action() }
     }
 }
 

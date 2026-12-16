@@ -552,6 +552,7 @@ private struct ChecklistView: View {
                         .onTapGesture { toggle(id, to: !done) }
                         .accessibilityLabel(done ? "Done: \(item["label"]?.stringValue ?? "")" : "Not done: \(item["label"]?.stringValue ?? "")")
                         .accessibilityAddTraits(.isButton)
+                        .accessibilityAction { toggle(id, to: !done) }
                     VStack(alignment: .leading, spacing: 2) {
                         Text(item["label"]?.stringValue ?? "")
                             .font(Theme.body(13))

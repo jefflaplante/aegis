@@ -110,6 +110,7 @@ private struct ActivityRow: View, Equatable {
         }
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isButton)
+        .accessibilityAction { toggle() }
         .accessibilityHint(open ? "Folds this entry" : "Shows all of this entry")
     }
 

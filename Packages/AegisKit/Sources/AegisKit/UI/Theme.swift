@@ -234,6 +234,7 @@ struct PanelAccessoryMark: View {
             .accessibilityElement()
             .accessibilityLabel(accessory.label)
             .accessibilityAddTraits(.isButton)
+            .accessibilityAction { accessory.action() }
     }
 }
 
@@ -287,6 +288,7 @@ private struct PanelHandle<Label: View>: View {
                     .help(collapsed ? "Show \(name)" : "Hide \(name). Drag to move it.")
                     .accessibilityElement(children: .combine)
                     .accessibilityAddTraits(.isButton)
+                    .accessibilityAction { onToggle() }
                     .accessibilityValue(collapsed ? "collapsed" : "expanded")
                     .accessibilityHint("Folds or unfolds this tile"))
         } else {
@@ -328,6 +330,7 @@ struct PanelCloseMark: View {
             .accessibilityElement()
             .accessibilityLabel("Close \(name)")
             .accessibilityAddTraits(.isButton)
+            .accessibilityAction { action() }
     }
 }
 

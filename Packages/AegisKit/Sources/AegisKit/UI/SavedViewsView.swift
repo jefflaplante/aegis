@@ -25,7 +25,9 @@ struct CanvasButton: View {
         }
         .fixedSize()
         .help(help(views: views, canvas: canvas))
-        .accessibilityLabel(canvas ? "Open canvas" : "Saved views")
+        // The name says what is on the button and what a press does: with
+        // no canvas to open, the button still reads "Canvas".
+        .accessibilityLabel(canvas ? "Open canvas" : "Canvas, saved views")
         .accessibilityHint(views && canvas ? "Hold for the saved views" : "")
         .accessibilityAction(named: "Saved views") { model.openSavedViewPicker() }
     }

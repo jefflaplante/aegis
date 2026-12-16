@@ -203,6 +203,7 @@ struct HUDIconButton: View {
             .accessibilityElement()
             .accessibilityLabel(label)
             .accessibilityAddTraits(.isButton)
+            .accessibilityAction { action() }
     }
 }
 
