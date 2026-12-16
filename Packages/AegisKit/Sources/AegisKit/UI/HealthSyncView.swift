@@ -8,6 +8,7 @@ import SwiftUI
 struct HealthSyncView: View {
     let model: AppModel
     @ObservedObject var health: HealthSync
+    @ObservedObject var foodHealth: FoodHealthLink = .shared
 
     var body: some View {
         ZStack {
@@ -24,6 +25,7 @@ struct HealthSyncView: View {
                     }
                     master
                     categories
+                    food
                     history
                     lastSeen
                     recent
@@ -55,7 +57,7 @@ struct HealthSyncView: View {
         HUDPanel(title: "iPhone", trailing: health.status.syncing ? "uploading" : nil) {
             HUDSwitch(title: "Send health data to Conduit", isOn: Binding(
                 get: { state.enabled }, set: { health.setEnabled($0) }))
-            note("From this iPhone only. Read access, never write.")
+            note("From this iPhone only. These categories are read, never written.")
             HStack(alignment: .top, spacing: 12) {
                 figure("Last upload", HealthSyncText.time(state.lastUpload?.at), detail: HealthSyncText.run(state.lastUpload))
                 figure("Waiting", "\(health.status.waiting)", detail: health.status.waiting == 1 ? "type to catch up" : "types to catch up")
@@ -94,6 +96,15 @@ struct HealthSyncView: View {
                 }
             }
             note("Turning one on opens the iOS permission sheet for just those types.")
+        }
+    }
+
+    private var food: some View {
+        HUDPanel(title: "Food log", trailing: foodHealth.enabled ? "on" : "off") {
+            HUDSwitch(title: "Food and supplements", isOn: Binding(
+                get: { foodHealth.enabled }, set: { foodHealth.setEnabled($0, demo: health.demo) }))
+            note("Writes the nutrients of the food and supplements you log here to Health. Reads the vitamin and mineral amounts other apps wrote there, so your totals count them. Medications are never read or written.")
+            note("Turning it on opens the iOS permission sheet for the nutrition types. With Body on, the waist is read too.")
         }
     }
 

@@ -3,8 +3,8 @@ import AegisCore
 import Foundation
 import HealthKit
 
-/// How each type in the catalog is read from HealthKit. Read only: the
-/// app never asks to write.
+/// How each type in the catalog is read from HealthKit. Read only: Health
+/// sync never asks to write (the food log does, see FoodHealthKit).
 enum HealthKitTypes {
     struct Quantity {
         var identifier: HKQuantityTypeIdentifier
@@ -52,6 +52,8 @@ enum HealthKitTypes {
     static func readTypes(_ category: HealthCategory) -> Set<HKObjectType> {
         var types = Set<HKObjectType>(HealthCatalog.types(in: category).compactMap { sampleType($0) })
         if category == .activity { types.insert(HKObjectType.activitySummaryType()) }
+        // The waist goes to the food log's goals, not to the Health page.
+        if category == .body { types.insert(FoodHealthKit.waistType) }
         return types
     }
 
@@ -162,6 +164,8 @@ struct HealthKitSource: HealthSource {
                             value: sample.quantity.doubleValue(for: quantity.unit) * quantity.scale,
                             source: HealthKitTypes.source(sample))
                     }
+                    // The food log's goals follow the same weighings.
+                    if type.name == "weight" { FoodBridge.took(weights: changes.readings, deleted: changes.deleted) }
                 case .workout:
                     changes.workouts = samples.compactMap { ($0 as? HKWorkout).map(Self.workout) }
                 case .sum, .stat, .dailyAverage:

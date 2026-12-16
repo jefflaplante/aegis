@@ -8,6 +8,9 @@ struct AegisIOSApp: App {
     /// its views (see `RootView`). The views that follow the model watch
     /// it themselves.
     @State private var model = AppModel()
+    /// For the Home Screen quick action ("Log food"), which a SwiftUI app
+    /// hears of only through a scene delegate.
+    @UIApplicationDelegateAdaptor(AegisAppDelegate.self) private var appDelegate
 
     init() {
         // Before anything else: the system may have started the app in

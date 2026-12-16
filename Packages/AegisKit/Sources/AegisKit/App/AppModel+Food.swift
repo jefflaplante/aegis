@@ -1,0 +1,148 @@
+import AegisCore
+import AegisFood
+import Foundation
+import UserNotifications
+#if os(iOS)
+import UIKit
+#endif
+
+// The food log (AegisFood) on the iPhone. Like Training it has a store of
+// its own on this device and the log sheet reads only that: it opens at
+// once, with or without the gateway. What was logged goes to fuel (the
+// Conduit plugin) afterwards, through `FoodGatewayClient`.
+
+/// A request to show the log sheet: which tab, or which screen.
+struct FoodLogRequest: Identifiable, Equatable {
+    let id = UUID()
+    /// copy, meals, search, scan or quick; nil for the sheet's own choice.
+    var start: String?
+    /// A screen to open instead (the demo's `--demo-food=goal`).
+    var route: String?
+}
+
+/// The one food model over the store on disk, shared by the app model, the
+/// Health sync (weights) and the Home Screen quick action, which have no
+/// way to each other.
+@MainActor
+final class FoodBridge {
+    static let shared = FoodBridge()
+
+    /// The process was started as the demo: nothing here reads the real
+    /// store, the gateway or Apple Health.
+    nonisolated static let launchedAsDemo = ProcessInfo.processInfo.arguments.contains("--demo")
+
+    private(set) lazy var model: FoodModel = {
+        let model = FoodModel.standard(demo: false)
+        model.gateway = FoodGatewayClient()
+        #if os(iOS) && canImport(HealthKit)
+        if let health = FoodHealthKit.health { model.health = FoodHealthWriter(health: health) }
+        #endif
+        return model
+    }()
+
+    weak var app: AppModel?
+    var activeObserver: NSObjectProtocol?
+    /// "Log food" was chosen on the Home Screen before there was a model
+    /// to tell.
+    var logRequested = false
+
+    /// The Home Screen quick action.
+    func requestLog() {
+        if let app { app.openFoodLog() } else { logRequested = true }
+    }
+
+    /// Body weights the Health sync just read, on their way to fuel.
+    nonisolated static func took(weights readings: [HealthReading], deleted: [String]) {
+        guard !launchedAsDemo, !readings.isEmpty || !deleted.isEmpty else { return }
+        Task { @MainActor in
+            let model = shared.model
+            let now = Date()
+            for reading in readings {
+                guard let kg = reading.value, kg > 0 else { continue }
+                let id = reading.uuid.lowercased()
+                try? model.store.send(
+                    .weight, id: id, WeightReading(id: id, at: FoodTime.stamp(reading.start), kg: kg, source: "health"), now: now)
+            }
+            for uuid in deleted {
+                let id = uuid.lowercased()
+                try? model.store.send(
+                    .weight, id: id, WeightReading(id: id, at: FoodTime.stamp(now), kg: 0, source: "health", deleted: true), now: now)
+            }
+            model.syncSoon()
+        }
+    }
+}
+
+extension AppModel {
+    static let foodTabs = ["copy", "meals", "search", "scan", "quick"]
+    static let foodRoutes = ["goal", "mealBuilder", "supplements", "supplementEditor", "reminders", "day"]
+
+    private var foodIsDemo: Bool { demoMode || FoodBridge.launchedAsDemo }
+
+    /// The food model: the store in Application Support, with the gateway
+    /// and Apple Health behind it, or, in the demo, invented days in
+    /// memory with neither.
+    func food() -> FoodModel {
+        guard foodIsDemo else { return FoodBridge.shared.model }
+        if let model = demoFoodModel { return model }
+        let model = FoodModel.standard(demo: true)
+        demoFoodModel = model
+        return model
+    }
+
+    /// Once, when the app starts: the reminder's "Taken" button and the
+    /// delegate that hears it, which must both be in place before a
+    /// notification's action starts the app. Nothing here asks permission.
+    func startFood() {
+        #if os(iOS)
+        // One app model has the food log: the first (the app's own).
+        guard FoodBridge.shared.app == nil else { return }
+        FoodBridge.shared.app = self
+        UNUserNotificationCenter.current().delegate = SystemNotifier.shared
+        SupplementReminders.register()
+        // Not among `lifecycleObservers`: those are added once the window
+        // is up, and only when there are none.
+        FoodBridge.shared.activeObserver = NotificationCenter.default.addObserver(
+            forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main
+        ) { _ in
+            Task { @MainActor in FoodBridge.shared.app?.refreshFood() }
+        }
+        if FoodBridge.shared.logRequested {
+            FoodBridge.shared.logRequested = false
+            openFoodLog()
+        }
+        #endif
+    }
+
+    /// Shows the log sheet now, from the store on this phone, and syncs
+    /// behind it.
+    public func openFoodLog(start: String? = nil, route: String? = nil) {
+        foodLog = FoodLogRequest(start: start, route: route)
+        refreshFood()
+    }
+
+    /// Sends what is waiting, takes what changed elsewhere and brings the
+    /// reminders in line. Never waited for. Not in the demo.
+    func refreshFood() {
+        guard !foodIsDemo else { return }
+        let model = food()
+        Task {
+            #if os(iOS) && canImport(HealthKit)
+            await FoodHealthKit.refresh()
+            #endif
+            await model.sync()
+            await model.rescheduleReminders()
+        }
+    }
+
+    /// Demo only (`--demo-food`, `--demo-food=<tab>`, `--demo-food=<screen>`):
+    /// the log sheet on invented data, on a tab or one of its screens.
+    func openDemoFood(_ value: String?) {
+        guard demoMode else { return }
+        // The demo's relay banner would cover the top of the sheet.
+        relayInbox.remove("demo-relay")
+        foodLog = FoodLogRequest(
+            start: value.flatMap { Self.foodTabs.contains($0) ? $0 : nil },
+            route: value.flatMap { Self.foodRoutes.contains($0) ? $0 : nil })
+    }
+}

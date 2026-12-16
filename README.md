@@ -1355,12 +1355,53 @@ programme and eight weeks of invented sessions, kept in memory.
 `--demo-training=session` (also `summary`, `history`, `exercise`,
 `programme`, `routine`, `exercises`) opens one screen.
 
+## Food log (iPhone)
+
+The iPhone app has a food log. Like Training it keeps its own store on
+the phone (SQLite, in Application Support) and the log sheet reads only
+that, so it opens at once and works with no connection. What you log is
+sent afterwards to your own Conduit server, where the fuel plugin keeps
+it, works out your targets and draws the Nutrition page.
+
+- **Getting to it.** The home page named Nutrition has a **Log** button,
+  and the app's icon on the Home Screen has a **Log food** quick action
+  (touch and hold the icon).
+- **The sheet** has five tabs: **Copy** (a day you logged before),
+  **Meals**, **Search** (your own meals and foods at once, fuel's
+  reference foods when the gateway answers), **Scan** (a barcode) and
+  **Quick** (figures typed in). Supplements due now are at the top.
+- **Sync.** The phone sends what is waiting and takes what changed
+  elsewhere when the app comes to the front, when the sheet opens and
+  shortly after each change. With no gateway it waits and sends later.
+- **Supplement reminders** are local notifications, one for each slot of
+  the day that has something due. **Taken** on a reminder records the
+  doses without opening the app. The phone asks to send notifications
+  when you save your first supplement, not at launch.
+- **Weight and waist.** With Health sync's Body category on, each
+  weighing and waist measurement read from Apple Health also goes to
+  fuel, which your goal and weekly check-in are worked from.
+- **Apple Health.** Config > Health sync > **Food and supplements** is
+  off until you switch it on. On, the nutrients of what you log here are
+  written to Health (one amount for each nutrient, replaced when you
+  change the entry and removed when you remove it), and vitamin and
+  mineral amounts that other apps wrote there are read so your totals
+  count them. Switching it on is the only time the app asks to write to
+  Health. Medications are never read or written.
+
+**Demo:** `--demo --demo-food` opens the sheet on invented pescatarian
+days ("Acme" foods and supplements), kept in memory: no gateway, no
+Health, no notification prompt. `--demo-food=search` (also `copy`,
+`meals`, `scan`, `quick`) opens a tab; `--demo-food=goal` (also
+`mealBuilder`, `supplements`, `supplementEditor`, `reminders`, `day`)
+opens one screen.
+
 ## Health sync (iPhone)
 
 Aegis on an iPhone can read Apple Health and upload it to your own Conduit
 server, where the [vitals](https://github.com/jefflaplante/vitals) plugin
 keeps it and draws a Health page of tiles. It is off until you switch it on,
-and the app only ever asks to read: it never writes to Health.
+and health sync only ever reads. The one thing that writes to Health is the
+food log, and only when you switch on Food and supplements (see Food log).
 
 **Config > Health sync** (iPhone only; an iPad and a Mac do not have it):
 

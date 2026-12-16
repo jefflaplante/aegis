@@ -152,6 +152,10 @@ struct InterfaceView: View {
         // Questions asked before something happens (a list row's action,
         // archive, rename, stop, opening a link), over all of the above.
         .modifier(DecisionHost())
+        #if os(iOS)
+        // The food log sheet (AppModel+Food), from the store on this phone.
+        .modifier(FoodLogHost(model: model))
+        #endif
         // A device command the gateway wants confirmed, or a code for:
         // above everything, the canvas and notifications included.
         // Under the confirmation, which a command sent from the card may raise.
@@ -213,6 +217,13 @@ struct InterfaceView: View {
                 if let flag = arguments.first(where: { $0.hasPrefix("--demo-training") }) {
                     pane = .training
                     model.openDemoTraining(screen: flag.split(separator: "=").dropFirst().first.map(String.init))
+                }
+                // --demo-food: the food log sheet on invented days (iPhone);
+                // --demo-food=search (or copy, meals, scan, quick) opens a
+                // tab, --demo-food=goal (or mealBuilder, supplements,
+                // supplementEditor, reminders, day) one of its screens.
+                if let flag = arguments.first(where: { $0.hasPrefix("--demo-food") }) {
+                    model.openDemoFood(flag.split(separator: "=").dropFirst().first.map(String.init))
                 }
                 // --demo-subagent: a sub-agent's transcript open.
                 if arguments.contains("--demo-subagent") { model.loadDemoSubAgent() }
