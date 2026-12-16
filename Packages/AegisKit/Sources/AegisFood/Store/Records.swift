@@ -514,9 +514,17 @@ public struct FoodSettings: Codable, Equatable, Sendable {
     public var agentReadDrinks: Bool?
     /// Whether the assistant may bring drinks up unasked.
     public var agentMentionDrinks: Bool?
+    /// Whether the assistant may add to the log. Set in fuel, shown here.
+    public var agentLog: Bool?
+    /// Whether the assistant may read the log, and whether turns nobody
+    /// is watching may.
+    public var agentRead: Bool?
+    public var unattended: Bool?
 
     enum CodingKeys: String, CodingKey {
-        case units, diet, tz, sex, activity
+        case units, diet, tz, sex, activity, unattended
+        case agentLog = "agent_log"
+        case agentRead = "agent_read"
         case stdDrinkG = "std_drink_g"
         case alcoholRoom = "alcohol_room"
         case dayEnd = "day_end"

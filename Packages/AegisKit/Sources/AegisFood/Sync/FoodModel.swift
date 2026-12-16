@@ -37,6 +37,17 @@ public final class FoodModel: ObservableObject {
     /// The last thing that did not work, in words.
     @Published public var problem: String?
     @Published public var reminders: ReminderSettings
+    /// Weights and waists typed in on this phone, newest first.
+    @Published public private(set) var handReadings: [HandReading] = []
+    /// Whether a copy of a day takes its drinks along unless told
+    /// otherwise. A choice of this phone's; off until switched on.
+    @Published public private(set) var copyIncludesDrinks = false
+    /// The entry last removed, so it can be put back. Forgotten when the
+    /// sheet closes.
+    @Published public private(set) var lastRemoved: Entry?
+    /// The app's "write to Apple Health" switch, when the app has one:
+    /// the food screens cannot reach it themselves.
+    public var healthSwitch: (isOn: @MainActor () -> Bool, set: @MainActor (Bool) -> Void)?
 
     private let now: () -> Date
     private var searchTask: Task<Void, Never>?
@@ -53,6 +64,8 @@ public final class FoodModel: ObservableObject {
         self.schedulesReminders = schedulesReminders
         self.now = now
         reminders = ReminderSettings.load(store)
+        handReadings = HandReading.load(store)
+        copyIncludesDrinks = (try? store.text(Self.copyDrinksKey)) == "on"
         reload()
         observer = NotificationCenter.default.addObserver(forName: .foodStoreChanged, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in
@@ -308,7 +321,49 @@ public final class FoodModel: ObservableObject {
     public func remove(_ entry: Entry) {
         write { try store.removeEntry(id: entry.id, now: now()) }
         if let health { Task { await health.remove(id: entry.id) } }
+        lastRemoved = entry
         syncSoon()
+    }
+
+    /// Puts back the entry last removed, as it was.
+    public func undoRemove() {
+        guard var entry = lastRemoved else { return }
+        entry.deleted = nil
+        lastRemoved = nil
+        log([entry])
+    }
+
+    /// Forgets the entry last removed: there is nothing to undo.
+    public func forgetRemoved() { lastRemoved = nil }
+
+    /// Moves an entry to another time. Its day follows, by when a day of
+    /// the log ends.
+    public func setTime(_ entry: Entry, at: Date) {
+        var e = entry
+        e.at = FoodTime.stamp(at)
+        e.day = FoodTime.logDay(at, dayEnd: dayEnd)
+        log([e])
+    }
+
+    /// Renames an entry. Its food or meal keeps its own name.
+    public func rename(_ entry: Entry, to name: String) {
+        let text = name.trimmingCharacters(in: .whitespaces)
+        guard !text.isEmpty, text != entry.name else { return }
+        var e = entry
+        e.name = text
+        log([e])
+    }
+
+    /// How many times a meal is in the log this phone holds.
+    public func uses(of meal: Meal) -> Int {
+        snapshot.entries.filter { !$0.isDeleted && $0.mealID == meal.id }.count
+    }
+
+    /// Saves a meal and logs one serving of it now.
+    public func saveAndLog(_ meal: Meal) {
+        save(meal)
+        let saved = snapshot.meals.first { $0.id == meal.id } ?? meal
+        log(Plate.entries([Plate.plateItem(saved, foods: snapshot.foods)], at: now(), dayEnd: dayEnd))
     }
 
     /// Changes how much of an entry was eaten; its figures scale.
@@ -346,6 +401,32 @@ public final class FoodModel: ObservableObject {
 
     /// Whether a found product is already one of the owner's foods: the
     /// phone holds it, or the gateway found it among theirs.
+    /// An archived food is kept for the days it was logged on and for the
+    /// meals it is in, and is no longer offered.
+    public func archive(_ food: Food) {
+        var f = food
+        f.archived = true
+        save(f)
+    }
+
+    public func restore(_ food: Food) {
+        var f = food
+        f.archived = nil
+        save(f)
+    }
+
+    public func restore(_ meal: Meal) {
+        var m = meal
+        m.archived = nil
+        save(m)
+    }
+
+    public func restore(_ supplement: Supplement) {
+        var s = supplement
+        s.archived = nil
+        save(s)
+    }
+
     public func inLibrary(_ hit: Hit) -> Bool {
         guard let food = hit.food else { return hit.kind == "food" }
         return snapshot.foods[food.id] != nil || hit.kind == "food"
@@ -435,13 +516,84 @@ public final class FoodModel: ObservableObject {
         syncSoon()
     }
 
-    public func setPhase(kind: String, goalKg: Double?, ratePctWeek: Double, shiftTraining: Bool, proteinG: Double?) {
+    /// `style` is coached (a weekly check-in proposes the target) or
+    /// manual; `fatFloorG` the least fat a day. Left nil, fuel keeps its own.
+    public func setPhase(
+        kind: String, goalKg: Double?, ratePctWeek: Double, shiftTraining: Bool, proteinG: Double?, style: String? = nil,
+        fatFloorG: Double? = nil
+    ) {
         var args: [String: Any] = ["kind": kind, "shift_training": shiftTraining]
+        if let style, style == "coached" || style == "manual" { args["style"] = style }
+        if let fatFloorG, fatFloorG > 0 { args["fat_floor_g"] = fatFloorG.rounded() }
         if let goalKg, goalKg > 0 { args["goal_kg"] = FoodMath.round2(goalKg) }
         if kind == "cut" || kind == "bulk" { args["rate_pct_week"] = ratePctWeek }
         if let proteinG, proteinG > 0 { args["protein_g"] = proteinG.rounded() }
         write { try store.queue(action: "phase_set", args: args, now: now()) }
         syncSoon()
+    }
+
+    /// Ends the phase in force as of yesterday. The target stays.
+    public func endPhase() {
+        write { try store.queue(action: "phase_end", args: [:], now: now()) }
+        syncSoon()
+    }
+
+    /// Sets the daily target by hand, from today. Energy is needed;
+    /// what is left nil fuel works out or keeps.
+    public func setTarget(avgKcal: Double, proteinG: Double? = nil, fatG: Double? = nil, trainingKcal: Double? = nil, restKcal: Double? = nil) {
+        guard avgKcal > 0 else { return }
+        var args: [String: Any] = ["avg_kcal": avgKcal.rounded()]
+        if let proteinG, proteinG > 0 { args["protein_g"] = proteinG.rounded() }
+        if let fatG, fatG > 0 { args["fat_g"] = fatG.rounded() }
+        if let trainingKcal, trainingKcal > 0 { args["training_kcal"] = trainingKcal.rounded() }
+        if let restKcal, restKcal > 0 { args["rest_kcal"] = restKcal.rounded() }
+        write { try store.queue(action: "target_set", args: args, now: now()) }
+        syncSoon()
+    }
+
+    // MARK: Weight and waist by hand
+
+    /// Records a weight (kg) or a waist (cm) typed in here, or changes
+    /// one: the same id replaces the reading in fuel. False when the
+    /// figure is outside what fuel takes.
+    @discardableResult
+    public func save(_ reading: HandReading) -> Bool {
+        guard HandReading.allowed(reading.kind).contains(reading.value) else { return false }
+        var r = reading
+        r.value = FoodMath.round2(reading.value)
+        write {
+            switch r.kind {
+            case .weight: try store.send(.weight, id: r.id, WeightReading(id: r.id, at: r.at, kg: r.value, source: "manual"), now: now())
+            case .waist: try store.send(.waist, id: r.id, WaistReading(id: r.id, at: r.at, cm: r.value), now: now())
+            }
+            try HandReading.save(handReadings.filter { $0.id != r.id } + [r], store)
+        }
+        handReadings = HandReading.load(store)
+        syncSoon()
+        return true
+    }
+
+    /// Takes a typed reading back, here and in fuel.
+    public func remove(_ reading: HandReading) {
+        write {
+            switch reading.kind {
+            case .weight:
+                try store.send(.weight, id: reading.id, WeightReading(id: reading.id, at: reading.at, kg: 0, source: "manual", deleted: true), now: now())
+            case .waist: try store.send(.waist, id: reading.id, WaistReading(id: reading.id, at: reading.at, cm: 0, deleted: true), now: now())
+            }
+            try HandReading.save(handReadings.filter { $0.id != reading.id }, store)
+        }
+        handReadings = HandReading.load(store)
+        syncSoon()
+    }
+
+    // MARK: This phone's own choices
+
+    static let copyDrinksKey = "copy_includes_drinks"
+
+    public func setCopyIncludesDrinks(_ on: Bool) {
+        copyIncludesDrinks = on
+        write { try store.setText(Self.copyDrinksKey, on ? "on" : "off") }
     }
 
     public func setDiet(_ diet: String) {
@@ -490,6 +642,25 @@ public final class FoodModel: ObservableObject {
     public func setAgentReadDrinks(_ on: Bool) { set("agent_read_drinks", on) { $0.agentReadDrinks = on } }
 
     public func setAgentMentionDrinks(_ on: Bool) { set("agent_mention_drinks", on) { $0.agentMentionDrinks = on } }
+
+    /// What the assistant may do with the log: read it, add to it, read
+    /// it in turns nobody is watching. Each goes to fuel as an
+    /// `access_set` with the next sync.
+    public func setAgentRead(_ on: Bool) { access("agent_read", on) { $0.agentRead = on } }
+
+    public func setAgentLog(_ on: Bool) { access("agent_log", on) { $0.agentLog = on } }
+
+    public func setUnattended(_ on: Bool) { access("unattended", on) { $0.unattended = on } }
+
+    private func access(_ key: String, _ on: Bool, _ edit: (inout FoodSettings) -> Void) {
+        var s = snapshot.settings
+        edit(&s)
+        write {
+            try store.setSettings(s)
+            try store.queue(action: "access_set", args: [key: on], now: now())
+        }
+        syncSoon()
+    }
 
     private func set(_ key: String, _ value: Any, _ edit: (inout FoodSettings) -> Void) {
         var s = snapshot.settings

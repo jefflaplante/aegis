@@ -4,14 +4,31 @@ import SwiftUI
 // A meal's macros as pictures: the split of its energy, where the plate
 // puts the day against its targets, and what would bring it closer.
 
-/// One tint for each figure, the same wherever it is drawn. They tell
-/// the figures apart and say nothing about good or bad.
+/// One tint for each figure, the same wherever it is drawn: energy in
+/// the accent, protein green, carbs blue, fat amber. They tell the
+/// figures apart and say nothing about good or bad.
 enum FMacroTint {
-    static let kcal = Palette.text
-    static let protein = Palette.accent
-    static let carbs = Palette.violet
-    static let fat = Palette.pink
-    static let alcohol = Palette.dim
+    static let kcal = Palette.accent
+    static let protein = Palette.ok
+    static let carbs = Palette.blue
+    static let fat = Palette.warn
+    static let alcohol = Palette.pink
+    static let fiber = Palette.violet
+    static let caffeine = Palette.info
+
+    /// The tint of a nutrient by its key; plain text for the rest.
+    static func of(_ key: String) -> Color {
+        switch key {
+        case "kcal": return kcal
+        case "protein": return protein
+        case "carbs": return carbs
+        case "fat": return fat
+        case "fiber": return fiber
+        case "caffeine": return caffeine
+        case Alcohol.key: return alcohol
+        default: return Palette.text
+        }
+    }
 }
 
 /// The energy split of some figures: one stacked bar, and under it the

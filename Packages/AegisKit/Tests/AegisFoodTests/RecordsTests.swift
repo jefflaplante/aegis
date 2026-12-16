@@ -231,6 +231,7 @@ final class RecordsTests: XCTestCase {
             keys: [
                 "units", "diet", "tz", "sex", "height_cm", "birth_year", "activity", "training_days", "checkin_weekday",
                 "protein_g_per_kg", "std_drink_g", "alcohol_room", "day_end", "agent_read_drinks", "agent_mention_drinks",
+                "agent_read", "agent_log", "unattended",
             ],
             minimal: #"{"type":"settings","units":"us","diet":"pescatarian"}"#,
             minimalKeys: ["units", "diet"])
@@ -239,6 +240,9 @@ final class RecordsTests: XCTestCase {
         XCTAssertEqual(settings.proteinGPerKg, 1.8)
         XCTAssertEqual(settings.heightCm, 180)
         XCTAssertEqual(settings.birthYear, 1990)
+        XCTAssertEqual(settings.agentRead, true)
+        XCTAssertEqual(settings.agentLog, true)
+        XCTAssertEqual(settings.unattended, false)
         XCTAssertEqual(settings.avoided, ["meat", "shellfish", "fish", "gelatin"])
         XCTAssertNil(small.trainingDays)
         XCTAssertEqual(small.avoided, ["meat", "shellfish", "gelatin"])

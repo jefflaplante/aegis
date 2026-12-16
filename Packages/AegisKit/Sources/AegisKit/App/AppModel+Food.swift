@@ -78,7 +78,7 @@ final class FoodBridge {
 
 extension AppModel {
     static let foodTabs = ["copy", "meals", "search", "scan", "quick"]
-    static let foodRoutes = ["goal", "mealBuilder", "supplements", "supplementEditor", "reminders", "day", "drinkBuilder", "foodSettings"]
+    static let foodRoutes = ["goal", "mealBuilder", "supplements", "supplementEditor", "reminders", "day", "drinkBuilder", "foodSettings", "foods", "body", "target"]
 
     private var foodIsDemo: Bool { demoMode || FoodBridge.launchedAsDemo }
 
@@ -86,10 +86,23 @@ extension AppModel {
     /// and Apple Health behind it, or, in the demo, invented days in
     /// memory with neither.
     func food() -> FoodModel {
-        guard foodIsDemo else { return FoodBridge.shared.model }
-        if let model = demoFoodModel { return model }
-        let model = FoodModel.standard(demo: true)
-        demoFoodModel = model
+        let demo = foodIsDemo
+        let model: FoodModel
+        if !demo {
+            model = FoodBridge.shared.model
+        } else if let made = demoFoodModel {
+            model = made
+        } else {
+            model = FoodModel.standard(demo: true)
+            demoFoodModel = model
+        }
+        // The food screens' own "write to Apple Health" switch is the
+        // one in Config.
+        if model.healthSwitch == nil {
+            model.healthSwitch = (
+                isOn: { FoodHealthLink.shared.enabled }, set: { FoodHealthLink.shared.setEnabled($0, demo: demo) }
+            )
+        }
         return model
     }
 
