@@ -52,7 +52,7 @@ public struct FoodLogSheet: View {
 
     public var body: some View {
         NavigationStack(path: $path) {
-            FScreen(model: model, title: "Log food") {
+            FScreen(model: model, title: "Log food", root: true) {
                 if let checkin = model.snapshot.checkin { FoodCheckinCard(model: model, checkin: checkin) }
                 FoodDueCard(model: model)
                 // Logging comes before the day's summary: it is what the sheet
@@ -68,9 +68,6 @@ public struct FoodLogSheet: View {
                 FoodTodayCard(model: model)
             }
             .safeAreaInset(edge: .bottom, spacing: 0) { FoodPlateView(model: model) }
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
-            }
             .navigationDestination(for: FoodRoute.self) { route in
                 switch route {
                 case .goal: FoodGoalView(model: model)

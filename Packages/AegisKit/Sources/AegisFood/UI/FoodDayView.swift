@@ -8,6 +8,7 @@ struct FoodDayView: View {
 
     /// The entry whose amount is being changed, and the amount typed.
     @State private var editing: String?
+    @State private var acting: String?
     @State private var amount = 1.0
 
     var body: some View {
@@ -68,20 +69,28 @@ struct FoodDayView: View {
                         .font(FoodStyle.mono(11)).foregroundStyle(Palette.dim).lineLimit(1).minimumScaleFactor(0.8)
                 }
                 Spacer(minLength: 6)
-                Menu {
-                    if entry.isEstimate { Button("Confirm") { model.confirm(entry) } }
-                    Button("Again") { model.again(entry) }
-                    Button("Change amount") {
+                FIconButton(
+                    symbol: "ellipsis", label: "Actions for \(entry.name)",
+                    tint: acting == entry.id ? Palette.accent : Palette.dim, size: 40
+                ) { acting = acting == entry.id ? nil : entry.id }
+            }
+            if acting == entry.id {
+                // The app's own row of actions where the system's menu would be.
+                HStack(spacing: 8) {
+                    FButton("Again", wide: true) {
+                        model.again(entry)
+                        acting = nil
+                    }
+                    FButton("Amount", wide: true) {
                         amount = was.value
                         editing = entry.id
+                        acting = nil
                     }
-                    Button("Remove") { model.remove(entry) }
-                } label: {
-                    Image(systemName: "ellipsis").font(.system(size: FoodStyle.scaled(14), weight: .semibold))
-                        .foregroundStyle(Palette.dim).frame(width: 40, height: FoodStyle.minTarget).contentShape(Rectangle())
+                    FButton("Remove", tint: Palette.dim, wide: true) {
+                        model.remove(entry)
+                        acting = nil
+                    }
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Actions for \(entry.name)")
             }
             if entry.isEstimate {
                 HStack(spacing: 8) {

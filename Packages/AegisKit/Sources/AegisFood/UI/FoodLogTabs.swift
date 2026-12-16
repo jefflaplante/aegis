@@ -167,7 +167,7 @@ struct FoodSearchTab: View {
         FPanel(title: "Search") {
             HStack(alignment: .bottom, spacing: 8) {
                 FField(label: "", placeholder: "Food or meal", text: $query)
-                if model.searching { ProgressView().controlSize(.small).tint(Palette.dim).frame(height: 36) }
+                if model.searching { FLabel("Searching", size: 9).frame(height: 36) }
             }
             .onChange(of: query) { _, new in model.search(new) }
             FRows(data: model.hits) { hit in
@@ -248,7 +248,7 @@ struct FoodScanTab: View {
         case .nothing: EmptyView()
         case .looking:
             HStack(spacing: 8) {
-                ProgressView().controlSize(.small).tint(Palette.dim)
+                FLabel("Looking it up", size: 9)
                 FNote("Looking it up.")
             }
         case .found(let hit):

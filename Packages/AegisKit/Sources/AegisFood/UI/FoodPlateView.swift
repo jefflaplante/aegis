@@ -34,12 +34,11 @@ struct FoodPlateView: View {
                     ScrollView(.vertical) { items }
                         .frame(maxHeight: 230)
                         .fixedSize(horizontal: false, vertical: true)
-                    DatePicker(
-                        "Eaten at", selection: Binding(get: { at ?? Date() }, set: { at = $0 }),
-                        displayedComponents: [.date, .hourAndMinute]
-                    )
-                    .font(FoodStyle.body(13))
-                    .foregroundStyle(Palette.dim)
+                    HStack(spacing: 8) {
+                        FLabel("Eaten at", size: 9)
+                        Spacer(minLength: 4)
+                        FTimeStepper(date: Binding(get: { at ?? Date() }, set: { at = $0 }), showsDay: true, label: "Eaten at")
+                    }
                 }
                 HStack(spacing: 10) {
                     Text(FoodUI.line(total)).font(FoodStyle.mono(12)).foregroundStyle(Palette.text).lineLimit(1).minimumScaleFactor(0.7)

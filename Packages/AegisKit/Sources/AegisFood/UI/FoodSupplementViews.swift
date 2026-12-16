@@ -56,9 +56,8 @@ struct FoodRemindersPanel: View {
                 let time = model.reminders.time(slot)
                 HStack(spacing: 10) {
                     FSwitch(title: Slot.label(slot), isOn: Binding(get: { time.on }, set: { on in set(slot) { $0.on = on } }))
-                    DatePicker(
-                        "\(Slot.label(slot)) reminder time",
-                        selection: Binding(
+                    FTimeStepper(
+                        date: Binding(
                             get: {
                                 FoodTime.calendar().date(bySettingHour: time.hour, minute: time.minute, second: 0, of: Date()) ?? Date()
                             },
@@ -69,9 +68,7 @@ struct FoodRemindersPanel: View {
                                     $0.minute = c.minute ?? $0.minute
                                 }
                             }),
-                        displayedComponents: .hourAndMinute
-                    )
-                    .labelsHidden()
+                        step: 15, label: "\(Slot.label(slot)) reminder")
                     .disabled(!time.on)
                     .opacity(time.on ? 1 : 0.4)
                 }
@@ -103,6 +100,7 @@ struct FoodSupplementEditor: View {
     @State private var weekdays: Set<String>
     /// What a dose carries: nutrient keys in the order added, and what is typed.
     @State private var keys: [String]
+    @State private var adding = false
     @State private var amounts: [String: String]
 
     private static let week = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
@@ -173,17 +171,36 @@ struct FoodSupplementEditor: View {
                         }
                     }
                 }
-                Menu {
-                    ForEach(NutrientInfo.all.filter { !keys.contains($0.key) }, id: \.key) { info in
-                        Button("\(info.label) (\(FoodUI.unit(info.unit)))") { keys.append(info.key) }
-                    }
-                } label: {
-                    FLabel("Add a nutrient", color: Palette.accent, size: 11)
+                Button { adding.toggle() } label: {
+                    FLabel(adding ? "Close the list" : "Add a nutrient", color: Palette.accent, size: 11)
                         .frame(maxWidth: .infinity, minHeight: FoodStyle.minTarget)
                         .overlay(FChamfer(cut: 7).strokeBorder(Palette.accent.opacity(0.5), lineWidth: 1))
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                if adding {
+                    // The app's own list where the system's menu would be.
+                    VStack(spacing: 0) {
+                        ForEach(NutrientInfo.all.filter { !keys.contains($0.key) }, id: \.key) { info in
+                            Button {
+                                keys.append(info.key)
+                                adding = false
+                            } label: {
+                                HStack {
+                                    Text(info.label).font(FoodStyle.body(13)).foregroundStyle(Palette.text)
+                                    Spacer(minLength: 8)
+                                    Text(FoodUI.unit(info.unit)).font(FoodStyle.mono(10)).foregroundStyle(Palette.dim)
+                                }
+                                .frame(minHeight: 36)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            FRule()
+                        }
+                    }
+                    .padding(.horizontal, 10)
+                    .overlay(FChamfer(cut: 7).strokeBorder(Palette.line, lineWidth: 1))
+                }
             }
             FButton("Save", prominent: true, wide: true) { save() }.disabled(!canSave)
             if original != nil {

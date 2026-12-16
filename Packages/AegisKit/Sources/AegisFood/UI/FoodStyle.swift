@@ -466,32 +466,110 @@ struct FRows<Data: RandomAccessCollection, Row: View>: View where Data.Element: 
 struct FScreen<Content: View>: View {
     @ObservedObject var model: FoodModel
     let title: String
+    /// The first screen of the sheet closes it; the others go back.
+    var root = false
     @ViewBuilder var content: () -> Content
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        ScrollView(.vertical, showsIndicators: false) {
-            VStack(alignment: .leading, spacing: 12) {
-                if let problem = model.problem {
-                    HStack(alignment: .top, spacing: 10) {
-                        FNote(problem, color: Palette.text)
-                        Spacer(minLength: 8)
-                        FButton("Dismiss", tint: Palette.dim) { model.problem = nil }
+        VStack(spacing: 0) {
+            header
+            ScrollView(.vertical, showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 12) {
+                    if let problem = model.problem {
+                        HStack(alignment: .top, spacing: 10) {
+                            FNote(problem, color: Palette.text)
+                            Spacer(minLength: 8)
+                            FButton("Dismiss", tint: Palette.dim) { model.problem = nil }
+                        }
+                        .padding(10)
+                        .overlay(FChamfer(cut: 6).strokeBorder(Palette.line, lineWidth: 1))
                     }
-                    .padding(10)
-                    .overlay(FChamfer(cut: 6).strokeBorder(Palette.line, lineWidth: 1))
+                    content()
                 }
-                content()
+                .padding(.horizontal, 14)
+                .padding(.top, 8)
+                .padding(.bottom, 24)
             }
-            .padding(.horizontal, 14)
-            .padding(.top, 8)
-            .padding(.bottom, 24)
         }
         .background(Palette.void.ignoresSafeArea())
-        .navigationTitle(title)
         #if os(iOS)
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbarBackground(Palette.void, for: .navigationBar)
+        // The app's own bar, not the system's: see `header`.
+        .toolbar(.hidden, for: .navigationBar)
         .scrollDismissesKeyboard(.interactively)
         #endif
+    }
+
+    /// The bar at the top: back (or nothing on the first screen), what
+    /// this is, and Done on the first screen.
+    private var header: some View {
+        HStack(spacing: 10) {
+            if root {
+                Color.clear.frame(width: 64, height: 1)
+            } else {
+                Button { dismiss() } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "chevron.left").font(.system(size: FoodStyle.scaled(12), weight: .semibold))
+                        FLabel("Back", color: Palette.accent, size: 11)
+                    }
+                    .foregroundStyle(Palette.accent)
+                    .frame(minWidth: 64, minHeight: FoodStyle.minTarget, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+            Spacer(minLength: 8)
+            FLabel(title, color: Palette.text, size: 12)
+            Spacer(minLength: 8)
+            if root {
+                FButton("Done") { dismiss() }.frame(minWidth: 64, alignment: .trailing)
+            } else {
+                Color.clear.frame(width: 64, height: 1)
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.top, 10)
+        .padding(.bottom, 6)
+        .overlay(alignment: .bottom) { Rectangle().fill(Palette.line).frame(height: 1) }
+    }
+}
+
+/// A time (and, when asked, its day) moved by its two buttons: the app's
+/// own control where the system's date picker would be.
+struct FTimeStepper: View {
+    @Binding var date: Date
+    /// Minutes one press moves it.
+    var step = 5
+    var showsDay = false
+    var label = "Time"
+
+    var body: some View {
+        HStack(spacing: 6) {
+            if showsDay {
+                FIconButton(symbol: "chevron.left", label: "\(label), a day earlier", size: 32) { move(days: -1) }
+                Text(date.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()))
+                    .font(FoodStyle.mono(12)).foregroundStyle(Palette.text).frame(minWidth: 84)
+                FIconButton(symbol: "chevron.right", label: "\(label), a day later", size: 32) { move(days: 1) }
+                Spacer(minLength: 4)
+            }
+            FIconButton(symbol: "minus", label: "\(label), \(step) minutes earlier", size: 32) { move(minutes: -step) }
+            Text(date.formatted(date: .omitted, time: .shortened))
+                .font(FoodStyle.mono(13)).foregroundStyle(Palette.text).frame(minWidth: 72)
+                .accessibilityLabel("\(label) \(date.formatted(date: .omitted, time: .shortened))")
+            FIconButton(symbol: "plus", label: "\(label), \(step) minutes later", size: 32) { move(minutes: step) }
+        }
+    }
+
+    private func move(minutes: Int) {
+        // To the nearest step first, so 6:52 goes to 6:50 or 6:55.
+        let calendar = FoodTime.calendar()
+        let minute = calendar.component(.minute, from: date)
+        let off = minute % step
+        let delta = off == 0 ? minutes : (minutes > 0 ? step - off : -off)
+        date = calendar.date(byAdding: .minute, value: delta, to: date) ?? date
+    }
+
+    private func move(days: Int) {
+        date = FoodTime.calendar().date(byAdding: .day, value: days, to: date) ?? date
     }
 }
