@@ -166,9 +166,14 @@ struct HomeView: View, Equatable {
                 // tile takes the columns the agent gave it. No gaps:
                 // a row that is not full is widened to the edge, and
                 // every tile is as tall as the tallest in its row.
-                SpanGridLayout(
-                    wanted: nil, minCell: Theme.scaled(CGFloat(HomeBoard.minTileWidth)), cap: 12, spacing: 14,
-                    spans: tiles.map { Optional($0.span) }, maxColumns: HomeBoard.maxColumns(tileIDs: tiles.map(\.id))
+                // A wide page of one plugin's tiles that each name a
+                // column is stacked in columns instead (a music page).
+                HomePageLayout(
+                    grid: SpanGridLayout(
+                        wanted: nil, minCell: Theme.scaled(CGFloat(HomeBoard.minTileWidth)), cap: 12, spacing: 14,
+                        spans: tiles.map { Optional($0.span) },
+                        maxColumns: HomeBoard.maxColumns(tileIDs: tiles.map(\.id))),
+                    tileIDs: tiles.map(\.id), columns: tiles.map(\.column)
                 ) {
                     ForEach(tiles) { tile in
                         HomeTileView(model: model, inputs: tileInputs(tile, now: now, targets: targets))

@@ -18,8 +18,10 @@ final class MusicSnapshotTests: XCTestCase {
         for child in node.children { walk(child, visit) }
     }
 
-    /// Six tiles of one plugin on the Music page (so it reads as a spread
-    /// of two columns), and the compact one on Home.
+    /// Six tiles of one plugin on the Music page, and the compact one on
+    /// Home. Each names its column: a wide pane stacks them in three (now
+    /// playing over recently played, the rooms, what is next over For
+    /// you), a narrower one keeps the spread of two, a phone one column.
     func testTheDemoMusicPageIsThePluginsSixTilesAndHomeHasTheCompactOne() throws {
         let widgets = DemoMusic.widgets(now: now)
         XCTAssertEqual(
@@ -28,6 +30,13 @@ final class MusicSnapshotTests: XCTestCase {
         let page = widgets.filter { $0.page == DemoMusic.page.id }
         XCTAssertEqual(page.count, 6)
         XCTAssertEqual(HomeBoard.maxColumns(tileIDs: page.map(\.id)), 2)
+        XCTAssertEqual(page.map(\.column), [1, 2, 3, 3, 1, 2])
+        XCTAssertEqual(
+            HomeBoard.columnStacks(tileIDs: page.map(\.id), columns: page.map(\.column), width: 1148),
+            [[0, 4], [1, 5], [2, 3]])
+        XCTAssertNil(HomeBoard.columnStacks(tileIDs: page.map(\.id), columns: page.map(\.column), width: 800))
+        XCTAssertNil(HomeBoard.columnStacks(tileIDs: page.map(\.id), columns: page.map(\.column), width: 358))
+        XCTAssertEqual(page.map(\.detail), ["2 rooms", "6 speakers", "Kitchen group", "Made 6:00 AM", "From spot's history", nil])
         XCTAssertEqual(widgets.last?.page, "main")
         XCTAssertTrue(DemoContent.homePages.contains(DemoMusic.page))
         let home = DemoContent.home(now: now)
@@ -38,7 +47,8 @@ final class MusicSnapshotTests: XCTestCase {
     /// this build reads, as a gateway would send it.
     func testTheDemoScenesAreTheContracts() throws {
         var sliders: [String: Double] = [:]
-        var playheads = 0, round = 0, filled = 0, iconButtons = 0, pictures = 0
+        var playheads = 0, round = 0, filled = 0, sheetButtons = 0, pictures = 0, thumbnails = 0, bare = 0
+        var chips = 0, speakers = 0
         for widget in DemoMusic.widgets(now: now) {
             var ids = Set<String>()
             walk(try XCTUnwrap(SceneNode(widget.root), widget.id)) { node in
@@ -60,14 +70,34 @@ final class MusicSnapshotTests: XCTestCase {
                     XCTAssertEqual(node.number("value") ?? 0, 108.0 / 235.0, accuracy: 0.001)
                     playheads += 1
                 case "action":
-                    XCTAssertTrue(PluginButtons.isPlugin(node), node.string("action_id") ?? "")
                     XCTAssertNotNil(node.string("label"))
+                    if SheetButton.opensSheet(node) {
+                        // Move music and Group open sheets, and do only that.
+                        XCTAssertFalse(PluginButtons.isPlugin(node), node.string("action_id") ?? "")
+                        XCTAssertNotNil(MediaAction.symbol(node))
+                        sheetButtons += 1
+                        return
+                    }
+                    XCTAssertTrue(PluginButtons.isPlugin(node), node.string("action_id") ?? "")
                     if node.string("style") == "round" {
                         XCTAssertTrue(MediaAction.isRound(node), node.string("icon") ?? "no icon")
                         round += 1
                         if MediaAction.isOn(node) { filled += 1 }
-                    } else if MediaAction.symbol(node) != nil {
-                        iconButtons += 1
+                    }
+                case "text":
+                    if ChipText.isChip(node) { chips += 1 }
+                case "icon":
+                    XCTAssertNotNil(RichIcon.symbol(node.string("name")), node.string("name") ?? "")
+                    speakers += 1
+                case "list":
+                    // The queue's covers; one track has none.
+                    for item in ListSpec(node).items where widget.id == "plugin.spot.next" {
+                        if let thumb = item.image {
+                            XCTAssertNotNil(DemoContent.media(thumb.media), thumb.media)
+                            thumbnails += 1
+                        } else {
+                            bare += 1
+                        }
                     }
                 case "image":
                     let media = node.string("media") ?? ""
@@ -81,14 +111,18 @@ final class MusicSnapshotTests: XCTestCase {
             }
         }
         XCTAssertEqual(sliders, [
-            "vol-group": 31, "vol-kitchen": 34, "vol-living-room": 28, "vol-office": 20, "vol-patio": 15,
-            "vol-bedroom": 12,
+            "vol-group": 31, "vol-kitchen": 34, "vol-living-room": 28, "vol-den": 22, "vol-office": 20,
+            "vol-patio": 15, "vol-bedroom": 12,
         ])
         XCTAssertEqual(playheads, 2, "Now playing and its compact tile")
         XCTAssertEqual(round, 8, "five and mute on Now playing, two on the compact tile")
         XCTAssertEqual(filled, 2, "the pause button of each")
-        XCTAssertEqual(iconButtons, 2, "Move music and Group")
+        XCTAssertEqual(sheetButtons, 2, "Move music and Group")
         XCTAssertEqual(pictures, 6)
+        XCTAssertEqual(thumbnails, 3)
+        XCTAssertEqual(bare, 1, "a track without a cover")
+        XCTAssertEqual(chips, 2, "the rooms under the track")
+        XCTAssertEqual(speakers, 6, "one beside each room")
     }
 
     /// The demo's track starts again from the top, in both tiles.
@@ -126,12 +160,15 @@ final class MusicSnapshotTests: XCTestCase {
         }
         func page(width: CGFloat, only: [String]) -> some View {
             let shown = only.compactMap { id in widgets.first { $0.id == "plugin.spot.\(id)" } }
-            return SpanGridLayout(
-                wanted: nil, minCell: CGFloat(HomeBoard.minTileWidth), cap: 12, spacing: 14,
-                spans: shown.map { _ in 1 }, maxColumns: 2
+            // As the home screen lays a page out (HomeView).
+            return HomePageLayout(
+                grid: SpanGridLayout(
+                    wanted: nil, minCell: CGFloat(HomeBoard.minTileWidth), cap: 12, spacing: 14,
+                    spans: shown.map { _ in 1 }, maxColumns: 2),
+                tileIDs: shown.map(\.id), columns: shown.map(\.column)
             ) {
                 ForEach(shown, id: \.id) { widget in
-                    HUDPanel(title: widget.title ?? "", padding: 12) {
+                    HUDPanel(title: widget.title ?? "", detail: widget.detail, padding: 12) {
                         if let root = SceneNode(widget.root) {
                             SceneNodeView(node: root)
                                 .environment(\.sceneListActions, true)
@@ -145,7 +182,8 @@ final class MusicSnapshotTests: XCTestCase {
             .background(Backdrop())
         }
         let all = ["now", "rooms", "next", "foryou", "recent", "limits"]
-        try writeHosted(page(width: 1100, only: all), size: CGSize(width: 1100, height: 1500), to: out.appendingPathComponent("music-page-wide.png"))
+        try writeHosted(page(width: 1180, only: all), size: CGSize(width: 1180, height: 1000), to: out.appendingPathComponent("music-page-wide.png"))
+        try writeHosted(page(width: 800, only: all), size: CGSize(width: 800, height: 1700), to: out.appendingPathComponent("music-page-two-columns.png"))
         try writeHosted(page(width: 390, only: ["now", "rooms"]), size: CGSize(width: 390, height: 1000), to: out.appendingPathComponent("music-page-phone.png"))
         try writeHosted(page(width: 390, only: ["next", "foryou"]), size: CGSize(width: 390, height: 900), to: out.appendingPathComponent("music-page-phone-2.png"))
         try writeHosted(page(width: 390, only: ["recent", "limits"]), size: CGSize(width: 390, height: 700), to: out.appendingPathComponent("music-page-phone-3.png"))

@@ -47,13 +47,17 @@ public struct SurfaceWidget: Codable, Equatable, Sendable, Identifiable {
     /// title (`surface.rich.v1`): set on tiles and sheets the gateway
     /// draws from a plugin's view.
     public var detail: String?
+    /// Home tiles a plugin draws (`surface.rich.v1`): the column of a wide
+    /// page of that plugin's tiles this one stacks in, 1 to 4
+    /// (`HomeBoard.columnStacks`). Nil when the view named none.
+    public var column: Int?
     /// The scene. `.null` for a placement-only home tile: the gateway sent
     /// where one of this app's built-in tiles goes (page, order, span) and
     /// no content, so the app keeps drawing its own.
     public var root: JSONValue
 
     enum CodingKeys: String, CodingKey {
-        case id, title, slot, order, hidden, dismissed, refresh, root, span, page, shared, detail
+        case id, title, slot, order, hidden, dismissed, refresh, root, span, page, shared, detail, column
         case updatedAt = "updated_at"
     }
 
@@ -94,6 +98,7 @@ public struct SurfaceWidget: Codable, Equatable, Sendable, Identifiable {
         shared = (try? c.decodeIfPresent(Bool.self, forKey: .shared)) == true ? true : nil
         let detail = try? c.decodeIfPresent(String.self, forKey: .detail)
         self.detail = (detail ?? "").isEmpty ? nil : detail
+        column = (try? c.decodeIfPresent(Int.self, forKey: .column)).flatMap { $0 }
         root = try c.decodeIfPresent(JSONValue.self, forKey: .root) ?? .null
     }
 

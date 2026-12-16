@@ -15,6 +15,10 @@ public struct HomeTile: Identifiable, Equatable, Sendable {
     /// which has no `widget`.
     public var placedSpan: Int? = nil
 
+    /// The column of a wide one-plugin page the tile stacks in, when its
+    /// view named one (`HomeBoard.columnStacks`).
+    public var column: Int? { widget?.column }
+
     /// Columns of the home grid this tile takes: what the agent asked for,
     /// from 1 to `HomeBoard.maxSpan`. One when it did not say.
     public var span: Int {

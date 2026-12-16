@@ -6,7 +6,10 @@ import ImageIO
 // The demo's Music page (`--demo`, `--demo-page=8`) and the compact Now
 // playing tile on its Home page: the tiles of a music plugin as a gateway
 // draws them (`surface.media.v1`: sliders, a progress bar with a playhead,
-// round buttons with symbols), so they can be seen and dragged without a
+// round buttons with symbols; `surface.rich.v1`: header details, room
+// chips, a speaker beside each room, cover thumbnails on the queue, buttons
+// that open sheets, and a column for each tile on a wide pane), so they
+// can be seen and dragged without a
 // gateway, a speaker or an account. Every artist, track, album and
 // playlist is invented, and the covers are drawn here.
 
@@ -40,15 +43,15 @@ enum DemoMusic {
     }
 
     private static let tiles = #"""
-    {"id": "plugin.spot.now", "slot": "home", "page": "music", "title": "Now playing", "order": 1, "root": {"type": "stack", "axis": "v", "gap": 12, "children": [
+    {"id": "plugin.spot.now", "slot": "home", "page": "music", "column": 1, "detail": "2 rooms", "title": "Now playing", "order": 1, "root": {"type": "stack", "axis": "v", "gap": 12, "children": [
       {"type": "stack", "axis": "h", "gap": 12, "children": [
         {"type": "image", "media": "d00000000000000000000000000000a1", "media_type": "image/png", "w": 240, "h": 240, "width": 112, "height": 112, "fit": "cover", "alt": "Cover of Tin Roof Weather"},
         {"type": "stack", "axis": "v", "gap": 5, "grow": 1, "children": [
           {"type": "text", "style": "title", "value": "Paper Lanterns"},
           {"type": "text", "tone": "muted", "value": "Odalie Quince · Tin Roof Weather"},
           {"type": "stack", "axis": "h", "gap": 6, "children": [
-            {"type": "badge", "label": "Kitchen", "tone": "accent"},
-            {"type": "badge", "label": "Living Room", "tone": "accent"}
+            {"type": "text", "style": "chip", "tone": "accent", "value": "KITCHEN"},
+            {"type": "text", "style": "chip", "tone": "accent", "value": "LIVING ROOM"}
           ]},
           {"type": "text", "style": "caption", "tone": "info", "value": "Jules: from “Saturday cooking”"}
         ]}
@@ -66,76 +69,92 @@ enum DemoMusic {
         {"type": "slider", "id": "vol-group", "label": "Volume, Kitchen and Living Room", "value": 31, "min": 0, "max": 100, "step": 1, "tone": "accent", "plugin": {"tool": "volume", "args": {"group": true, "level": "{{input.value}}"}}}
       ]}
     ]}},
-    {"id": "plugin.spot.rooms", "slot": "home", "page": "music", "title": "Rooms", "order": 2, "root": {"type": "stack", "axis": "v", "gap": 8, "children": [
+    {"id": "plugin.spot.rooms", "slot": "home", "page": "music", "column": 2, "detail": "6 speakers", "title": "Rooms", "order": 2, "root": {"type": "stack", "axis": "v", "gap": 8, "children": [
       {"type": "stack", "axis": "v", "gap": 2, "children": [
-        {"type": "stack", "axis": "h", "gap": 8, "children": [
-          {"type": "text", "weight": "medium", "value": "Kitchen · with Living Room"},
-          {"type": "badge", "label": "Playing", "tone": "ok"}
+        {"type": "stack", "axis": "h", "gap": 8, "align": "center", "children": [
+          {"type": "icon", "name": "speaker", "size": "s", "tone": "accent"},
+          {"type": "text", "weight": "medium", "value": "Kitchen"},
+          {"type": "text", "style": "caption", "tone": "accent", "grow": 1, "value": "· with Living Room"},
+          {"type": "text", "style": "label", "tone": "ok", "value": "Playing"}
         ]},
         {"type": "text", "style": "caption", "tone": "muted", "value": "Paper Lanterns · Odalie Quince"},
         {"type": "slider", "id": "vol-kitchen", "label": "Kitchen volume", "value": 34, "tone": "accent", "plugin": {"tool": "volume", "args": {"room": "Kitchen", "level": "{{input.value}}"}}}
       ]},
       {"type": "divider"},
       {"type": "stack", "axis": "v", "gap": 2, "children": [
-        {"type": "stack", "axis": "h", "gap": 8, "children": [
-          {"type": "text", "weight": "medium", "value": "Living Room · with Kitchen"},
-          {"type": "badge", "label": "Playing", "tone": "ok"}
+        {"type": "stack", "axis": "h", "gap": 8, "align": "center", "children": [
+          {"type": "icon", "name": "speaker", "size": "s", "tone": "accent"},
+          {"type": "text", "weight": "medium", "value": "Living Room"},
+          {"type": "text", "style": "caption", "tone": "accent", "grow": 1, "value": "· with Kitchen"},
+          {"type": "text", "style": "label", "tone": "ok", "value": "Playing"}
         ]},
         {"type": "text", "style": "caption", "tone": "muted", "value": "Paper Lanterns · Odalie Quince"},
         {"type": "slider", "id": "vol-living-room", "label": "Living Room volume", "value": 28, "tone": "accent", "plugin": {"tool": "volume", "args": {"room": "Living Room", "level": "{{input.value}}"}}}
       ]},
       {"type": "divider"},
       {"type": "stack", "axis": "v", "gap": 2, "children": [
-        {"type": "stack", "axis": "h", "gap": 8, "children": [
-          {"type": "text", "weight": "medium", "value": "Office"},
-          {"type": "badge", "label": "Paused", "tone": "warn", "style": "outline"}
+        {"type": "stack", "axis": "h", "gap": 8, "align": "center", "children": [
+          {"type": "icon", "name": "speaker", "size": "s", "tone": "accent"},
+          {"type": "text", "weight": "medium", "grow": 1, "value": "Den"},
+          {"type": "text", "style": "label", "tone": "ok", "value": "Playing"}
+        ]},
+        {"type": "text", "style": "caption", "tone": "muted", "value": "TV"},
+        {"type": "slider", "id": "vol-den", "label": "Den volume", "value": 22, "tone": "accent", "plugin": {"tool": "volume", "args": {"room": "Den", "level": "{{input.value}}"}}}
+      ]},
+      {"type": "divider"},
+      {"type": "stack", "axis": "v", "gap": 2, "children": [
+        {"type": "stack", "axis": "h", "gap": 8, "align": "center", "children": [
+          {"type": "icon", "name": "speaker", "size": "s", "tone": "muted"},
+          {"type": "text", "weight": "medium", "grow": 1, "value": "Office"},
+          {"type": "text", "style": "label", "tone": "warn", "value": "Paused"}
         ]},
         {"type": "text", "style": "caption", "tone": "muted", "value": "Low Tide Arithmetic · The Lamplight Cartographers"},
         {"type": "slider", "id": "vol-office", "label": "Office volume", "value": 20, "tone": "muted", "plugin": {"tool": "volume", "args": {"room": "Office", "level": "{{input.value}}"}}}
       ]},
       {"type": "divider"},
       {"type": "stack", "axis": "v", "gap": 2, "children": [
-        {"type": "stack", "axis": "h", "gap": 8, "children": [
-          {"type": "text", "weight": "medium", "value": "Patio"},
-          {"type": "badge", "label": "Idle", "tone": "muted", "style": "outline"}
+        {"type": "stack", "axis": "h", "gap": 8, "align": "center", "children": [
+          {"type": "icon", "name": "speaker", "size": "s", "tone": "accent"},
+          {"type": "text", "weight": "medium", "grow": 1, "value": "Patio"},
+          {"type": "text", "style": "label", "tone": "ok", "value": "Playing"}
         ]},
-        {"type": "text", "style": "caption", "tone": "muted", "value": "Nothing playing"},
-        {"type": "slider", "id": "vol-patio", "label": "Patio volume", "value": 15, "tone": "muted", "plugin": {"tool": "volume", "args": {"room": "Patio", "level": "{{input.value}}"}}}
+        {"type": "text", "style": "caption", "tone": "muted", "value": "Harbor Lights · The Night Ferry"},
+        {"type": "slider", "id": "vol-patio", "label": "Patio volume", "value": 15, "tone": "accent", "plugin": {"tool": "volume", "args": {"room": "Patio", "level": "{{input.value}}"}}}
       ]},
       {"type": "divider"},
       {"type": "stack", "axis": "v", "gap": 2, "children": [
-        {"type": "stack", "axis": "h", "gap": 8, "children": [
-          {"type": "text", "weight": "medium", "value": "Bedroom"},
-          {"type": "badge", "label": "Idle", "tone": "muted", "style": "outline"}
+        {"type": "stack", "axis": "h", "gap": 8, "align": "center", "children": [
+          {"type": "icon", "name": "speaker-mute", "size": "s", "tone": "muted"},
+          {"type": "text", "weight": "medium", "grow": 1, "value": "Bedroom"},
+          {"type": "text", "style": "label", "tone": "muted", "value": "Idle"}
         ]},
-        {"type": "text", "style": "caption", "tone": "muted", "value": "Nothing playing"},
+        {"type": "text", "style": "caption", "tone": "muted", "value": "Nothing playing · muted"},
         {"type": "slider", "id": "vol-bedroom", "label": "Bedroom volume", "value": 12, "tone": "muted", "plugin": {"tool": "volume", "args": {"room": "Bedroom", "level": "{{input.value}}"}}}
       ]},
       {"type": "stack", "axis": "h", "gap": 8, "children": [
-        {"type": "action", "action_id": "move", "label": "Move music…", "icon": "move", "grow": 1, "plugin": {"tool": "rooms_move", "args": {"ask": true}}},
-        {"type": "action", "action_id": "group", "label": "Group…", "icon": "group", "grow": 1, "plugin": {"tool": "rooms_set", "args": {"ask": true}}}
+        {"type": "action", "action_id": "move", "label": "Move music…", "icon": "move", "tone": "accent", "grow": 1, "sheet": {"view": "rooms_sheet", "args": {"mode": "move"}}},
+        {"type": "action", "action_id": "group", "label": "Group…", "icon": "group", "grow": 1, "sheet": {"view": "rooms_sheet", "args": {"mode": "group"}}}
       ]},
       {"type": "text", "style": "label", "value": "Other speakers"},
       {"type": "kv", "pairs": [
         {"k": "Phone", "v": "Spotify Connect · active 2 min ago"},
         {"k": "Mac", "v": "Spotify Connect · active now"}
-      ]},
-      {"type": "text", "style": "caption", "tone": "muted", "value": "A phone or Mac appears here only while its Spotify app was active recently."}
+      ]}
     ]}},
-    {"id": "plugin.spot.next", "slot": "home", "page": "music", "title": "Up next", "order": 3, "root": {"type": "stack", "axis": "v", "gap": 10, "children": [
+    {"id": "plugin.spot.next", "slot": "home", "page": "music", "column": 3, "detail": "Kitchen group", "title": "Up next", "order": 3, "root": {"type": "stack", "axis": "v", "gap": 10, "children": [
       {"type": "list", "id": "queue", "empty": "Nothing queued.", "items": [
-        {"id": "q1", "title": "Marmalade Skies Over Depot Street", "subtitle": "Bram Okonjo-Vale", "meta": "3:42"},
-        {"id": "q2", "title": "Kettle Song", "subtitle": "Hollow Pines Radio Club", "meta": "4:08", "preview": "Jules: you kept this one on through dinner last week"},
+        {"id": "q1", "title": "Marmalade Skies Over Depot Street", "subtitle": "Bram Okonjo-Vale", "meta": "3:42", "image": {"media": "d00000000000000000000000000000b3", "media_type": "image/png", "w": 240, "h": 240, "alt": "Cover of Depot Street"}},
+        {"id": "q2", "title": "Kettle Song", "subtitle": "Hollow Pines Radio Club", "meta": "4:08", "image": {"media": "d00000000000000000000000000000b2", "media_type": "image/png", "w": 240, "h": 240, "alt": "Cover of Kettle Song"}, "preview": "Jules: you kept this one on through dinner last week"},
         {"id": "q3", "title": "Low Tide Arithmetic", "subtitle": "The Lamplight Cartographers", "meta": "5:17"},
-        {"id": "q4", "title": "Second Stove", "subtitle": "Suri Vandermeer", "meta": "2:56", "preview": "Jules: same tempo as the last two, a little brighter"}
+        {"id": "q4", "title": "Second Stove", "subtitle": "Suri Vandermeer", "meta": "2:56", "image": {"media": "d00000000000000000000000000000b4", "media_type": "image/png", "w": 240, "h": 240, "alt": "Cover of Second Stove"}, "preview": "Jules: same tempo as the last two, a little brighter"}
       ]},
       {"type": "text", "style": "caption", "tone": "muted", "value": "14 more · 58 min left"}
     ]}},
-    {"id": "plugin.spot.foryou", "slot": "home", "page": "music", "title": "For you", "order": 4, "root": {"type": "grid", "columns": 2, "gap": 12, "children": [
+    {"id": "plugin.spot.foryou", "slot": "home", "page": "music", "column": 3, "detail": "Made 6:00 AM", "title": "For you", "order": 4, "root": {"type": "grid", "columns": 2, "gap": 12, "children": [
       {"type": "stack", "axis": "v", "gap": 4, "children": [
         {"type": "image", "media": "d00000000000000000000000000000b1", "media_type": "image/png", "w": 240, "h": 240, "alt": "Cover of Daily"},
         {"type": "text", "weight": "medium", "value": "Daily"},
-        {"type": "text", "style": "caption", "tone": "muted", "value": "Made at 6:00 AM · 30 tracks"}
+        {"type": "text", "style": "caption", "tone": "muted", "value": "30 tracks"}
       ]},
       {"type": "stack", "axis": "v", "gap": 4, "children": [
         {"type": "image", "media": "d00000000000000000000000000000b2", "media_type": "image/png", "w": 240, "h": 240, "alt": "Cover of Fresh"},
@@ -153,13 +172,13 @@ enum DemoMusic {
         {"type": "text", "style": "caption", "tone": "muted", "value": "Past the singles · 20 tracks"}
       ]}
     ]}},
-    {"id": "plugin.spot.recent", "slot": "home", "page": "music", "title": "Recently", "order": 5, "root": {"type": "list", "id": "history", "empty": "Nothing played yet.", "items": [
-      {"id": "h1", "title": "Northbound Ferries", "subtitle": "Kestrel & Wren Motel", "meta": "6:52 PM"},
-      {"id": "h2", "title": "Borrowed Umbrella", "subtitle": "Odalie Quince", "meta": "6:48 PM"},
-      {"id": "h3", "title": "Glasshouse Minutes", "subtitle": "Bram Okonjo-Vale", "meta": "6:44 PM"},
+    {"id": "plugin.spot.recent", "slot": "home", "page": "music", "column": 1, "detail": "From spot's history", "title": "Recently", "order": 5, "root": {"type": "list", "id": "history", "empty": "Nothing played yet.", "items": [
+      {"id": "h1", "title": "Northbound Ferries", "subtitle": "Kestrel & Wren Motel", "meta": "6:52 PM", "preview": "Kitchen, Living Room · 3 plays"},
+      {"id": "h2", "title": "Borrowed Umbrella", "subtitle": "Odalie Quince", "meta": "6:48 PM", "preview": "Kitchen", "badge": "NEVER"},
+      {"id": "h3", "title": "Glasshouse Minutes", "subtitle": "Bram Okonjo-Vale", "meta": "6:44 PM", "preview": "Office"},
       {"id": "h4", "title": "Halfway Lighthouse", "subtitle": "Hollow Pines Radio Club", "meta": "6:39 PM"}
     ]}},
-    {"id": "plugin.spot.limits", "slot": "home", "page": "music", "title": "Jules and music", "order": 6, "root": {"type": "stack", "axis": "v", "gap": 10, "children": [
+    {"id": "plugin.spot.limits", "slot": "home", "page": "music", "column": 2, "title": "Jules and music", "order": 6, "root": {"type": "stack", "axis": "v", "gap": 10, "children": [
       {"type": "stack", "axis": "h", "gap": 8, "children": [
         {"type": "text", "grow": 1, "value": "Loudest Jules may set"},
         {"type": "text", "style": "mono", "tone": "accent", "align": "end", "value": "40"}
@@ -179,8 +198,7 @@ enum DemoMusic {
         {"time": "6:40 PM", "label": "Volume in Living Room held at 40", "detail": "Asked for 55 · capped at the loudest Jules may set", "tone": "warn"},
         {"time": "5:58 PM", "label": "Saved the draft “Saturday cooking”", "detail": "18 tracks"},
         {"time": "6:00 AM", "label": "Rebuilt Daily and Fresh"}
-      ]},
-      {"type": "text", "style": "caption", "tone": "muted", "value": "Taps on this page are never limited."}
+      ]}
     ]}},
     {"id": "plugin.spot.now_compact", "slot": "home", "page": "main", "title": "Now playing", "order": 4, "root": {"type": "stack", "axis": "v", "gap": 8, "children": [
       {"type": "stack", "axis": "h", "gap": 10, "children": [

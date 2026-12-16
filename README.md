@@ -931,6 +931,14 @@ the gateway sends the nearest thing an older client draws.
   `range` chart takes no series kinds.
 - **`tone` on `progress`** colours the bar, with or without a `playhead`.
 
+A plugin's tile may also name a `column` (1 to 4). On a page that holds
+only that plugin's tiles, when every tile names one and the pane is wide
+enough for the highest column at the usual tile width, the page is drawn
+as columns of stacked tiles instead of rows: the Music page shows now
+playing over recently played, the rooms, and what is next over For you.
+A narrower pane keeps the rows, and a phone its one column
+(`HomeBoard.columnStacks`, `HomePageLayout`).
+
 ### Node types this app adds
 
 Most node types are built into Conduit. A purely presentational one can live
