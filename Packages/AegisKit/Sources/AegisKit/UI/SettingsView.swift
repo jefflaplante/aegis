@@ -177,6 +177,19 @@ struct SettingsView: View {
                         ThreadRetentionPanel(model: model)
                     }
 
+                    if HealthSync.shared.available {
+                        HUDPanel(title: "Health sync", trailing: HealthSync.shared.status.state.enabled ? "on" : "off") {
+                            Text("Send figures from Apple Health on this iPhone to your Conduit server, for the Health page. Off until you switch it on, category by category. Read access, never write.")
+                                .font(Theme.body(11)).foregroundStyle(Theme.dim)
+                                .fixedSize(horizontal: false, vertical: true)
+                            HUDButton(title: "Open Health sync", tint: Theme.dim) {
+                                model.showSettings = false
+                                model.showHealthSync = true
+                            }
+                            .accessibilityHint("Closes Config without saving and shows what is sent from Health")
+                        }
+                    }
+
                     HUDPanel(title: "Kiosk") {
                         HUDSwitch(title: "Wall display: full screen, no controls", isOn: $draft.kiosk)
                         Text("Hides the window frame, buttons and the message box and keeps the screen awake, for a display with no keyboard or mouse. Turn the wake phrase on to talk to it. To get back here, hold the avatar for two seconds.")

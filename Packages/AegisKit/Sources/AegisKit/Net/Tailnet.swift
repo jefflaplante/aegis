@@ -91,6 +91,28 @@ public actor TailnetManager {
         if let proxied, let running, running.hostName == hostName, running.controlURL == controlURL {
             return Self.copy(proxied)
         }
+        // Two callers can ask at once (the conversation's connection and a
+        // health upload woken in the background): the second waits for the
+        // node the first is bringing up, and does not tear it down to
+        // start another.
+        if let coming = bringingUp {
+            if coming.hostName == hostName, coming.controlURL == controlURL {
+                return Self.copy(try await coming.task.value)
+            }
+            // Other settings: let that start end, then replace its node.
+            _ = try? await coming.task.value
+            if bringingUp?.task == coming.task { bringingUp = nil }
+        }
+        let task = Task { try await self.bringUp(hostName: hostName, controlURL: controlURL, authKey: authKey) }
+        bringingUp = (hostName, controlURL, task)
+        defer { if bringingUp?.task == task { bringingUp = nil } }
+        return Self.copy(try await task.value)
+    }
+
+    /// The start that is under way, if any.
+    private var bringingUp: (hostName: String, controlURL: String, task: Task<URLSessionConfiguration, Error>)?
+
+    private func bringUp(hostName: String, controlURL: String, authKey: String?) async throws -> URLSessionConfiguration {
         // A node started with other settings (or one that failed half way)
         // is replaced, not reused.
         await teardown()
@@ -127,7 +149,7 @@ public actor TailnetManager {
 
             let addresses = try? await node.addrs()
             publish(.running(address: addresses?.ip4 ?? addresses?.ip6))
-            return Self.copy(sessionConfig)
+            return sessionConfig
         } catch {
             await teardown()
             publish(.failed(error.localizedDescription))

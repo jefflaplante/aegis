@@ -1,7 +1,7 @@
 import AegisCore
 import Foundation
 
-// The demo's Board page (`--demo`, `--demo-page=6`): a split-flap board
+// The demo's Board page (`--demo`, `--demo-page=7`): a split-flap board
 // that goes through three invented messages, so the flip can be seen
 // without a gateway or a board, and the board plugin's other tiles with
 // invented content: Compose (Send writes on the demo board), Up next,

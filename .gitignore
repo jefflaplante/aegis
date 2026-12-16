@@ -9,6 +9,7 @@ Packages/AegisKit/.swiftpm/
 Apps/macOS/Info.plist
 Apps/macOS/Aegis.entitlements
 Apps/iOS/Info.plist
+Apps/iOS/Aegis.entitlements
 Apps/watchOS/Info.plist
 
 # Written by `make ios-project`: your team and bundle prefix.

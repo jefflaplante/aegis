@@ -87,6 +87,10 @@ struct InterfaceView: View {
                 DiagnosticsView(model: model)
                     .id(RootView.buildIdentity(model))
             }
+            if model.showHealthSync, !model.showSettings {
+                HealthSyncView(model: model, health: .shared)
+                    .id(RootView.buildIdentity(model))
+            }
         }
         #if os(macOS)
         // Tab shows or hides the canvas. Not while Config is open, where
@@ -180,6 +184,8 @@ struct InterfaceView: View {
                 if arguments.contains("--demo-notify") { model.loadDemoNotifications() }
                 // --demo-household: the household space open.
                 if arguments.contains("--demo-household") { model.toggleHousehold() }
+                // --demo-health: Config > Health sync open (iPhone).
+                if arguments.contains("--demo-health"), HealthSync.shared.available { model.showHealthSync = true }
                 if arguments.contains("--demo-activity") {
                     model.showActivity = true
                     pane = .activity
