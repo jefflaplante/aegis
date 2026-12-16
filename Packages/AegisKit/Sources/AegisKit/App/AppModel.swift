@@ -981,8 +981,15 @@ public final class AppModel: ObservableObject {
             // A gateway older than this app does not know every session
             // request the app makes; that is not the user's problem.
             if error.message.hasPrefix("Unknown session action") { return }
-            busy = false
-            finishStreamingItems(.ended)
+            // An error that names a request ends that request. One for a
+            // message sent while another turn runs (refused, too large)
+            // leaves that turn alone: taken for the end of everything, the
+            // reply still streaming stopped being drawn as it grew, and
+            // showed its new text only when the window was drawn again.
+            if !Self.errorLeavesTurnRunning(requestID: error.requestID, rows: items) {
+                busy = false
+                finishStreamingItems(.ended)
+            }
             if scopeIsActive { pulse(.fault) }
             append(ChatItem(role: .fault, text: error.message))
             onTurnError?(error.message)
@@ -1053,6 +1060,14 @@ public final class AppModel: ObservableObject {
             break
         }
         if !response.response.isEmpty { append(ChatItem(role: .notice, text: response.response)) }
+    }
+
+    /// Whether an error for `requestID` is about another request than the
+    /// one whose reply is streaming into `rows`.
+    static func errorLeavesTurnRunning(requestID: String?, rows: [ChatItem]) -> Bool {
+        guard let requestID, !requestID.isEmpty else { return false }
+        let streaming = rows.filter { $0.streaming && $0.role == .assistant }
+        return !streaming.isEmpty && !streaming.contains { $0.id == requestID }
     }
 
     func append(_ item: ChatItem) {

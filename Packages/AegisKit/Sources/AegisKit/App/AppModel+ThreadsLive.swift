@@ -368,7 +368,21 @@ extension AppModel {
               let index = items.firstIndex(where: { $0.id == UserLineState.lineID(requestID) }) else { return false }
         items[index].note = note
         if command == "dropped" { items[index].local = false }
+        if command == "steered" { placeFolded(lineAt: index) }
         return true
+    }
+
+    /// A message of this device folded into the running turn: the gateway
+    /// stores it before that turn's reply, which goes on streaming into
+    /// the row it started in. The line moves before that row, as a message
+    /// folded in from another device is put (`folded`) and as history has
+    /// it; left where it was typed, the answer to it grew above it, and
+    /// the next read of the newest page turned the two around.
+    private func placeFolded(lineAt index: Int) {
+        guard let reply = items.lastIndex(where: { $0.role == .assistant && $0.streaming }), reply < index else { return }
+        var rows = items
+        rows.insert(rows.remove(at: index), at: reply)
+        items = rows
     }
 
     /// The gateway refused an interrupt (`invalid_request`, before it

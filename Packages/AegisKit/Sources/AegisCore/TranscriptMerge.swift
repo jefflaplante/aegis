@@ -134,6 +134,13 @@ public enum TranscriptMerge {
     /// What was written since goes after the stored lines: a message shown
     /// already is skipped, one that is a line pending here confirms it in
     /// place, any other goes before the lines still pending.
+    ///
+    /// Unless a later message of the page is already shown: the stream's
+    /// frames name a turn's lines before any page is read, so a page read
+    /// from the old cursor can hold a message stored between two lines on
+    /// screen (one folded into the turn from another device, a line the
+    /// gateway wrote itself). It goes before the next message of the page
+    /// that is shown, where the gateway has it, not under the reply.
     public static func append(_ local: [TranscriptLine], with page: [HistoryMessage]) -> Result {
         let shown = Set(local.compactMap(\.messageID))
         var seen = Set<String>()
@@ -141,12 +148,22 @@ public enum TranscriptMerge {
         let confirmed = TranscriptMatch.match(local, against: fresh)
         let byID = Dictionary(confirmed.map { ($0.value, $0.key) }, uniquingKeysWith: { first, _ in first })
         var lines = local
+        var unplaced: [HistoryMessage] = []
         for message in fresh {
             if let key = byID[message.id], let index = lines.firstIndex(where: { $0.key == key }) {
                 lines[index] = confirm(lines[index], as: message)
-                continue
+            } else {
+                unplaced.append(message)
             }
-            let at = lines.firstIndex(where: { $0.origin == .pending }) ?? lines.endIndex
+        }
+        // The page's messages after each one, to find the next one shown.
+        var place: [String: Int] = [:]
+        for (index, message) in page.enumerated() where place[message.id] == nil { place[message.id] = index }
+        for message in unplaced {
+            let later = Set(page[((place[message.id] ?? page.count - 1) + 1)...].map(\.id))
+            let at = lines.firstIndex { line in line.messageID.map(later.contains) ?? false }
+                ?? lines.firstIndex { $0.origin == .pending }
+                ?? lines.endIndex
             lines.insert(.stored(message), at: at)
         }
         return bounded(lines, confirmed: confirmed)

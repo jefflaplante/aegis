@@ -50,6 +50,24 @@ final class TranscriptTests: XCTestCase {
         watchingRows.cancel()
     }
 
+    /// A row whose stream was taken for ended watches nothing: text that
+    /// still arrives for it has to have the rows drawn again, or it is in
+    /// the transcript and not on screen.
+    func testStreamedTextForARowNoLongerStreamingPublishesTheRows() {
+        let transcript = Transcript()
+        transcript.items = [ChatItem(id: "req-1", role: .assistant, text: "So far", streaming: false)]
+        var rows = 0
+        var told = 0
+        let watching = transcript.objectWillChange.sink { rows += 1 }
+        transcript.onRowsChange = { told += 1 }
+
+        XCTAssertEqual(transcript.appendStreamed(" and more", to: "req-1")?.text, "So far and more")
+        XCTAssertEqual(transcript.items.map(\.text), ["So far and more"])
+        XCTAssertEqual(rows, 1)
+        XCTAssertEqual(told, 1)
+        watching.cancel()
+    }
+
     func testStreamedTextForARowThatIsNotThereIsDropped() {
         let transcript = Transcript()
         transcript.items = [ChatItem(id: "req-1", role: .assistant, text: "kept")]

@@ -15,15 +15,23 @@ extension AppModel {
         let id = UserLineState.lineID(requestID)
         for index in threads.indices {
             guard let at = threads[index].items.firstIndex(where: { $0.id == id }) else { continue }
-            if threads[index].items[at].messageID == nil { threads[index].items[at].local = true }
-            if let userMessageID, !userMessageID.isEmpty {
-                // The gateway named its stored row: confirmed by id now.
-                threads[index].items[at].expectedMessageID = userMessageID
-                if !threads[index].items.contains(where: { $0.messageID == userMessageID }) {
-                    threads[index].items[at].messageID = userMessageID
-                    threads[index].items[at].local = false
-                }
+            guard let userMessageID, !userMessageID.isEmpty else {
+                if threads[index].items[at].messageID == nil { threads[index].items[at].local = true }
+                return
             }
+            // The gateway named its stored row: confirmed by id now. A page
+            // of history read between the send and this frame already
+            // holds that message, and showed it as a row of its own (the
+            // line had no stored id to match by): that row goes, and the
+            // line typed here stays where it was typed.
+            var rows = threads[index].items
+            rows.removeAll { $0.messageID == userMessageID && $0.id != id }
+            if let line = rows.firstIndex(where: { $0.id == id }) {
+                rows[line].messageID = userMessageID
+                rows[line].local = false
+                rows[line].expectedMessageID = nil
+            }
+            threads[index].items = rows
             return
         }
     }

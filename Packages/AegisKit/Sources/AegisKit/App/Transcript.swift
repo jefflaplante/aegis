@@ -58,6 +58,15 @@ final class Transcript: ObservableObject {
             streamedAt = index
         }
         let started = rows[streamedAt].text.isEmpty && !text.isEmpty
+        // A row that is not marked streaming watches nothing (`LiveText`
+        // is for the row a reply streams into): text that still arrives
+        // for it would be in the transcript and not on screen until
+        // something else had the rows drawn again. Such a row is rare (its
+        // stream was taken for ended), so the rows are published for it.
+        if !rows[streamedAt].streaming, !text.isEmpty {
+            onRowsChange?()
+            objectWillChange.send()
+        }
         rows[streamedAt].text.append(text)
         Perf.count(.publishes, label: .transcript)
         live.show(rows[streamedAt].text, of: id)
