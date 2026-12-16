@@ -209,12 +209,24 @@ final class TranscriptMergeTests: XCTestCase {
 
     func testAnotherDevicesMessagesGoBeforeWhatIsPendingHere() {
         let local = [stored("m-1", "user", "a"), pending("u9", "user", "mine, not stored yet")]
+        // A page is in the order the gateway stores messages.
         let page = [
-            HistoryMessage(id: "m-2", role: "user", content: "from the phone"),
             HistoryMessage(id: "m-1", role: "user", content: "a"),
+            HistoryMessage(id: "m-2", role: "user", content: "from the phone"),
         ]
         let result = TranscriptMerge.append(local, with: page)
         XCTAssertEqual(result.lines.map(\.key), ["m:m-1", "m:m-2", "u9"], "shown once, pending last")
+    }
+
+    func testAMessageStoredBeforeOneShownGoesBeforeIt() {
+        let local = [stored("m-1", "user", "a"), stored("m-3", "assistant", "c"), pending("u9", "user", "mine")]
+        let page = [
+            HistoryMessage(id: "m-1", role: "user", content: "a"),
+            HistoryMessage(id: "m-2", role: "user", content: "from the phone"),
+            HistoryMessage(id: "m-3", role: "assistant", content: "c"),
+        ]
+        let result = TranscriptMerge.append(local, with: page)
+        XCTAssertEqual(result.lines.map(\.key), ["m:m-1", "m:m-2", "m:m-3", "u9"])
     }
 
     func testAPhotoMessageMatchesWhatWasTyped() {
