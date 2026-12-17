@@ -103,6 +103,28 @@ final class ControlSnapshotTests: XCTestCase {
         .background(Backdrop())
         try writeHosted(bars, size: CGSize(width: 900, height: 240), to: out.appendingPathComponent("thread-bar.png"))
 
+        // The Mac's rows as the window narrows: names go from the right,
+        // one chip at a time, then the row scrolls.
+        let narrowing: [CGFloat] = [1100, 900, 760, 640, 520, 420, 330]
+        let threadRows = VStack(alignment: .leading, spacing: 0) {
+            ForEach(narrowing, id: \.self) { width in bar(6, waiting: [4], width: width) }
+        }
+        .frame(width: 1100, alignment: .leading)
+        .background(Backdrop())
+        try writeHosted(threadRows, size: CGSize(width: 1100, height: 60 * CGFloat(narrowing.count)), to: out.appendingPathComponent("thread-bar-narrowing.png"))
+        let pageNames = ["Home", "Energy", "Climate", "Security", "Garden", "Media", "Vestaboard"]
+        let pages = HomePages.board([], pages: pageNames.enumerated().map { HomePage(id: "p\($0.offset)", name: $0.element) })
+        let pageRows = VStack(alignment: .leading, spacing: 0) {
+            ForEach(narrowing, id: \.self) { width in
+                HomePageStrip(pages: pages, current: "p2", select: { _ in })
+                    .padding(12)
+                    .frame(width: width, alignment: .leading)
+            }
+        }
+        .frame(width: 1100, alignment: .leading)
+        .background(Backdrop())
+        try writeHosted(pageRows, size: CGSize(width: 1100, height: 60 * CGFloat(narrowing.count)), to: out.appendingPathComponent("home-pages-narrowing.png"))
+
         // Notifications: one panel sized to its rows in a wide window,
         // on a phone, and with more than fit (which scroll).
         let notes = [

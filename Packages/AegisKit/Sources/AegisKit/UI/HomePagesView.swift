@@ -12,20 +12,46 @@ struct HomePageStrip: View {
     let select: (String) -> Void
 
     var body: some View {
-        // Names on every entry when they fit; on a narrow screen numbers,
-        // with the name of the page in view; past that the row scrolls.
+        rows
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("Home pages")
+            .accessibilityValue(pages.first { $0.id == current }.map { "\($0.spokenName), of \(pages.count)" } ?? "")
+    }
+
+    /// Names on every entry when they fit. On the Mac, as the window
+    /// narrows, the entries give up their names one at a time from the
+    /// right, the left-most keeping theirs longest (the page in view keeps
+    /// its name); on iPad, all at once, with the name of the page in view.
+    /// Past numbers alone the row scrolls.
+    @ViewBuilder
+    private var rows: some View {
+        #if os(macOS)
+        ViewThatFits(in: .horizontal) {
+            // Not beside a spacer: a stack would give the row only half.
+            CollapsingChipRow(spacing: Self.spacing) {
+                ForEach(pages) { page in
+                    ViewThatFits(in: .horizontal) {
+                        entry(page, showsName: true).fixedSize(horizontal: true, vertical: false)
+                        entry(page, showsName: page.id == current).fixedSize(horizontal: true, vertical: false)
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            ScrollView(.horizontal, showsIndicators: false) { row(names: false) }
+        }
+        #else
         ViewThatFits(in: .horizontal) {
             row(names: true)
             row(names: false)
             ScrollView(.horizontal, showsIndicators: false) { row(names: false) }
         }
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Home pages")
-        .accessibilityValue(pages.first { $0.id == current }.map { "\($0.spokenName), of \(pages.count)" } ?? "")
+        #endif
     }
 
+    private static let spacing: CGFloat = 6
+
     private func row(names: Bool) -> some View {
-        HStack(spacing: 6) {
+        HStack(spacing: Self.spacing) {
             ForEach(pages) { page in
                 entry(page, showsName: names || page.id == current)
             }

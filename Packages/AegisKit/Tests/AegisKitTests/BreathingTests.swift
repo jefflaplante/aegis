@@ -62,10 +62,11 @@ final class BreathingTests: XCTestCase {
     }
 
     /// The thread bar with most threads at work, laid out again and again
-    /// as it is while replies stream, with titles (wide) and with numbers
-    /// (narrow): no dot is ever measured.
+    /// as it is while replies stream, with titles (wide), some titles and
+    /// some numbers (the Mac, partway) and numbers (narrow): no dot is
+    /// ever measured.
     func testTheThreadBarsDotsAreNeverMeasured() {
-        for width in [1400.0, 500.0] {
+        for width in [1400.0, 900.0, 500.0] {
             let (window, host) = hosted(bar(busy: 6, tick: 0, width: width), width: width)
             defer { window.close() }
             BreathingMeasurements.count = 0
