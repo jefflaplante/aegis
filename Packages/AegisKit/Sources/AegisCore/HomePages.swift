@@ -138,6 +138,34 @@ public enum HomePages {
         return page == scrolled || page == wanted
     }
 
+    /// What a pager that has come to rest does about the page it draws.
+    public enum PagerRest: Equatable, Sendable {
+        /// The page drawn is the page in view: nothing to do.
+        case inStep
+        /// The page in view becomes the one drawn (the user put it there).
+        case show(String)
+        /// The pager goes to the page in view (it never got there).
+        case scroll(to: String)
+    }
+
+    /// Keeps the page drawn and the page in view (the one the strip marks)
+    /// the same whenever the pager is at rest. The pager is told where to
+    /// go and reports where a swipe left it, but a move it was told to make
+    /// can stop short without a word: a touch on the pager while it turns
+    /// the page ends the turn where it is, and it reports nothing because
+    /// it is still on the page it last reported. So the page drawn is read
+    /// from the pager's offset each time it stops, not taken on trust.
+    /// - Parameters:
+    ///   - drawn: the index of the page at the pager's offset.
+    ///   - wanted: the page in view as this device keeps it.
+    ///   - pages: the ids of the pages the pager lays out, in order.
+    ///   - byHand: whether a swipe brought the pager to rest (the user's
+    ///     choice of page) and not a move it was told to make.
+    public static func atRest(drawn: Int, wanted: String, pages: [String], byHand: Bool) -> PagerRest {
+        guard pages.indices.contains(drawn), pages.contains(wanted), pages[drawn] != wanted else { return .inStep }
+        return byHand ? .show(pages[drawn]) : .scroll(to: wanted)
+    }
+
     /// The page with this number, or nil when there is none.
     public static func page(number: Int, in pages: [HomePage]?) -> HomePage? {
         let list = normalized(pages)

@@ -452,6 +452,38 @@ final class HomePagesTests: XCTestCase {
         XCTAssertEqual(home.widgets.first { $0.id == "solar" }?.page, "energy")
     }
 
+    /// The strip marked Nutrition over the tiles of Training: a touch on
+    /// the pager stopped a turn it had been told to make, and it said
+    /// nothing. Whatever page a pager at rest draws, and however it got
+    /// there, what it does next leaves the page drawn and the page in view
+    /// the same.
+    func testAPagerAtRestDrawsThePageInView() {
+        let pages = ["home", "nutrition", "training"]
+        // The turn from Training to Nutrition that stopped where it began.
+        XCTAssertEqual(HomePages.atRest(drawn: 2, wanted: "nutrition", pages: pages, byHand: false), .scroll(to: "nutrition"))
+        // A swipe is the user's choice of page: the strip follows it.
+        XCTAssertEqual(HomePages.atRest(drawn: 2, wanted: "nutrition", pages: pages, byHand: true), .show("training"))
+        for drawn in pages.indices {
+            for wanted in pages {
+                for byHand in [false, true] {
+                    var shown = drawn
+                    var inView = wanted
+                    switch HomePages.atRest(drawn: drawn, wanted: wanted, pages: pages, byHand: byHand) {
+                    case .inStep: break
+                    case .show(let id): inView = id
+                    case .scroll(let id): shown = pages.firstIndex(of: id) ?? -1
+                    }
+                    XCTAssertEqual(pages[shown], inView, "drawn \(drawn), wanted \(wanted), by hand \(byHand)")
+                }
+            }
+        }
+        // Nothing to go by (an offset past the pages, a page that has
+        // gone): left alone, the snapshot that removed the page moves it.
+        XCTAssertEqual(HomePages.atRest(drawn: 5, wanted: "home", pages: pages, byHand: false), .inStep)
+        XCTAssertEqual(HomePages.atRest(drawn: -1, wanted: "home", pages: pages, byHand: true), .inStep)
+        XCTAssertEqual(HomePages.atRest(drawn: 1, wanted: "gone", pages: pages, byHand: false), .inStep)
+    }
+
     func testThePagerDecidesWhichPageIsInView() {
         let pages = ["home", "energy", "house"]
         func shows(_ page: String, scrolled: String?, wanted: String) -> Bool {

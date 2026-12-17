@@ -102,6 +102,23 @@ struct HomeView: View, Equatable {
                         proxy.scrollTo(wanted, anchor: .leading)
                     }
                 }
+                // The page drawn is the page the strip marks whenever the
+                // pager is at rest. A turn it was told to make can end early
+                // (a touch on the pager stops it) with `scrolledPage` already
+                // naming the new page and nothing reported: the strip marked
+                // one page over the tiles of another until the next turn.
+                .modifier(PagerAtRest { drawn, byHand in
+                    let wanted = model.homePageInView.id
+                    switch HomePages.atRest(drawn: drawn, wanted: wanted, pages: board.map(\.id), byHand: byHand) {
+                    case .inStep: break
+                    case .show(let id):
+                        scrolledPage = id
+                        model.showHomePage(id)
+                    case .scroll(let id):
+                        if scrolledPage != id { scrolledPage = id }
+                        proxy.scrollTo(id, anchor: .leading)
+                    }
+                })
         }
     }
 
@@ -687,6 +704,26 @@ struct HomeTileScene: View {
                     }
                     : nil)
                 .environment(\.sceneListLive, !shared && listsOffered && onGateway ? model.listLive(widgetID: id) : nil)
+        }
+    }
+}
+
+/// Tells the pager's owner which page is at its offset each time it comes
+/// to rest, and whether a swipe or a move it was told to make left it there.
+private struct PagerAtRest: ViewModifier {
+    /// The index of the page drawn, and whether the user's hand put it there.
+    let rested: (Int, Bool) -> Void
+
+    func body(content: Content) -> some View {
+        if #available(iOS 18.0, macOS 15.0, *) {
+            content.onScrollPhaseChange { old, new, context in
+                let size = context.geometry.containerSize.width
+                guard new == .idle, size > 0 else { return }
+                let drawn = Int((context.geometry.contentOffset.x / size).rounded())
+                rested(drawn, old != .animating)
+            }
+        } else {
+            content
         }
     }
 }
