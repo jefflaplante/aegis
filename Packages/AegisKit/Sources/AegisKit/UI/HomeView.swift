@@ -771,7 +771,12 @@ private struct PagerAtRest: ViewModifier {
                 let size = context.geometry.containerSize.width
                 guard new == .idle, size > 0 else { return }
                 let drawn = Int((context.geometry.contentOffset.x / size).rounded())
-                rested(drawn, old != .animating)
+                // A swipe ends by coming to rest from a move of the user's.
+                // A pager just built says it is at rest having never moved
+                // (idle to idle, on its first page): that is no swipe, or
+                // building the interface again (Refresh Tiles, a new text
+                // size) would turn the home screen back to page one.
+                rested(drawn, old != .animating && old != .idle)
             }
         } else {
             content
