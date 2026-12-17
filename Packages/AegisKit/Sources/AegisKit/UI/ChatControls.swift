@@ -388,8 +388,8 @@ private enum ChipPress: Equatable {
 /// it has an answer you have not seen. A chip whose edge is lit in the
 /// warning color waits on you (an approval, or a reply that asks), and
 /// comes into view when it starts to. With more threads than fit, the
-/// chips show numbers instead of titles: on the Mac from the right, one
-/// at a time as the window narrows.
+/// chips show numbers instead of titles, from the right, one at a time
+/// as the row narrows.
 struct ThreadBar: View {
     let threads: [ThreadInfo]
     let active: String
@@ -427,29 +427,27 @@ struct ThreadBar: View {
     /// The threads that wait on the user, in the row's order.
     private var waiting: [String] { threads.filter(\.needsAttention).map(\.id) }
 
-    private func row(compact: Bool) -> some View {
-        HStack(spacing: Self.spacing) { chips(compact ? .numbers : .titles) }
+    /// Every chip a number, for the row that scrolls.
+    private var numberRow: some View {
+        HStack(spacing: Self.spacing) { chips(.numbers) }
             // Room for the glow of a chip that waits on the user.
             .padding(.vertical, 1)
     }
 
-    #if os(macOS)
-    /// The Mac's row: titles while they fit, then numbers from the right
-    /// as the window narrows, one chip at a time (see `CollapsingChipRow`).
+    /// Titles while they fit, then numbers from the right as the row
+    /// narrows, one chip at a time (see `CollapsingChipRow`).
     private var collapsingRow: some View {
         CollapsingChipRow(spacing: Self.spacing) { chips(.collapsing) }
             .padding(.vertical, 1)
     }
-    #endif
 
-    private enum ChipForm { case titles, numbers, collapsing }
+    private enum ChipForm { case numbers, collapsing }
 
     private func chips(_ form: ChipForm) -> some View {
         ForEach(Array(shown.enumerated()), id: \.element.id) { index, thread in
             let lifted = thread.id == draggedID && dragOrder != nil
             Group {
                 switch form {
-                case .titles: chip(thread, at: index, compact: false)
                 case .numbers: chip(thread, at: index, compact: true)
                 case .collapsing:
                     ViewThatFits(in: .horizontal) {
@@ -482,15 +480,11 @@ struct ThreadBar: View {
             ScrollViewReader { proxy in
                 // Titles on every chip while they fit. When they do not,
                 // numbers, as the home pages do, with the title of the
-                // thread on screen: on the Mac one chip at a time from the
-                // right, elsewhere all at once. Past that the row scrolls.
+                // thread on screen, one chip at a time from the right.
+                // Past that the row scrolls.
                 ViewThatFits(in: .horizontal) {
-                    #if os(macOS)
                     collapsingRow
-                    #else
-                    row(compact: false)
-                    #endif
-                    ScrollView(.horizontal, showsIndicators: false) { row(compact: true) }
+                    ScrollView(.horizontal, showsIndicators: false) { numberRow }
                         // A picked-up chip moves along the row; the row
                         // stays put.
                         .scrollDisabled(draggedID != nil)
