@@ -6,65 +6,110 @@ import SwiftUI
 // ChartView (SceneCharts.swift).
 
 /// One to three concentric rings, outermost first, with what each one
-/// stands for beside them.
+/// stands for beside them, or under them where the tile is too narrow.
 struct RingsView: View {
     let node: SceneNode
 
     var body: some View {
         let spec = RingsSpec(node)
-        let side = Theme.scaled(spec.small ? 64 : 112)
-        let stroke: CGFloat = spec.small ? 6 : 10
-        HStack(alignment: .center, spacing: 16) {
-            Canvas { context, size in
-                let center = CGPoint(x: size.width / 2, y: size.height / 2)
-                for (index, ring) in spec.rings.enumerated() {
-                    let radius = min(size.width, size.height) / 2 - stroke / 2 - 2 - CGFloat(index) * (stroke + 3)
-                    guard radius > stroke / 2 else { continue }
-                    let tint = Theme.mark(ring.tone)
-                    var track = Path()
-                    track.addArc(center: center, radius: radius, startAngle: .degrees(0), endAngle: .degrees(360), clockwise: false)
-                    context.stroke(track, with: .color(tint.opacity(0.18)), lineWidth: stroke)
-                    guard ring.turns > 0 else { continue }
-                    var arc = Path()
-                    arc.addArc(
-                        center: center, radius: radius, startAngle: .degrees(-90),
-                        endAngle: .degrees(-90 + 360 * min(1, ring.turns)), clockwise: false)
-                    context.drawLayer { layer in
-                        layer.addFilter(.shadow(color: tint.opacity(0.6), radius: 4))
-                        layer.stroke(arc, with: .color(tint), style: StrokeStyle(lineWidth: stroke, lineCap: .round))
+        Group {
+            if spec.small {
+                dial(spec, side: Theme.scaled(64), stroke: 6)
+            } else {
+                // The legend beside the rings where there is room for both.
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .center, spacing: 20) {
+                        dial(spec, side: Theme.scaled(Self.side), stroke: Self.stroke)
+                        legend(spec).fixedSize(horizontal: true, vertical: false)
+                        Spacer(minLength: 0)
                     }
-                    // Past the goal: the second time round, brighter and thinner.
-                    if ring.turns > 1 {
-                        var again = Path()
-                        again.addArc(
-                            center: center, radius: radius, startAngle: .degrees(-90),
-                            endAngle: .degrees(-90 + 360 * (ring.turns - 1)), clockwise: false)
-                        context.stroke(again, with: .color(Theme.text.opacity(0.85)), style: StrokeStyle(lineWidth: stroke * 0.35, lineCap: .round))
+                    VStack(alignment: .center, spacing: 14) {
+                        dial(spec, side: Theme.scaled(Self.side), stroke: Self.stroke)
+                        legend(spec).frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
-            }
-            // A fixed square, as for a gauge: a flexible one drifts.
-            .frame(width: side, height: side)
-            if !spec.small {
-                VStack(alignment: .leading, spacing: 8) {
-                    ForEach(Array(spec.rings.enumerated()), id: \.offset) { _, ring in
-                        VStack(alignment: .leading, spacing: 1) {
-                            HStack(spacing: 6) {
-                                Circle().fill(Theme.mark(ring.tone)).frame(width: 7, height: 7)
-                                HUDLabel(text: ring.label)
-                            }
-                            Text(ring.figure).font(Theme.mono(13)).foregroundStyle(Theme.text)
-                                .lineLimit(1).minimumScaleFactor(0.8)
-                        }
-                    }
-                }
-                Spacer(minLength: 0)
             }
         }
         .frame(maxWidth: .infinity, alignment: spec.small ? .center : .leading)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Rings")
         .accessibilityValue(spec.spoken)
+    }
+
+    /// The full-size dial: the tile's main feature.
+    private static let side: CGFloat = 156
+    private static let stroke: CGFloat = 15
+
+    private func dial(_ spec: RingsSpec, side: CGFloat, stroke: CGFloat) -> some View {
+        Canvas { context, size in
+            let center = CGPoint(x: size.width / 2, y: size.height / 2)
+            let gap: CGFloat = stroke > 8 ? 4 : 3
+            for (index, ring) in spec.rings.enumerated() {
+                let radius = min(size.width, size.height) / 2 - stroke / 2 - 3 - CGFloat(index) * (stroke + gap)
+                guard radius > stroke / 2 else { continue }
+                let tint = Theme.mark(ring.tone)
+                var track = Path()
+                track.addArc(center: center, radius: radius, startAngle: .degrees(0), endAngle: .degrees(360), clockwise: false)
+                context.stroke(track, with: .color(tint.opacity(0.16)), lineWidth: stroke)
+                guard ring.turns > 0 else { continue }
+                let end = -90 + 360 * min(1, ring.turns)
+                var arc = Path()
+                arc.addArc(center: center, radius: radius, startAngle: .degrees(-90), endAngle: .degrees(end), clockwise: false)
+                // Deeper where it starts, full where it ends: the ring
+                // reads as going round.
+                let shade = Gradient(colors: [tint.opacity(0.55), tint])
+                // Turned back by the round cap, so the cap at the start is
+                // not painted with the colour of the end.
+                let lead = Double(stroke / 2 / radius) * 180 / .pi + 1
+                context.drawLayer { layer in
+                    layer.addFilter(.shadow(color: tint.opacity(0.55), radius: stroke > 8 ? 6 : 4))
+                    layer.stroke(
+                        arc,
+                        with: .conicGradient(shade, center: center, angle: .degrees(-90 - lead)),
+                        style: StrokeStyle(lineWidth: stroke, lineCap: .round))
+                }
+                // Past the goal: the second time round, brighter and thinner.
+                if ring.turns > 1 {
+                    var again = Path()
+                    again.addArc(
+                        center: center, radius: radius, startAngle: .degrees(-90),
+                        endAngle: .degrees(-90 + 360 * (ring.turns - 1)), clockwise: false)
+                    context.stroke(again, with: .color(Theme.text.opacity(0.85)), style: StrokeStyle(lineWidth: stroke * 0.35, lineCap: .round))
+                }
+            }
+        }
+        // A fixed square, as for a gauge: a flexible one drifts.
+        .frame(width: side, height: side)
+    }
+
+    /// One row for each ring: its icon in its colour, its name, then the
+    /// value large with the goal after it.
+    private func legend(_ spec: RingsSpec) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            ForEach(Array(spec.rings.enumerated()), id: \.offset) { _, ring in
+                let tint = Theme.mark(ring.tone)
+                HStack(alignment: .center, spacing: 10) {
+                    Group {
+                        if let symbol = ring.symbol {
+                            Image(systemName: symbol).font(.system(size: Theme.scaled(15), weight: .semibold)).foregroundStyle(tint)
+                        } else {
+                            Circle().fill(tint).frame(width: 8, height: 8)
+                        }
+                    }
+                    .frame(width: Theme.scaled(30), height: Theme.scaled(30))
+                    .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(tint.opacity(0.14)))
+                    .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(tint.opacity(0.35), lineWidth: 1))
+                    VStack(alignment: .leading, spacing: 1) {
+                        HUDLabel(text: ring.label, size: 9)
+                        HStack(alignment: .firstTextBaseline, spacing: 5) {
+                            Text(SceneFormat.number(ring.value)).font(Theme.display(22)).foregroundStyle(tint).monospacedDigit()
+                            Text(ring.against).font(Theme.mono(11)).foregroundStyle(Theme.dim)
+                        }
+                        .lineLimit(1)
+                    }
+                }
+            }
+        }
     }
 }
 

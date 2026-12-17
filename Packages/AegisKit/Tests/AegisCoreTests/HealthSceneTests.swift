@@ -32,6 +32,13 @@ final class HealthSceneTests: XCTestCase {
         XCTAssertEqual(spec.rings[1].turns, 1.5, accuracy: 0.0001)
         XCTAssertEqual(spec.rings[2].turns, 0)
         XCTAssertTrue(spec.spoken.hasPrefix("Move 460 of 500 kcal, 92 percent. Exercise"))
+        // The activity rings have their icons; the legend's goal follows
+        // the value.
+        XCTAssertEqual(spec.rings.map(\.symbol), ["flame.fill", "figure.run", "figure.stand"])
+        XCTAssertEqual(spec.rings[0].against, "/ 500 kcal")
+        let other = RingsSpec(try node(#"{"type":"rings","rings":[{"label":" MOVE ","value":1,"goal":2},{"label":"Water","value":1,"goal":8}]}"#))
+        XCTAssertEqual(other.rings.map(\.symbol), ["flame.fill", nil])
+        XCTAssertEqual(other.rings[1].against, "/ 8")
     }
 
     func testRingsThatCannotBeDrawnAreEmptyNotACrash() throws {

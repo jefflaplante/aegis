@@ -38,6 +38,23 @@ public struct RingsSpec: Equatable, Sendable {
         }
 
         public var percent: Int { goal > 0 ? Int((value / goal * 100).rounded()) : 0 }
+
+        /// The SF Symbol drawn beside the ring's figures: the three
+        /// activity rings are known by their labels, and any other ring
+        /// has none (a dot in its colour is drawn).
+        public var symbol: String? {
+            switch label.trimmingCharacters(in: .whitespaces).lowercased() {
+            case "move": return "flame.fill"
+            case "exercise": return "figure.run"
+            case "stand": return "figure.stand"
+            default: return nil
+            }
+        }
+
+        /// "/ 500 kcal": what follows the value in the legend.
+        public var against: String {
+            "/ \(SceneFormat.number(goal))" + (unit.map { " " + $0 } ?? "")
+        }
     }
 
     public var rings: [Ring]
