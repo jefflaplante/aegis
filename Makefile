@@ -348,7 +348,9 @@ run: build ## Build, then open the app
 	open "$(APP)"
 
 install: build ## Build, then copy the Mac app to Applications (INSTALL_DIR=...)
-	@if pgrep -x Aegis >/dev/null; then echo "error: quit Aegis first"; exit 1; fi
+	@# Match only a running Mac app (Aegis.app/Contents/MacOS/Aegis). iOS and
+	@# watchOS copies in a simulator run as Aegis.app/Aegis and do not block.
+	@if pgrep -f 'Aegis\.app/Contents/MacOS/Aegis( |$$)' >/dev/null; then echo "error: quit Aegis first"; exit 1; fi
 	@mkdir -p "$(INSTALL_DIR)"
 	@# Never copy over an installed app: macOS (App Management, since 13)
 	@# refuses writes inside a signed app bundle from a terminal that lacks
