@@ -55,6 +55,7 @@ struct HomeView: View, Equatable {
             VStack(alignment: .leading, spacing: widthClass == .compact ? 10 : 16) {
                 header(now: now)
                 homeUndoBar
+                refreshBar
                 if !model.memberAccess.homeScreen {
                     // A household member the owner gave no home screen.
                     memberNote(MemberHome.unavailableText)
@@ -71,7 +72,9 @@ struct HomeView: View, Equatable {
                     pager(board, now: now)
                 } else {
                     // One page: exactly the home screen from before pages.
-                    page(board.first?.tiles ?? [], targets: [], showsPinned: true, now: now)
+                    page(
+                        board.first?.tiles ?? [], id: board.first?.id ?? model.homePageInView.id, targets: [],
+                        showsPinned: true, now: now)
                 }
             }
         }
@@ -128,7 +131,9 @@ struct HomeView: View, Equatable {
                 ForEach(board) { entry in
                     // Pinned widgets are not home tiles: they stay with the
                     // first page.
-                    page(entry.tiles, targets: targets(from: entry, in: board), showsPinned: entry.number == 1, now: now)
+                    page(
+                        entry.tiles, id: entry.id, targets: targets(from: entry, in: board),
+                        showsPinned: entry.number == 1, now: now)
                         .containerRelativeFrame(.horizontal)
                         // Every page is laid out and has "appeared": this
                         // is how a tile knows it is not the one shown.
@@ -188,8 +193,11 @@ struct HomeView: View, Equatable {
     }
 
     /// One page of tiles, scrolling vertically when they do not fit.
-    /// `targets` are the pages a tile on this one can be moved to.
-    private func page(_ tiles: [HomeTile], targets: [HomePageTiles], showsPinned: Bool, now: Date) -> some View {
+    /// `id` is the page's, `targets` are the pages a tile on this one can
+    /// be moved to.
+    private func page(
+        _ tiles: [HomeTile], id: String, targets: [HomePageTiles], showsPinned: Bool, now: Date
+    ) -> some View {
         ScrollView(.vertical, showsIndicators: false) {
             VStack(alignment: .leading, spacing: 16) {
                 // As many columns as fit at a width that shows a small
@@ -271,6 +279,11 @@ struct HomeView: View, Equatable {
         // A tile's capture line keeps the keyboard up between lines;
         // scrolling the page puts it away.
         .scrollDismissesKeyboard(.immediately)
+        #if os(iOS)
+        // Pull down and let go: the tiles of this page are drawn again
+        // by the gateway (the Mac's Command-R). Not on a wall display.
+        .modifier(PullToRefreshTiles(model: model, page: id, enabled: !model.kiosk))
+        #endif
     }
 
     private func memberNote(_ text: String) -> some View {
@@ -294,6 +307,42 @@ struct HomeView: View, Equatable {
             }
             .transition(.opacity)
         }
+    }
+
+    /// What a refresh of the tiles is doing (Command-R, a pull), then what
+    /// it came to for a few seconds. A pull has its own spinner while it
+    /// waits, so only the outcome is shown for one.
+    @ViewBuilder
+    private var refreshBar: some View {
+        let refresh = model.tileRefresh
+        if let waiting = refresh.waiting {
+            if Self.showsRefreshWait {
+                HStack(spacing: 8) {
+                    ProgressView()
+                        .controlSize(.small)
+                        .tint(Theme.accent)
+                    HUDLabel(text: TileRefresh.waitingText(allPages: waiting.allPages), color: Theme.dim, size: 10)
+                    Spacer(minLength: 0)
+                }
+                .transition(.opacity)
+                .accessibilityElement(children: .combine)
+            }
+        } else if let outcome = refresh.outcome {
+            HStack(spacing: 8) {
+                HUDLabel(text: outcome.text, color: outcome.failed ? Theme.warn : Theme.dim, size: 10)
+                Spacer(minLength: 0)
+            }
+            .transition(.opacity)
+        }
+    }
+
+    /// Whether the wait is drawn as a line: where there is no pull.
+    private static var showsRefreshWait: Bool {
+        #if os(macOS)
+        true
+        #else
+        false
+        #endif
     }
 
     // MARK: Header
@@ -466,6 +515,7 @@ struct HomeInputs: Equatable {
     let collapsed: Set<String>
     let dismissed: Set<String>
     let undo: HomeUndo?
+    let refresh: TileRefresh
     let notices: [String: String]
     /// The plugin buttons whose tap is not yet answered: drawn busy.
     let buttons: PluginButtons
@@ -488,6 +538,7 @@ struct HomeInputs: Equatable {
         collapsed = model.homeCollapsed
         dismissed = model.homeDismissedBuiltIns
         undo = model.homeUndo
+        refresh = model.tileRefresh
         notices = model.tileNotices
         buttons = model.pluginButtons
         lists = model.listOutbox
@@ -727,3 +778,23 @@ private struct PagerAtRest: ViewModifier {
         }
     }
 }
+
+#if os(iOS)
+/// The pull that refreshes one home page's tiles. The spinner stays until
+/// the gateway has answered.
+private struct PullToRefreshTiles: ViewModifier {
+    let model: AppModel
+    let page: String
+    let enabled: Bool
+
+    func body(content: Content) -> some View {
+        if enabled {
+            content
+                .refreshable { await model.pullTileRefresh(page: page) }
+                .tint(Theme.accent)
+        } else {
+            content
+        }
+    }
+}
+#endif

@@ -92,6 +92,19 @@ in the `home` slot:
 
 Widgets in any other slot appear under **Pinned** on the home screen.
 
+**Refreshing.** Conduit draws a plugin's tiles again when something
+changes and every five minutes. To have the page in view drawn now,
+press Command-R on the Mac (View > Refresh Tiles) or pull the page down
+and let go on an iPhone or iPad. Shift-Command-R on the Mac does every
+page. The gateway runs the plugins' views, sends the tiles that changed,
+and the home screen says what came of it for a few seconds: "Refreshed 4
+tiles", "Already up to date" (they were drawn within the last 3 seconds),
+or how many tiles show an error. Home devices are sent again too. Tiles
+the agent fills are not refreshed this way: filling one is a model turn.
+It needs a Conduit that lists `surface.refresh.v1`; with an older one the
+key and the pull only ask for a fresh copy of the home screen. Not for a
+household member, and no pull on a wall display.
+
 **Tile width.** The board shows as many 320-point columns as fit (the
 width grows with the text size), so a one-column tile holds a four-column
 table of short values or about forty characters a line. A tile is one
@@ -2184,7 +2197,8 @@ is saved on the device.
 | Option-Command-Left and Option-Command-Right | Previous and next home page |
 | Control-Command-1 to Control-Command-9 | Open a saved canvas view by its place in the Views list (when the gateway lists views; not while Config or a sheet is open) |
 | Shift-Command-W | Close the thread (Archive Thread when the gateway keeps the thread list) |
-| Command-R | Refresh Display: rebuild the home screen and canvas, fetch images again and ask the gateway for fresh copies. For a bad render or something an animation left behind |
+| Command-R | Refresh Tiles: the gateway draws the plugin tiles of the home page in view again now, and the home screen and canvas are rebuilt, images fetched again and fresh copies asked for. For new data now, a bad render or something an animation left behind |
+| Shift-Command-R | Refresh Tiles on Every Page: the same, for every home page |
 | Command-comma | Config (the gear in the upper right corner) |
 | Shift-Command-A | Show or hide the Activity pane (the bolt in the upper right corner) |
 | Shift-Command-H | Open or close Household (when the gateway offers the household space; not while Config or a sheet is open) |
@@ -2538,7 +2552,7 @@ gateway answers:
 | The cached home screen | `~/Library/Application Support/Aegis/home` (or one identity's file in it) |
 
 Both come back from the gateway at the next connection. Without deleting
-anything, View > Refresh Display (Command-R) on the Mac fetches every
+anything, View > Refresh Tiles (Command-R) on the Mac fetches every
 picture again and writes it over the cached file, and asks the gateway for
 a fresh home screen, which replaces the cached one. There is no command
 in the app that only empties the home screen cache. On the iPhone,

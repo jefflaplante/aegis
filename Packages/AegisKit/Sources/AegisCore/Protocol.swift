@@ -424,6 +424,8 @@ public enum Inbound: Equatable, Sendable {
     case surfaceItemResult(SurfaceItemResultIn)
     /// The answer to opening a row's sheet (ListSheet.swift).
     case surfaceSheet(SurfaceSheetIn)
+    /// The answer to a refresh of the home tiles (TileRefresh.swift).
+    case surfaceRefreshed(SurfaceRefreshedIn)
     /// A button that calls a plugin's tool was run (ListInput.swift).
     case surfaceAck(SurfaceAckIn)
     /// The saved views (SavedViews.swift). Belongs to no session.

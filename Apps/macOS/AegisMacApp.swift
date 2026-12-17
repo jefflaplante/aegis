@@ -153,10 +153,14 @@ private struct ViewCommands: View {
             }
             Divider()
         }
-        // A clean redraw of the home screen and the canvas, for a
-        // bad render or something an animation left behind.
-        Button("Refresh Display") { model.refreshDisplay() }
+        // The gateway draws the tiles of the home page in view again
+        // now (every page with Shift), and the home screen and the
+        // canvas are redrawn clean, for a bad render or something an
+        // animation left behind.
+        Button("Refresh Tiles") { model.refreshTiles() }
             .keyboardShortcut("r", modifiers: .command)
+        Button("Refresh Tiles on Every Page") { model.refreshTiles(allPages: true) }
+            .keyboardShortcut("r", modifiers: [.command, .shift])
         Divider()
         Button(model.kiosk ? "Leave Kiosk Mode" : "Enter Kiosk Mode") { model.setKiosk(!model.kiosk) }
             .keyboardShortcut("k", modifiers: [.command, .control])

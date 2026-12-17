@@ -231,6 +231,11 @@ public final class AppModel: ObservableObject {
     /// change); clears itself.
     @Published var tileNotices: [String: String] = [:]
     var tileNoticeTimers: [String: Task<Void, Never>] = [:]
+    /// The refresh of the home tiles the user asked for, and its outcome
+    /// (AppModel+Refresh).
+    @Published var tileRefresh = TileRefresh()
+    /// Pulls waiting for the refresh that is out, by request id.
+    var tileRefreshWaiters: [String: [CheckedContinuation<Void, Never>]] = [:]
     /// The gateway address and token whose state is loaded: a digest, never
     /// the token (AppModel+Identity). Every per-identity default is kept
     /// under it.
@@ -856,6 +861,7 @@ public final class AppModel: ObservableObject {
                 savedViewsWentOffline()
                 pluginButtons.reset()
                 sliderQueue = [:]
+                tileRefreshLostConnection()
                 householdWentOffline()
                 threadSyncWentOffline()
                 if busy, !wasLive { onTurnError?("The connection to the gateway dropped.") }
@@ -1035,6 +1041,9 @@ public final class AppModel: ObservableObject {
 
         case .surfaceSheet(let answer):
             handleSurfaceSheet(answer)
+
+        case .surfaceRefreshed(let answer):
+            handleSurfaceRefreshed(answer)
 
         case .surfaceAck:
             break // taken before routing (AppModel+ListActions)
@@ -1337,6 +1346,8 @@ public final class AppModel: ObservableObject {
     /// Redraws the home screen and the canvas from scratch: the views are
     /// rebuilt, images are fetched again, and the gateway is asked for
     /// fresh copies of both surfaces in case this device missed a change.
+    /// Command-R does this and then asks for the tiles to be drawn again
+    /// (`refreshTiles`, AppModel+Refresh).
     public func refreshDisplay() {
         mediaStore.refetch()
         displayGeneration += 1
