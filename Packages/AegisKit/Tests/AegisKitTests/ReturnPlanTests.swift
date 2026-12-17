@@ -7,9 +7,12 @@ import XCTest
 /// works.
 final class ReturnPlanTests: XCTestCase {
     private func next(
-        _ connection: ConnectionState, rebuilding: Bool = false, tailnet: Bool = true, socket: Bool? = nil, proxy: Bool? = nil
+        _ connection: ConnectionState, rebuilding: Bool = false, tailnet: Bool = true, socket: Bool? = nil, proxy: Bool? = nil,
+        stuck: Bool = false
     ) -> ReturnPlan.Step {
-        ReturnPlan.next(connection: connection, rebuilding: rebuilding, useTailnet: tailnet, socketAlive: socket, proxyAlive: proxy)
+        ReturnPlan.next(
+            connection: connection, rebuilding: rebuilding, useTailnet: tailnet, socketAlive: socket, proxyAlive: proxy,
+            stuck: stuck)
     }
 
     func testAnOnlineConnectionIsAskedBeforeAnythingIsTouched() {
@@ -48,6 +51,76 @@ final class ReturnPlanTests: XCTestCase {
         XCTAssertEqual(next(.connecting), .keep)
         XCTAssertEqual(next(.retrying(reason: "Connection lost."), rebuilding: true), .keep)
         XCTAssertEqual(next(.online, rebuilding: true), .keep)
+    }
+
+    /// The phone sat locked for minutes in the middle of a connect (a
+    /// tailnet restart begun in a short wake, the node waiting on its
+    /// control server): left alone as "on its way", it stayed at
+    /// "Connecting" until the app was quit.
+    func testAConnectionStuckComingUpIsStartedAgain() {
+        XCTAssertEqual(next(.connecting, stuck: true), .restartTailnet)
+        XCTAssertEqual(next(.connecting, rebuilding: true, stuck: true), .restartTailnet)
+        XCTAssertEqual(next(.connecting, tailnet: false, stuck: true), .connect)
+    }
+
+    func testEachStuckRestartInARowWaitsLongerUpToFourMinutes() {
+        XCTAssertEqual(ReturnPlan.connectingDeadline(restarts: 0), ReturnPlan.connectingDeadline)
+        XCTAssertEqual(ReturnPlan.connectingDeadline(restarts: 1), 60)
+        XCTAssertEqual(ReturnPlan.connectingDeadline(restarts: 2), 120)
+        XCTAssertEqual(ReturnPlan.connectingDeadline(restarts: 3), 240)
+        XCTAssertEqual(ReturnPlan.connectingDeadline(restarts: 50), 240)
+        XCTAssertEqual(ReturnPlan.connectingDeadline(restarts: -1), ReturnPlan.connectingDeadline)
+        let began = Date(timeIntervalSinceReferenceDate: 1000)
+        func stuck(after: TimeInterval, deadline: TimeInterval) -> Bool {
+            ReturnPlan.connectingIsStuck(
+                connection: .connecting, since: began, now: began.addingTimeInterval(after), waitingOnUser: false,
+                deadline: deadline)
+        }
+        XCTAssertFalse(stuck(after: 45, deadline: 60))
+        XCTAssertTrue(stuck(after: 60, deadline: 60))
+    }
+
+    func testConnectingIsStuckOnceItOutlastsAnyAttempt() {
+        let began = Date(timeIntervalSinceReferenceDate: 1000)
+        func stuck(_ connection: ConnectionState = .connecting, since: Date? = began, after: TimeInterval, user: Bool = false) -> Bool {
+            ReturnPlan.connectingIsStuck(
+                connection: connection, since: since, now: began.addingTimeInterval(after), waitingOnUser: user)
+        }
+        // One attempt on the socket gives up at 20 s by itself.
+        XCTAssertGreaterThan(ReturnPlan.connectingDeadline, 20)
+        XCTAssertFalse(stuck(after: 5))
+        XCTAssertFalse(stuck(after: ReturnPlan.connectingDeadline - 1))
+        XCTAssertTrue(stuck(after: ReturnPlan.connectingDeadline))
+        // Begun before five minutes on the lock screen: stuck on return.
+        XCTAssertTrue(stuck(after: 300))
+        // A login or an approval is the user's to give, however long.
+        XCTAssertFalse(stuck(after: 300, user: true))
+        XCTAssertFalse(stuck(.retrying(reason: "Connection lost."), after: 300))
+        XCTAssertFalse(stuck(.online, after: 300))
+        XCTAssertFalse(stuck(since: nil, after: 300))
+    }
+
+    @MainActor
+    func testTheModelStampsWhenItBeganConnecting() {
+        let model = AppModel()
+        XCTAssertNil(model.connectingSince)
+        model.connection = .connecting
+        let since = model.connectingSince
+        XCTAssertNotNil(since)
+        // Told again that it is connecting: still the first stamp.
+        model.connection = .connecting
+        XCTAssertEqual(model.connectingSince, since)
+        XCTAssertFalse(model.connectingIsStuck(now: Date()))
+        XCTAssertTrue(model.connectingIsStuck(now: Date().addingTimeInterval(ReturnPlan.connectingDeadline + 1)))
+        model.connection = .online
+        XCTAssertNil(model.connectingSince)
+        XCTAssertFalse(model.connectingIsStuck(now: Date().addingTimeInterval(600)))
+    }
+
+    func testTheRecordSaysAStuckConnectionWasStartedAgain() {
+        var record = ReturnRecord(away: 312, path: .restartedTailnet)
+        record.stuckFor = 341.6
+        XCTAssertEqual(record.summary, "away 312 s, tailnet restarted, was stuck connecting for 342 s, not online yet")
     }
 
     func testBackgroundTimeIsAskedForOnlyWithAConnectionToKeep() {

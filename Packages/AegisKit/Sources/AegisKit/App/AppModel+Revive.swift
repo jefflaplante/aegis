@@ -38,15 +38,96 @@ extension AppModel {
     private func restartTailnetAndConnect() {
         guard !revivingTailnet else { return }
         revivingTailnet = true
+        reviveGeneration += 1
+        let generation = reviveGeneration
         returnRecord?.path = .restartedTailnet
         disconnect()
         connection = .connecting
         Task { @MainActor [weak self] in
             await TailnetManager.shared.restart()
-            guard let self else { return }
+            // A restart that was given up on (it took past the deadline and
+            // another one was started) leaves the connecting to that one.
+            guard let self, self.reviveGeneration == generation else { return }
             self.revivingTailnet = false
             self.connect()
         }
+    }
+
+    /// Stamps when the connection began coming up and gives it a deadline.
+    /// An attempt on the socket ends by itself (it times out and is
+    /// retried), but the tailnet node coming up waits on its control
+    /// server with no deadline, and nothing else looks at a connection
+    /// that is "connecting": without this it can stay so until the app is
+    /// quit.
+    func connectionChanged(from old: ConnectionState) {
+        guard connection != old else { return }
+        if connection == .online { stuckRestarts = 0 }
+        guard connection == .connecting else {
+            connectingSince = nil
+            return
+        }
+        armConnectingDeadline()
+    }
+
+    /// The node is up: what is left is the attempt on the socket, which
+    /// gets the whole deadline to itself. One budget for both would start
+    /// a working node again in the middle of a slow handshake.
+    func tailnetChanged(from old: TailnetStatus) {
+        guard case .running = tailnet, connection == .connecting else { return }
+        if case .running = old { return }
+        armConnectingDeadline()
+    }
+
+    private func armConnectingDeadline() {
+        let stamp = Date()
+        connectingSince = stamp
+        let deadline = ReturnPlan.connectingDeadline(restarts: stuckRestarts)
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(deadline * 1_000_000_000))
+            // Looked at again while it stays as it is: a check that was
+            // passed over (the app not in front, the tailnet waiting on
+            // the user) is not the last one.
+            while let self, self.connectingSince == stamp, !self.connectingDeadlinePassed(deadline: deadline) {
+                try? await Task.sleep(nanoseconds: 5_000_000_000)
+            }
+        }
+    }
+
+    /// True when the connection was started again.
+    @discardableResult
+    func connectingDeadlinePassed(deadline: TimeInterval = ReturnPlan.connectingDeadline) -> Bool {
+        #if os(iOS)
+        // Not from a short wake in the background (a health delivery): a
+        // restart begun there would be frozen half way. The return looks
+        // at it instead (`settleReturn`).
+        guard UIApplication.shared.applicationState == .active else { return false }
+        #endif
+        guard isConfigured, !demoMode, connectingIsStuck(now: Date(), deadline: deadline) else { return false }
+        Self.returnLog.notice("connecting for \(deadline, privacy: .public) s: starting again")
+        stuckRestarts += 1
+        startOverStuckConnection()
+        return true
+    }
+
+    /// Whether the connection has been coming up for too long to be on
+    /// its way (`ReturnPlan.connectingIsStuck`). The return to the front
+    /// judges by the first deadline, whatever the restarts so far: the
+    /// user is looking at it.
+    func connectingIsStuck(now: Date, deadline: TimeInterval = ReturnPlan.connectingDeadline) -> Bool {
+        let waitingOnUser: Bool
+        switch tailnet {
+        case .needsLogin, .failed: waitingOnUser = true
+        case .off, .unavailable, .starting, .running: waitingOnUser = false
+        }
+        return ReturnPlan.connectingIsStuck(
+            connection: connection, since: connectingSince, now: now, waitingOnUser: waitingOnUser, deadline: deadline)
+    }
+
+    /// From scratch, over a tailnet restart that never finished: that one
+    /// will not connect when it ends (`reviveGeneration`).
+    private func startOverStuckConnection() {
+        revivingTailnet = false
+        reviveConnection()
     }
 
     /// Counts failures, and restarts the tailnet node when the gateway
@@ -107,18 +188,24 @@ extension AppModel {
         guard isConfigured, !demoMode else { return }
         returnedAt = now
         returnRecord = ReturnRecord(away: away)
-        Task { @MainActor [weak self] in await self?.settleReturn() }
+        // Judged now: a connect begun before the phone was locked counts
+        // the minutes it spent suspended.
+        let stuck = connectingIsStuck(now: now)
+        if stuck { returnRecord?.stuckFor = connectingSince.map { now.timeIntervalSince($0) } }
+        Task { @MainActor [weak self] in await self?.settleReturn(stuck: stuck) }
     }
 
     /// Walks `ReturnPlan` to its end, probing as it asks.
-    private func settleReturn() async {
+    private func settleReturn(stuck: Bool) async {
         let useTailnet = settings.endpoint.useTailnet
         var socketAlive: Bool?
         var proxyAlive: Bool?
+        // Only as found on return: what this walk starts is new.
+        let stuck = stuck && connection == .connecting
         while true {
             let step = ReturnPlan.next(
                 connection: connection, rebuilding: revivingTailnet, useTailnet: useTailnet, socketAlive: socketAlive,
-                proxyAlive: proxyAlive)
+                proxyAlive: proxyAlive, stuck: stuck)
             switch step {
             case .probeSocket:
                 let began = Date()
@@ -129,11 +216,21 @@ extension AppModel {
                 proxyAlive = await TailnetManager.shared.proxyAlive()
                 returnRecord?.proxyProbe = Date().timeIntervalSince(began)
             case .keep:
-                // Kept as it was: online already, or on its way.
-                if connection == .online { returnCameOnline() }
+                // Kept as it was: online already, or on its way. The sheet
+                // shows this return, not the one before, while it is not
+                // online yet.
+                if connection == .online {
+                    returnCameOnline()
+                } else {
+                    lastReturn = returnRecord?.summary
+                }
                 return
             case .connect:
                 returnRecord?.path = .reconnected
+                if stuck {
+                    startOverStuckConnection()
+                    return
+                }
                 connect()
                 // The proxy accepted a connection, which is not proof the
                 // node can still reach the gateway: one failed attempt
@@ -147,7 +244,11 @@ extension AppModel {
                 return
             case .restartTailnet:
                 returnRecord?.path = .restartedTailnet
-                reviveConnection()
+                if stuck {
+                    startOverStuckConnection()
+                } else {
+                    reviveConnection()
+                }
                 return
             }
         }
@@ -196,8 +297,9 @@ extension AppModel {
             ReturnPlan.holdsBackgroundTime(connection: connection, configured: isConfigured, demo: demoMode)
         else { return }
         let task = UIApplication.shared.beginBackgroundTask(withName: "aegis.gateway") { [weak self] in
-            // Out of time: it must be ended here or the app is killed.
-            Task { @MainActor in self?.endGatewayBackgroundTime() }
+            // Out of time: it must be ended here, before this returns, or
+            // the app is killed. Called on the main thread.
+            MainActor.assumeIsolated { self?.endGatewayBackgroundTime() }
         }
         guard task != .invalid else { return }
         gatewayBackgroundTask = task.rawValue
