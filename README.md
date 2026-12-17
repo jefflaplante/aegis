@@ -191,8 +191,9 @@ each built-in tile until it is moved, is on the first page.
     A touch there that moves at once is still a scroll or a page swipe; a
     tap or a hold there is the pill's, not the tile's under it.
   - Each page has a symbol read off its id and name (a house for Home, a
-    bolt for Energy, a book for Journal and so on); a page it knows nothing
-    about shows its number.
+    bolt for Energy, a book for Journal, a split flap for the Vestaboard, a
+    dollar sign for Portfolio, a thermometer for Environment and so on); a
+    page it knows nothing about shows its number.
   - Swiping sideways still turns the page, and so do the keys with a
     hardware keyboard. Opening a page from the wheel goes straight to it
     rather than passing through the pages between. With Reduce Motion the

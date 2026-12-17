@@ -427,10 +427,15 @@ struct HomePageWheelIcon: View {
         ZStack {
             ChamferedRect(cut: 9).fill(inSlot ? Theme.accent : Theme.deep)
             ChamferedRect(cut: 9).strokeBorder(inSlot ? Theme.accent : Theme.line, lineWidth: 1)
-            if let symbol = HomePageIcon.symbol(id: page.id, name: page.page.name) {
+            switch HomePageIcon.glyph(id: page.id, name: page.page.name) {
+            case .symbol(let symbol):
                 Image(systemName: symbol)
                     .font(.system(size: 19, weight: .medium))
-            } else {
+            case .splitFlap:
+                SplitFlapOutline()
+                    .stroke(style: StrokeStyle(lineWidth: 1.6, lineCap: .round, lineJoin: .round))
+                    .frame(width: 14, height: 21)
+            case nil:
                 Text("\(page.number)")
                     .font(.system(size: 17, weight: .medium, design: .monospaced))
                     .monospacedDigit()
@@ -646,3 +651,16 @@ final class HomePagePillRecognizer: UIGestureRecognizer {
     }
 }
 #endif
+
+/// One flap of the split-flap board in outline, for the wheel: the board
+/// preview's flap (`FlapBoardStill`, 20 by 30 with corners of 2) with the
+/// split across its middle.
+struct SplitFlapOutline: Shape {
+    func path(in rect: CGRect) -> Path {
+        let unit = rect.width / 20
+        var path = Path(roundedRect: rect, cornerRadius: 2.6 * unit)
+        path.move(to: CGPoint(x: rect.minX, y: rect.midY))
+        path.addLine(to: CGPoint(x: rect.maxX, y: rect.midY))
+        return path
+    }
+}

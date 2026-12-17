@@ -79,17 +79,33 @@ public enum HomePageWheel {
     }
 }
 
-/// The symbol drawn for a home page on the wheel. Pages carry no icon: it
-/// is read off the page's id and name. Nil when neither says anything this
+/// What the wheel draws for a page: an SF Symbol by name, or one of
+/// Aegis's own drawings where no symbol fits.
+public enum HomePageGlyph: Equatable, Sendable {
+    case symbol(String)
+    /// One flap of a split-flap board, as the board's preview draws it.
+    case splitFlap
+}
+
+/// The icon drawn for a home page on the wheel. Pages carry no icon: it is
+/// read off the page's id and name. Nil when neither says anything this
 /// knows, and the wheel draws the page's number instead.
 public enum HomePageIcon {
+    /// Words that name a page drawn with something other than a symbol.
+    static let drawn: [String: HomePageGlyph] = [
+        "vestaboard": .splitFlap, "vesta": .splitFlap, "flapboard": .splitFlap,
+        "splitflap": .splitFlap, "flaps": .splitFlap,
+        // The board plugin's page (the demo's Board) is the split-flap board.
+        "board": .splitFlap,
+    ]
+
     /// SF Symbol names by a word of the page's id or name.
     static let symbols: [String: String] = [
         "home": "house", "main": "house",
         "house": "lightbulb", "rooms": "lightbulb", "lights": "lightbulb", "devices": "lightbulb",
         "energy": "bolt", "power": "bolt", "solar": "bolt",
         "journal": "book.closed", "notes": "book.closed", "diary": "book.closed",
-        "board": "rectangle.split.3x1", "tasks": "rectangle.split.3x1", "todo": "rectangle.split.3x1",
+        "tasks": "rectangle.split.3x1", "todo": "rectangle.split.3x1",
         "health": "heart", "body": "heart",
         "music": "music.note", "audio": "music.note",
         "nutrition": "fork.knife", "food": "fork.knife", "meals": "fork.knife", "kitchen": "fork.knife",
@@ -101,6 +117,9 @@ public enum HomePageIcon {
         "weather": "cloud.sun",
         "cameras": "video", "camera": "video", "security": "video",
         "media": "play.rectangle", "tv": "play.rectangle",
+        "portfolio": "dollarsign", "stocks": "dollarsign", "investments": "dollarsign", "investing": "dollarsign",
+        "environment": "thermometer.medium", "env": "thermometer.medium", "climate": "thermometer.medium",
+        "air": "thermometer.medium", "indoor": "thermometer.medium", "sensors": "thermometer.medium",
         "money": "dollarsign.circle", "finance": "dollarsign.circle", "budget": "dollarsign.circle",
         "family": "person.2", "household": "person.2",
         "travel": "airplane", "trips": "airplane",
@@ -112,12 +131,19 @@ public enum HomePageIcon {
     /// The id is asked first (it is the stabler of the two: a page renamed
     /// "Casa" with the id "house" keeps its icon), then the name, each word
     /// by word in order.
-    public static func symbol(id: String, name: String) -> String? {
+    public static func glyph(id: String, name: String) -> HomePageGlyph? {
         for text in [id, name] {
             for word in words(text) {
-                if let symbol = symbols[word] { return symbol }
+                if let drawing = drawn[word] { return drawing }
+                if let symbol = symbols[word] { return .symbol(symbol) }
             }
         }
+        return nil
+    }
+
+    /// The symbol's name, when the page's icon is a symbol.
+    public static func symbol(id: String, name: String) -> String? {
+        if case .symbol(let name) = glyph(id: id, name: name) { return name }
         return nil
     }
 

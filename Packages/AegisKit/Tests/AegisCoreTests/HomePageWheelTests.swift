@@ -106,7 +106,7 @@ final class HomePageWheelTests: XCTestCase {
         XCTAssertEqual(HomePageIcon.symbol(id: "house", name: "House"), "lightbulb")
         XCTAssertEqual(HomePageIcon.symbol(id: "energy", name: "Energy"), "bolt")
         XCTAssertEqual(HomePageIcon.symbol(id: "journal", name: "Journal"), "book.closed")
-        XCTAssertEqual(HomePageIcon.symbol(id: "board", name: "Board"), "rectangle.split.3x1")
+        XCTAssertEqual(HomePageIcon.symbol(id: "tasks", name: "Tasks"), "rectangle.split.3x1")
         XCTAssertEqual(HomePageIcon.symbol(id: "health", name: "Health"), "heart")
         XCTAssertEqual(HomePageIcon.symbol(id: "music", name: "Music"), "music.note")
         XCTAssertEqual(HomePageIcon.symbol(id: "nutrition", name: "Nutrition"), "fork.knife")
@@ -125,6 +125,28 @@ final class HomePageWheelTests: XCTestCase {
         // A word inside another word is not that word.
         XCTAssertNil(HomePageIcon.symbol(id: "p9", name: "Householders"))
         XCTAssertNil(HomePageIcon.symbol(id: "warehouse", name: "Stock"))
+    }
+
+    func testTheSplitFlapBoardIsDrawnNotASymbol() {
+        XCTAssertEqual(HomePageIcon.glyph(id: "vestaboard", name: "Vestaboard"), .splitFlap)
+        XCTAssertEqual(HomePageIcon.glyph(id: "board", name: "Board"), .splitFlap)
+        XCTAssertEqual(HomePageIcon.glyph(id: "p4", name: "Vesta"), .splitFlap)
+        XCTAssertEqual(HomePageIcon.glyph(id: "p8", name: "Hall flapboard"), .splitFlap)
+        // It is no symbol.
+        XCTAssertNil(HomePageIcon.symbol(id: "vestaboard", name: "Vestaboard"))
+        // Tasks keep their columns.
+        XCTAssertEqual(HomePageIcon.glyph(id: "todo", name: "To do"), .symbol("rectangle.split.3x1"))
+    }
+
+    func testPortfolioIsADollarSignAndEnvironmentAThermometer() {
+        XCTAssertEqual(HomePageIcon.glyph(id: "portfolio", name: "Portfolio"), .symbol("dollarsign"))
+        XCTAssertEqual(HomePageIcon.symbol(id: "p5", name: "Stocks"), "dollarsign")
+        XCTAssertEqual(HomePageIcon.symbol(id: "environment", name: "Environment"), "thermometer.medium")
+        XCTAssertEqual(HomePageIcon.symbol(id: "env", name: "Env"), "thermometer.medium")
+        XCTAssertEqual(HomePageIcon.symbol(id: "p6", name: "Indoor Air"), "thermometer.medium")
+        XCTAssertEqual(HomePageIcon.symbol(id: "climate", name: "Climate"), "thermometer.medium")
+        // Money in general keeps its coin.
+        XCTAssertEqual(HomePageIcon.symbol(id: "budget", name: "Budget"), "dollarsign.circle")
     }
 
     func testAPageNothingIsKnownAboutHasNoSymbol() {
