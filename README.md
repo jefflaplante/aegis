@@ -186,6 +186,10 @@ each built-in tile until it is moved, is on the first page.
     it shows at once, and tap outside it or the pill again to close it.
     This is also how VoiceOver uses it: the pill is a button named Pages,
     and the open wheel lists every page in order.
+  - The pill can be touched up to about 60 points in from the edge, over
+    the right side of the tiles, so a phone case's lip is not in the way.
+    A touch there that moves at once is still a scroll or a page swipe; a
+    tap or a hold there is the pill's, not the tile's under it.
   - Each page has a symbol read off its id and name (a house for Home, a
     bolt for Energy, a book for Journal and so on); a page it knows nothing
     about shows its number.

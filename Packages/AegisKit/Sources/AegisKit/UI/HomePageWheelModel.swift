@@ -53,8 +53,11 @@ final class HomePageWheelModel: ObservableObject {
     // MARK: The pill
 
     /// A finger came down on the pill with page `current` (from 0) of
-    /// `count` in view.
-    func touchDown(current: Int, count: Int) {
+    /// `count` in view. With `timesHold` false the caller says when the
+    /// touch has rested long enough, by calling `held()`: the pill's touch
+    /// area on a phone does, as it must also decide the touch was not a
+    /// scroll.
+    func touchDown(current: Int, count: Int, timesHold: Bool = true) {
         guard !pressed, count > 1 else { return }
         closing?.cancel()
         self.count = count
@@ -63,6 +66,7 @@ final class HomePageWheelModel: ObservableObject {
         drag = 0
         pressed = true
         hold?.cancel()
+        guard timesHold else { return }
         hold = Task { [weak self, holdSeconds] in
             try? await Task.sleep(nanoseconds: UInt64(holdSeconds * 1_000_000_000))
             guard !Task.isCancelled else { return }

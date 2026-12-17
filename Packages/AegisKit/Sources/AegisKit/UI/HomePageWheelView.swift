@@ -1,5 +1,8 @@
 import AegisCore
 import SwiftUI
+#if canImport(UIKit)
+import UIKit
+#endif
 
 // The home pages on a phone. There is no room for the strip of every page,
 // so the page in view is the title above the tiles and the rest are a wheel
@@ -83,6 +86,9 @@ struct HomePageWheelOverlay: View {
     let pick: (String) -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// False while the canvas covers the home screen: the pill's touch area
+    /// then takes nothing.
+    @Environment(\.windowInView) private var windowInView
     @GestureState private var touching = false
     /// A drag across the open wheel is turning it.
     @State private var scrubbing = false
@@ -108,14 +114,18 @@ struct HomePageWheelOverlay: View {
             let gap = min(max(geo.frame(in: .global).minX, 0), 40)
             let edge = geo.size.width + gap
             let centre = CGPoint(x: edge + HomePageWheel.centreOutset, y: tiles.midY)
+            let pillCentre = CGPoint(x: edge - Self.pillInset, y: centre.y)
             ZStack(alignment: .topLeading) {
                 dim(gap: gap)
-                rim(centre)
+                disc(centre, from: pillCentre)
                 slot(centre)
                 label(centre)
-                icons(centre, edge: edge)
+                icons(centre, from: pillCentre)
                 titleAbove
                 pill(edge: edge, y: centre.y)
+                #if canImport(UIKit)
+                touchArea(edge: edge, y: centre.y)
+                #endif
             }
             .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
         }
@@ -169,15 +179,33 @@ struct HomePageWheelOverlay: View {
     }
 
 
-    private func rim(_ centre: CGPoint) -> some View {
-        Circle()
-            .stroke(Theme.line, lineWidth: 1)
-            .frame(width: HomePageWheel.radius * 2, height: HomePageWheel.radius * 2)
-            .position(centre)
-            .opacity(open ? 1 : 0)
-            .animation(fade, value: open)
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
+    /// The part of the wheel on the screen: the rim, and inside it the
+    /// rim's blue at 15% where the icons ride, fading to half that at the
+    /// centre just past the edge. It grows out of the pill as the wheel
+    /// opens and shrinks back into it as it closes.
+    private func disc(_ centre: CGPoint, from pill: CGPoint) -> some View {
+        let radius = HomePageWheel.radius
+        // The pill's centre as a point of the circle's frame: the circle
+        // grows from there.
+        let anchor = UnitPoint(
+            x: (pill.x - (centre.x - radius)) / (radius * 2),
+            y: (pill.y - (centre.y - radius)) / (radius * 2))
+        return ZStack {
+            Circle().fill(RadialGradient(
+                stops: [
+                    .init(color: Theme.line.opacity(Self.fillCentreOpacity), location: 0),
+                    .init(color: Theme.line.opacity(Self.fillOpacity), location: 1),
+                ],
+                center: .center, startRadius: 0, endRadius: radius))
+            Circle().stroke(Theme.line, lineWidth: 1)
+        }
+        .frame(width: radius * 2, height: radius * 2)
+        .scaleEffect(open || reduceMotion ? 1 : 0.02, anchor: anchor)
+        .position(centre)
+        .opacity(open ? 1 : 0)
+        .animation(grow, value: open)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 
     /// The bracket round the slot: the page in it is the one that opens.
@@ -237,7 +265,7 @@ struct HomePageWheelOverlay: View {
 
     // MARK: The pages
 
-    private func icons(_ centre: CGPoint, edge: CGFloat) -> some View {
+    private func icons(_ centre: CGPoint, from pill: CGPoint) -> some View {
         let selected = wheel.selected
         let furthest = max(selected, pages.count - 1 - selected)
         return ZStack(alignment: .topLeading) {
@@ -251,10 +279,11 @@ struct HomePageWheelOverlay: View {
                     HomePageWheelIcon(page: page, inSlot: index == selected)
                 }
                 .buttonStyle(.plain)
-                .scaleEffect(open ? HomePageWheel.scale(of: index, rotation: wheel.rotation) : (reduceMotion ? 1 : 0.35))
+                .scaleEffect(open ? HomePageWheel.scale(of: index, rotation: wheel.rotation) : (reduceMotion ? 1 : 0.12))
                 .opacity(open ? HomePageWheel.opacity(of: index, rotation: wheel.rotation) : 0)
-                // Out of the pill and back into it.
-                .position(open || reduceMotion ? onWheel : CGPoint(x: edge - 8, y: centre.y))
+                // Small at the pill's centre, out to its place on the rim
+                // growing as it goes, and back.
+                .position(open || reduceMotion ? onWheel : pill)
                 .animation(reveal(stagger: stagger, furthest: furthest), value: open)
                 .zIndex(index == selected ? 1 : 0)
             }
@@ -292,8 +321,13 @@ struct HomePageWheelOverlay: View {
             .shadow(color: .black.opacity(0.6), radius: 3, x: -1, y: 0)
             .padding(.trailing, 3)
             .frame(width: 32, height: 124, alignment: .trailing)
+            #if canImport(UIKit)
+            // Touches are the touch area's (`touchArea`), which is wider.
+            .allowsHitTesting(false)
+            #else
             .contentShape(Rectangle())
             .gesture(press)
+            #endif
             .position(x: edge - 16, y: y)
             .animation(reduceMotion ? nil : .spring(response: 0.25, dampingFraction: 0.7), value: lit)
             .accessibilityElement()
@@ -322,10 +356,54 @@ struct HomePageWheelOverlay: View {
             }
     }
 
+    #if canImport(UIKit)
+    /// The pill's touch area: from the screen's edge out over the tiles to
+    /// the bar's left, so a case's lip does not stand in the way. Hold and
+    /// tap work anywhere in it; a touch that moves before the hold is a
+    /// scroll or a page swipe and goes on as one.
+    private func touchArea(edge: CGFloat, y: CGFloat) -> some View {
+        HomePagePillTouchArea(
+            enabled: windowInView,
+            hold: wheel.holdSeconds,
+            began: { wheel.touchDown(current: currentIndex, count: pages.count, timesHold: false) },
+            held: { wheel.held() },
+            moved: { wheel.dragged($0) },
+            ended: {
+                if case .picked(let index) = wheel.touchUp(), pages.indices.contains(index) {
+                    pick(pages[index].id)
+                }
+            },
+            cancelled: { wheel.touchCancelled() })
+            .frame(width: Self.touchWidth, height: Self.touchHeight)
+            .position(x: edge - Self.touchWidth / 2, y: y)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+    #endif
+
+    /// The pill's touch area, from the screen's edge.
+    static let touchWidth: CGFloat = 60
+    static let touchHeight: CGFloat = 140
+    /// From the screen's edge to the middle of the bar.
+    static let pillInset: CGFloat = 7
+    /// The fill's blue at the rim and at the centre. The line's blue is
+    /// dark: faded to nothing the fill could not be seen at all.
+    static let fillOpacity = 0.15
+    static let fillCentreOpacity = 0.08
+
     // MARK: Motion
 
     private var fade: Animation? {
         reduceMotion ? .easeOut(duration: 0.12) : .easeOut(duration: open ? 0.2 : 0.16)
+    }
+
+    /// The rim and its fill: out with the first icons, back in after the
+    /// last have started home.
+    private var grow: Animation? {
+        guard !reduceMotion else { return .easeOut(duration: 0.12) }
+        return open
+            ? .spring(response: 0.34, dampingFraction: 0.82)
+            : .easeIn(duration: 0.18).delay(0.05)
     }
 
     /// Coming out, the pages nearest the selected one go first and spring
@@ -386,3 +464,185 @@ struct HomePageArrival: ViewModifier {
             }
     }
 }
+
+#if canImport(UIKit)
+/// The pill's touch area. It lies over the right edge of the tiles, which
+/// scroll and swipe sideways, so it cannot take every touch that lands on
+/// it the way a SwiftUI view in front of them would. Its recognizer is on
+/// the window instead and watches only touches that begin inside it:
+///
+/// - one that rests for the hold opens the wheel and is then the wheel's;
+/// - one that lifts first is a tap on the pill;
+/// - one that moves first is let go, and the scroll or the swipe under it
+///   goes on as if it had never been looked at.
+///
+/// Everything else under the touch waits for it to be let go, so a tile's
+/// tap or long press in the area is the pill's.
+struct HomePagePillTouchArea: UIViewRepresentable {
+    var enabled: Bool
+    var hold: TimeInterval
+    /// A finger came down in the area.
+    var began: () -> Void
+    /// It rested for the hold.
+    var held: () -> Void
+    /// Points below where it came down (above: negative).
+    var moved: (Double) -> Void
+    /// It lifted: after the hold, or as a tap.
+    var ended: () -> Void
+    /// It was a scroll, or it was taken away.
+    var cancelled: () -> Void
+
+    func makeUIView(context: Context) -> HomePagePillTouchView {
+        let view = HomePagePillTouchView()
+        view.area = self
+        return view
+    }
+
+    func updateUIView(_ view: HomePagePillTouchView, context: Context) {
+        view.area = self
+    }
+
+    static func dismantleUIView(_ view: HomePagePillTouchView, coordinator: ()) {
+        view.detach()
+    }
+}
+
+/// Marks where the touch area is and keeps its recognizer on the window.
+/// It takes no touches itself.
+final class HomePagePillTouchView: UIView, UIGestureRecognizerDelegate {
+    var area: HomePagePillTouchArea?
+    private lazy var recognizer = HomePagePillRecognizer(view: self)
+
+    init() {
+        super.init(frame: .zero)
+        isUserInteractionEnabled = false
+        isAccessibilityElement = false
+        backgroundColor = .clear
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("not from a nib") }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        detach()
+        if let window {
+            recognizer.delegate = self
+            window.addGestureRecognizer(recognizer)
+        }
+    }
+
+    func detach() {
+        recognizer.view?.removeGestureRecognizer(recognizer)
+    }
+
+    /// Only a touch that begins inside the area, with the home screen in
+    /// front: not under the canvas or a sheet.
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        guard let area, area.enabled, let window, !isHidden, alpha > 0 else { return false }
+        var front = window.rootViewController
+        while let presented = front?.presentedViewController, !presented.isBeingDismissed { front = presented }
+        guard front === window.rootViewController else { return false }
+        return bounds.contains(touch.location(in: self))
+    }
+}
+
+/// See `HomePagePillTouchArea`.
+final class HomePagePillRecognizer: UIGestureRecognizer {
+    /// Movement before the hold that makes a touch a scroll or a swipe.
+    static let slop: CGFloat = 10
+
+    private weak var area: HomePagePillTouchView?
+    private weak var touch: UITouch?
+    private var start = CGPoint.zero
+    private var timer: Timer?
+    private var turning = false
+    /// `began` was said and neither `ended` nor `cancelled` yet.
+    private var live = false
+
+    init(view: HomePagePillTouchView) {
+        area = view
+        super.init(target: nil, action: nil)
+        cancelsTouchesInView = true
+        delaysTouchesBegan = false
+    }
+
+    // Whatever else is under the touch waits until this lets it go.
+    override func shouldBeRequiredToFail(by other: UIGestureRecognizer) -> Bool { true }
+    override func canBePrevented(by other: UIGestureRecognizer) -> Bool { false }
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+        guard touch == nil, let first = touches.first, touches.count == 1, let area = area?.area else {
+            // A second finger: the touch is not the pill's.
+            for extra in touches { ignore(extra, for: event) }
+            if touch != nil { finish(as: turning ? .cancelled : .failed) } else { state = .failed }
+            return
+        }
+        touch = first
+        start = first.location(in: nil)
+        turning = false
+        live = true
+        area.began()
+        let timer = Timer(timeInterval: area.hold, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated { self?.rested() }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        self.timer = timer
+    }
+
+    private func rested() {
+        guard state == .possible, touch != nil, !turning else { return }
+        turning = true
+        area?.area?.held()
+        state = .began
+    }
+
+    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
+        guard let touch, touches.contains(touch) else { return }
+        let now = touch.location(in: nil)
+        let dx = now.x - start.x, dy = now.y - start.y
+        if !turning, hypot(dx, dy) > Self.slop {
+            // A scroll or a swipe, not the pill's.
+            return finish(as: .failed)
+        }
+        area?.area?.moved(Double(dy))
+        if turning { state = .changed }
+    }
+
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
+        guard let touch, touches.contains(touch) else { return }
+        timer?.invalidate()
+        live = false
+        area?.area?.ended()
+        // Held and let go, or a tap: either way the touch was the pill's.
+        state = .ended
+    }
+
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) {
+        guard let touch, touches.contains(touch) else { return }
+        finish(as: turning ? .cancelled : .failed)
+    }
+
+    private func finish(as end: UIGestureRecognizer.State) {
+        timer?.invalidate()
+        if live {
+            live = false
+            area?.area?.cancelled()
+        }
+        state = end
+    }
+
+    override func reset() {
+        super.reset()
+        timer?.invalidate()
+        timer = nil
+        // Failed from outside (another recognizer won): nothing opens.
+        if live {
+            live = false
+            area?.area?.cancelled()
+        }
+        touch = nil
+        turning = false
+    }
+}
+#endif
