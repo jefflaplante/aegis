@@ -58,6 +58,10 @@ struct FoodLibraryView: View {
                     FAddLabel("New food")
                 }
                 .buttonStyle(.plain)
+                NavigationLink(value: FoodRoute.bottleEditor(id: nil, barcode: nil, name: query.isEmpty ? nil : query, logs: false)) {
+                    FAddLabel("New drink", symbol: "wineglass", tint: FMacroTint.alcohol)
+                }
+                .buttonStyle(.plain)
                 FNote("A food is archived, not deleted: the days it was logged on still need it.", color: Palette.faint)
             }
         }

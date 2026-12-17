@@ -19,7 +19,7 @@ public enum FoodLogTab: String, CaseIterable, Sendable {
 
 /// A screen to open on top of the log sheet at once (screenshots).
 public enum FoodDemoRoute: String, Sendable {
-    case goal, mealBuilder, supplements, supplementEditor, reminders, day, drinkBuilder, foodSettings, foods, body, target
+    case goal, mealBuilder, supplements, supplementEditor, reminders, day, drinkBuilder, foodSettings, foods, body, target, bottleEditor
 }
 
 /// Where the log sheet can go.
@@ -30,6 +30,9 @@ enum FoodRoute: Hashable {
     case mealBuilder(String?)
     /// `plate` puts the saved food on the plate.
     case foodEditor(id: String?, barcode: String?, name: String?, plate: Bool)
+    /// A drink food built from its kind and strength. `logs` offers to
+    /// log one pour with the save.
+    case bottleEditor(id: String?, barcode: String?, name: String?, logs: Bool)
     case supplements
     case supplementEditor(String?)
     case reminders
@@ -69,6 +72,7 @@ public struct FoodLogSheet: View {
         case .reminders: first = [.supplements, .reminders]
         case .day: first = [.day(model.today)]
         case .drinkBuilder: first = [.drinkBuilder]
+        case .bottleEditor: first = [.bottleEditor(id: nil, barcode: "0000000000017", name: "Acme bourbon", logs: true)]
         case .foodSettings: first = [.settings]
         case .foods: first = [.foods]
         case .body: first = [.body]
@@ -106,7 +110,15 @@ public struct FoodLogSheet: View {
                 case .copyDay(let day): FoodCopyDayView(model: model, day: day)
                 case .mealBuilder(let id): FoodMealBuilder(model: model, mealID: id)
                 case .foodEditor(let id, let barcode, let name, let plate):
-                    FoodEditor(model: model, foodID: id, barcode: barcode, name: name, plate: plate)
+                    // One of the owner's drinks opens as a drink, not as
+                    // a food with figures per 100 g to type.
+                    if id.flatMap({ model.snapshot.foods[$0]?.drink }) != nil {
+                        FoodBottleEditor(model: model, foodID: id, barcode: barcode, name: name, logs: false)
+                    } else {
+                        FoodEditor(model: model, foodID: id, barcode: barcode, name: name, plate: plate)
+                    }
+                case .bottleEditor(let id, let barcode, let name, let logs):
+                    FoodBottleEditor(model: model, foodID: id, barcode: barcode, name: name, logs: logs)
                 case .supplements: FoodSupplementsView(model: model)
                 case .supplementEditor(let id): FoodSupplementEditor(model: model, supplementID: id)
                 case .reminders:

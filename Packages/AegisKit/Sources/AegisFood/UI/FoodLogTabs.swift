@@ -355,6 +355,10 @@ struct FoodSearchTab: View {
                     }
                     .buttonStyle(.plain)
                 }
+                NavigationLink(value: FoodRoute.bottleEditor(id: nil, barcode: nil, name: asked, logs: true)) {
+                    FAddLabel("New drink", symbol: "wineglass", tint: FMacroTint.alcohol)
+                }
+                .buttonStyle(.plain)
             }
         }
     }
@@ -404,6 +408,15 @@ struct FoodScanTab: View {
             result
         }
         .onChange(of: libraryOnly) { _, _ in saved = nil }
+        .onChange(of: model.snapshot.foods.count) { _, _ in
+            // Back from building the food or the drink: the barcode that
+            // was not found is one of the owner's now.
+            guard case .notFound(let code) = looked,
+                  let food = model.snapshot.foods.values.first(where: { $0.barcode == code && !($0.archived ?? false) }) else { return }
+            saved = "Saved \(food.name). The next scan of \(code) finds it."
+            looked = .nothing
+            digits = ""
+        }
         #if os(iOS)
         .task { canScan = await FoodBarcodeScanner.ready() }
         #endif
@@ -456,6 +469,11 @@ struct FoodScanTab: View {
                 FAddLabel("Create this food")
             }
             .buttonStyle(.plain)
+            NavigationLink(value: FoodRoute.bottleEditor(id: nil, barcode: code, name: nil, logs: !libraryOnly)) {
+                FAddLabel("Build as a drink", symbol: "wineglass", tint: FMacroTint.alcohol)
+            }
+            .buttonStyle(.plain)
+            FNote("A bottle: pick its kind, give its strength, and the alcohol, energy and usual carbs are worked out.", color: Palette.faint)
         case .offline:
             FRule()
             FNote("The gateway cannot be reached, so the barcode could not be looked up. Foods you have scanned before are still found.", color: Palette.text)

@@ -78,7 +78,7 @@ final class FoodBridge {
 
 extension AppModel {
     static let foodTabs = ["copy", "meals", "search", "scan", "quick"]
-    static let foodRoutes = ["goal", "mealBuilder", "supplements", "supplementEditor", "reminders", "day", "drinkBuilder", "foodSettings", "foods", "body", "target"]
+    static let foodRoutes = ["goal", "mealBuilder", "supplements", "supplementEditor", "reminders", "day", "drinkBuilder", "foodSettings", "foods", "body", "target", "bottleEditor"]
 
     private var foodIsDemo: Bool { demoMode || FoodBridge.launchedAsDemo }
 

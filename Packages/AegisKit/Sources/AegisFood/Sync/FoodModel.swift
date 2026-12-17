@@ -399,6 +399,24 @@ public final class FoodModel: ObservableObject {
         syncSoon()
     }
 
+    /// Saves a drink food and logs one pour of it now.
+    public func saveAndLog(drink food: Food) {
+        write { try store.save(food, now: now()) }
+        let grams = food.serving.first?.grams ?? 100
+        log(Plate.entries([PlateItem(.food(food, grams: grams))], at: now(), dayEnd: dayEnd))
+    }
+
+    /// The kinds a drink food can be built as: fuel's last list, or the
+    /// bundled copy of it.
+    public var bottleKinds: [BottleKind] { BottleKind.cached(try? store.text(BottleKind.cacheKey)) }
+
+    /// Asks fuel for its kinds and keeps them. Without a gateway, or when
+    /// it does not answer, what the phone has stays.
+    public func refreshBottleKinds() async -> [BottleKind] {
+        guard let sync = syncer else { return bottleKinds }
+        return (try? await sync.bottleKinds()) ?? bottleKinds
+    }
+
     /// Whether a found product is already one of the owner's foods: the
     /// phone holds it, or the gateway found it among theirs.
     /// An archived food is kept for the days it was logged on and for the

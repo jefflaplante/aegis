@@ -182,6 +182,17 @@ public struct FoodSync: Sendable {
         let body = try JSONSerialization.data(withJSONObject: ["op": "barcode", "code": code])
         return try JSONDecoder().decode(Found.self, from: try await gateway.query(body)).hit
     }
+
+    /// The kinds a drink food can be built as, as fuel lists them. The
+    /// answer is kept, so the form has it with no gateway.
+    public func bottleKinds() async throws -> [BottleKind] {
+        let body = try JSONSerialization.data(withJSONObject: ["op": "drink_kinds"])
+        let data = try await gateway.query(body)
+        let kinds = try JSONDecoder().decode(BottleKind.List.self, from: data).kinds
+        guard !kinds.isEmpty else { return BottleKind.bundled }
+        try store.setText(BottleKind.cacheKey, String(data: try JSONEncoder().encode(BottleKind.List(kinds: kinds)), encoding: .utf8))
+        return kinds
+    }
 }
 
 /// Local search of the phone's own meals and foods: what the log sheet

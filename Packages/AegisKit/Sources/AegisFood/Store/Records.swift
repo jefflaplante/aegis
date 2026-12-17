@@ -93,9 +93,23 @@ public struct DrinkServing: Codable, Equatable, Sendable {
     public var ml: Double
     /// % alcohol by volume.
     public var abv: Double
-    public init(ml: Double, abv: Double) {
+    /// The kind it was built as (a `BottleKind` id); nil when it was not
+    /// built from one.
+    public var kind: String?
+    /// The food's carbohydrate is the kind's typical figure, not one from
+    /// this bottle's label. Needs `kind`.
+    public var carbsEstimated: Bool?
+
+    enum CodingKeys: String, CodingKey {
+        case ml, abv, kind
+        case carbsEstimated = "carbs_estimated"
+    }
+
+    public init(ml: Double, abv: Double, kind: String? = nil, carbsEstimated: Bool? = nil) {
         self.ml = ml
         self.abv = abv
+        self.kind = kind
+        self.carbsEstimated = carbsEstimated
     }
 }
 
