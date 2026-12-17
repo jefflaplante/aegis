@@ -170,6 +170,29 @@ each built-in tile until it is moved, is on the first page.
   clock and date stay put;
   only the tiles move, and each page scrolls up and down by itself. On a
   narrow screen the strip shows numbers and the name of the page in view.
+- **On an iPhone** (and an iPad window narrow enough to be laid out like
+  one) there is no strip. The page in view is the title above the tiles
+  (its number and name), and the other pages are on a wheel that comes out
+  of the thin pill at the right edge of the screen:
+  - **Touch and hold the pill**, then drag up or down without leaving the
+    edge. The pages fan out on a wheel; the one level with the pill, in the
+    bracket, is the one that opens when you let go, and its name is shown
+    large beside it and in the title. Dragging down brings earlier pages
+    round, dragging up later ones, with a light tap each time another page
+    comes to the bracket. Letting go on the page already in view changes
+    nothing.
+  - **Tap the pill** to open the wheel and leave it open: tap a page to go
+    to it, drag anywhere to turn the wheel when there are more pages than
+    it shows at once, and tap outside it or the pill again to close it.
+    This is also how VoiceOver uses it: the pill is a button named Pages,
+    and the open wheel lists every page in order.
+  - Each page has a symbol read off its id and name (a house for Home, a
+    bolt for Energy, a book for Journal and so on); a page it knows nothing
+    about shows its number.
+  - Swiping sideways still turns the page, and so do the keys with a
+    hardware keyboard. Opening a page from the wheel goes straight to it
+    rather than passing through the pages between. With Reduce Motion the
+    wheel fades in and out in place.
 - **Moving a tile:** right-click a tile on the Mac, or press and hold its
   title on a touch screen, and choose **Move to page**. The tile goes to the
   end of that page at once and goes back if the gateway does not confirm
@@ -2234,7 +2257,8 @@ and iPad. The `--demo` launch argument does the same from the start. Add `--demo
 `--demo-canvas` to open the canvas window, or `--demo-chat` for the
 conversation on a narrow layout. The demo home screen has eight pages
 (Home, House, Desk, Styles, Journal, Health, Board, Music); `--demo-page=2` opens on the
-second, and `--demo-health` opens Config > Health sync on an iPhone. Moving a tile to
+second, `--demo-wheel` shows an iPhone's page wheel part way through a turn
+(`--demo-wheel=tap` as a tap on the pill opens it), and `--demo-health` opens Config > Health sync on an iPhone. Moving a tile to
 another page works in the demo without a gateway. The demo also lists
 three saved canvas views (capacity, on-call, service-alpha) under Views and
 Control-Command-1 to 3; opening one replaces the demo canvas.

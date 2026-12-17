@@ -38,25 +38,7 @@ struct HomePageStrip: View {
         return Button {
             select(page.id)
         } label: {
-            HStack(spacing: 6) {
-                Text("\(page.number)")
-                    .font(Theme.mono(11))
-                    .monospacedDigit()
-                    .foregroundStyle(selected ? Theme.void : Theme.dim)
-                    .frame(minWidth: Theme.scaled(18))
-                    .padding(.vertical, 2)
-                    .background(ChamferedRect(cut: 4).fill(selected ? Theme.accent : Theme.accent.opacity(0.06)))
-                if showsName {
-                    HUDLabel(text: page.page.name, color: selected ? Theme.accent : Theme.dim, size: 10)
-                        .lineLimit(1)
-                        .fixedSize()
-                }
-            }
-            .padding(.horizontal, 8)
-            .frame(minHeight: Theme.pillTarget)
-            .background(ChamferedRect(cut: 6).fill(Theme.accent.opacity(selected ? 0.12 : 0.03)))
-            .overlay(ChamferedRect(cut: 6).strokeBorder(selected ? Theme.accent.opacity(0.8) : Theme.line, lineWidth: 1))
-            .contentShape(Rectangle())
+            HomePageChip(page: page, selected: selected, showsName: showsName)
         }
         .buttonStyle(.plain)
         .help(page.number <= HomePages.keyed
@@ -69,6 +51,35 @@ struct HomePageStrip: View {
     @MainActor
     static func announce(_ page: HomePageTiles) {
         AccessibilityNotification.Announcement(page.spokenName).post()
+    }
+}
+
+/// One page as the strip draws it: its number in a box and its name.
+struct HomePageChip: View {
+    let page: HomePageTiles
+    let selected: Bool
+    var showsName = true
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Text("\(page.number)")
+                .font(Theme.mono(11))
+                .monospacedDigit()
+                .foregroundStyle(selected ? Theme.void : Theme.dim)
+                .frame(minWidth: Theme.scaled(18))
+                .padding(.vertical, 2)
+                .background(ChamferedRect(cut: 4).fill(selected ? Theme.accent : Theme.accent.opacity(0.06)))
+            if showsName {
+                HUDLabel(text: page.page.name, color: selected ? Theme.accent : Theme.dim, size: 10)
+                    .lineLimit(1)
+                    .fixedSize()
+            }
+        }
+        .padding(.horizontal, 8)
+        .frame(minHeight: Theme.pillTarget)
+        .background(ChamferedRect(cut: 6).fill(Theme.accent.opacity(selected ? 0.12 : 0.03)))
+        .overlay(ChamferedRect(cut: 6).strokeBorder(selected ? Theme.accent.opacity(0.8) : Theme.line, lineWidth: 1))
+        .contentShape(Rectangle())
     }
 }
 
