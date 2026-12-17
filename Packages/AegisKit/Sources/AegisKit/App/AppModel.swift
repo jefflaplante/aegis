@@ -82,7 +82,9 @@ final class SessionBox: @unchecked Sendable {
 @MainActor
 public final class AppModel: ObservableObject {
     @Published public var settings: AppSettings
-    @Published public internal(set) var connection: ConnectionState = .idle
+    @Published public internal(set) var connection: ConnectionState = .idle {
+        didSet { connectionChanged(from: oldValue) }
+    }
     @Published public private(set) var tailnet: TailnetStatus = .off
     @Published public private(set) var assistantName = "Aegis"
     /// The conversations the app keeps open, each with its own session on
@@ -361,6 +363,12 @@ public final class AppModel: ObservableObject {
     var demoMusicTicker: Task<Void, Never>?
     var failedAttempts = 0
     var revivingTailnet = false
+    /// Counts tailnet restarts, so one that was given up on does not
+    /// connect when it finally ends (AppModel+Revive).
+    var reviveGeneration = 0
+    /// Since when the connection has been coming up; nil while it is not
+    /// (AppModel+Revive).
+    var connectingSince: Date?
     var backgroundedAt: Date?
     /// The last return to the front, timed (AppModel+Revive).
     @Published public internal(set) var lastReturn: String?

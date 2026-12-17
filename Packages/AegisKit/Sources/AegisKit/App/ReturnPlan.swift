@@ -27,9 +27,16 @@ enum ReturnPlan {
 
     /// `socketAlive` and `proxyAlive` are nil until they have been
     /// probed. `rebuilding` is a tailnet restart already under way.
+    /// `stuck` is a connection that has been coming up for too long to
+    /// be on its way (`connectingIsStuck`).
     static func next(
-        connection: ConnectionState, rebuilding: Bool, useTailnet: Bool, socketAlive: Bool? = nil, proxyAlive: Bool? = nil
+        connection: ConnectionState, rebuilding: Bool, useTailnet: Bool, socketAlive: Bool? = nil, proxyAlive: Bool? = nil,
+        stuck: Bool = false
     ) -> Step {
+        // Coming up for longer than any attempt takes (the app was
+        // suspended in the middle of it, say): nothing else would move
+        // it, so it is started again, with a new node when there is one.
+        if stuck { return useTailnet ? .restartTailnet : .connect }
         // Already on its way up: a second start would only undo the first.
         if rebuilding || connection == .connecting { return .keep }
         if connection == .online {
@@ -59,6 +66,26 @@ enum ReturnPlan {
         }
     }
 
+    /// How long a connection may stay at "connecting" before it is taken
+    /// for stuck. Longer than one attempt on the socket can take (its
+    /// request times out at 20 s), so only a wait that nothing bounds
+    /// reaches it: the tailnet node coming up, which waits on its control
+    /// server with no deadline of its own.
+    static let connectingDeadline: TimeInterval = 30
+
+    /// Whether a connection that is still coming up has stopped being on
+    /// its way: it has waited past `connectingDeadline` by the clock on
+    /// the wall, which counts the time the app spent suspended. One that
+    /// began before the phone sat locked for minutes is stuck the moment
+    /// the app returns: what it waited on was frozen with the app, and
+    /// may never answer. Never while the tailnet waits for the user (a
+    /// browser login, an admin's approval): starting again would not
+    /// help, and would hand out a new login link.
+    static func connectingIsStuck(connection: ConnectionState, since: Date?, now: Date, waitingOnUser: Bool) -> Bool {
+        guard connection == .connecting, let since, !waitingOnUser else { return false }
+        return now.timeIntervalSince(since) >= connectingDeadline
+    }
+
     /// Whether to ask iOS for time when the app leaves the front: only
     /// while there is a connection to keep, or one coming up.
     static func holdsBackgroundTime(connection: ConnectionState, configured: Bool, demo: Bool) -> Bool {
@@ -86,6 +113,10 @@ struct ReturnRecord: Equatable {
     /// The surviving node did not reach the gateway in time and was
     /// replaced.
     var deadlineFired = false
+    /// Found still connecting from before the app left (or for longer
+    /// than `connectingDeadline`), and started again: how long it had
+    /// been at it.
+    var stuckFor: TimeInterval?
     /// From the return to the gateway answering. Nil while it is not, and
     /// 0 for a connection that was kept without a probe.
     var online: TimeInterval?
@@ -100,6 +131,7 @@ struct ReturnRecord: Equatable {
         }
         if let socketProbe { parts.append("ping \(ms(socketProbe))") }
         if let proxyProbe { parts.append("proxy check \(ms(proxyProbe))") }
+        if let stuckFor { parts.append("was stuck connecting for \(Int(stuckFor.rounded())) s") }
         if deadlineFired { parts.append("old node gave no answer in \(Int(ReturnPlan.survivingNodeDeadline)) s") }
         if let online { parts.append("online after \(ms(online))") } else { parts.append("not online yet") }
         return parts.joined(separator: ", ")

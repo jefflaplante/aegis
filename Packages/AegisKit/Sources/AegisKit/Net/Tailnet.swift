@@ -134,6 +134,26 @@ public actor TailnetManager {
     /// pin). Suspends until the node is up, which includes waiting for a
     /// browser login when no auth key is set.
     public func start(hostName: String, controlURL: String, authKey: String?) async throws -> URLSessionConfiguration {
+        // A start whose node was thrown away under it (a restart from the
+        // health upload while the conversation's connection was bringing
+        // one up, say) is not a failure of the caller's: it brings up the
+        // next one. Bounded, should restarts keep coming.
+        var superseded = 0
+        while true {
+            do {
+                return try await startOnce(hostName: hostName, controlURL: controlURL, authKey: authKey)
+            } catch is Superseded where superseded < 3 {
+                superseded += 1
+            }
+        }
+    }
+
+    /// A bring-up abandoned by `restart`, `stop` or `reset`.
+    private struct Superseded: LocalizedError {
+        var errorDescription: String? { "The tailnet node was restarted while it was starting." }
+    }
+
+    private func startOnce(hostName: String, controlURL: String, authKey: String?) async throws -> URLSessionConfiguration {
         if let proxied, let running, running.hostName == hostName, running.controlURL == controlURL {
             return Self.copy(proxied)
         }
@@ -158,10 +178,21 @@ public actor TailnetManager {
     /// The start that is under way, if any.
     private var bringingUp: (hostName: String, controlURL: String, task: Task<URLSessionConfiguration, Error>)?
 
+    /// Forgets the start under way: it is cancelled, and whoever waits on
+    /// it is told to start again, rather than joining a node that is
+    /// being torn down. Its `up()` may never return once the node is
+    /// closed (libtailscale does not cancel it), so nobody may wait on it
+    /// after this.
+    private func abandonBringUp() {
+        bringingUp?.task.cancel()
+        bringingUp = nil
+    }
+
     private func bringUp(hostName: String, controlURL: String, authKey: String?) async throws -> URLSessionConfiguration {
         // A node started with other settings (or one that failed half way)
         // is replaced, not reused.
         await teardown()
+        try Self.stillWanted()
         publish(.starting)
         do {
             let dir = try Self.stateDirectory()
@@ -181,13 +212,16 @@ public actor TailnetManager {
             }
             self.watcher = watcher
             self.processor = try await api.watchIPNBus(mask: [.initialState], consumer: watcher)
+            try Self.stillWanted()
 
-            try await node.up()
+            try await Self.up(node)
+            try Self.stillWanted()
 
             // Ephemeral: nothing about gateway traffic is written to disk,
             // as on the direct path.
             let sessionConfig = URLSessionConfiguration.ephemeral
             let listener = try await sessionConfig.proxyVia(node)
+            try Self.stillWanted()
             if let host = listener.ip, let port = listener.port { self.loopback = (host, port) }
             sessionConfig.waitsForConnectivity = false
             sessionConfig.timeoutIntervalForRequest = 30
@@ -198,13 +232,48 @@ public actor TailnetManager {
             publish(.running(address: addresses?.ip4 ?? addresses?.ip6))
             return sessionConfig
         } catch {
+            if Task.isCancelled {
+                // Abandoned: the restart that abandoned it has closed this
+                // start's node already, and whatever runs now is that
+                // restart's. Nothing here may be torn down.
+                throw Superseded()
+            }
             await teardown()
             publish(.failed(error.localizedDescription))
             throw TailnetError.startFailed(error.localizedDescription)
         }
     }
 
+    /// Throws when this start was abandoned while it waited.
+    private static func stillWanted() throws {
+        if Task.isCancelled { throw Superseded() }
+    }
+
+    /// `node.up()`, given up on when the task is cancelled. It waits for
+    /// the node to reach the tailnet with no deadline, and closing the node
+    /// does not end it (libtailscale: "TODO: cancel Up"), so a start
+    /// abandoned while it waited would otherwise never return.
+    private static func up(_ node: TailscaleNode) async throws {
+        let wait = UpWait()
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+                wait.install(continuation)
+                Task.detached {
+                    do {
+                        try await node.up()
+                        wait.finish(nil)
+                    } catch {
+                        wait.finish(error)
+                    }
+                }
+            }
+        } onCancel: {
+            wait.finish(CancellationError())
+        }
+    }
+
     public func stop() async {
+        abandonBringUp()
         await teardown()
         publish(.off)
     }
@@ -214,6 +283,7 @@ public actor TailnetManager {
     /// took away while the app was suspended: it still looks up, and its
     /// loopback proxy refuses every connection.
     public func restart() async {
+        abandonBringUp()
         await teardown()
         publish(.starting)
     }
@@ -222,6 +292,7 @@ public actor TailnetManager {
     /// start registers as a new device (and needs approving again). For a
     /// node that was removed from the tailnet, or one stuck on a bad key.
     public func reset() async throws {
+        abandonBringUp()
         await teardown()
         publish(.off)
         let dir = try Self.stateDirectory()
@@ -230,18 +301,36 @@ public actor TailnetManager {
         }
     }
 
+    /// The closing of the nodes torn down so far, in order.
+    private var closing: Task<Void, Never>?
+
     private func teardown() async {
-        await processor?.cancel()
-        processor = nil
+        // Everything is taken off the actor before the first wait: a start
+        // that runs while this waits records a new node, which is not
+        // this teardown's to close (it used to be, or to be forgotten
+        // still running).
+        let processor = self.processor
+        let node = self.node
+        self.processor = nil
+        self.node = nil
         watcher = nil
         localAPI = nil
         proxied = nil
         running = nil
         loopback = nil
-        // Close explicitly: the sessions made from the proxy settings must
-        // not keep dialing a listener that is going away.
-        try? await node?.close()
-        node = nil
+        // Each waits for the ones before it, and a start tears down before
+        // it begins: a new node never starts on the state directory while
+        // the old one is still closing.
+        let previous = closing
+        let close = Task {
+            await previous?.value
+            await processor?.cancel()
+            // Close explicitly: the sessions made from the proxy settings
+            // must not keep dialing a listener that is going away.
+            try? await node?.close()
+        }
+        closing = close
+        await close.value
     }
 
     private static func copy(_ configuration: URLSessionConfiguration) -> URLSessionConfiguration {
@@ -275,6 +364,45 @@ public actor TailnetManager {
     }
     #endif
 }
+
+#if canImport(TailscaleKit)
+/// One wait on `node.up()`: resumed once, by the node or by a
+/// cancellation, whichever comes first. A cancellation that comes before
+/// the continuation is in place is kept and delivered when it is.
+private final class UpWait: @unchecked Sendable {
+    private let lock = NSLock()
+    private var continuation: CheckedContinuation<Void, Error>?
+    private var outcome: Result<Void, Error>?
+    private var resumed = false
+
+    func install(_ continuation: CheckedContinuation<Void, Error>) {
+        let early: Result<Void, Error>? = lock.withLock {
+            if let outcome {
+                resumed = true
+                return outcome
+            }
+            self.continuation = continuation
+            return nil
+        }
+        if let early { continuation.resume(with: early) }
+    }
+
+    func finish(_ error: Error?) {
+        let result: Result<Void, Error> = error.map { .failure($0) } ?? .success(())
+        let waiting: CheckedContinuation<Void, Error>? = lock.withLock {
+            if resumed || outcome != nil { return nil }
+            guard let continuation else {
+                outcome = result
+                return nil
+            }
+            resumed = true
+            self.continuation = nil
+            return continuation
+        }
+        waiting?.resume(with: result)
+    }
+}
+#endif
 
 /// True for the first caller only.
 private final class ProbeOnce: @unchecked Sendable {
