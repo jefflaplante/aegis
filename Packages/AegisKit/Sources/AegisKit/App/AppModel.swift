@@ -85,7 +85,9 @@ public final class AppModel: ObservableObject {
     @Published public internal(set) var connection: ConnectionState = .idle {
         didSet { connectionChanged(from: oldValue) }
     }
-    @Published public private(set) var tailnet: TailnetStatus = .off
+    @Published public private(set) var tailnet: TailnetStatus = .off {
+        didSet { tailnetChanged(from: oldValue) }
+    }
     @Published public private(set) var assistantName = "Aegis"
     /// The conversations the app keeps open, each with its own session on
     /// the gateway (AppModel+Threads.swift). `items`, `activity`, `trace`,
@@ -369,6 +371,9 @@ public final class AppModel: ObservableObject {
     /// Since when the connection has been coming up; nil while it is not
     /// (AppModel+Revive).
     var connectingSince: Date?
+    /// Stuck connections started again in a row with none coming online:
+    /// each waits longer than the last (`ReturnPlan.connectingDeadline(restarts:)`).
+    var stuckRestarts = 0
     var backgroundedAt: Date?
     /// The last return to the front, timed (AppModel+Revive).
     @Published public internal(set) var lastReturn: String?

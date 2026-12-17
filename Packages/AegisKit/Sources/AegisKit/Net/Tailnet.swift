@@ -142,7 +142,7 @@ public actor TailnetManager {
         while true {
             do {
                 return try await startOnce(hostName: hostName, controlURL: controlURL, authKey: authKey)
-            } catch is Superseded where superseded < 3 {
+            } catch is Superseded where superseded < 3 && !Task.isCancelled {
                 superseded += 1
             }
         }
@@ -229,6 +229,7 @@ public actor TailnetManager {
             self.running = (hostName, controlURL)
 
             let addresses = try? await node.addrs()
+            try Self.stillWanted()
             publish(.running(address: addresses?.ip4 ?? addresses?.ip6))
             return sessionConfig
         } catch {
@@ -323,14 +324,33 @@ public actor TailnetManager {
         // the old one is still closing.
         let previous = closing
         let close = Task {
-            await previous?.value
+            if let previous { await Self.wait(for: previous, atMost: Self.closeDeadline) }
             await processor?.cancel()
             // Close explicitly: the sessions made from the proxy settings
             // must not keep dialing a listener that is going away.
             try? await node?.close()
         }
         closing = close
-        await close.value
+        await Self.wait(for: close, atMost: Self.closeDeadline)
+    }
+
+    /// How long a teardown waits for a node to close. One that never
+    /// answers (its sockets lost while the app was suspended, say) must
+    /// not hold up every start, restart and stop after it.
+    private static let closeDeadline: TimeInterval = 10
+
+    private static func wait(for task: Task<Void, Never>, atMost seconds: TimeInterval) async {
+        let once = ProbeOnce()
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            Task {
+                await task.value
+                if once.first() { continuation.resume() }
+            }
+            Task {
+                try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+                if once.first() { continuation.resume() }
+            }
+        }
     }
 
     private static func copy(_ configuration: URLSessionConfiguration) -> URLSessionConfiguration {

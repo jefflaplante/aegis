@@ -63,6 +63,23 @@ final class ReturnPlanTests: XCTestCase {
         XCTAssertEqual(next(.connecting, tailnet: false, stuck: true), .connect)
     }
 
+    func testEachStuckRestartInARowWaitsLongerUpToFourMinutes() {
+        XCTAssertEqual(ReturnPlan.connectingDeadline(restarts: 0), ReturnPlan.connectingDeadline)
+        XCTAssertEqual(ReturnPlan.connectingDeadline(restarts: 1), 60)
+        XCTAssertEqual(ReturnPlan.connectingDeadline(restarts: 2), 120)
+        XCTAssertEqual(ReturnPlan.connectingDeadline(restarts: 3), 240)
+        XCTAssertEqual(ReturnPlan.connectingDeadline(restarts: 50), 240)
+        XCTAssertEqual(ReturnPlan.connectingDeadline(restarts: -1), ReturnPlan.connectingDeadline)
+        let began = Date(timeIntervalSinceReferenceDate: 1000)
+        func stuck(after: TimeInterval, deadline: TimeInterval) -> Bool {
+            ReturnPlan.connectingIsStuck(
+                connection: .connecting, since: began, now: began.addingTimeInterval(after), waitingOnUser: false,
+                deadline: deadline)
+        }
+        XCTAssertFalse(stuck(after: 45, deadline: 60))
+        XCTAssertTrue(stuck(after: 60, deadline: 60))
+    }
+
     func testConnectingIsStuckOnceItOutlastsAnyAttempt() {
         let began = Date(timeIntervalSinceReferenceDate: 1000)
         func stuck(_ connection: ConnectionState = .connecting, since: Date? = began, after: TimeInterval, user: Bool = false) -> Bool {

@@ -61,41 +61,66 @@ extension AppModel {
     /// quit.
     func connectionChanged(from old: ConnectionState) {
         guard connection != old else { return }
+        if connection == .online { stuckRestarts = 0 }
         guard connection == .connecting else {
             connectingSince = nil
             return
         }
+        armConnectingDeadline()
+    }
+
+    /// The node is up: what is left is the attempt on the socket, which
+    /// gets the whole deadline to itself. One budget for both would start
+    /// a working node again in the middle of a slow handshake.
+    func tailnetChanged(from old: TailnetStatus) {
+        guard case .running = tailnet, connection == .connecting else { return }
+        if case .running = old { return }
+        armConnectingDeadline()
+    }
+
+    private func armConnectingDeadline() {
         let stamp = Date()
         connectingSince = stamp
+        let deadline = ReturnPlan.connectingDeadline(restarts: stuckRestarts)
         Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: UInt64(ReturnPlan.connectingDeadline * 1_000_000_000))
-            guard let self, self.connectingSince == stamp else { return }
-            self.connectingDeadlinePassed()
+            try? await Task.sleep(nanoseconds: UInt64(deadline * 1_000_000_000))
+            // Looked at again while it stays as it is: a check that was
+            // passed over (the app not in front, the tailnet waiting on
+            // the user) is not the last one.
+            while let self, self.connectingSince == stamp, !self.connectingDeadlinePassed(deadline: deadline) {
+                try? await Task.sleep(nanoseconds: 5_000_000_000)
+            }
         }
     }
 
-    func connectingDeadlinePassed() {
+    /// True when the connection was started again.
+    @discardableResult
+    func connectingDeadlinePassed(deadline: TimeInterval = ReturnPlan.connectingDeadline) -> Bool {
         #if os(iOS)
         // Not from a short wake in the background (a health delivery): a
         // restart begun there would be frozen half way. The return looks
         // at it instead (`settleReturn`).
-        guard UIApplication.shared.applicationState == .active else { return }
+        guard UIApplication.shared.applicationState == .active else { return false }
         #endif
-        guard isConfigured, !demoMode, connectingIsStuck(now: Date()) else { return }
-        Self.returnLog.notice("connecting for \(ReturnPlan.connectingDeadline, privacy: .public) s: starting again")
+        guard isConfigured, !demoMode, connectingIsStuck(now: Date(), deadline: deadline) else { return false }
+        Self.returnLog.notice("connecting for \(deadline, privacy: .public) s: starting again")
+        stuckRestarts += 1
         startOverStuckConnection()
+        return true
     }
 
     /// Whether the connection has been coming up for too long to be on
-    /// its way (`ReturnPlan.connectingIsStuck`).
-    func connectingIsStuck(now: Date) -> Bool {
+    /// its way (`ReturnPlan.connectingIsStuck`). The return to the front
+    /// judges by the first deadline, whatever the restarts so far: the
+    /// user is looking at it.
+    func connectingIsStuck(now: Date, deadline: TimeInterval = ReturnPlan.connectingDeadline) -> Bool {
         let waitingOnUser: Bool
         switch tailnet {
         case .needsLogin, .failed: waitingOnUser = true
         case .off, .unavailable, .starting, .running: waitingOnUser = false
         }
         return ReturnPlan.connectingIsStuck(
-            connection: connection, since: connectingSince, now: now, waitingOnUser: waitingOnUser)
+            connection: connection, since: connectingSince, now: now, waitingOnUser: waitingOnUser, deadline: deadline)
     }
 
     /// From scratch, over a tailnet restart that never finished: that one

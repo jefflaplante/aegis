@@ -73,6 +73,15 @@ enum ReturnPlan {
     /// server with no deadline of its own.
     static let connectingDeadline: TimeInterval = 30
 
+    /// The deadline after `restarts` stuck connections in a row were
+    /// started again without one coming online: doubled each time, up to
+    /// four minutes. With no way to the control server (Wi-Fi without
+    /// internet, say) every restart ends the same way, and each leaves a
+    /// node's `up()` behind that never returns.
+    static func connectingDeadline(restarts: Int) -> TimeInterval {
+        min(connectingDeadline * pow(2, Double(min(max(restarts, 0), 8))), 240)
+    }
+
     /// Whether a connection that is still coming up has stopped being on
     /// its way: it has waited past `connectingDeadline` by the clock on
     /// the wall, which counts the time the app spent suspended. One that
@@ -81,9 +90,11 @@ enum ReturnPlan {
     /// may never answer. Never while the tailnet waits for the user (a
     /// browser login, an admin's approval): starting again would not
     /// help, and would hand out a new login link.
-    static func connectingIsStuck(connection: ConnectionState, since: Date?, now: Date, waitingOnUser: Bool) -> Bool {
+    static func connectingIsStuck(
+        connection: ConnectionState, since: Date?, now: Date, waitingOnUser: Bool, deadline: TimeInterval = connectingDeadline
+    ) -> Bool {
         guard connection == .connecting, let since, !waitingOnUser else { return false }
-        return now.timeIntervalSince(since) >= connectingDeadline
+        return now.timeIntervalSince(since) >= deadline
     }
 
     /// Whether to ask iOS for time when the app leaves the front: only
