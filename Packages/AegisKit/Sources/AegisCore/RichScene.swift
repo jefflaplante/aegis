@@ -50,10 +50,13 @@ public struct ListThumb: Equatable, Sendable {
 
     /// The row's picture as an `image` node, so that it is fetched, decoded
     /// and drawn as any picture of a scene is.
-    public var node: SceneNode {
+    public var node: SceneNode { node(side: Self.side) }
+
+    /// The picture as a square `image` node `side` points high.
+    public func node(side: Double) -> SceneNode {
         var raw: [String: JSONValue] = [
             "type": .string("image"), "media": .string(media), "fit": .string("cover"),
-            "height": .number(Self.side),
+            "height": .number(side),
         ]
         if let alt { raw["alt"] = .string(alt) }
         if let width { raw["w"] = .number(width) }
@@ -88,6 +91,18 @@ extension ListSpec {
     /// before its title, so the titles line up. Nil when no row has one.
     public static func leadSlot(_ rows: [ListItem]) -> String? {
         rows.compactMap(\.lead).max { $0.count < $1.count }
+    }
+}
+
+/// `image` on `action`: a button drawn as a picture with its label under
+/// it, a cover to tap.
+public enum CoverButton {
+    /// The button's picture; nil for a node that is not a button, one
+    /// with a `style` (the gateway refuses the two together) or one whose
+    /// picture the gateway stored none for: it is then a plain button.
+    public static func picture(_ node: SceneNode) -> ListThumb? {
+        guard node.type == "action", node.string("style") == nil else { return nil }
+        return ListThumb(node.raw["image"])
     }
 }
 

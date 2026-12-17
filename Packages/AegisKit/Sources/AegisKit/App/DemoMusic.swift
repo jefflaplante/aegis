@@ -69,7 +69,85 @@ enum DemoMusic {
         {"type": "slider", "id": "vol-group", "label": "Volume, Kitchen and Living Room", "value": 31, "min": 0, "max": 100, "step": 1, "tone": "accent", "plugin": {"tool": "volume", "args": {"group": true, "level": "{{input.value}}"}}}
       ]}
     ]}},
-    {"id": "plugin.spot.rooms", "slot": "home", "page": "music", "column": 2, "detail": "6 speakers", "title": "Rooms", "order": 2, "root": {"type": "stack", "axis": "v", "gap": 8, "children": [
+    {"id": "plugin.spot.music", "slot": "home", "page": "music", "column": 2, "detail": "On Kitchen + Living Room", "title": "Your music", "order": 2, "root": {"type": "stack", "axis": "v", "gap": 12, "children": [
+      {"type": "grid", "columns": 3, "gap": 10, "children": [
+        {"type": "stack", "axis": "v", "gap": 2, "children": [
+          {"type": "action", "action_id": "pick-p-1", "label": "Slow mornings", "plugin": {"tool": "play", "args": {"uri": "spotify:playlist:demo1", "replace": true}}, "image": {"media": "d00000000000000000000000000000b1", "media_type": "image/png", "w": 240, "h": 240, "alt": "Cover of Slow mornings"}},
+          {"type": "text", "style": "caption", "tone": "muted", "value": "Playlist"}
+        ]},
+        {"type": "stack", "axis": "v", "gap": 2, "children": [
+          {"type": "action", "action_id": "pick-a-1", "label": "Depot Street", "plugin": {"tool": "play", "args": {"uri": "spotify:album:demo1", "replace": true}}, "image": {"media": "d00000000000000000000000000000b3", "media_type": "image/png", "w": 240, "h": 240, "alt": "Cover of Depot Street"}},
+          {"type": "text", "style": "caption", "tone": "muted", "value": "Bram Okonjo-Vale"}
+        ]},
+        {"type": "stack", "axis": "v", "gap": 2, "children": [
+          {"type": "action", "action_id": "pick-p-2", "label": "Cooking, loud", "plugin": {"tool": "play", "args": {"uri": "spotify:playlist:demo2", "replace": true}}, "image": {"media": "d00000000000000000000000000000a1", "media_type": "image/png", "w": 240, "h": 240, "alt": "Cover of Cooking, loud"}},
+          {"type": "text", "style": "caption", "tone": "muted", "value": "Playlist"}
+        ]},
+        {"type": "stack", "axis": "v", "gap": 2, "children": [
+          {"type": "action", "action_id": "pick-a-2", "label": "Kettle Song", "plugin": {"tool": "play", "args": {"uri": "spotify:album:demo2", "replace": true}}, "image": {"media": "d00000000000000000000000000000b2", "media_type": "image/png", "w": 240, "h": 240, "alt": "Cover of Kettle Song"}},
+          {"type": "text", "style": "caption", "tone": "muted", "value": "Hollow Pines Radio Club"}
+        ]},
+        {"type": "stack", "axis": "v", "gap": 2, "children": [
+          {"type": "action", "action_id": "pick-p-3", "label": "Late shift", "plugin": {"tool": "play", "args": {"uri": "spotify:playlist:demo3", "replace": true}}, "image": {"media": "d00000000000000000000000000000b5", "media_type": "image/png", "w": 240, "h": 240, "alt": "Cover of Late shift"}},
+          {"type": "text", "style": "caption", "tone": "muted", "value": "Playlist"}
+        ]},
+        {"type": "stack", "axis": "v", "gap": 2, "children": [
+          {"type": "action", "action_id": "pick-a-3", "label": "Second Stove", "plugin": {"tool": "play", "args": {"uri": "spotify:album:demo3", "replace": true}}, "image": {"media": "d00000000000000000000000000000b4", "media_type": "image/png", "w": 240, "h": 240, "alt": "Cover of Second Stove"}},
+          {"type": "text", "style": "caption", "tone": "muted", "value": "Suri Vandermeer"}
+        ]}
+      ]},
+      {"type": "stack", "axis": "h", "gap": 10, "children": [
+        {"type": "action", "action_id": "more", "label": "More…", "sheet": {"view": "library", "args": {"from": "music"}}},
+        {"type": "action", "action_id": "aim-music", "label": "Plays on Kitchen + Living Room", "icon": "speaker", "grow": 1, "sheet": {"view": "target_sheet", "args": {"from": "aim-music"}}}
+      ]}
+    ]}},
+    {"id": "plugin.spot.find", "slot": "home", "page": "music", "column": 3, "detail": "“hollow pines”", "title": "Find music", "order": 3, "root": {"type": "stack", "axis": "v", "gap": 10, "children": [
+      {"type": "list", "id": "search", "items": [], "compose": {"placeholder": "Artist, album, playlist or track", "plugin": {"tool": "find", "args": {"q": "{{input.text}}"}}}},
+      {"type": "stack", "axis": "h", "gap": 8, "children": [
+        {"type": "action", "action_id": "again-okonjo", "label": "okonjo", "plugin": {"tool": "find", "args": {"q": "okonjo"}}},
+        {"type": "action", "action_id": "again-stove", "label": "second stove", "plugin": {"tool": "find", "args": {"q": "second stove"}}},
+        {"type": "action", "action_id": "clear", "label": "Clear", "tone": "muted", "plugin": {"tool": "find", "args": {"clear": true}}}
+      ]},
+      {"type": "text", "style": "label", "value": "Artists"},
+      {"type": "list", "id": "found-artists", "max_rows": 1, "items": [
+        {"id": "a-1", "ref": "spotify:artist:demo1", "title": "Hollow Pines Radio Club", "subtitle": "Artist", "image": {"media": "d00000000000000000000000000000b2", "media_type": "image/png", "w": 240, "h": 240, "alt": "Picture of Hollow Pines Radio Club"}, "sheet": {"view": "artist", "args": {"id": "demo1", "name": "Hollow Pines Radio Club"}}}
+      ], "actions": [
+          {"id": "play", "label": "Play", "icon": "check", "tone": "accent", "effect": "keep", "plugin": {"tool": "play", "args": {"uri": "{{item.ref}}", "replace": true}}},
+          {"id": "next", "label": "Play next", "icon": "pin", "effect": "keep", "plugin": {"tool": "queue", "args": {"action": "add", "uri": "{{item.ref}}", "next": true}}},
+          {"id": "queue", "label": "Add to queue", "icon": "clock", "effect": "keep", "plugin": {"tool": "queue", "args": {"action": "add", "uri": "{{item.ref}}"}}},
+          {"id": "on", "label": "Play on…", "icon": "reply", "effect": "keep", "options": [{"label": "Kitchen", "args": {"room": "Kitchen"}}, {"label": "Den", "args": {"room": "Den"}}, {"label": "Office", "args": {"room": "Office"}}], "plugin": {"tool": "play", "args": {"uri": "{{item.ref}}", "replace": true}}}
+        ], "leading": ["play", "next"], "menu": ["next", "queue", "on"]},
+      {"type": "text", "style": "label", "value": "Albums"},
+      {"type": "list", "id": "found-albums", "max_rows": 2, "items": [
+        {"id": "b-1", "ref": "spotify:album:demo2", "title": "Kettle Song", "subtitle": "Album · Hollow Pines Radio Club", "tap": "play", "image": {"media": "d00000000000000000000000000000b2", "media_type": "image/png", "w": 240, "h": 240, "alt": "Cover of Kettle Song"}},
+        {"id": "b-2", "ref": "spotify:album:demo4", "title": "Halfway Lighthouse", "subtitle": "Album · Hollow Pines Radio Club", "tap": "play", "image": {"media": "d00000000000000000000000000000b1", "media_type": "image/png", "w": 240, "h": 240, "alt": "Cover of Halfway Lighthouse"}}
+      ], "actions": [
+          {"id": "play", "label": "Play", "icon": "check", "tone": "accent", "effect": "keep", "plugin": {"tool": "play", "args": {"uri": "{{item.ref}}", "replace": true}}},
+          {"id": "next", "label": "Play next", "icon": "pin", "effect": "keep", "plugin": {"tool": "queue", "args": {"action": "add", "uri": "{{item.ref}}", "next": true}}},
+          {"id": "queue", "label": "Add to queue", "icon": "clock", "effect": "keep", "plugin": {"tool": "queue", "args": {"action": "add", "uri": "{{item.ref}}"}}},
+          {"id": "on", "label": "Play on…", "icon": "reply", "effect": "keep", "options": [{"label": "Kitchen", "args": {"room": "Kitchen"}}, {"label": "Den", "args": {"room": "Den"}}, {"label": "Office", "args": {"room": "Office"}}], "plugin": {"tool": "play", "args": {"uri": "{{item.ref}}", "replace": true}}}
+        ], "leading": ["play", "next"], "menu": ["next", "queue", "on"]},
+      {"type": "text", "style": "label", "value": "Playlists"},
+      {"type": "list", "id": "found-playlists", "max_rows": 1, "items": [
+        {"id": "p-1", "ref": "spotify:playlist:demo4", "title": "Hollow Pines essentials", "subtitle": "Playlist · Tide Tables · 42 tracks", "tap": "play", "image": {"media": "d00000000000000000000000000000a1", "media_type": "image/png", "w": 240, "h": 240, "alt": "Cover of Hollow Pines essentials"}}
+      ], "actions": [
+          {"id": "play", "label": "Play", "icon": "check", "tone": "accent", "effect": "keep", "plugin": {"tool": "play", "args": {"uri": "{{item.ref}}", "replace": true}}},
+          {"id": "next", "label": "Play next", "icon": "pin", "effect": "keep", "plugin": {"tool": "queue", "args": {"action": "add", "uri": "{{item.ref}}", "next": true}}},
+          {"id": "queue", "label": "Add to queue", "icon": "clock", "effect": "keep", "plugin": {"tool": "queue", "args": {"action": "add", "uri": "{{item.ref}}"}}},
+          {"id": "on", "label": "Play on…", "icon": "reply", "effect": "keep", "options": [{"label": "Kitchen", "args": {"room": "Kitchen"}}, {"label": "Den", "args": {"room": "Den"}}, {"label": "Office", "args": {"room": "Office"}}], "plugin": {"tool": "play", "args": {"uri": "{{item.ref}}", "replace": true}}}
+        ], "leading": ["play", "next"], "menu": ["next", "queue", "on"]},
+      {"type": "text", "style": "label", "value": "Tracks"},
+      {"type": "list", "id": "found-tracks", "max_rows": 2, "items": [
+        {"id": "t-1", "ref": "spotify:track:demo1", "title": "Kettle Song", "subtitle": "Hollow Pines Radio Club", "meta": "4:08", "tap": "play", "image": {"media": "d00000000000000000000000000000b2", "media_type": "image/png", "w": 240, "h": 240, "alt": "Cover of Kettle Song"}},
+        {"id": "t-2", "ref": "spotify:track:demo2", "title": "Halfway Lighthouse", "subtitle": "Hollow Pines Radio Club", "meta": "3:31", "tap": "play", "image": {"media": "d00000000000000000000000000000b1", "media_type": "image/png", "w": 240, "h": 240, "alt": "Cover of Halfway Lighthouse"}}
+      ], "actions": [
+          {"id": "play", "label": "Play", "icon": "check", "tone": "accent", "effect": "keep", "plugin": {"tool": "play", "args": {"uri": "{{item.ref}}", "replace": true}}},
+          {"id": "next", "label": "Play next", "icon": "pin", "effect": "keep", "plugin": {"tool": "queue", "args": {"action": "add", "uri": "{{item.ref}}", "next": true}}},
+          {"id": "queue", "label": "Add to queue", "icon": "clock", "effect": "keep", "plugin": {"tool": "queue", "args": {"action": "add", "uri": "{{item.ref}}"}}},
+          {"id": "on", "label": "Play on…", "icon": "reply", "effect": "keep", "options": [{"label": "Kitchen", "args": {"room": "Kitchen"}}, {"label": "Den", "args": {"room": "Den"}}, {"label": "Office", "args": {"room": "Office"}}], "plugin": {"tool": "play", "args": {"uri": "{{item.ref}}", "replace": true}}}
+        ], "leading": ["play", "next"], "menu": ["next", "queue", "on"]}
+    ]}},
+    {"id": "plugin.spot.rooms", "slot": "home", "page": "music", "column": 2, "detail": "6 speakers", "title": "Rooms", "order": 4, "root": {"type": "stack", "axis": "v", "gap": 8, "children": [
       {"type": "stack", "axis": "v", "gap": 2, "children": [
         {"type": "stack", "axis": "h", "gap": 8, "align": "center", "children": [
           {"type": "icon", "name": "speaker", "size": "s", "tone": "accent"},
@@ -141,7 +219,7 @@ enum DemoMusic {
         {"k": "Mac", "v": "Spotify Connect · active now"}
       ]}
     ]}},
-    {"id": "plugin.spot.next", "slot": "home", "page": "music", "column": 3, "detail": "Kitchen group", "title": "Up next", "order": 3, "root": {"type": "stack", "axis": "v", "gap": 10, "children": [
+    {"id": "plugin.spot.next", "slot": "home", "page": "music", "column": 3, "detail": "Kitchen group", "title": "Up next", "order": 5, "root": {"type": "stack", "axis": "v", "gap": 10, "children": [
       {"type": "list", "id": "queue", "empty": "Nothing queued.", "items": [
         {"id": "q1", "title": "Marmalade Skies Over Depot Street", "subtitle": "Bram Okonjo-Vale", "meta": "3:42", "image": {"media": "d00000000000000000000000000000b3", "media_type": "image/png", "w": 240, "h": 240, "alt": "Cover of Depot Street"}},
         {"id": "q2", "title": "Kettle Song", "subtitle": "Hollow Pines Radio Club", "meta": "4:08", "image": {"media": "d00000000000000000000000000000b2", "media_type": "image/png", "w": 240, "h": 240, "alt": "Cover of Kettle Song"}, "preview": "Jules: you kept this one on through dinner last week"},
@@ -150,7 +228,7 @@ enum DemoMusic {
       ]},
       {"type": "text", "style": "caption", "tone": "muted", "value": "14 more · 58 min left"}
     ]}},
-    {"id": "plugin.spot.foryou", "slot": "home", "page": "music", "column": 3, "detail": "Made 6:00 AM", "title": "For you", "order": 4, "root": {"type": "grid", "columns": 2, "gap": 12, "children": [
+    {"id": "plugin.spot.foryou", "slot": "home", "page": "music", "column": 3, "detail": "Made 6:00 AM", "title": "For you", "order": 6, "root": {"type": "grid", "columns": 2, "gap": 12, "children": [
       {"type": "stack", "axis": "v", "gap": 4, "children": [
         {"type": "image", "media": "d00000000000000000000000000000b1", "media_type": "image/png", "w": 240, "h": 240, "alt": "Cover of Daily"},
         {"type": "text", "weight": "medium", "value": "Daily"},
@@ -172,13 +250,13 @@ enum DemoMusic {
         {"type": "text", "style": "caption", "tone": "muted", "value": "Past the singles · 20 tracks"}
       ]}
     ]}},
-    {"id": "plugin.spot.recent", "slot": "home", "page": "music", "column": 1, "detail": "From spot's history", "title": "Recently", "order": 5, "root": {"type": "list", "id": "history", "empty": "Nothing played yet.", "items": [
+    {"id": "plugin.spot.recent", "slot": "home", "page": "music", "column": 1, "detail": "From spot's history", "title": "Recently", "order": 7, "root": {"type": "list", "id": "history", "empty": "Nothing played yet.", "items": [
       {"id": "h1", "title": "Northbound Ferries", "subtitle": "Kestrel & Wren Motel", "meta": "6:52 PM", "preview": "Kitchen, Living Room · 3 plays"},
       {"id": "h2", "title": "Borrowed Umbrella", "subtitle": "Odalie Quince", "meta": "6:48 PM", "preview": "Kitchen", "badge": "NEVER", "tone": "warn"},
       {"id": "h3", "title": "Glasshouse Minutes", "subtitle": "Bram Okonjo-Vale", "meta": "6:44 PM", "preview": "Office"},
       {"id": "h4", "title": "Halfway Lighthouse", "subtitle": "Hollow Pines Radio Club", "meta": "6:39 PM"}
     ]}},
-    {"id": "plugin.spot.limits", "slot": "home", "page": "music", "column": 2, "title": "Jules and music", "order": 6, "root": {"type": "stack", "axis": "v", "gap": 10, "children": [
+    {"id": "plugin.spot.limits", "slot": "home", "page": "music", "column": 2, "title": "Jules and music", "order": 8, "root": {"type": "stack", "axis": "v", "gap": 10, "children": [
       {"type": "stack", "axis": "h", "gap": 8, "children": [
         {"type": "text", "grow": 1, "value": "Loudest Jules may set"},
         {"type": "text", "style": "mono", "tone": "accent", "align": "end", "value": "40"}
@@ -223,6 +301,7 @@ enum DemoMusic {
         "d00000000000000000000000000000b2": ((0.48, 0.86, 0.52), (0.05, 0.30, 0.34)),
         "d00000000000000000000000000000b3": ((0.98, 0.78, 0.36), (0.70, 0.22, 0.16)),
         "d00000000000000000000000000000b4": ((0.74, 0.52, 0.94), (0.16, 0.10, 0.40)),
+        "d00000000000000000000000000000b5": ((0.94, 0.42, 0.56), (0.20, 0.08, 0.30)),
     ]
 
     private static let covers: [String: Data] = {

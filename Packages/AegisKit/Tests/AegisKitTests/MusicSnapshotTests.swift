@@ -26,23 +26,26 @@ final class MusicSnapshotTests: XCTestCase {
         let widgets = DemoMusic.widgets(now: now)
         XCTAssertEqual(
             widgets.map(\.id),
-            ["now", "rooms", "next", "foryou", "recent", "limits", "now_compact"].map { "plugin.spot.\($0)" })
+            ["now", "music", "find", "rooms", "next", "foryou", "recent", "limits", "now_compact"].map { "plugin.spot.\($0)" })
         let page = widgets.filter { $0.page == DemoMusic.page.id }
-        XCTAssertEqual(page.count, 6)
+        XCTAssertEqual(page.count, 8)
         XCTAssertEqual(HomeBoard.maxColumns(tileIDs: page.map(\.id)), 2)
-        XCTAssertEqual(page.map(\.column), [1, 2, 3, 3, 1, 2])
+        XCTAssertEqual(page.map(\.column), [1, 2, 3, 2, 3, 3, 1, 2])
         XCTAssertEqual(
             HomeBoard.columnStacks(tileIDs: page.map(\.id), columns: page.map(\.column), width: 1148),
-            [[0, 4], [1, 5], [2, 3]])
+            [[0, 6], [1, 3, 7], [2, 4, 5]])
         XCTAssertEqual(
             HomeBoard.columnStacks(tileIDs: page.map(\.id), columns: page.map(\.column), width: 800),
-            [[0, 4, 2, 3], [1, 5]])
+            [[0, 6, 2, 4, 5], [1, 3, 7]])
         XCTAssertNil(HomeBoard.columnStacks(tileIDs: page.map(\.id), columns: page.map(\.column), width: 358))
-        XCTAssertEqual(page.map(\.detail), ["2 rooms", "6 speakers", "Kitchen group", "Made 6:00 AM", "From spot's history", nil])
+        XCTAssertEqual(page.map(\.detail), [
+            "2 rooms", "On Kitchen + Living Room", "“hollow pines”", "6 speakers", "Kitchen group", "Made 6:00 AM",
+            "From spot's history", nil,
+        ])
         XCTAssertEqual(widgets.last?.page, "main")
         XCTAssertTrue(DemoContent.homePages.contains(DemoMusic.page))
         let home = DemoContent.home(now: now)
-        XCTAssertEqual(home.widgets?.filter { $0.id.hasPrefix("plugin.spot.") }.count, 7)
+        XCTAssertEqual(home.widgets?.filter { $0.id.hasPrefix("plugin.spot.") }.count, 9)
     }
 
     /// Every slider, playhead, round button and picture of the demo is one
@@ -50,7 +53,7 @@ final class MusicSnapshotTests: XCTestCase {
     func testTheDemoScenesAreTheContracts() throws {
         var sliders: [String: Double] = [:]
         var playheads = 0, round = 0, filled = 0, sheetButtons = 0, pictures = 0, thumbnails = 0, bare = 0
-        var chips = 0, speakers = 0
+        var chips = 0, speakers = 0, covers = 0, searchFields = 0
         for widget in DemoMusic.widgets(now: now) {
             var ids = Set<String>()
             walk(try XCTUnwrap(SceneNode(widget.root), widget.id)) { node in
@@ -74,11 +77,18 @@ final class MusicSnapshotTests: XCTestCase {
                 case "action":
                     XCTAssertNotNil(node.string("label"))
                     if SheetButton.opensSheet(node) {
-                        // Move music and Group open sheets, and do only that.
+                        // Move music, Group, More and Plays on open sheets,
+                        // and do only that.
                         XCTAssertFalse(PluginButtons.isPlugin(node), node.string("action_id") ?? "")
-                        XCTAssertNotNil(MediaAction.symbol(node))
+                        if node.string("action_id") != "more" { XCTAssertNotNil(MediaAction.symbol(node)) }
                         sheetButtons += 1
                         return
+                    }
+                    if let picture = CoverButton.picture(node) {
+                        // A cover of Your music: a picture that plays.
+                        XCTAssertNotNil(DemoContent.media(picture.media), picture.media)
+                        XCTAssertNotNil(picture.alt)
+                        covers += 1
                     }
                     XCTAssertTrue(PluginButtons.isPlugin(node), node.string("action_id") ?? "")
                     if node.string("style") == "round" {
@@ -92,6 +102,11 @@ final class MusicSnapshotTests: XCTestCase {
                     XCTAssertNotNil(RichIcon.symbol(node.string("name")), node.string("name") ?? "")
                     speakers += 1
                 case "list":
+                    if widget.id == "plugin.spot.find" {
+                        let spec = ListSpec(node)
+                        if node.raw["compose"] != nil { searchFields += 1 }
+                        for item in spec.items { XCTAssertNotNil(item.image, item.id) }
+                    }
                     // The queue's covers; one track has none.
                     for item in ListSpec(node).items where widget.id == "plugin.spot.next" {
                         if let thumb = item.image {
@@ -119,7 +134,9 @@ final class MusicSnapshotTests: XCTestCase {
         XCTAssertEqual(playheads, 2, "Now playing and its compact tile")
         XCTAssertEqual(round, 8, "five and mute on Now playing, two on the compact tile")
         XCTAssertEqual(filled, 2, "the pause button of each")
-        XCTAssertEqual(sheetButtons, 2, "Move music and Group")
+        XCTAssertEqual(sheetButtons, 4, "Move music, Group, More and Plays on")
+        XCTAssertEqual(covers, 6, "the six of Your music")
+        XCTAssertEqual(searchFields, 1, "the field of Find music")
         XCTAssertEqual(pictures, 6)
         XCTAssertEqual(thumbnails, 3)
         XCTAssertEqual(bare, 1, "a track without a cover")
@@ -183,9 +200,11 @@ final class MusicSnapshotTests: XCTestCase {
             .frame(width: width, alignment: .top)
             .background(Backdrop())
         }
-        let all = ["now", "rooms", "next", "foryou", "recent", "limits"]
-        try writeHosted(page(width: 1180, only: all), size: CGSize(width: 1180, height: 1000), to: out.appendingPathComponent("music-page-wide.png"))
-        try writeHosted(page(width: 800, only: all), size: CGSize(width: 800, height: 1700), to: out.appendingPathComponent("music-page-two-columns.png"))
+        let all = ["now", "music", "find", "rooms", "next", "foryou", "recent", "limits"]
+        try writeHosted(page(width: 1180, only: all), size: CGSize(width: 1180, height: 1400), to: out.appendingPathComponent("music-page-wide.png"))
+        try writeHosted(page(width: 800, only: all), size: CGSize(width: 800, height: 2400), to: out.appendingPathComponent("music-page-two-columns.png"))
+        try writeHosted(page(width: 390, only: ["music"]), size: CGSize(width: 390, height: 520), to: out.appendingPathComponent("music-page-phone-covers.png"))
+        try writeHosted(page(width: 390, only: ["find"]), size: CGSize(width: 390, height: 760), to: out.appendingPathComponent("music-page-phone-find.png"))
         try writeHosted(page(width: 390, only: ["now", "rooms"]), size: CGSize(width: 390, height: 1000), to: out.appendingPathComponent("music-page-phone.png"))
         try writeHosted(page(width: 390, only: ["next", "foryou"]), size: CGSize(width: 390, height: 900), to: out.appendingPathComponent("music-page-phone-2.png"))
         try writeHosted(page(width: 390, only: ["recent", "limits"]), size: CGSize(width: 390, height: 700), to: out.appendingPathComponent("music-page-phone-3.png"))

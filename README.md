@@ -921,6 +921,11 @@ the gateway sends the nearest thing an older client draws.
   the row over a quieter line ("420 kcal" over "18 g P"), with the row's
   `meta` above them when it has one. VoiceOver reads the lead before the
   title and the value after the meta.
+- **`image` on `action`**: the button is drawn as that picture, square
+  and as wide as its place, with its label under it on at most two
+  lines: a cover to tap. The whole card is the button, and it runs its
+  tool, opens its sheet or asks its `confirm` as a plain one does. A
+  button whose picture the gateway could not store is drawn plain.
 - **`sheet` on `action`**: the button opens one of its plugin's sheets, as
   a row with `sheet` does. Aegis sends `surface_sheet_open` with the
   button's `action_id` and no `node_id` or `item_id`, and the answer is

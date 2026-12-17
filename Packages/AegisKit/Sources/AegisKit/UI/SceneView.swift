@@ -1022,7 +1022,8 @@ private struct KeyValueView: View {
 /// in the app's dialog instead (DecisionDialog). `style: "square"` is a small square
 /// that is filled in (`on`) or not: one day of a tracker. `style: "round"`
 /// with an `icon` is a round button that shows only the symbol; an `icon`
-/// on a plain button is drawn before its label. A button with a `sheet`
+/// on a plain button is drawn before its label. A button with an `image`
+/// is drawn as that picture with its label under it. A button with a `sheet`
 /// opens that sheet of its plugin, as a row with one does; it is filled in
 /// when its tone is the accent.
 private struct ActionView: View {
@@ -1112,7 +1113,11 @@ private struct ActionView: View {
 
     var body: some View {
         let label = node.string("label") ?? "Run"
-        if node.string("style") == "square" {
+        if let picture = CoverButton.picture(node) {
+            cover(label, picture)
+                .decision(question)
+                .sheet(item: $formAsk) { ActionFormSheet(ask: $0) }
+        } else if node.string("style") == "square" {
             square(label)
         } else if MediaAction.isRound(node), let symbol = MediaAction.symbol(node) {
             // A round button that shows its icon (SceneMediaViews.swift).
@@ -1137,6 +1142,42 @@ private struct ActionView: View {
                 .decision(question)
                 .sheet(item: $formAsk) { ActionFormSheet(ask: $0) }
         }
+    }
+
+    /// A button with an `image`: the picture, square and as wide as its
+    /// place, with the label under it on at most two lines. The whole card
+    /// is the button.
+    private func cover(_ label: String, _ picture: ListThumb) -> some View {
+        let said = armed ? "Confirm: \(node.string("confirm") ?? label)" : label
+        return Button(action: press) {
+            VStack(alignment: .leading, spacing: 6) {
+                Color.clear
+                    .aspectRatio(1, contentMode: .fit)
+                    .overlay {
+                        GeometryReader { proxy in
+                            SceneImageView(node: picture.node(side: Double(proxy.size.width)), thumbnail: true)
+                        }
+                    }
+                    .clipShape(RoundedRectangle(cornerRadius: 6))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 6)
+                            .strokeBorder(armed ? Theme.warn : Theme.line.opacity(0.8), lineWidth: armed ? 1.5 : 1))
+                Text(verbatim: said)
+                    .font(.system(size: Theme.scaled(12), weight: .medium))
+                    .foregroundStyle(armed ? Theme.warn : Theme.text)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!usable)
+        .opacity(busy ? 0.55 : 1)
+        .animation(.easeInOut(duration: 0.15), value: busy)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(said)
+        .accessibilityAddTraits(.isButton)
     }
 
     private func square(_ label: String) -> some View {
