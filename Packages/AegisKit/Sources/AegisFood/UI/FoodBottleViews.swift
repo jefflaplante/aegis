@@ -17,7 +17,7 @@ struct FoodBottleEditor: View {
     @State private var kinds: [BottleKind]
     @State private var group: String
     @State private var byProof = false
-    @State private var byOunce = false
+    @State private var unit: PourUnit
     /// What is typed for the carbohydrate; empty takes the kind's figure.
     @State private var carbs: String
     @State private var asking = false
@@ -34,6 +34,7 @@ struct FoodBottleEditor: View {
         _draft = State(initialValue: draft)
         _kinds = State(initialValue: kinds)
         _group = State(initialValue: draft.kind?.group ?? BottleKind.groups[0])
+        _unit = State(initialValue: draft.weighed == nil ? .ml : .grams)
         _carbs = State(initialValue: draft.typedCarbs.map(FoodUI.plain) ?? "")
     }
 
@@ -82,23 +83,38 @@ struct FoodBottleEditor: View {
                     color: Palette.faint)
             }
             FPanel(title: "One pour", symbol: "drop", tint: Palette.blue) {
-                FSegments(options: [(value: false, label: "ml"), (value: true, label: "fl oz")], selection: $byOunce)
+                FSegments(options: [(value: PourUnit.ml, label: "ml"), (value: .ounces, label: "fl oz"), (value: .grams, label: "g")], selection: $unit)
                 HStack(alignment: .bottom, spacing: 8) {
-                    if byOunce {
+                    switch unit {
+                    case .ml:
+                        FNumberField(label: "Pour", value: Binding(get: { draft.ml }, set: { draft.pour(ml: $0) }), unit: "ml")
+                            .frame(width: 140)
+                    case .ounces:
                         FNumberField(
                             label: "Pour",
                             value: Binding(
                                 get: { FoodMath.round2(FluidOunce.of(ml: draft.ml)) },
-                                set: { draft.ml = FoodMath.round2(FluidOunce.ml(oz: $0)) }),
+                                set: { draft.pour(ml: FoodMath.round2(FluidOunce.ml(oz: $0))) }),
                             unit: "fl oz"
                         )
                         .frame(width: 140)
-                    } else {
-                        FNumberField(label: "Pour", value: $draft.ml, unit: "ml").frame(width: 140)
+                    case .grams:
+                        FNumberField(
+                            label: "Pour, weighed",
+                            value: Binding(get: { FoodMath.round2(draft.grams) }, set: { draft.pour(grams: $0) }), unit: "g"
+                        )
+                        .frame(width: 140)
                     }
-                    Text(byOunce ? "\(FoodFormat.num(draft.ml)) ml" : "\(FoodFormat.num(FluidOunce.of(ml: draft.ml))) fl oz")
+                    Text(unit == .ml ? "\(FoodFormat.num(FluidOunce.of(ml: draft.ml))) fl oz" : "\(FoodFormat.num(draft.ml)) ml")
                         .font(FoodStyle.mono(12)).foregroundStyle(Palette.dim).padding(.bottom, 10)
                     Spacer(minLength: 0)
+                }
+                .onChange(of: unit) { _, new in
+                    // By weight: the weight is what is held from here on.
+                    if new == .grams { draft.pour(grams: FoodMath.round2(draft.grams)) } else { draft.pour(ml: draft.ml) }
+                }
+                if unit == .grams {
+                    FNote("The weight on a scale. The volume is worked out from the strength, and the weight stays if the strength changes.", color: Palette.faint)
                 }
                 FField(
                     label: "Carbs in one pour, g", placeholder: FoodUI.plain(draft.carbsG), text: $carbs, keyboard: .decimal,
@@ -184,6 +200,9 @@ struct FoodBottleEditor: View {
         dismiss()
     }
 }
+
+/// How the pour is given.
+enum PourUnit: Hashable { case ml, ounces, grams }
 
 #Preview("New drink") {
     NavigationStack {

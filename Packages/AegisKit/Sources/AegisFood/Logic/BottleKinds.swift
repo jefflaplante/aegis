@@ -116,10 +116,16 @@ public struct BottleDraft: Equatable, Sendable {
     public var brand = ""
     /// Nil only for a drink food made before kinds, until one is picked.
     public var kind: BottleKind?
-    /// % alcohol by volume.
-    public var abv: Double
+    /// % alcohol by volume. A pour given by weight keeps its weight when
+    /// the strength changes; its volume follows.
+    public var abv: Double {
+        didSet { if let weighed { ml = FoodMath.round2(Alcohol.ml(grams: weighed, abv: abv)) } }
+    }
     /// One pour: one serving of the food.
     public var ml: Double
+    /// The pour as weighed on a scale, in grams. Nil: it was given by
+    /// volume. Set with `pour(grams:)`, cleared with `pour(ml:)`.
+    public private(set) var weighed: Double?
     /// Carbohydrate in one pour as typed (a label's figure). Nil: the
     /// kind's figure is used, and follows the pour and the strength.
     public var typedCarbs: Double?
@@ -139,6 +145,8 @@ public struct BottleDraft: Equatable, Sendable {
         kind = drink.kind.flatMap { id in kinds.first { $0.id == id } ?? BottleKind.bundled.first { $0.id == id } }
         abv = drink.abv
         ml = drink.ml
+        // A pour saved by weight has its serving named in grams.
+        if let first = food.serving.first, first.label == Self.weighedLabel(first.grams) { weighed = first.grams }
         // The kind's own figure is not a typed one: an estimate, a
         // spirit's exact 0, or a food that had no figure at all.
         let fromKind = (drink.carbsEstimated ?? false) || food.partial == true
@@ -158,11 +166,27 @@ public struct BottleDraft: Equatable, Sendable {
         self.kind = kind
         abv = kind.abv
         ml = kind.ml
+        weighed = nil
         typedCarbs = nil
     }
 
+    /// The pour by volume.
+    public mutating func pour(ml: Double) {
+        weighed = nil
+        self.ml = ml
+    }
+
+    /// The pour by weight, as a scale reads it. The volume is worked out
+    /// from the strength with fuel's density table (`Alcohol.density`).
+    public mutating func pour(grams: Double) {
+        weighed = grams
+        ml = FoodMath.round2(Alcohol.ml(grams: grams, abv: abv))
+    }
+
+    static func weighedLabel(_ grams: Double) -> String { "\(FoodFormat.num(grams)) g" }
+
     /// The weight of one pour.
-    public var grams: Double { Alcohol.grams(ml: ml, abv: abv) }
+    public var grams: Double { weighed ?? Alcohol.grams(ml: ml, abv: abv) }
 
     /// Carbohydrate in 100 g: the typed figure spread over the pour, else
     /// the kind's.
@@ -195,7 +219,9 @@ public struct BottleDraft: Equatable, Sendable {
         food.brand = brandText.isEmpty ? nil : brandText
         food.barcode = barcode ?? editing?.barcode
         food.drink = DrinkServing(ml: ml, abv: abv, kind: kind?.id, carbsEstimated: carbsEstimated ? true : nil)
-        let serving = Serving(label: "\(FoodFormat.num(ml)) ml", grams: FoodMath.round2(grams))
+        // A weighed pour is offered again by its weight.
+        let serving = weighed.map { Serving(label: Self.weighedLabel($0), grams: $0) }
+            ?? Serving(label: "\(FoodFormat.num(ml)) ml", grams: FoodMath.round2(grams))
         food.serving = [serving] + food.serving.dropFirst()
         for (key, value) in Alcohol.per100g(abv: abv, carbsPer100g: carbsPer100g).nutrients { food.per100g[key] = value }
         // No figure typed and no kind to take one from: counted as 0.

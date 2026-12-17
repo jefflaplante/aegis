@@ -182,6 +182,44 @@ final class BottleTests: XCTestCase {
         XCTAssertTrue(draft.carbsEstimated)
     }
 
+    /// A pour weighed on a scale: 41 g at 45% is 43.64 ml and 15.49 g of
+    /// alcohol by fuel's density table.
+    func testAPourGivenByWeight() throws {
+        var draft = BottleDraft(kind: try kind("bourbon"))
+        draft.name = "Acme bourbon"
+        draft.abv = 45
+        draft.pour(grams: 41)
+        XCTAssertEqual(draft.ml, 43.64)
+        XCTAssertEqual(draft.grams, 41)
+        XCTAssertEqual(draft.pour?.alcoholG ?? 0, 15.49, accuracy: 0.005)
+        let food = try XCTUnwrap(draft.food(barcode: "0000000000017"))
+        XCTAssertEqual(food.drink, DrinkServing(ml: 43.64, abv: 45, kind: "bourbon"))
+        XCTAssertEqual(food.serving, [Serving(label: "41 g", grams: 41)])
+        XCTAssertEqual(food.per100g[Alcohol.key] ?? 0, 37.79, accuracy: 0.01)
+        // It opens again by its weight.
+        var again = try XCTUnwrap(BottleDraft(food: food, kinds: BottleKind.bundled))
+        XCTAssertEqual(again.weighed, 41)
+        // A change of strength keeps the weight; the volume follows.
+        again.abv = 50
+        XCTAssertEqual(again.grams, 41)
+        XCTAssertEqual(again.ml, FoodMath.round2(41 / Alcohol.density(abv: 50)))
+        XCTAssertEqual(try XCTUnwrap(again.food(editing: food)).serving.first, Serving(label: "41 g", grams: 41))
+        // A liqueur's estimate follows the weight.
+        var liqueur = BottleDraft(kind: try kind("liqueur"))
+        liqueur.pour(grams: 50)
+        XCTAssertEqual(liqueur.carbsG, 16.1)
+        // By volume again: the weight is let go, and so is it by a new kind.
+        again.pour(ml: 44)
+        XCTAssertNil(again.weighed)
+        XCTAssertEqual(try XCTUnwrap(again.food(editing: food)).serving.first?.label, "44 ml")
+        liqueur.choose(try kind("beer"))
+        XCTAssertNil(liqueur.weighed)
+        // One saved by volume does not open as weighed.
+        var byVolume = BottleDraft(kind: try kind("gin"))
+        byVolume.name = "Acme gin"
+        XCTAssertNil(try XCTUnwrap(BottleDraft(food: try XCTUnwrap(byVolume.food()), kinds: BottleKind.bundled)).weighed)
+    }
+
     func testWhatCannotBeSaved() throws {
         var draft = BottleDraft(kind: try kind("vodka"))
         draft.name = "Acme vodka"
