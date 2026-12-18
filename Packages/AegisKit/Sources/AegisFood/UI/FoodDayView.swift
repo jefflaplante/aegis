@@ -1,10 +1,20 @@
 import AegisDesign
 import SwiftUI
 
-/// One day's entries in time order, and its totals.
+/// One day's entries in time order, and its totals. The arrows step to
+/// the day before or after; Add to this day sends the log sheet back to
+/// log onto it.
 struct FoodDayView: View {
     @ObservedObject var model: FoodModel
-    let day: String
+    @State private var day: String
+    /// Makes the sheet add to a day and goes back to it.
+    let add: (String) -> Void
+
+    init(model: FoodModel, day: String, add: @escaping (String) -> Void = { _ in }) {
+        self.model = model
+        _day = State(initialValue: day)
+        self.add = add
+    }
 
     /// The entry whose amount is being changed, and the amount typed.
     @State private var editing: String?
@@ -22,6 +32,7 @@ struct FoodDayView: View {
         let alcohol = model.snapshot.drinks(on: day)
         let isToday = day == model.today
         FScreen(model: model, title: isToday ? "Today" : FoodUI.day(day)) {
+            stepper(isToday: isToday)
             if let removed = model.lastRemoved {
                 HStack(spacing: 10) {
                     FSymbol("trash", tint: Palette.crit)
@@ -37,6 +48,8 @@ struct FoodDayView: View {
                 FRows(data: entries) { entry in row(entry) }
                 FRule()
                 FSwitch(title: "Day complete", isOn: Binding(get: { model.isComplete(day) }, set: { model.setComplete($0, day: day) }))
+                FButton(isToday ? "Add to today" : "Add to this day", prominent: true, wide: true) { add(day) }
+                    .accessibilityHint("Goes back to logging, onto \(isToday ? "today" : FoodUI.day(day))")
             }
             FPanel(title: "Totals", symbol: "sum") {
                 HStack(alignment: .top) {
@@ -63,6 +76,33 @@ struct FoodDayView: View {
                 FoodFloorNote(share: totals.microShare, of: isToday ? "today's" : "this day's")
             }
         }
+    }
+
+    /// The day before and the day after, as far as this phone holds days
+    /// and no further than today.
+    private func stepper(isToday: Bool) -> some View {
+        let before = FoodTime.addDays(day, -1)
+        let after = FoodTime.addDays(day, 1)
+        return HStack(spacing: 8) {
+            FIconButton(symbol: "chevron.left", label: "The day before, \(FoodUI.day(before))", size: 36) { step(to: before) }
+                .disabled(before < model.oldestAmendable)
+            Spacer(minLength: 4)
+            VStack(spacing: 2) {
+                FLabel(isToday ? "Today" : FoodUI.day(day), color: Palette.text, size: 11)
+                if !isToday, day == FoodTime.addDays(model.today, -1) { FLabel("Yesterday", size: 8) }
+            }
+            Spacer(minLength: 4)
+            FIconButton(symbol: "chevron.right", label: "The day after, \(FoodUI.day(after))", size: 36) { step(to: after) }
+                .disabled(isToday)
+        }
+    }
+
+    private func step(to other: String) {
+        editing = nil
+        acting = nil
+        timing = nil
+        naming = nil
+        day = other
     }
 
     private func figure(_ label: String, _ value: Double, _ unit: String, _ tint: Color? = nil) -> some View {
@@ -104,7 +144,7 @@ struct FoodDayView: View {
                 // The app's own row of actions where the system's menu would be.
                 VStack(spacing: 6) {
                     HStack(spacing: 6) {
-                        FButton("Again", tint: Palette.ok, wide: true) {
+                        FButton(day == model.today ? "Again" : "Again today", tint: Palette.ok, wide: true) {
                             model.again(entry)
                             acting = nil
                         }

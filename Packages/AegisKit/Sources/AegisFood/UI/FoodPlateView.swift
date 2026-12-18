@@ -22,6 +22,7 @@ struct FoodPlateView: View {
                         Rectangle().fill(Palette.accent).frame(width: 3, height: 10)
                         FLabel("Plate", color: Palette.accent)
                         FLabel(FoodUI.count(model.plate.count, "item", "items"), color: Palette.faint, size: 9)
+                        if model.amending { FLabel("onto \(FoodUI.day(model.targetDay))", color: Palette.warn, size: 9) }
                         Spacer()
                         Image(systemName: folded ? "chevron.up" : "chevron.down")
                             .font(.system(size: 11, weight: .semibold)).foregroundStyle(Palette.faint)
@@ -74,7 +75,9 @@ struct FoodPlateView: View {
     }
 
     private var eatenAt: some View {
-        FTimeStepper(date: Binding(get: { at ?? Date() }, set: { at = $0 }), showsDay: true, label: "Eaten at")
+        // Unset, it shows when Log would put the plate: now, or on the day
+        // being amended.
+        FTimeStepper(date: Binding(get: { at ?? model.plateMoment }, set: { at = $0 }), showsDay: true, label: "Eaten at")
     }
 
     private var items: some View {
