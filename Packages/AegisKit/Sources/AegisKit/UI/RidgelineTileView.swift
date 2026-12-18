@@ -217,32 +217,58 @@ struct RidgelineTileView: View {
             if !Task.isCancelled { settled = true }
             return
         }
+        // A listener whose input stops delivering is replaced: the engine
+        // or the system tap can stop under it (another app changing the
+        // device's format, the default device changing), and a stopped one
+        // never comes back by itself.
+        while !Task.isCancelled {
+            guard await listen(once: true) else { return }
+            if Task.isCancelled { return }
+            try? await Task.sleep(nanoseconds: 300_000_000)
+        }
+        #endif
+    }
+
+    /// Listens until the task ends (false) or the input stalls (true: start
+    /// again).
+    private func listen(once: Bool) async -> Bool {
+        #if os(watchOS)
+        return false
+        #else
         guard let listener = RoomSpectrumListener(deviceUID: input, meter: meter) else {
             problem = "no microphone"
             listen = false
-            return
+            return false
         }
         do {
             try await listener.start()
         } catch RoomSpectrumListener.Failure.denied {
             problem = "microphone is off for Aegis"
             listen = false
-            return
+            return false
         } catch RoomSpectrumListener.Failure.deviceGone {
             problem = "that input is not connected"
             listen = false
-            return
+            return false
         } catch RoomSpectrumListener.Failure.unsupported {
             problem = "needs macOS 14.2"
             listen = false
-            return
+            return false
         } catch {
             problem = input == RoomSpectrumListener.systemOutput
                 ? "could not hear this Mac" : "the microphone could not start"
             listen = false
-            return
+            return false
+        }
+        // Ended while the input was starting (the window went out of view
+        // and came back): a newer run owns the feed now, so this one must
+        // not take it over and then empty it.
+        guard !Task.isCancelled else {
+            listener.stop()
+            return false
         }
         feed.listen(listener)
+        var restart = false
         // Twice a second until the task ends: what the caption says, and
         // whether there is anything to draw. The input keeps running when
         // the lines are still, so it can tell when sound comes back.
@@ -258,10 +284,15 @@ struct RidgelineTileView: View {
             #endif
             let still = feed.settled
             if still != settled { settled = still }
+            if listener.stalled() {
+                restart = true
+                break
+            }
             try? await Task.sleep(nanoseconds: 500_000_000)
         }
         listener.stop()
         if feed.listener === listener { feed.listen(nil) }
+        return restart
         #endif
     }
 
