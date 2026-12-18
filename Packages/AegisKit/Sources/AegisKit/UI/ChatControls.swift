@@ -412,6 +412,8 @@ struct ThreadBar: View {
     @State private var dragOffset: CGFloat = 0
     /// Each chip's width, to know when a dragged one has passed it.
     @State private var widths: [String: CGFloat] = [:]
+    /// The width the row of chips is seen in, once it has been laid out.
+    @State private var rowWidth: CGFloat?
 
     private static let space = "thread-bar"
     private static let spacing: CGFloat = 6
@@ -427,34 +429,22 @@ struct ThreadBar: View {
     /// The threads that wait on the user, in the row's order.
     private var waiting: [String] { threads.filter(\.needsAttention).map(\.id) }
 
-    /// Every chip a number, for the row that scrolls.
-    private var numberRow: some View {
-        HStack(spacing: Self.spacing) { chips(.numbers) }
+    /// Titles while they fit, then numbers from the right as the row
+    /// narrows, one chip at a time (see `CollapsingChipRow`), given the
+    /// width the row is seen in: inside its scroll view it is offered any
+    /// width. Wider than that even as numbers, it scrolls.
+    private var collapsingRow: some View {
+        CollapsingChipRow(spacing: Self.spacing, width: rowWidth) { chips() }
             // Room for the glow of a chip that waits on the user.
             .padding(.vertical, 1)
     }
 
-    /// Titles while they fit, then numbers from the right as the row
-    /// narrows, one chip at a time (see `CollapsingChipRow`).
-    private var collapsingRow: some View {
-        CollapsingChipRow(spacing: Self.spacing) { chips(.collapsing) }
-            .padding(.vertical, 1)
-    }
-
-    private enum ChipForm { case numbers, collapsing }
-
-    private func chips(_ form: ChipForm) -> some View {
+    private func chips() -> some View {
         ForEach(Array(shown.enumerated()), id: \.element.id) { index, thread in
             let lifted = thread.id == draggedID && dragOrder != nil
-            Group {
-                switch form {
-                case .numbers: chip(thread, at: index, compact: true)
-                case .collapsing:
-                    ViewThatFits(in: .horizontal) {
-                        chip(thread, at: index, compact: false).fixedSize(horizontal: true, vertical: false)
-                        chip(thread, at: index, compact: true).fixedSize(horizontal: true, vertical: false)
-                    }
-                }
+            ViewThatFits(in: .horizontal) {
+                chip(thread, at: index, compact: false).fixedSize(horizontal: true, vertical: false)
+                chip(thread, at: index, compact: true).fixedSize(horizontal: true, vertical: false)
             }
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { widths[thread.id] = $0 }
             // The dragged chip follows the finger; the others slide out
@@ -466,13 +456,14 @@ struct ThreadBar: View {
         }
     }
 
-    private func chip(_ thread: ThreadInfo, at index: Int, compact: Bool) -> ThreadChip {
+    private func chip(_ thread: ThreadInfo, at index: Int, compact: Bool) -> some View {
         ThreadChip(
             thread: thread, active: thread.id == active, number: index + 1, compact: compact,
             items: ThreadMenu.items(for: thread, in: shown, synced: actions?.synced, at: index),
             space: Self.space, actions: actions,
             onSelect: { onSelect(thread.id) }, onClose: { onClose(thread.id) },
             onHold: { hold($0, thread: thread.id) })
+            .chipSizeProbe()
     }
 
     var body: some View {
@@ -482,13 +473,23 @@ struct ThreadBar: View {
                 // numbers, as the home pages do, with the title of the
                 // thread on screen, one chip at a time from the right.
                 // Past that the row scrolls.
-                ViewThatFits(in: .horizontal) {
-                    collapsingRow
-                    ScrollView(.horizontal, showsIndicators: false) { numberRow }
-                        // A picked-up chip moves along the row; the row
-                        // stays put.
-                        .scrollDisabled(draggedID != nil)
-                }
+                // One row, always in a scroll view that scrolls only when
+                // the row is wider than it. Not a `ViewThatFits` of a row
+                // and a scrolling row: that measured every chip along
+                // both, again for each pass of the stacks around the bar,
+                // and a freeze on the Mac (0.29.0) had the main thread
+                // there.
+                ScrollView(.horizontal, showsIndicators: false) { collapsingRow }
+                    .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+                    // A picked-up chip moves along the row; the row stays
+                    // put.
+                    .scrollDisabled(draggedID != nil)
+                    // The width the row is seen in. The scroll view takes
+                    // the width it is offered whatever the row's, so this
+                    // does not feed back into itself.
+                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
+                        if rowWidth != width { rowWidth = width }
+                    }
                 // The + button stays at the far end.
                 .frame(maxWidth: .infinity, alignment: .leading)
                 // The chip of the thread on screen is always whole: the

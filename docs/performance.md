@@ -145,6 +145,17 @@ on each pass and asking for layout again. It does not happen on iOS, does
 not happen every time the same thread is opened, and no invented
 conversation has made it happen in a test. The cause is not known.
 
+A third freeze (0.29.0, mid-reply, about a second after a tool call, no
+thread chosen) had the main thread in the thread bar again: its
+`ViewThatFits` of the collapsing row and a scrolling row of numbers,
+measuring the scrolling row down to a chip's title. With the collapsing
+row each chip is itself a `ViewThatFits` of two chips, and the stacks
+around the bar ask again for their own passes. The bar is now one
+collapsing row inside a scroll view that is told the width it is seen in
+(`CollapsingChipRow.width`), so a pass measures one row. In
+`ThreadBarLayoutTests` a chip is asked its size about 6 times a pass,
+down from 11 to 14; the test fails above 8.
+
 ### A hang
 
 When the main thread has not answered for five seconds, the app writes the
@@ -154,7 +165,10 @@ stack of every thread, the main thread's first, to
 kept (`HangWatchdog`). The file is there after a force quit and needs no
 administrator to read, where the system's own hang reports do. If the
 main thread answers again the file ends with after how long: a long
-hitch, not a hang.
+hitch, not a hang. Still silent at twice and four times the silence (10
+and 20 seconds), the main thread's stack is added again with the memory
+("main thread, again"): the same frames each time point to work going
+round, frames that move on to one long pass.
 
 A report also says what came before it (`HangTrail`): the kinds of the
 last frames from the gateway, a thread chosen and how many rows it had, a
