@@ -41,6 +41,8 @@ final class RoomSpectrumListener: @unchecked Sendable {
     /// (or one with nothing routed to it) delivers exact zeros; a quiet
     /// room never does.
     private var signalAt: TimeInterval = 0
+    /// When the input last delivered anything at all, zeros included.
+    private var blockAt: TimeInterval = 0
     private var startedAt: TimeInterval = 0
     private var running = false
 
@@ -186,6 +188,17 @@ final class RoomSpectrumListener: @unchecked Sendable {
         return .sound
     }
 
+    /// Started, but the input has delivered nothing (not even zeros) for
+    /// `seconds`: the audio engine or the system tap stopped under it, as
+    /// when another app changes the device's format or the default device
+    /// changes. It does not come back by itself; start a new listener.
+    func stalled(after seconds: TimeInterval = 2, now: TimeInterval = ProcessInfo.processInfo.systemUptime) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        guard running else { return false }
+        return now - max(blockAt, startedAt) > seconds
+    }
+
     /// The mean of the spectra since the last call; nil when none came.
     func drain() -> [Float]? {
         lock.lock()
@@ -238,11 +251,11 @@ final class RoomSpectrumListener: @unchecked Sendable {
     }
 
     private func process(_ channel: UnsafePointer<Float>, count: Int, sampleRate: Double, anything: Bool) {
-        if anything {
-            lock.lock()
-            signalAt = ProcessInfo.processInfo.systemUptime
-            lock.unlock()
-        }
+        let now = ProcessInfo.processInfo.systemUptime
+        lock.lock()
+        blockAt = now
+        if anything { signalAt = now }
+        lock.unlock()
         // Keep the last `size` samples, newest at the end.
         if count >= Self.size {
             samples.withUnsafeMutableBufferPointer { out in

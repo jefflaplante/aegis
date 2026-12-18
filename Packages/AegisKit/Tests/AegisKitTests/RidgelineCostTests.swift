@@ -84,3 +84,11 @@ final class RidgelineSystemSoundPlayingTests: XCTestCase {
     }
 }
 #endif
+
+final class RidgelineStallTests: XCTestCase {
+    /// A listener that is not running never counts as stalled.
+    func testNotRunningIsNotStalled() throws {
+        let listener = try XCTUnwrap(RoomSpectrumListener(deviceUID: ""))
+        XCTAssertFalse(listener.stalled(after: 0))
+    }
+}
