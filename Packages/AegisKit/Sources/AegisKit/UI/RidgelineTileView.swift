@@ -3,10 +3,12 @@ import AegisDesign
 import SwiftUI
 
 /// The Ridgeline tile: stacked spectrum lines that flow back from the
-/// front, drawn by the GPU. With the microphone on it follows what the room
-/// hears (music on Sonos included); off, or in a quiet room, the lines
-/// drift on their own. The microphone runs only while the tile is on
-/// screen.
+/// front, drawn by the GPU. While listening it follows what the input hears
+/// (the room's microphone, or on the Mac an audio interface). Not
+/// listening, or with no sound, the lines settle flat and nothing is drawn
+/// until sound comes back. The input runs only while the tile is on screen
+/// and listening is on. Drag up or down on the lines to set how tall they
+/// stand.
 struct RidgelineTileView: View {
     @AppStorage(RidgelineTile.listenKey) private var listen = false
     @AppStorage(RidgelineTile.inputKey) private var input = ""
@@ -19,7 +21,12 @@ struct RidgelineTileView: View {
     @State private var onScreen = false
     @State private var feed = RidgelineFeed()
     @State private var problem: String?
-    @State private var hearing = false
+    @State private var hearing: RoomSpectrumListener.Hearing = .stopped
+    @State private var muted = false
+    @State private var settled = true
+    @AppStorage(RidgelineTile.amplitudeKey) private var amplitude = 1.0
+    /// The amplitude when the drag began, while one is under way.
+    @State private var dragStart: Double?
 
     private var showing: Bool {
         onScreen && pageInView && AppShowing.now(windowInView: windowInView, scenePhase: scenePhase)
@@ -30,7 +37,10 @@ struct RidgelineTileView: View {
             #if !os(watchOS)
             if RidgelineView.available {
                 RidgelineView(
-                    source: feed, color: Self.rgba(0x5BE1FF), front: Self.rgba(0xE6FAFF), paused: !showing)
+                    source: feed, color: Self.rgba(0x5BE1FF), front: Self.rgba(0xE6FAFF),
+                    amplitude: Float(amplitude), paused: !showing || settled)
+                    .contentShape(Rectangle())
+                    .gesture(amplitudeDrag)
             } else {
                 Text("This device cannot draw the lines.")
                     .font(Theme.body(12))
@@ -48,6 +58,7 @@ struct RidgelineTileView: View {
                 #endif
                 Button {
                     problem = nil
+                    settled = false
                     listen.toggle()
                 } label: {
                     Image(systemName: listen ? "mic.fill" : "mic.slash")
@@ -66,6 +77,7 @@ struct RidgelineTileView: View {
         .onAppear { onScreen = true }
         .onDisappear { onScreen = false }
         .task(id: RunKey(listening: listen && showing, input: input)) { await run(listening: listen && showing) }
+        .onChange(of: showing) { _, now in if now { settled = false } }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Ridgeline, a moving spectrum of the music")
     }
@@ -76,10 +88,41 @@ struct RidgelineTileView: View {
     }
 
     private var caption: String {
+        if let dragStart, dragStart >= 0 { return String(format: "amplitude ×%.1f", amplitude) }
         if let problem { return problem }
-        if !listen { return "drifting" }
+        if !listen { return "off" }
+        let state: String
+        switch hearing {
+        case .sound: state = "listening"
+        case .quiet: state = "quiet"
+        case .silent: state = muted ? "input muted" : "no signal"
+        case .stopped: state = "starting"
+        }
         let source = inputName.map { " · \($0)" } ?? ""
-        return (hearing ? "listening" : "quiet") + source
+        return state + source
+    }
+
+    /// Up makes the lines taller, down shorter. On a touch screen the drag
+    /// starts after a short hold, so a swipe still scrolls the page.
+    private var amplitudeDrag: some Gesture {
+        #if os(iOS)
+        LongPressGesture(minimumDuration: 0.25)
+            .sequenced(before: DragGesture(minimumDistance: 0))
+            .onChanged { value in
+                if case .second(true, let drag?) = value { dragged(drag.translation.height) }
+            }
+            .onEnded { _ in dragStart = nil }
+        #else
+        DragGesture(minimumDistance: 4)
+            .onChanged { dragged($0.translation.height) }
+            .onEnded { _ in dragStart = nil }
+        #endif
+    }
+
+    private func dragged(_ dy: Double) {
+        let start = dragStart ?? amplitude
+        dragStart = start
+        amplitude = RidgelineTile.amplitude(from: start, drag: dy)
     }
 
     /// The chosen input's name, when it is not the default.
@@ -126,7 +169,12 @@ struct RidgelineTileView: View {
         guard listening else {
             feed.listener?.stop()
             feed.listen(nil)
-            hearing = false
+            hearing = .stopped
+            // Let the lines settle flat, then stop drawing.
+            while !Task.isCancelled, !feed.settled {
+                try? await Task.sleep(nanoseconds: 500_000_000)
+            }
+            if !Task.isCancelled { settled = true }
             return
         }
         guard let listener = RoomSpectrumListener(deviceUID: input) else {
@@ -150,9 +198,16 @@ struct RidgelineTileView: View {
             return
         }
         feed.listen(listener)
-        // What the caption says, twice a second, until the task ends.
+        // Twice a second until the task ends: what the caption says, and
+        // whether there is anything to draw. The input keeps running when
+        // the lines are still, so it can tell when sound comes back.
         while !Task.isCancelled {
             hearing = feed.hearing
+            #if os(macOS)
+            muted = hearing == .silent && AudioInputs.muted(uid: input.isEmpty ? nil : input) == true
+            #endif
+            let still = feed.settled
+            if still != settled { settled = still }
             try? await Task.sleep(nanoseconds: 500_000_000)
         }
         listener.stop()

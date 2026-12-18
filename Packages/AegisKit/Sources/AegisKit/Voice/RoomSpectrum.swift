@@ -28,9 +28,17 @@ final class RoomSpectrumListener: @unchecked Sendable {
     private let deviceUID: String?
     private let shape = SpectrumBands()
     private let lock = NSLock()
-    private var smoother = SpectrumSmoother(count: SpectrumBands().count)
-    private var latest: [Float]
+    private var shaper = SpectrumShaper(count: SpectrumBands().count)
+    /// Shaped spectra since the feed last took them, summed: a row is
+    /// their mean, so it is steady rather than one 46 ms glimpse.
+    private var sum: [Float]
+    private var summed = 0
     private var loudAt: TimeInterval = 0
+    /// The last time a block held anything but exact zeros. A muted input
+    /// (or one with nothing routed to it) delivers exact zeros; a quiet
+    /// room never does.
+    private var signalAt: TimeInterval = 0
+    private var startedAt: TimeInterval = 0
     private var running = false
 
     // Touched by the audio thread only.
@@ -46,7 +54,7 @@ final class RoomSpectrumListener: @unchecked Sendable {
         self.setup = setup
         window = vDSP.window(ofType: Float.self, usingSequence: .hanningDenormalized, count: Self.size, isHalfWindow: false)
         samples = Array(repeating: 0, count: Self.size)
-        latest = Array(repeating: 0, count: shape.count)
+        sum = Array(repeating: 0, count: shape.count)
     }
 
     deinit {
@@ -98,6 +106,8 @@ final class RoomSpectrumListener: @unchecked Sendable {
             throw error
         }
         running = true
+        startedAt = ProcessInfo.processInfo.systemUptime
+        signalAt = startedAt
     }
 
     func stop() {
@@ -110,11 +120,35 @@ final class RoomSpectrumListener: @unchecked Sendable {
         engine.stop()
     }
 
-    /// The latest spectrum, and whether the room has been quiet for a while.
-    func current(now: TimeInterval = ProcessInfo.processInfo.systemUptime) -> (bands: [Float], quiet: Bool) {
+    /// What the input is doing.
+    enum Hearing: Equatable {
+        /// Sound above the quiet level.
+        case sound
+        /// Only a faint signal for a while: a quiet room, music paused.
+        case quiet
+        /// Exact zeros for a while: the input is muted or nothing reaches it.
+        case silent
+        case stopped
+    }
+
+    func hearing(now: TimeInterval = ProcessInfo.processInfo.systemUptime) -> Hearing {
         lock.lock()
         defer { lock.unlock() }
-        return (latest, !running || now - loudAt > RidgelineTile.quietAfter)
+        guard running else { return .stopped }
+        if now - signalAt > 1.5 { return .silent }
+        if now - loudAt > RidgelineTile.quietAfter { return .quiet }
+        return .sound
+    }
+
+    /// The mean of the spectra since the last call; nil when none came.
+    func drain() -> [Float]? {
+        lock.lock()
+        defer { lock.unlock() }
+        guard summed > 0 else { return nil }
+        let mean = sum.map { $0 / Float(summed) }
+        for i in sum.indices { sum[i] = 0 }
+        summed = 0
+        return mean
     }
 
     // MARK: On the audio thread
@@ -127,10 +161,17 @@ final class RoomSpectrumListener: @unchecked Sendable {
         // of them: follow whichever is loudest in this block.
         var channel = channels[0]
         var loudest: Float = -1
+        var anything = false
         for c in 0..<Int(buffer.format.channelCount) {
             var rms: Float = 0
             vDSP_rmsqv(channels[c], 1, &rms, vDSP_Length(count))
             if rms > loudest { loudest = rms; channel = channels[c] }
+            if rms > 0 { anything = true }
+        }
+        if anything {
+            lock.lock()
+            signalAt = ProcessInfo.processInfo.systemUptime
+            lock.unlock()
         }
         // Keep the last `size` samples, newest at the end.
         if count >= Self.size {
@@ -148,9 +189,10 @@ final class RoomSpectrumListener: @unchecked Sendable {
         sinceLast = 0
         let bands = shape.bands(magnitudes: magnitudes(), binWidth: sampleRate / Double(Self.size))
 
+        let shaped = shaper.shape(bands)
         lock.lock()
-        let smoothed = smoother.feed(bands)
-        latest = smoothed
+        for i in sum.indices where i < shaped.count { sum[i] += shaped[i] }
+        summed += 1
         if (bands.max() ?? 0) > RidgelineTile.quietLevel { loudAt = ProcessInfo.processInfo.systemUptime }
         lock.unlock()
     }
@@ -182,25 +224,31 @@ final class RoomSpectrumListener: @unchecked Sendable {
     }
 }
 
-/// The rows the Ridgeline tile draws: a new spectrum `rowsPerSecond` times
-/// a second, from the room while listening and it is not quiet, otherwise
-/// drifting lines that only look like music.
+/// The rows the Ridgeline tile draws: a new row `rowsPerSecond` times a
+/// second, the mean of what the input heard since the last one. With no
+/// sound (not listening, a quiet or silent input) the rows ease down flat,
+/// and once they are flat the feed is `settled`: the tile stops drawing
+/// until sound comes back.
 @MainActor
 final class RidgelineFeed: RidgelineSource {
     static let rows = 36
 
     private var history = SpectrumHistory(rows: rows, bands: SpectrumBands().count)
-    /// Blends one source into the other when the room falls quiet or the
-    /// music starts.
-    private var blend = SpectrumSmoother(count: SpectrumBands().count, attack: 0.55, release: 0.3)
+    /// Eases each row towards the next: rises quickly, falls gently.
+    private var ease = SpectrumSmoother(count: SpectrumBands().count, attack: 0.65, release: 0.35)
     private var lastRow: CFTimeInterval?
     private(set) var listener: RoomSpectrumListener?
 
-    /// Whether the rows follow the room just now (listening, and it is not quiet).
-    private(set) var hearing = false
-
     func listen(_ listener: RoomSpectrumListener?) {
         self.listener = listener
+    }
+
+    /// What the input is doing just now.
+    var hearing: RoomSpectrumListener.Hearing { listener?.hearing() ?? .stopped }
+
+    /// Every line lies flat and no sound is coming: nothing would move.
+    var settled: Bool {
+        hearing != .sound && (history.ordered().max() ?? 0) < 0.004
     }
 
     nonisolated func frame(at time: CFTimeInterval) -> RidgelineFrame {
@@ -209,19 +257,12 @@ final class RidgelineFeed: RidgelineSource {
 
     private func make(at time: CFTimeInterval) -> RidgelineFrame {
         let step = 1 / RidgelineTile.rowsPerSecond
-        if lastRow == nil {
-            // Fill the screen at once instead of growing from nothing.
-            for k in stride(from: Self.rows, to: 0, by: -1) {
-                history.push(blend.feed(SyntheticSpectrum.bands(count: history.bands, time: time - Double(k) * step, energy: 0.7)))
-            }
-            lastRow = time
-        }
         var last = lastRow ?? time
         // Back after a pause: start from now rather than catch up.
         if time - last > Double(Self.rows) * step { last = time - step }
         while time - last >= step {
             last += step
-            history.push(blend.feed(spectrum(at: last)))
+            history.push(ease.feed(next()))
         }
         lastRow = last
         return RidgelineFrame(
@@ -229,15 +270,10 @@ final class RidgelineFeed: RidgelineSource {
             scroll: Float((time - last) / step))
     }
 
-    private func spectrum(at time: CFTimeInterval) -> [Float] {
-        if let listener {
-            let now = listener.current()
-            hearing = !now.quiet
-            if hearing { return now.bands }
-        } else {
-            hearing = false
-        }
-        return SyntheticSpectrum.bands(count: history.bands, time: time, energy: 0.7)
+    private func next() -> [Float] {
+        let heard = listener?.drain()
+        guard let heard, hearing == .sound else { return Array(repeating: 0, count: history.bands) }
+        return heard
     }
 }
 #endif
@@ -259,6 +295,37 @@ enum AudioInputs {
             return Device(uid: uid, name: name)
         }
         .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+
+    /// Whether the input says it is muted (or turned all the way down).
+    /// Nil when it does not say: many audio interfaces do not.
+    static func muted(uid: String?) -> Bool? {
+        guard let device = uid.flatMap(deviceID(uid:)) ?? defaultInput() else { return nil }
+        var mute: UInt32 = 0
+        if read(device, kAudioDevicePropertyMute, &mute) { return mute != 0 }
+        var volume: Float32 = 1
+        if read(device, kAudioDevicePropertyVolumeScalar, &volume) { return volume <= 0 }
+        return nil
+    }
+
+    private static func defaultInput() -> AudioDeviceID? {
+        var address = AudioObjectPropertyAddress(
+            mSelector: kAudioHardwarePropertyDefaultInputDevice, mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain)
+        var device = AudioDeviceID(0)
+        var size = UInt32(MemoryLayout<AudioDeviceID>.size)
+        guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size, &device) == noErr,
+              device != 0 else { return nil }
+        return device
+    }
+
+    /// An input-side property of the device's main element.
+    private static func read<T>(_ device: AudioDeviceID, _ selector: AudioObjectPropertySelector, _ value: inout T) -> Bool {
+        var address = AudioObjectPropertyAddress(
+            mSelector: selector, mScope: kAudioDevicePropertyScopeInput, mElement: kAudioObjectPropertyElementMain)
+        guard AudioObjectHasProperty(device, &address) else { return false }
+        var size = UInt32(MemoryLayout<T>.size)
+        return AudioObjectGetPropertyData(device, &address, 0, nil, &size, &value) == noErr
     }
 
     static func deviceID(uid: String) -> AudioDeviceID? {

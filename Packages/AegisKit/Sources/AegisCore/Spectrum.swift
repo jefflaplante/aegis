@@ -121,36 +121,62 @@ public struct SpectrumHistory: Sendable {
     }
 }
 
-/// What the tile draws when it is not listening: drifting peaks shaped like
-/// music (a low thump, a busy middle, a thin top), with no sound behind
-/// them. The same `time` always gives the same bands.
-public enum SyntheticSpectrum {
-    /// `energy` 0 to 1: how lively it looks. Near 0 the lines lie almost
-    /// flat and only breathe.
-    public static func bands(count: Int, time: Double, energy: Double = 1) -> [Float] {
-        let count = max(1, count)
-        let beat = pow(max(0, cos(time * .pi * 2 * 2.0)), 6) // two pulses a second
-        var out = [Float](repeating: 0, count: count)
-        for i in 0..<count {
-            let x = Double(i) / Double(max(1, count - 1))
-            // Peaks that wander at their own speeds.
-            var v = 0.0
-            v += 0.55 * bump(x, at: 0.08 + 0.02 * sin(time * 0.7), width: 0.05) * (0.45 + 0.55 * beat)
-            v += 0.40 * bump(x, at: 0.30 + 0.08 * sin(time * 0.43 + 1), width: 0.07)
-            v += 0.35 * bump(x, at: 0.52 + 0.10 * sin(time * 0.31 + 2), width: 0.06)
-            v += 0.25 * bump(x, at: 0.72 + 0.06 * sin(time * 0.57 + 4), width: 0.05)
-            // Texture: a few fast ripples so no two rows match.
-            v += 0.08 * (sin(x * 61 + time * 5.3) * sin(x * 23 - time * 3.1) + 1)
-            // Less up top, as in most music.
-            v *= 1 - 0.55 * x
-            out[i] = Float(min(1, max(0, v * (0.12 + 0.88 * energy))))
-        }
-        return out
+/// Shapes raw bands into what reads well as ridges: neighbouring bands
+/// blended so a line is a few broad hills rather than a comb; each band's
+/// own noise floor taken off so quiet parts lie flat; the result scaled by
+/// a slowly moving loudness, so a quiet song and a loud one both fill the
+/// height; and the peaks lifted over the rest (an exponent above 1).
+public struct SpectrumShaper: Sendable {
+    public let count: Int
+    /// Raised to this power after scaling: 1 is linear, more makes peaks
+    /// stand out from the rest.
+    public var expansion: Float = 1.7
+    /// How fast a band's floor follows the sound down and up, per spectrum.
+    public var floorFall: Float = 0.15
+    public var floorRise: Float = 0.003
+    /// How fast the loudness follows a louder and a quieter passage.
+    public var gainAttack: Float = 0.25
+    public var gainRelease: Float = 0.008
+    /// The loudness never counts as less than this, so a near-silent room
+    /// is not blown up to full height.
+    public var gainFloor: Float = 0.12
+
+    private var floor: [Float]
+    private var loudness: Float
+
+    public init(count: Int) {
+        self.count = max(1, count)
+        floor = Array(repeating: 0, count: self.count)
+        loudness = 0.3
     }
 
-    private static func bump(_ x: Double, at centre: Double, width: Double) -> Double {
-        let d = (x - centre) / width
-        return exp(-d * d)
+    public mutating func shape(_ bands: [Float]) -> [Float] {
+        let n = count
+        // Blend each band with two neighbours each side (1 2 3 2 1).
+        let weights: [Float] = [1, 2, 3, 2, 1]
+        var blended = [Float](repeating: 0, count: n)
+        for i in 0..<n {
+            var sum: Float = 0, total: Float = 0
+            for (k, w) in weights.enumerated() {
+                let j = i + k - 2
+                guard j >= 0, j < n else { continue }
+                sum += (j < bands.count ? bands[j] : 0) * w
+                total += w
+            }
+            blended[i] = total > 0 ? sum / total : 0
+        }
+        var out = [Float](repeating: 0, count: n)
+        var peak: Float = 0
+        for i in 0..<n {
+            let x = blended[i]
+            floor[i] += (x - floor[i]) * (x < floor[i] ? floorFall : floorRise)
+            out[i] = max(0, x - floor[i] - 0.02)
+            peak = max(peak, out[i])
+        }
+        loudness += (peak - loudness) * (peak > loudness ? gainAttack : gainRelease)
+        let scale = 1 / max(gainFloor, loudness)
+        for i in 0..<n { out[i] = min(1, pow(min(1, out[i] * scale), expansion)) }
+        return out
     }
 }
 
@@ -164,10 +190,21 @@ public enum RidgelineTile {
     /// The stored input to listen to (a Core Audio device UID on the Mac);
     /// empty for the default input.
     public static let inputKey = "aegis.ridgeline.input"
-    /// New spectra a second: how fast the lines move back.
-    public static let rowsPerSecond = 16.0
+    /// The stored amplitude, a multiple of the lines' standard height.
+    public static let amplitudeKey = "aegis.ridgeline.amplitude"
+    public static let amplitudeRange = 0.25...3.0
+    /// New rows a second: how fast the lines move back.
+    public static let rowsPerSecond = 11.0
     /// Under this loudness (0 to 1, the loudest band of a spectrum) for
-    /// `quietAfter` seconds, the room counts as quiet and the tile drifts.
+    /// `quietAfter` seconds, the input counts as quiet: the lines settle
+    /// flat and drawing stops until sound comes back.
     public static let quietLevel: Float = 0.08
-    public static let quietAfter: TimeInterval = 4
+    public static let quietAfter: TimeInterval = 3
+
+    /// The amplitude after a vertical drag of `dy` points (down positive)
+    /// from `start`: 120 points up multiply it by e, within the range.
+    public static func amplitude(from start: Double, drag dy: Double) -> Double {
+        let value = start * exp(-dy / 120)
+        return min(amplitudeRange.upperBound, max(amplitudeRange.lowerBound, value))
+    }
 }
