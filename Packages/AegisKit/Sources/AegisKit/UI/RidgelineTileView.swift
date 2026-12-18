@@ -10,6 +10,9 @@ import SwiftUI
 /// and listening is on. Drag up or down on the lines to set how tall they
 /// stand. Tap the caption to show what it costs the CPU and the GPU.
 struct RidgelineTileView: View {
+    /// How tall the lines stand: the tile of its own is tall, the strip in
+    /// the now-playing tile short.
+    var height: CGFloat = 190
     @AppStorage(RidgelineTile.listenKey) private var listen = false
     @AppStorage(RidgelineTile.inputKey) private var input = ""
     #if os(macOS)
@@ -90,7 +93,7 @@ struct RidgelineTileView: View {
             }
             .padding(.trailing, 2)
         }
-        .frame(maxWidth: .infinity, minHeight: Theme.scaled(190))
+        .frame(maxWidth: .infinity, minHeight: Theme.scaled(height))
         .onAppear { onScreen = true }
         .onDisappear { onScreen = false }
         .task(id: RunKey(listening: listen && showing, input: input)) { await run(listening: listen && showing) }

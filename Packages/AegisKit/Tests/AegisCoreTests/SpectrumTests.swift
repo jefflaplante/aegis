@@ -92,3 +92,13 @@ final class RidgelineTileTests: XCTestCase {
                 .contains { $0.id == RidgelineTile.id })
     }
 }
+
+final class RidgelineNowPlayingTests: XCTestCase {
+    func testFindsTheNowPlayingTile() {
+        XCTAssertTrue(RidgelineTile.isNowPlaying(id: "plugin.spot.now", title: "Now playing"))
+        XCTAssertTrue(RidgelineTile.isNowPlaying(id: "plugin.other.now", title: "Playing"))
+        XCTAssertTrue(RidgelineTile.isNowPlaying(id: "agent-tile", title: "Now Playing"))
+        XCTAssertFalse(RidgelineTile.isNowPlaying(id: "plugin.spot.music", title: "Your music"))
+        XCTAssertFalse(RidgelineTile.isNowPlaying(id: "now", title: "Weather"))
+    }
+}
