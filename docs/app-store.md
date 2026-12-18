@@ -66,9 +66,9 @@ algorithms" in App Store Connect, or, once decided, set
 
 ## Still open
 
-- Mac App Store or Developer ID only. For the store the Mac target needs
-  an entitlements file without `com.apple.security.cs.disable-library-validation`
-  (`project.yml`), and the Core Audio process tap and TailscaleKit's state
-  directory need a check in a sandboxed, team-signed archive.
+- Decided (Jeff, 2026-12-18): iPhone, iPad and Watch go through the App
+  Store; the Mac app stays Developer ID (notarized, `make release`), so it
+  needs no App Review. Its `com.apple.security.cs.disable-library-validation`
+  and sandbox setup stay as they are.
 - App Store name: "Aegis" is probably taken; the home-screen name can stay.
 - Mac category (`LSApplicationCategoryType`, now Developer Tools).
