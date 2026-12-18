@@ -4,6 +4,9 @@ import AegisCore
 import AegisDesign
 import AVFoundation
 import Foundation
+#if os(macOS)
+import CoreAudio
+#endif
 
 /// Listens to the room through the microphone and keeps the latest
 /// spectrum of what it hears: what the Ridgeline tile follows when music
@@ -12,7 +15,7 @@ import Foundation
 /// Nothing is recorded or sent anywhere. Each block of sound becomes 64
 /// numbers on the audio thread and the sound itself is dropped.
 final class RoomSpectrumListener: @unchecked Sendable {
-    enum Failure: Error { case denied, noInput }
+    enum Failure: Error { case denied, noInput, deviceGone }
 
     /// Samples in one FFT: about 46 ms at 44.1 kHz, fine enough to tell
     /// the bass notes apart.
@@ -20,6 +23,9 @@ final class RoomSpectrumListener: @unchecked Sendable {
     private static let log2n = vDSP_Length(11)
 
     private let engine = AVAudioEngine()
+    /// The input to listen to (a Core Audio device UID, Mac only); nil
+    /// for the system's default input.
+    private let deviceUID: String?
     private let shape = SpectrumBands()
     private let lock = NSLock()
     private var smoother = SpectrumSmoother(count: SpectrumBands().count)
@@ -34,7 +40,8 @@ final class RoomSpectrumListener: @unchecked Sendable {
     private var filled = 0
     private var sinceLast = 0
 
-    init?() {
+    init?(deviceUID: String? = nil) {
+        self.deviceUID = deviceUID?.isEmpty == true ? nil : deviceUID
         guard let setup = vDSP_create_fftsetup(Self.log2n, FFTRadix(kFFTRadix2)) else { return nil }
         self.setup = setup
         window = vDSP.window(ofType: Float.self, usingSequence: .hanningDenormalized, count: Self.size, isHalfWindow: false)
@@ -65,6 +72,17 @@ final class RoomSpectrumListener: @unchecked Sendable {
         try session.setActive(true)
         #endif
         let input = engine.inputNode
+        #if os(macOS)
+        if let deviceUID {
+            guard var device = AudioInputs.deviceID(uid: deviceUID), let unit = input.audioUnit else {
+                throw Failure.deviceGone
+            }
+            let status = AudioUnitSetProperty(
+                unit, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0,
+                &device, UInt32(MemoryLayout<AudioDeviceID>.size))
+            guard status == noErr else { throw Failure.deviceGone }
+        }
+        #endif
         let format = input.outputFormat(forBus: 0)
         guard format.sampleRate > 0, format.channelCount > 0 else { throw Failure.noInput }
         let rate = format.sampleRate
@@ -102,8 +120,18 @@ final class RoomSpectrumListener: @unchecked Sendable {
     // MARK: On the audio thread
 
     private func take(_ buffer: AVAudioPCMBuffer, sampleRate: Double) {
-        guard let channel = buffer.floatChannelData?[0] else { return }
+        guard let channels = buffer.floatChannelData, buffer.format.channelCount > 0 else { return }
         let count = Int(buffer.frameLength)
+        guard count > 0 else { return }
+        // An audio interface has many inputs and the music may be on any
+        // of them: follow whichever is loudest in this block.
+        var channel = channels[0]
+        var loudest: Float = -1
+        for c in 0..<Int(buffer.format.channelCount) {
+            var rms: Float = 0
+            vDSP_rmsqv(channels[c], 1, &rms, vDSP_Length(count))
+            if rms > loudest { loudest = rms; channel = channels[c] }
+        }
         // Keep the last `size` samples, newest at the end.
         if count >= Self.size {
             samples.withUnsafeMutableBufferPointer { out in
@@ -210,6 +238,67 @@ final class RidgelineFeed: RidgelineSource {
             hearing = false
         }
         return SyntheticSpectrum.bands(count: history.bands, time: time, energy: 0.7)
+    }
+}
+#endif
+
+#if os(macOS)
+/// The Mac's audio inputs: the built-in microphone, an audio interface.
+enum AudioInputs {
+    struct Device: Identifiable, Hashable {
+        var id: String { uid }
+        let uid: String
+        let name: String
+    }
+
+    /// Every device with at least one input channel, by name.
+    static func list() -> [Device] {
+        allDevices().compactMap { device in
+            guard inputChannels(device) > 0, let uid = string(device, kAudioDevicePropertyDeviceUID),
+                  let name = string(device, kAudioObjectPropertyName) else { return nil }
+            return Device(uid: uid, name: name)
+        }
+        .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+
+    static func deviceID(uid: String) -> AudioDeviceID? {
+        allDevices().first { string($0, kAudioDevicePropertyDeviceUID) == uid }
+    }
+
+    private static func allDevices() -> [AudioDeviceID] {
+        var address = AudioObjectPropertyAddress(
+            mSelector: kAudioHardwarePropertyDevices, mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain)
+        var size: UInt32 = 0
+        guard AudioObjectGetPropertyDataSize(AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size) == noErr
+        else { return [] }
+        var ids = [AudioDeviceID](repeating: 0, count: Int(size) / MemoryLayout<AudioDeviceID>.size)
+        guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size, &ids) == noErr
+        else { return [] }
+        return ids
+    }
+
+    private static func inputChannels(_ device: AudioDeviceID) -> Int {
+        var address = AudioObjectPropertyAddress(
+            mSelector: kAudioDevicePropertyStreamConfiguration, mScope: kAudioDevicePropertyScopeInput,
+            mElement: kAudioObjectPropertyElementMain)
+        var size: UInt32 = 0
+        guard AudioObjectGetPropertyDataSize(device, &address, 0, nil, &size) == noErr, size > 0 else { return 0 }
+        let raw = UnsafeMutableRawPointer.allocate(byteCount: Int(size), alignment: MemoryLayout<AudioBufferList>.alignment)
+        defer { raw.deallocate() }
+        guard AudioObjectGetPropertyData(device, &address, 0, nil, &size, raw) == noErr else { return 0 }
+        let list = UnsafeMutableAudioBufferListPointer(raw.assumingMemoryBound(to: AudioBufferList.self))
+        return list.reduce(0) { $0 + Int($1.mNumberChannels) }
+    }
+
+    private static func string(_ device: AudioDeviceID, _ selector: AudioObjectPropertySelector) -> String? {
+        var address = AudioObjectPropertyAddress(
+            mSelector: selector, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+        var value: Unmanaged<CFString>?
+        var size = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
+        guard AudioObjectGetPropertyData(device, &address, 0, nil, &size, &value) == noErr,
+              let value else { return nil }
+        return value.takeRetainedValue() as String
     }
 }
 #endif
