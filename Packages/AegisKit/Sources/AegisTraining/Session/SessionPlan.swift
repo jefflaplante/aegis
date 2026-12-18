@@ -51,6 +51,10 @@ public struct SessionPlan: Codable, Equatable, Sendable {
     public var rest: RestTimer?
     /// When the last set was logged, for `rest_before_s`.
     public var lastLoggedAt: Date?
+    /// When the session was paused; nil while it runs.
+    public var pausedAt: Date?
+    /// Seconds spent paused in pauses that are over.
+    public var pausedS: TimeInterval?
 
     // MARK: Building
 
@@ -141,6 +145,38 @@ public struct SessionPlan: Codable, Equatable, Sendable {
         let name = snapshot.exerciseName(item.exerciseID)
         let weight = set.weight > 0 ? "\(Fmt.weight(set.weight, set.unit)) x \(set.reps)" : "x \(set.reps)"
         return "\(name), set \(current.set + 1) of \(item.sets.count): \(weight)"
+    }
+
+    // MARK: Pausing
+
+    public var isPaused: Bool { pausedAt != nil }
+
+    /// Time trained so far: the clock stands still while paused.
+    public func elapsed(now: Date) -> TimeInterval {
+        max(0, (pausedAt ?? now).timeIntervalSince(startedAt) - (pausedS ?? 0))
+    }
+
+    /// Where a running clock counts from: the start, moved on by the time
+    /// spent paused.
+    public var clockStart: Date { startedAt.addingTimeInterval(pausedS ?? 0) }
+
+    /// Stops the session clock and the rest where they are.
+    public mutating func pause(now: Date) {
+        guard pausedAt == nil else { return }
+        pausedAt = now
+    }
+
+    /// Starts the clocks again. A rest that was running picks up with the
+    /// time it had left.
+    public mutating func resume(now: Date) {
+        guard let since = pausedAt else { return }
+        let paused = max(0, now.timeIntervalSince(since))
+        pausedS = (pausedS ?? 0) + paused
+        pausedAt = nil
+        if let rest {
+            self.rest = RestTimer(startedAt: rest.startedAt.addingTimeInterval(paused), endAt: rest.endAt.addingTimeInterval(paused))
+        }
+        lastLoggedAt = lastLoggedAt?.addingTimeInterval(paused)
     }
 
     // MARK: Changing the set in hand
@@ -241,6 +277,23 @@ public struct SessionPlan: Codable, Equatable, Sendable {
         guard let index = items.firstIndex(where: { $0.id == itemID }) else { return }
         items[index].skipped = false
         currentItemID = itemID
+    }
+
+    /// Puts the exercises still to come in the order given, after the one
+    /// in hand. Exercises that are done or skipped go before it, in the
+    /// order they were, so the ones to come are the rest of the list.
+    /// Ids that are not still to come are ignored; one that is left out
+    /// keeps its turn after those named.
+    public mutating func reorder(upNext ids: [String]) {
+        guard let current else { return }
+        let inHand = items[current.item]
+        let open = items.filter { $0.isOpen && $0.id != inHand.id }
+        let named = ids.compactMap { id in open.first { $0.id == id } }
+        let namedIDs = Set(named.map(\.id))
+        let unnamed = open.filter { !namedIDs.contains($0.id) }
+        let closed = items.filter { !$0.isOpen && $0.id != inHand.id }
+        items = closed + [inHand] + named + unnamed
+        currentItemID = inHand.id
     }
 
     /// Leaves an exercise out today. What was logged of it stays.

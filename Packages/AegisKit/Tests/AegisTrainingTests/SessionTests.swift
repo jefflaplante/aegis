@@ -191,6 +191,90 @@ final class SessionTests: XCTestCase {
         XCTAssertEqual(model.plan?.upNext.count, 0)
     }
 
+    func testPausingStopsTheClockAndTheRest() throws {
+        let model = try model()
+        model.start(model.nextRoutine)
+        clock.advance(60)
+        model.logSet()
+        clock.advance(30)
+        model.pause()
+        var plan = try XCTUnwrap(model.plan)
+        XCTAssertTrue(plan.isPaused)
+        XCTAssertEqual(plan.elapsed(now: clock.now), 90)
+        XCTAssertEqual(surface.events.last, "end", "the rest leaves the Lock Screen")
+        XCTAssertEqual(try model.store.activePlan(), plan, "a pause outlasts a restart")
+
+        // Ten minutes of pause: neither clock moves, the rest is not over.
+        clock.advance(600)
+        XCTAssertEqual(model.plan?.elapsed(now: clock.now), 90)
+        model.restRanOut()
+        XCTAssertNotNil(model.plan?.rest)
+
+        model.resume()
+        plan = try XCTUnwrap(model.plan)
+        XCTAssertFalse(plan.isPaused)
+        XCTAssertEqual(plan.elapsed(now: clock.now), 90)
+        XCTAssertEqual(plan.clockStart, plan.startedAt.addingTimeInterval(600))
+        XCTAssertEqual(plan.rest?.remaining(now: clock.now), 150, "the rest picks up with what it had left")
+        XCTAssertEqual(surface.events.last?.hasPrefix("start 180"), true)
+
+        // The pause is not counted as rest before the next set.
+        clock.advance(10)
+        model.logSet()
+        let sets = model.snapshot.sets(in: plan.sessionID)
+        XCTAssertEqual(sets.last?.restBeforeS, 40)
+        XCTAssertEqual(model.plan?.elapsed(now: clock.now), 100)
+    }
+
+    func testLoggingASetWhilePausedCarriesOn() throws {
+        let model = try model()
+        model.start(model.nextRoutine)
+        model.pause()
+        model.pause()
+        clock.advance(120)
+        model.logSet()
+        XCTAssertEqual(model.plan?.isPaused, false)
+        XCTAssertEqual(model.plan?.pausedS, 120)
+        XCTAssertEqual(model.plan?.rest?.endAt, clock.now.addingTimeInterval(180))
+        XCTAssertEqual(model.snapshot.sets(in: try XCTUnwrap(model.plan).sessionID).count, 1)
+    }
+
+    func testReorderingUpNext() throws {
+        let model = try model()
+        model.start(model.nextRoutine)
+        model.addExercise(Fixture.press)
+        let id = { (exercise: Exercise) in try XCTUnwrap(model.plan?.items.first { $0.exerciseID == exercise.id }).id }
+        XCTAssertEqual(model.plan?.upNext.map(\.exerciseID), [Fixture.press.id, Fixture.curl.id, Fixture.pushdown.id])
+
+        model.reorder(upNext: [try id(Fixture.pushdown), try id(Fixture.press), try id(Fixture.curl)])
+        XCTAssertEqual(model.currentExercise?.id, Fixture.squat.id, "the exercise in hand stays")
+        XCTAssertEqual(model.plan?.upNext.map(\.exerciseID), [Fixture.pushdown.id, Fixture.press.id, Fixture.curl.id])
+        XCTAssertEqual(try model.store.activePlan()?.items.map(\.exerciseID), model.plan?.items.map(\.exerciseID))
+
+        // Done exercises move out of the way; the order to come is kept.
+        model.jump(to: try id(Fixture.press))
+        model.logSet()
+        model.logSet()
+        model.logSet()
+        XCTAssertEqual(model.currentExercise?.id, Fixture.curl.id)
+        let upNext = try XCTUnwrap(model.plan?.upNext.map(\.id))
+        model.reorder(upNext: upNext.reversed())
+        XCTAssertEqual(model.currentExercise?.id, Fixture.curl.id)
+        XCTAssertEqual(model.plan?.upNext.map(\.id), upNext.reversed())
+        XCTAssertEqual(model.plan?.items.first?.exerciseID, Fixture.press.id)
+
+        // An id that is not to come is ignored; one left out keeps its turn after.
+        model.reorder(upNext: ["nope", upNext[1]])
+        XCTAssertEqual(model.plan?.upNext.map(\.id), [upNext[1], upNext[0]])
+    }
+
+    func testMovingAnIDInAList() {
+        XCTAssertEqual(SessionView.moving("c", to: 0, in: ["a", "b", "c"]), ["c", "a", "b"])
+        XCTAssertEqual(SessionView.moving("a", to: 2, in: ["a", "b", "c"]), ["b", "c", "a"])
+        XCTAssertEqual(SessionView.moving("a", to: 9, in: ["a", "b"]), ["b", "a"])
+        XCTAssertEqual(SessionView.moving("z", to: 0, in: ["a", "b"]), ["a", "b"])
+    }
+
     func testJumpSkipAndUpNext() throws {
         let model = try model()
         model.start(model.nextRoutine)
