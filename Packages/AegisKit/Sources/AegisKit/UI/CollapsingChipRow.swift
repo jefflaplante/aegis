@@ -1,15 +1,50 @@
 import AegisCore
 import SwiftUI
 
+/// How many times a chip was asked its size, in a debug build (see
+/// `ChipSizeProbe`). The thread bar's tests hold it to a budget.
+enum ChipMeasurements {
+    @MainActor static var count = 0
+}
+
+/// Lays out its one subview as it is and counts each time it is asked
+/// its size. Only in a debug build: a release build adds nothing.
+struct ChipSizeProbe: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        MainActor.assumeIsolated { ChipMeasurements.count += 1 }
+        return subviews.first?.sizeThatFits(proposal) ?? .zero
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, anchor: .topLeading, proposal: ProposedViewSize(bounds.size))
+    }
+}
+
+extension View {
+    /// Counts how often this chip is asked its size, in a debug build.
+    @ViewBuilder func chipSizeProbe() -> some View {
+        #if DEBUG
+        ChipSizeProbe { self }
+        #else
+        self
+        #endif
+    }
+}
+
 /// A row of chips that drop their names from the right as it narrows (see
 /// `ChipCollapse`). Each subview is a `ViewThatFits` of the chip with its
 /// name and then without, both at their own width: the row offers a named
 /// chip just its named width, and the others nothing, so each picks its
 /// own form. Asked for its ideal width it gives the narrowest it can be,
 /// every chip a number, so a `ViewThatFits` around it moves on to a
-/// scrolling row only when even that does not fit.
+/// scrolling row only when even that does not fit. Inside a scroll view it
+/// is given the width it is seen in (`width`) and is as wide as its chips:
+/// wider than that only when even the numbers do not fit, and it scrolls.
 struct CollapsingChipRow: Layout {
     var spacing: CGFloat
+    /// The width the row is seen in, when what it is offered is not that:
+    /// inside a scroll view, which offers any width. Nil: the offer.
+    var width: CGFloat?
 
     struct Cache {
         var full: [CGFloat] = []
@@ -48,13 +83,13 @@ struct CollapsingChipRow: Layout {
     }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) -> CGSize {
-        let shown = widths(named(proposal.width, cache), cache)
-        let width = shown.reduce(0, +) + spacing * CGFloat(max(shown.count - 1, 0))
-        return CGSize(width: width, height: cache.height)
+        let shown = widths(named(width ?? proposal.width, cache), cache)
+        let total = shown.reduce(0, +) + spacing * CGFloat(max(shown.count - 1, 0))
+        return CGSize(width: total, height: cache.height)
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) {
-        let shown = widths(named(bounds.width, cache), cache)
+        let shown = widths(named(width ?? bounds.width, cache), cache)
         var x = bounds.minX
         for (index, subview) in subviews.enumerated() {
             subview.place(

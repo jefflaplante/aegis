@@ -21,6 +21,7 @@ struct HomeUndo: Equatable {
 /// something in it.
 extension AppModel {
     static let homeDismissedKey = "aegis.home.dismissed.v1"
+    static let homeAddedKey = "aegis.home.added.v1"
     static let homeCollapsedKey = "aegis.home.collapsed.v1"
     static let homeOrderKey = "aegis.home.order.v1"
     static let sharedTileHidesKey = "aegis.home.sharedHidden.v1"
@@ -39,7 +40,8 @@ extension AppModel {
             HomeBoard.tiles(
                 widgets: HomeBoard.merged(home: home.widgets, session: surface.widgets),
                 closing: homeClosing.union(homeAwaiting).union(hiddenShared),
-                dismissedBuiltIns: homeDismissedBuiltIns, placeholders: !member),
+                dismissedBuiltIns: homeDismissedBuiltIns, placeholders: !member,
+                added: member ? [] : homeAddedTiles),
             order: homeOrder)
     }
 
@@ -115,6 +117,18 @@ extension AppModel {
         }
     }
 
+    /// Puts a tile the app ships but does not show by default on the
+    /// current page of the home screen, on this device.
+    func addHomeTile(_ id: String) {
+        guard HomeBoard.isAddable(id) else { return }
+        withAnimation(.easeInOut(duration: 0.2)) {
+            homeAddedTiles.insert(id)
+            homeDismissedBuiltIns.remove(id)
+        }
+        UserDefaults.standard.set(Array(homeAddedTiles).sorted(), forKey: scoped(Self.homeAddedKey))
+        UserDefaults.standard.set(Array(homeDismissedBuiltIns).sorted(), forKey: scoped(Self.homeDismissedKey))
+    }
+
     /// Shows the built-in tiles closed on this device again.
     func restoreDismissedHomeTiles() {
         withAnimation(.easeInOut(duration: 0.2)) { homeDismissedBuiltIns = [] }
@@ -126,6 +140,12 @@ extension AppModel {
         if homeUndo?.id == id { withAnimation(.easeInOut(duration: 0.2)) { homeUndo = nil } }
         guard homeClosing.contains(id) else { return }
 
+        if HomeBoard.isAddable(id) {
+            // Closed, it is no longer added; one the gateway placed stays
+            // away like any closed built-in.
+            homeAddedTiles.remove(id)
+            UserDefaults.standard.set(Array(homeAddedTiles).sorted(), forKey: scoped(Self.homeAddedKey))
+        }
         if builtIn {
             homeDismissedBuiltIns.insert(id)
             UserDefaults.standard.set(Array(homeDismissedBuiltIns).sorted(), forKey: scoped(Self.homeDismissedKey))

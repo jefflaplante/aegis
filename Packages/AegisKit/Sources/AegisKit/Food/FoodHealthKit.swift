@@ -11,7 +11,7 @@ import HealthKit
 @MainActor
 public final class FoodHealthLink: ObservableObject {
     public static let shared = FoodHealthLink()
-    nonisolated static let defaultsKey = "aegis.food.health.v1"
+    static let defaultsKey = "aegis.food.health.v1"
 
     @Published public private(set) var enabled = UserDefaults.standard.bool(forKey: FoodHealthLink.defaultsKey)
 
