@@ -300,18 +300,29 @@ final class RoomSpectrumListener: @unchecked Sendable {
 /// sound (not listening, a quiet or silent input) the rows ease down flat,
 /// and once they are flat the feed is `settled`: the tile stops drawing
 /// until sound comes back.
-@MainActor
-final class RidgelineFeed: RidgelineSource {
+///
+/// The renderer asks for frames on its own thread and the tile asks how
+/// things stand on the main thread: one lock covers both.
+final class RidgelineFeed: RidgelineSource, @unchecked Sendable {
     static let rows = 36
 
+    private let lock = NSLock()
     private var history = SpectrumHistory(rows: rows, bands: SpectrumBands().count)
     /// Eases each row towards the next: rises quickly, falls gently.
     private var ease = SpectrumSmoother(count: SpectrumBands().count, attack: 0.65, release: 0.35)
     private var lastRow: CFTimeInterval?
-    private(set) var listener: RoomSpectrumListener?
+    private var current: RoomSpectrumListener?
+
+    var listener: RoomSpectrumListener? {
+        lock.lock()
+        defer { lock.unlock() }
+        return current
+    }
 
     func listen(_ listener: RoomSpectrumListener?) {
-        self.listener = listener
+        lock.lock()
+        current = listener
+        lock.unlock()
     }
 
     /// What the input is doing just now.
@@ -319,14 +330,15 @@ final class RidgelineFeed: RidgelineSource {
 
     /// Every line lies flat and no sound is coming: nothing would move.
     var settled: Bool {
-        hearing != .sound && (history.ordered().max() ?? 0) < 0.004
+        guard hearing != .sound else { return false }
+        lock.lock()
+        defer { lock.unlock() }
+        return (history.ordered().max() ?? 0) < 0.004
     }
 
-    nonisolated func frame(at time: CFTimeInterval) -> RidgelineFrame {
-        MainActor.assumeIsolated { make(at: time) }
-    }
-
-    private func make(at time: CFTimeInterval) -> RidgelineFrame {
+    func frame(at time: CFTimeInterval) -> RidgelineFrame {
+        lock.lock()
+        defer { lock.unlock() }
         let step = 1 / RidgelineTile.rowsPerSecond
         var last = lastRow ?? time
         // Back after a pause: start from now rather than catch up.
@@ -341,9 +353,10 @@ final class RidgelineFeed: RidgelineSource {
             scroll: Float((time - last) / step))
     }
 
+    /// Under the lock.
     private func next() -> [Float] {
-        let heard = listener?.drain()
-        guard let heard, hearing == .sound else { return Array(repeating: 0, count: history.bands) }
+        let heard = current?.drain()
+        guard let heard, current?.hearing() == .sound else { return Array(repeating: 0, count: history.bands) }
         return heard
     }
 }
@@ -391,7 +404,7 @@ enum AudioInputs {
     }
 
     /// An input-side property of the device's main element.
-    private static func read<T>(_ device: AudioDeviceID, _ selector: AudioObjectPropertySelector, _ value: inout T) -> Bool {
+    private static func read<T: BitwiseCopyable>(_ device: AudioDeviceID, _ selector: AudioObjectPropertySelector, _ value: inout T) -> Bool {
         var address = AudioObjectPropertyAddress(
             mSelector: selector, mScope: kAudioDevicePropertyScopeInput, mElement: kAudioObjectPropertyElementMain)
         guard AudioObjectHasProperty(device, &address) else { return false }
