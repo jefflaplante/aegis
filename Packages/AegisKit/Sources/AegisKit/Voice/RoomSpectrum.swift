@@ -48,8 +48,12 @@ final class RoomSpectrumListener: @unchecked Sendable {
     private var filled = 0
     private var sinceLast = 0
 
-    init?(deviceUID: String? = nil) {
+    /// Told what each spectrum cost the CPU.
+    private let meter: RidgelineMeter?
+
+    init?(deviceUID: String? = nil, meter: RidgelineMeter? = nil) {
         self.deviceUID = deviceUID?.isEmpty == true ? nil : deviceUID
+        self.meter = meter
         guard let setup = vDSP_create_fftsetup(Self.log2n, FFTRadix(kFFTRadix2)) else { return nil }
         self.setup = setup
         window = vDSP.window(ofType: Float.self, usingSequence: .hanningDenormalized, count: Self.size, isHalfWindow: false)
@@ -153,7 +157,8 @@ final class RoomSpectrumListener: @unchecked Sendable {
 
     // MARK: On the audio thread
 
-    private func take(_ buffer: AVAudioPCMBuffer, sampleRate: Double) {
+    /// One block of sound from the tap (internal for the cost test).
+    func take(_ buffer: AVAudioPCMBuffer, sampleRate: Double) {
         guard let channels = buffer.floatChannelData, buffer.format.channelCount > 0 else { return }
         let count = Int(buffer.frameLength)
         guard count > 0 else { return }
@@ -187,9 +192,10 @@ final class RoomSpectrumListener: @unchecked Sendable {
         // About thirty spectra a second, whatever the block size.
         guard filled == Self.size, Double(sinceLast) >= sampleRate / 30 else { return }
         sinceLast = 0
+        let started = meter == nil ? 0 : RidgelineMeter.threadCPUMs()
         let bands = shape.bands(magnitudes: magnitudes(), binWidth: sampleRate / Double(Self.size))
-
         let shaped = shaper.shape(bands)
+        if let meter { meter.analysis(cpuMs: RidgelineMeter.threadCPUMs() - started) }
         lock.lock()
         for i in sum.indices where i < shaped.count { sum[i] += shaped[i] }
         summed += 1
