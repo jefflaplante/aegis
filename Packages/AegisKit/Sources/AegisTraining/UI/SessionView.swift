@@ -1,5 +1,6 @@
 import AegisDesign
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// The session that is running: the set in hand, one tap to log it, and
 /// the rest that follows.
@@ -9,18 +10,37 @@ struct SessionView: View {
     private enum Sheet: Equatable {
         case add
         case swap(itemID: String)
-        case edit(setID: String)
+        /// A logged set; `from` is the exercise list it was opened from.
+        case edit(setID: String, from: String? = nil)
+        /// The logged sets of an exercise that is out of hand.
+        case amend(itemID: String)
         case finish
     }
 
     @State private var sheet: Sheet?
+    /// The exercise being dragged to a new place in Up next.
+    @State private var dragging: String?
+    /// An exercise that was just held: the tap that ends the hold is not
+    /// a tap.
+    @State private var held: String?
 
     var body: some View {
         ZStack {
             if let plan = model.plan {
                 VStack(spacing: 8) {
                     TScreenHeader(title: plan.routineName, backLabel: "Training", onBack: model.home) {
-                        TButton("Finish", tint: TrainingTint.done, icon: TrainingIcon.done) { sheet = .finish }
+                        HStack(spacing: 6) {
+                            TIconButton(
+                                symbol: plan.isPaused ? "play.fill" : "pause.fill",
+                                label: plan.isPaused ? "Resume session" : "Pause session",
+                                tint: plan.isPaused ? TrainingTint.done : TrainingTint.caution
+                            ) {
+                                if plan.isPaused { model.resume() } else { model.pause() }
+                            }
+                            TButton("Finish", tint: TrainingTint.done, icon: TrainingIcon.done) { sheet = .finish }
+                        }
+                        // The title gives way before the buttons do.
+                        .fixedSize()
                     }
                     TScreen {
                         header(plan)
@@ -49,7 +69,13 @@ struct SessionView: View {
     private func header(_ plan: SessionPlan) -> some View {
         VStack(spacing: 6) {
             HStack(spacing: 6) {
-                stat("Elapsed", TrainingIcon.time, Palette.text) { Text(plan.startedAt, style: .timer) }
+                if let pausedAt = plan.pausedAt {
+                    stat("Paused", "pause.fill", TrainingTint.caution) {
+                        Text(Fmt.clock(Int(plan.elapsed(now: pausedAt))))
+                    }
+                } else {
+                    stat("Elapsed", TrainingIcon.time, Palette.text) { Text(plan.clockStart, style: .timer) }
+                }
                 // Heart rate comes with the workout session (the Watch).
                 if let heart = model.heartRate {
                     stat("Heart", TrainingIcon.heart, TrainingTint.heart) { Text("\(Int(heart.rounded()))") }
@@ -118,7 +144,7 @@ struct SessionView: View {
 
             // Under the sets it follows. Always here, running or not, so
             // that Log set stays where it is when a rest starts and ends.
-            RestTile(model: model, rest: plan.rest, planned: item.restS)
+            RestTile(model: model, rest: plan.rest, planned: item.restS, frozenAt: plan.pausedAt)
 
             HStack(alignment: .bottom, spacing: 10) {
                 if !timed {
@@ -208,30 +234,90 @@ struct SessionView: View {
 
     @ViewBuilder
     private func upNext(_ plan: SessionPlan) -> some View {
+        let rest = ordered(plan)
+        if !rest.isEmpty {
+            TPanel(title: "Up next", icon: "list.number", trailing: "tap to jump, hold to move") {
+                VStack(spacing: 0) {
+                    ForEach(Array(rest.enumerated()), id: \.element.id) { index, item in
+                        if index > 0 { TRule() }
+                        upNextRow(item, upNext: plan.upNext)
+                    }
+                }
+                .animation(.easeInOut(duration: 0.15), value: rest.map(\.id))
+            }
+        }
+    }
+
+    /// Every exercise but the one in hand: those to come in their turn,
+    /// then those that are over.
+    private func ordered(_ plan: SessionPlan) -> [PlanItem] {
         let currentID = plan.current.map { plan.items[$0.item].id }
         let rest = plan.items.filter { $0.id != currentID }
-        if !rest.isEmpty {
-            TPanel(title: "Up next", icon: "list.number", trailing: "tap to jump") {
-                VStack(spacing: 0) {
-                    let ordered = plan.upNext + rest.filter { item in !plan.upNext.contains { $0.id == item.id } }
-                    ForEach(Array(ordered.enumerated()), id: \.element.id) { index, item in
-                        if index > 0 { TRule() }
-                        TRow(
-                            title: model.snapshot.exerciseName(item.exerciseID),
-                            detail: detail(item),
-                            value: item.isDone ? "done" : (item.skipped ? "skipped" : "\(item.logged)/\(item.sets.count)"),
-                            tint: item.isOpen ? Palette.text : Palette.dim,
-                            icon: item.isDone ? TrainingIcon.done : (item.skipped ? "forward.end" : TrainingIcon.equipment(model.snapshot.exercise(item.exerciseID)?.equipment ?? .other)),
-                            iconTint: item.isDone ? TrainingTint.done : (item.isOpen ? TrainingTint.load : Palette.dim),
-                            valueTint: item.isDone ? TrainingTint.done : Palette.dim,
-                            chevron: !item.isDone
-                        ) {
-                            if !item.isDone { model.jump(to: item.id) }
+        return plan.upNext + rest.filter { item in !plan.upNext.contains { $0.id == item.id } }
+    }
+
+    /// One exercise of Up next. One still to come is held and dragged to a
+    /// new place, and tapped to jump to it. One that is over is tapped or
+    /// held to amend what was logged of it.
+    @ViewBuilder
+    private func upNextRow(_ item: PlanItem, upNext: [PlanItem]) -> some View {
+        let row = TRow(
+            title: model.snapshot.exerciseName(item.exerciseID),
+            detail: detail(item),
+            value: item.isDone ? "done" : (item.skipped ? "skipped" : "\(item.logged)/\(item.sets.count)"),
+            tint: item.isOpen ? Palette.text : Palette.dim,
+            icon: item.isDone ? TrainingIcon.done : (item.skipped ? "forward.end" : TrainingIcon.equipment(model.snapshot.exercise(item.exerciseID)?.equipment ?? .other)),
+            iconTint: item.isDone ? TrainingTint.done : (item.isOpen ? TrainingTint.load : Palette.dim),
+            valueTint: item.isDone ? TrainingTint.done : Palette.dim,
+            chevron: !item.isDone
+        ) {
+            if held == item.id {
+                held = nil
+            } else if item.isDone {
+                sheet = .amend(itemID: item.id)
+            } else {
+                model.jump(to: item.id)
+            }
+        }
+        if item.isOpen {
+            row
+                .onDrag {
+                    dragging = item.id
+                    return NSItemProvider(object: item.id as NSString)
+                }
+                .onDrop(of: [.text], delegate: UpNextDrop(target: item.id, upNext: upNext.map(\.id), dragging: $dragging) { order in
+                    model.reorder(upNext: order)
+                })
+                .accessibilityHint("Double tap to do it now. Hold and drag to move it.")
+                .accessibilityActions {
+                    if let index = upNext.firstIndex(where: { $0.id == item.id }) {
+                        if index > 0 {
+                            Button("Move up") { model.reorder(upNext: Self.moving(item.id, to: index - 1, in: upNext.map(\.id))) }
+                        }
+                        if index < upNext.count - 1 {
+                            Button("Move down") { model.reorder(upNext: Self.moving(item.id, to: index + 1, in: upNext.map(\.id))) }
                         }
                     }
                 }
-            }
+        } else if item.logged > 0 {
+            row
+                .simultaneousGesture(LongPressGesture(minimumDuration: 0.4).onEnded { _ in
+                    held = item.id
+                    sheet = .amend(itemID: item.id)
+                })
+                .accessibilityAction(named: "Amend sets") { sheet = .amend(itemID: item.id) }
+        } else {
+            row
         }
+    }
+
+    /// `ids` with `id` moved to `index`.
+    static func moving(_ id: String, to index: Int, in ids: [String]) -> [String] {
+        var ids = ids
+        guard let from = ids.firstIndex(of: id) else { return ids }
+        ids.remove(at: from)
+        ids.insert(id, at: min(max(0, index), ids.count))
+        return ids
     }
 
     private func detail(_ item: PlanItem) -> String {
@@ -262,9 +348,27 @@ struct SessionView: View {
                 model.swap(itemID, to: exercise)
                 sheet = nil
             }
-        case .edit(let setID):
+        case .edit(let setID, let from):
             if let set = model.snapshot.sets.first(where: { $0.id == setID }) {
-                SetEditor(model: model, set: set) { sheet = nil }
+                SetEditor(model: model, set: set) { sheet = from.map { .amend(itemID: $0) } }
+            }
+        case .amend(let itemID):
+            if let item = model.plan?.items.first(where: { $0.id == itemID }) {
+                let exercise = model.snapshot.exercise(item.exerciseID)
+                TOverlay(title: exercise?.name ?? "Exercise", onClose: { sheet = nil }) {
+                    Text("Tap a set to correct its weight, reps or effort.")
+                        .font(TrainingStyle.body(12)).foregroundStyle(Palette.dim)
+                        .fixedSize(horizontal: false, vertical: true)
+                    VStack(spacing: 4) {
+                        ForEach(Array(item.sets.enumerated()), id: \.element.id) { index, row in
+                            if row.isLogged {
+                                SetRow(tag: tag(item, index), set: row, timed: exercise?.kind == .timed, state: .done) {
+                                    sheet = .edit(setID: row.id, from: itemID)
+                                }
+                            }
+                        }
+                    }
+                }
             }
         case .finish:
             TOverlay(title: "Finish session", onClose: { sheet = nil }) {
@@ -285,6 +389,29 @@ struct SessionView: View {
                 }
             }
         }
+    }
+}
+
+/// Moves the exercise being dragged to where it is over, as it goes.
+struct UpNextDrop: DropDelegate {
+    let target: String
+    /// The exercises still to come, in their order now.
+    let upNext: [String]
+    @Binding var dragging: String?
+    let onMove: ([String]) -> Void
+
+    func dropEntered(info: DropInfo) {
+        guard let dragging, dragging != target, let to = upNext.firstIndex(of: target) else { return }
+        withAnimation(.easeInOut(duration: 0.15)) { onMove(SessionView.moving(dragging, to: to, in: upNext)) }
+    }
+
+    func dropUpdated(info: DropInfo) -> DropProposal? { DropProposal(operation: .move) }
+
+    func validateDrop(info: DropInfo) -> Bool { dragging != nil }
+
+    func performDrop(info: DropInfo) -> Bool {
+        dragging = nil
+        return true
     }
 }
 
@@ -359,16 +486,16 @@ struct RestTile: View {
     let rest: RestTimer?
     /// The rest that follows the set in hand, in seconds.
     let planned: Int?
+    /// When the session was paused: the rest stands still there.
+    var frozenAt: Date?
 
     var body: some View {
         Group {
-            if let rest {
+            if let rest, let frozenAt {
+                running(rest, now: frozenAt, paused: true)
+            } else if let rest {
                 TimelineView(.periodic(from: rest.startedAt, by: 0.25)) { context in
-                    let over = rest.isOver(now: context.date)
-                    row(
-                        label: over ? "Rest over" : "Rest of \(Fmt.clock(Int(rest.total.rounded())))",
-                        clock: over ? "0:00" : Fmt.clock(rest.remainingSeconds(now: context.date)),
-                        tint: over ? TrainingTint.done : TrainingTint.rest, fraction: rest.progress(now: context.date), running: true)
+                    running(rest, now: context.date, paused: false)
                 }
             } else {
                 row(
@@ -380,6 +507,14 @@ struct RestTile: View {
         .padding(10)
         .background(Chamfer(cut: 8).fill(TrainingTint.rest.opacity(rest == nil ? 0.03 : 0.08)))
         .overlay(Chamfer(cut: 8).strokeBorder(TrainingTint.rest.opacity(rest == nil ? 0.25 : 0.6), lineWidth: 1))
+    }
+
+    private func running(_ rest: RestTimer, now: Date, paused: Bool) -> some View {
+        let over = rest.isOver(now: now)
+        return row(
+            label: paused ? "Rest paused" : (over ? "Rest over" : "Rest of \(Fmt.clock(Int(rest.total.rounded())))"),
+            clock: over ? "0:00" : Fmt.clock(rest.remainingSeconds(now: now)),
+            tint: over ? TrainingTint.done : TrainingTint.rest, fraction: rest.progress(now: now), running: true)
     }
 
     private func row(label: String, clock: String, tint: Color, fraction: Double, running: Bool) -> some View {

@@ -59,7 +59,7 @@ public final class TrainingModel: ObservableObject {
         reload()
         plan = try? store.activePlan()
         // A rest that ran out while the app was away.
-        if let rest = plan?.rest, rest.isOver(now: now()) { plan?.rest = nil }
+        if plan?.isPaused == false, let rest = plan?.rest, rest.isOver(now: now()) { plan?.rest = nil }
     }
 
     /// The store the app uses: a file in Application Support, or, for the
@@ -204,9 +204,11 @@ public final class TrainingModel: ObservableObject {
     }
 
     /// One tap: the set in hand is written as it stands, the rest starts.
+    /// Logging a set while paused carries on with the session.
     public func logSet() {
         guard var plan else { return }
         let at = now()
+        plan.resume(now: at)
         guard let logged = plan.log(exercise: currentExercise, now: at) else { return }
         attempt("The set") { try store.save(logged.record, now: at) }
         keep(plan)
@@ -216,7 +218,7 @@ public final class TrainingModel: ObservableObject {
 
     public func addRest(_ seconds: Int = 30) {
         guard var plan, let rest = plan.rest else { return }
-        plan.rest = rest.adding(seconds, now: now())
+        plan.rest = rest.adding(seconds, now: plan.pausedAt ?? now())
         keep(plan)
         announceRest()
     }
@@ -230,7 +232,7 @@ public final class TrainingModel: ObservableObject {
 
     /// The rest ran out with the app open.
     public func restRanOut() {
-        guard var plan, let rest = plan.rest, rest.isOver(now: now()) else { return }
+        guard var plan, !plan.isPaused, let rest = plan.rest, rest.isOver(now: now()) else { return }
         plan.rest = nil
         keep(plan)
         for surface in surfaces { surface.restEnded() }
@@ -238,7 +240,7 @@ public final class TrainingModel: ObservableObject {
 
     private func announceRest() {
         restWatch?.cancel()
-        guard let plan, let rest = plan.rest else {
+        guard let plan, !plan.isPaused, let rest = plan.rest else {
             for surface in surfaces { surface.restEnded() }
             return
         }
@@ -252,6 +254,29 @@ public final class TrainingModel: ObservableObject {
             guard !Task.isCancelled else { return }
             self?.restRanOut()
         }
+    }
+
+    /// Stops the session clock and the rest until `resume`. The rest
+    /// leaves the Lock Screen and its notification is called off.
+    public func pause() {
+        guard var plan, !plan.isPaused else { return }
+        plan.pause(now: now())
+        keep(plan)
+        announceRest()
+    }
+
+    public func resume() {
+        guard var plan, plan.isPaused else { return }
+        plan.resume(now: now())
+        keep(plan)
+        announceRest()
+    }
+
+    /// The exercises still to come, in a new order.
+    public func reorder(upNext ids: [String]) {
+        guard var plan else { return }
+        plan.reorder(upNext: ids)
+        keep(plan)
     }
 
     public func jump(to itemID: String) {
