@@ -49,7 +49,7 @@ public final class TrainingModel: ObservableObject {
 
     public init(
         store: TrainingStore, isDemo: Bool = false, surfaces: [RestSurface] = [], workout: WorkoutSession? = nil,
-        now: @escaping @Sendable () -> Date = Date.init
+        now: @escaping @Sendable () -> Date = { Date() }
     ) {
         self.store = store
         self.isDemo = isDemo
