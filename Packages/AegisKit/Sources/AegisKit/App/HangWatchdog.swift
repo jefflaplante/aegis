@@ -8,8 +8,10 @@ import Foundation
 /// row, the stack of every thread is written to a file in the app's own
 /// folder (Application Support/Aegis/hangs), the main thread's first. The
 /// file is there after a force quit, and reading it needs neither an
-/// administrator nor a tool run while the app hangs. If the main thread
-/// answers again, the file says after how long: a long hitch, not a hang.
+/// administrator nor a tool run while the app hangs. Still silent at twice
+/// and four times that, the main thread's stack is added again with the
+/// memory. If the main thread answers again, the file says after how long:
+/// a long hitch, not a hang.
 ///
 /// A report holds addresses, the names of the functions at them and the
 /// names of threads. Nothing a person wrote or was sent, no ids.
@@ -71,6 +73,10 @@ final class HangWatchdog: @unchecked Sendable {
                 case .hung(let ticks):
                     report = Self.write(
                         Self.report(silent: Double(ticks) * interval, main: main), in: directory)
+                case .still(let ticks):
+                    if let report {
+                        Self.append(Self.again(silent: Double(ticks) * interval, main: main), to: report)
+                    }
                 case .answered(let ticks):
                     if let report { Self.append("\nThe main thread answered again after about \(Int((Double(ticks) * interval).rounded())) seconds.\n", to: report) }
                     report = nil
@@ -166,6 +172,19 @@ final class HangWatchdog: @unchecked Sendable {
             text += "\n\(title)\n"
             for (index, frame) in thread.frames.enumerated() { text += line(index, frame) + "\n" }
         }
+        return text
+    }
+
+    /// A later look at a main thread still silent: how long, the memory,
+    /// and its stack again. Where it is now against the first stack says
+    /// whether it is going round the same work or getting through it.
+    static func again(silent: Double, main: mach_port_t) -> String {
+        var text = "\nStill silent after \(Int(silent.rounded())) seconds."
+        if let megabytes = footprint() { text += " Memory: \(megabytes) MB" }
+        text += "\n"
+        guard let thread = stacks(main: main).first(where: \.isMain) else { return text }
+        text += "\nmain thread, again\n"
+        for (index, frame) in thread.frames.enumerated() { text += line(index, frame) + "\n" }
         return text
     }
 
@@ -274,6 +293,10 @@ struct HangJudge: Equatable {
         case waiting
         /// Silent for this many looks: said once for each silence.
         case hung(Int)
+        /// Still silent this many looks on: at twice and four times the
+        /// silence, for a second and a third look at the main thread. One
+        /// stack cannot tell a loop from a pass that is just long.
+        case still(Int)
         /// Answered after a silence that was reported, this many looks long.
         case answered(Int)
     }
@@ -291,7 +314,8 @@ struct HangJudge: Equatable {
             return reported ? .answered(quiet) : .waiting
         }
         quiet += 1
-        guard !reported, quiet >= silence else { return .waiting }
+        if reported { return quiet == silence * 2 || quiet == silence * 4 ? .still(quiet) : .waiting }
+        guard quiet >= silence else { return .waiting }
         reported = true
         return .hung(quiet)
     }
