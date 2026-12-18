@@ -33,6 +33,7 @@ struct RidgelineTileView: View {
     /// The amplitude when the drag began, while one is under way.
     @State private var dragStart: Double?
     @AppStorage(RidgelineTile.statsKey) private var showStats = false
+    @AppStorage(RidgelineTile.blurKey) private var blur = true
     @State private var meter = RidgelineTileView.makeMeter()
     @State private var stats: String?
 
@@ -46,9 +47,14 @@ struct RidgelineTileView: View {
             if RidgelineView.available {
                 RidgelineView(
                     source: feed, color: Self.rgba(0x5BE1FF), front: Self.rgba(0xE6FAFF),
-                    amplitude: Float(amplitude), paused: !showing || settled, meter: meter)
+                    amplitude: Float(amplitude), paused: !showing || settled, blur: blur, meter: meter)
                     .contentShape(Rectangle())
                     .gesture(amplitudeDrag)
+                    #if os(macOS)
+                    .contextMenu {
+                        Toggle("Motion blur", isOn: $blur)
+                    }
+                    #endif
             } else {
                 Text("This device cannot draw the lines.")
                     .font(Theme.body(12))

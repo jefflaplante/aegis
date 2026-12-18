@@ -187,6 +187,9 @@ public enum RidgelineTile {
     /// Whether the lines also run along the bottom of the now-playing
     /// tile, on this device. On unless switched off.
     public static let nowPlayingKey = "aegis.ridgeline.nowplaying"
+    /// A soft blur under the lines, for a sense of motion. On unless
+    /// switched off.
+    public static let blurKey = "aegis.ridgeline.blur"
 
     /// A music plugin's "Now playing" tile, which can carry the lines too:
     /// its id ends in ".now" (spot's `plugin.spot.now`) or it is titled

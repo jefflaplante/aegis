@@ -304,7 +304,9 @@ final class RoomSpectrumListener: @unchecked Sendable {
 /// The renderer asks for frames on its own thread and the tile asks how
 /// things stand on the main thread: one lock covers both.
 final class RidgelineFeed: RidgelineSource, @unchecked Sendable {
-    static let rows = 36
+    /// As many rows as the tallest view shows: a short one draws only the
+    /// newest of them.
+    static let rows = 120
 
     private let lock = NSLock()
     private var history = SpectrumHistory(rows: rows, bands: SpectrumBands().count)
