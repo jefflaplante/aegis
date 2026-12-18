@@ -95,6 +95,29 @@ final class SystemAudioTap {
 
     deinit { stop() }
 
+    /// Whether the user has let this app capture the Mac's audio (Privacy
+    /// & Security > Screen & System Audio Recording).
+    enum Permission { case allowed, denied, unknown }
+
+    /// Asked of TCC, the privacy database, without prompting. macOS has no
+    /// public call for this permission, so this uses TCC's own preflight
+    /// (as Apple's tools do); where that is missing the answer is unknown.
+    static func permission() -> Permission {
+        guard let preflight = preflight else { return .unknown }
+        switch preflight("kTCCServiceAudioCapture" as CFString, nil) {
+        case 0: return .allowed
+        case 1: return .denied
+        default: return .unknown
+        }
+    }
+
+    private typealias Preflight = @convention(c) (CFString, CFDictionary?) -> Int
+    private static let preflight: Preflight? = {
+        guard let tcc = dlopen("/System/Library/PrivateFrameworks/TCC.framework/Versions/A/TCC", RTLD_NOW),
+              let symbol = dlsym(tcc, "TCCAccessPreflight") else { return nil }
+        return unsafeBitCast(symbol, to: Preflight.self)
+    }()
+
     /// This process as Core Audio knows it, to leave its own sounds out.
     private static func ownProcess() -> AudioObjectID? {
         var pid = getpid()

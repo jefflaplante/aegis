@@ -1,6 +1,6 @@
-#if canImport(Metal) && canImport(MetalKit) && !os(watchOS)
+#if canImport(Metal) && canImport(QuartzCore) && !os(watchOS)
 import Metal
-import MetalKit
+import QuartzCore
 import SwiftUI
 
 /// Stacked spectrum lines drawn by the GPU: the Ridgeline tile.
@@ -53,8 +53,9 @@ public struct RidgelineView: View {
     }
 }
 
-/// Where the rows come from. Asked once a frame, on the main thread.
-public protocol RidgelineSource: AnyObject {
+/// Where the rows come from. Asked once a frame, on the render thread:
+/// it must be safe to call from there.
+public protocol RidgelineSource: AnyObject, Sendable {
     func frame(at time: CFTimeInterval) -> RidgelineFrame
 }
 
@@ -83,6 +84,178 @@ struct RidgelineStyle: Equatable {
 
 // MARK: The view
 
+/// The view: a Metal layer drawn on a thread of its own, paced by the
+/// display, so a busy main thread (a long reply streaming in, the home
+/// screen redrawing) never holds a frame back. The main thread only passes
+/// on the style, the size and whether to draw.
+#if os(macOS)
+import AppKit
+typealias RidgelinePlatformView = NSView
+#else
+import UIKit
+typealias RidgelinePlatformView = UIView
+#endif
+
+final class RidgelineLayerView: RidgelinePlatformView {
+    let renderer: RidgelineRenderer
+    private let loop: RidgelineLoop
+    private var metalLayer: CAMetalLayer { layer as! CAMetalLayer }
+
+    init(renderer: RidgelineRenderer) {
+        self.renderer = renderer
+        loop = RidgelineLoop(renderer: renderer)
+        super.init(frame: .zero)
+        #if os(macOS)
+        wantsLayer = true
+        layerContentsRedrawPolicy = .never
+        #else
+        isOpaque = false
+        backgroundColor = .clear
+        isUserInteractionEnabled = false
+        #endif
+        renderer.configure(metalLayer)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    #if os(macOS)
+    override func makeBackingLayer() -> CALayer { CAMetalLayer() }
+    override var isFlipped: Bool { true }
+    override func layout() {
+        super.layout()
+        resize()
+    }
+    override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        resize()
+    }
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        resize()
+        if window == nil { loop.stop() } else { loop.start(from: self) }
+    }
+    private var scale: CGFloat { window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2 }
+    #else
+    override class var layerClass: AnyClass { CAMetalLayer.self }
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        resize()
+    }
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        resize()
+        if window == nil { loop.stop() } else { loop.start(from: self) }
+    }
+    private var scale: CGFloat { window?.screen.scale ?? traitCollection.displayScale }
+    #endif
+
+    private func resize() {
+        let scale = max(1, scale)
+        metalLayer.contentsScale = scale
+        let size = CGSize(width: max(1, bounds.width * scale), height: max(1, bounds.height * scale))
+        if metalLayer.drawableSize != size { metalLayer.drawableSize = size }
+        renderer.resize(size, scale: Float(scale))
+    }
+
+    /// Draws or stops; paused, the layer keeps its last picture.
+    func setPaused(_ paused: Bool) { loop.setPaused(paused) }
+
+    /// One frame now, even while paused (an amplitude drag on still lines).
+    func drawOnce() { loop.drawOnce() }
+
+    deinit { loop.stop() }
+}
+
+/// The render thread: a run loop of its own with the display's link on it.
+final class RidgelineLoop: NSObject, @unchecked Sendable {
+    private let renderer: RidgelineRenderer
+    private var thread: Thread?
+    private var runLoop: CFRunLoop?
+    private var link: CADisplayLink?
+    private var paused = true
+
+    init(renderer: RidgelineRenderer) {
+        self.renderer = renderer
+    }
+
+    /// Starts the thread and puts the view's display link on it (main thread).
+    func start(from view: RidgelinePlatformView) {
+        guard thread == nil else { return }
+        let ready = DispatchSemaphore(value: 0)
+        var loop: CFRunLoop?
+        let thread = Thread {
+            loop = CFRunLoopGetCurrent()
+            // A source keeps the run loop alive until it is stopped.
+            var context = CFRunLoopSourceContext()
+            let keep = CFRunLoopSourceCreate(nil, 0, &context)
+            CFRunLoopAddSource(CFRunLoopGetCurrent(), keep, .defaultMode)
+            ready.signal()
+            CFRunLoopRun()
+        }
+        thread.name = "aegis.ridgeline.render"
+        thread.qualityOfService = .userInteractive
+        thread.start()
+        ready.wait()
+        self.thread = thread
+        runLoop = loop
+        let proxy = LinkTarget(loop: self)
+        #if os(macOS)
+        let link = view.displayLink(target: proxy, selector: #selector(LinkTarget.tick(_:)))
+        #else
+        let link = CADisplayLink(target: proxy, selector: #selector(LinkTarget.tick(_:)))
+        #endif
+        let rate = Float(RidgelineRenderer.framesPerSecond)
+        link.preferredFrameRateRange = CAFrameRateRange(minimum: rate, maximum: rate, preferred: rate)
+        link.isPaused = paused
+        self.link = link
+        perform { link.add(to: .current, forMode: .default) }
+    }
+
+    func stop() {
+        guard let runLoop else { return }
+        let link = self.link
+        self.link = nil
+        thread = nil
+        self.runLoop = nil
+        CFRunLoopPerformBlock(runLoop, CFRunLoopMode.defaultMode.rawValue) {
+            link?.invalidate()
+            CFRunLoopStop(CFRunLoopGetCurrent())
+        }
+        CFRunLoopWakeUp(runLoop)
+    }
+
+    func setPaused(_ value: Bool) {
+        guard value != paused else { return }
+        paused = value
+        let link = self.link
+        perform { link?.isPaused = value }
+    }
+
+    func drawOnce() {
+        let renderer = self.renderer
+        perform { renderer.render(at: CACurrentMediaTime()) }
+    }
+
+    fileprivate func tick(_ link: CADisplayLink) {
+        renderer.render(at: link.targetTimestamp)
+    }
+
+    /// Runs `work` on the render thread.
+    private func perform(_ work: @escaping () -> Void) {
+        guard let runLoop else { return }
+        CFRunLoopPerformBlock(runLoop, CFRunLoopMode.defaultMode.rawValue, work)
+        CFRunLoopWakeUp(runLoop)
+    }
+
+    /// The display link keeps its target: this keeps the loop weakly.
+    private final class LinkTarget: NSObject {
+        weak var loop: RidgelineLoop?
+        init(loop: RidgelineLoop) { self.loop = loop }
+        @objc func tick(_ link: CADisplayLink) { loop?.tick(link) }
+    }
+}
+
 #if os(macOS)
 private struct RidgelineHost: NSViewRepresentable {
     let source: RidgelineSource
@@ -90,29 +263,22 @@ private struct RidgelineHost: NSViewRepresentable {
     let paused: Bool
     let meter: RidgelineMeter?
 
-    func makeCoordinator() -> RidgelineRenderer? { RidgelineRenderer() }
-
-    func makeNSView(context: Context) -> MTKView {
-        let view = MTKView()
-        context.coordinator?.attach(to: view)
-        view.layer?.isOpaque = false
-        return view
+    func makeNSView(context: Context) -> NSView {
+        guard let renderer = RidgelineRenderer() else { return NSView() }
+        return RidgelineLayerView(renderer: renderer)
     }
 
-    func updateNSView(_ view: MTKView, context: Context) {
-        context.coordinator?.source = source
-        context.coordinator?.style = style
-        context.coordinator?.meter = meter
-        let was = view.isPaused
-        view.isPaused = paused || context.coordinator == nil
-        // Paused, the view keeps its last picture: draw once when the
+    func updateNSView(_ view: NSView, context: Context) {
+        guard let view = view as? RidgelineLayerView else { return }
+        let changed = view.renderer.update(source: source, style: style, meter: meter)
+        view.setPaused(paused)
+        // Paused, the layer keeps its last picture: draw once when the
         // amplitude changes so a drag still shows.
-        if was, view.isPaused, context.coordinator != nil { view.draw() }
+        if paused, changed { view.drawOnce() }
     }
 
-    static func dismantleNSView(_ view: MTKView, coordinator: RidgelineRenderer?) {
-        view.isPaused = true
-        view.delegate = nil
+    static func dismantleNSView(_ view: NSView, coordinator: ()) {
+        (view as? RidgelineLayerView)?.setPaused(true)
     }
 }
 #else
@@ -122,31 +288,20 @@ private struct RidgelineHost: UIViewRepresentable {
     let paused: Bool
     let meter: RidgelineMeter?
 
-    func makeCoordinator() -> RidgelineRenderer? { RidgelineRenderer() }
-
-    func makeUIView(context: Context) -> MTKView {
-        let view = MTKView()
-        context.coordinator?.attach(to: view)
-        view.isOpaque = false
-        view.backgroundColor = .clear
-        view.isUserInteractionEnabled = false
-        return view
+    func makeUIView(context: Context) -> UIView {
+        guard let renderer = RidgelineRenderer() else { return UIView() }
+        return RidgelineLayerView(renderer: renderer)
     }
 
-    func updateUIView(_ view: MTKView, context: Context) {
-        context.coordinator?.source = source
-        context.coordinator?.style = style
-        context.coordinator?.meter = meter
-        let was = view.isPaused
-        view.isPaused = paused || context.coordinator == nil
-        // Paused, the view keeps its last picture: draw once when the
-        // amplitude changes so a drag still shows.
-        if was, view.isPaused, context.coordinator != nil { view.draw() }
+    func updateUIView(_ view: UIView, context: Context) {
+        guard let view = view as? RidgelineLayerView else { return }
+        let changed = view.renderer.update(source: source, style: style, meter: meter)
+        view.setPaused(paused)
+        if paused, changed { view.drawOnce() }
     }
 
-    static func dismantleUIView(_ view: MTKView, coordinator: RidgelineRenderer?) {
-        view.isPaused = true
-        view.delegate = nil
+    static func dismantleUIView(_ view: UIView, coordinator: ()) {
+        (view as? RidgelineLayerView)?.setPaused(true)
     }
 }
 #endif
@@ -170,7 +325,7 @@ private struct RidgelineUniforms {
     var front: SIMD4<Float>
 }
 
-final class RidgelineRenderer: NSObject, MTKViewDelegate {
+final class RidgelineRenderer: @unchecked Sendable {
     /// Frames a second: smooth enough for lines that drift, half the work
     /// of a full-rate display.
     static let framesPerSecond = 30
@@ -179,8 +334,8 @@ final class RidgelineRenderer: NSObject, MTKViewDelegate {
     /// Frames whose rows the GPU may still be reading.
     private static let ring = 3
 
-    var source: RidgelineSource?
-    var meter: RidgelineMeter?
+    /// The style of the frame being encoded (render thread, or the
+    /// caller of `picture` and `measure`).
     var style = RidgelineStyle(color: SIMD4(0.36, 0.88, 1, 1), front: SIMD4(0.9, 0.98, 1, 1))
 
     private let device: MTLDevice
@@ -241,42 +396,71 @@ final class RidgelineRenderer: NSObject, MTKViewDelegate {
         self.hides = hides
         self.hidden = hidden
         sampleCount = samples
-        super.init()
     }
 
-    func attach(to view: MTKView) {
-        view.device = device
-        view.delegate = self
-        view.colorPixelFormat = .bgra8Unorm
-        view.depthStencilPixelFormat = .depth32Float
-        view.sampleCount = sampleCount
-        view.clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
-        view.clearDepth = 1
-        view.preferredFramesPerSecond = Self.framesPerSecond
-        view.enableSetNeedsDisplay = false
-        view.framebufferOnly = true
-        view.isPaused = true
+    // What the main thread sets and the render thread reads.
+    private let stateLock = NSLock()
+    private var currentSource: RidgelineSource?
+    private var currentStyle = RidgelineStyle(color: SIMD4(0.36, 0.88, 1, 1), front: SIMD4(0.9, 0.98, 1, 1))
+    private var currentMeter: RidgelineMeter?
+    private var drawableSize = CGSize.zero
+    private var scale: Float = 2
+    private weak var layer: CAMetalLayer?
+    // Render thread only: the multisampled colour and the depth, kept
+    // while the size stays.
+    private var targets: (size: CGSize, colour: MTLTexture?, depth: MTLTexture)?
+
+    func configure(_ layer: CAMetalLayer) {
+        layer.device = device
+        layer.pixelFormat = .bgra8Unorm
+        layer.framebufferOnly = true
+        layer.isOpaque = false
+        layer.maximumDrawableCount = 3
+        layer.allowsNextDrawableTimeout = true
+        stateLock.lock()
+        self.layer = layer
+        stateLock.unlock()
     }
 
-    func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {}
+    /// Main thread. True when the style changed.
+    @discardableResult
+    func update(source: RidgelineSource, style: RidgelineStyle, meter: RidgelineMeter?) -> Bool {
+        stateLock.lock()
+        defer { stateLock.unlock() }
+        let changed = style != currentStyle
+        currentSource = source
+        currentStyle = style
+        currentMeter = meter
+        return changed
+    }
 
-    func draw(in view: MTKView) {
-        guard let source else { return }
-        let size = view.drawableSize
-        guard size.width > 1, size.height > 1 else { return }
-        let meter = self.meter
+    func resize(_ size: CGSize, scale: Float) {
+        stateLock.lock()
+        drawableSize = size
+        self.scale = scale
+        stateLock.unlock()
+    }
+
+    /// One frame for display time `time`, on the render thread.
+    func render(at time: CFTimeInterval) {
+        stateLock.lock()
+        let source = currentSource, style = currentStyle, meter = currentMeter
+        let size = drawableSize, scale = self.scale, layer = self.layer
+        stateLock.unlock()
+        guard let source, let layer, size.width > 1, size.height > 1 else { return }
+        self.style = style
         // CPU time on this thread only: waiting for a drawable or for the
         // GPU to free a buffer costs no CPU and is not counted.
         let started = meter == nil ? 0 : RidgelineMeter.threadCPUMs()
-        let frame = source.frame(at: CACurrentMediaTime())
+        let frame = source.frame(at: time)
         guard frame.values.count >= max(1, frame.rows) * max(2, frame.bands) else { return }
 
         inFlight.wait()
-        guard let pass = view.currentRenderPassDescriptor,
-              let drawable = view.currentDrawable,
+        guard let drawable = layer.nextDrawable(),
+              let pass = pass(for: drawable.texture),
               let commands = queue.makeCommandBuffer(),
               let encoder = commands.makeRenderCommandEncoder(descriptor: pass),
-              encode(frame, into: encoder, size: size, scale: Float(size.width / max(1, view.bounds.width)))
+              encode(frame, into: encoder, size: CGSize(width: drawable.texture.width, height: drawable.texture.height), scale: scale)
         else {
             inFlight.signal()
             return
@@ -291,6 +475,49 @@ final class RidgelineRenderer: NSObject, MTKViewDelegate {
         }
         commands.commit()
         if let meter { meter.frame(cpuMs: RidgelineMeter.threadCPUMs() - started) }
+    }
+
+    /// A pass that draws multisampled and resolves into `texture`.
+    private func pass(for texture: MTLTexture) -> MTLRenderPassDescriptor? {
+        let size = CGSize(width: texture.width, height: texture.height)
+        if targets?.size != size {
+            let depth = MTLTextureDescriptor.texture2DDescriptor(
+                pixelFormat: .depth32Float, width: texture.width, height: texture.height, mipmapped: false)
+            depth.usage = [.renderTarget]
+            depth.storageMode = .private
+            var colour: MTLTexture?
+            if sampleCount > 1 {
+                let c = MTLTextureDescriptor.texture2DDescriptor(
+                    pixelFormat: .bgra8Unorm, width: texture.width, height: texture.height, mipmapped: false)
+                c.usage = [.renderTarget]
+                c.storageMode = .private
+                c.textureType = .type2DMultisample
+                c.sampleCount = sampleCount
+                colour = device.makeTexture(descriptor: c)
+                depth.textureType = .type2DMultisample
+                depth.sampleCount = sampleCount
+                guard colour != nil else { return nil }
+            }
+            guard let depthTexture = device.makeTexture(descriptor: depth) else { return nil }
+            targets = (size, colour, depthTexture)
+        }
+        guard let targets else { return nil }
+        let pass = MTLRenderPassDescriptor()
+        if let colour = targets.colour {
+            pass.colorAttachments[0].texture = colour
+            pass.colorAttachments[0].resolveTexture = texture
+            pass.colorAttachments[0].storeAction = .multisampleResolve
+        } else {
+            pass.colorAttachments[0].texture = texture
+            pass.colorAttachments[0].storeAction = .store
+        }
+        pass.colorAttachments[0].loadAction = .clear
+        pass.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
+        pass.depthAttachment.texture = targets.depth
+        pass.depthAttachment.loadAction = .clear
+        pass.depthAttachment.clearDepth = 1
+        pass.depthAttachment.storeAction = .dontCare
+        return pass
     }
 
     /// What drawing `count` frames off screen costs, `width` by `height`

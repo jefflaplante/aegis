@@ -23,8 +23,10 @@ struct RidgelineTileView: View {
     @State private var problem: String?
     @State private var hearing: RoomSpectrumListener.Hearing = .stopped
     @State private var muted = false
+    /// The Mac's own sound refused in Privacy & Security.
+    @State private var captureDenied = false
     @State private var settled = true
-    @AppStorage(RidgelineTile.amplitudeKey) private var amplitude = 1.0
+    @AppStorage(RidgelineTile.amplitudeKey) private var amplitude = RidgelineTile.defaultAmplitude
     /// The amplitude when the drag began, while one is under way.
     @State private var dragStart: Double?
     @AppStorage(RidgelineTile.statsKey) private var showStats = false
@@ -115,7 +117,9 @@ struct RidgelineTileView: View {
             // A refused system audio capture also delivers zeros: say where
             // to allow it.
             if input == RoomSpectrumListener.systemOutput {
-                return "no sound from this Mac · allow Aegis under Privacy & Security > Screen & System Audio Recording if music is playing"
+                return captureDenied
+                    ? "not allowed · turn on Aegis in Privacy & Security > Screen & System Audio Recording"
+                    : "nothing playing on this Mac"
             }
             state = muted ? "input muted" : "no signal"
         case .stopped: state = "starting"
@@ -238,6 +242,10 @@ struct RidgelineTileView: View {
             #if os(macOS)
             muted = hearing == .silent && input != RoomSpectrumListener.systemOutput
                 && AudioInputs.muted(uid: input.isEmpty ? nil : input) == true
+            if #available(macOS 14.2, *) {
+                captureDenied = hearing == .silent && input == RoomSpectrumListener.systemOutput
+                    && SystemAudioTap.permission() == .denied
+            }
             #endif
             let still = feed.settled
             if still != settled { settled = still }

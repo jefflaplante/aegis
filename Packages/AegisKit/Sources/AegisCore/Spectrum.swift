@@ -194,7 +194,9 @@ public enum RidgelineTile {
     public static let statsKey = "aegis.ridgeline.stats"
     /// The stored amplitude, a multiple of the lines' standard height.
     public static let amplitudeKey = "aegis.ridgeline.amplitude"
-    public static let amplitudeRange = 0.25...3.0
+    public static let amplitudeRange = 0.25...5.0
+    /// Where the lines start: tall enough to look like the music.
+    public static let defaultAmplitude = 2.5
     /// New rows a second: how fast the lines move back.
     public static let rowsPerSecond = 11.0
     /// Under this loudness (0 to 1, the loudest band of a spectrum) for
