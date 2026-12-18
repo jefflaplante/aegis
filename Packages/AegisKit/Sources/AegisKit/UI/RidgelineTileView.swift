@@ -118,7 +118,7 @@ struct RidgelineTileView: View {
             // to allow it.
             if input == RoomSpectrumListener.systemOutput {
                 return captureDenied
-                    ? "not allowed · turn on Aegis in Privacy & Security > Screen & System Audio Recording"
+                    ? "hearing nothing while sound plays · turn on Aegis in Privacy & Security > Screen & System Audio Recording"
                     : "nothing playing on this Mac"
             }
             state = muted ? "input muted" : "no signal"
@@ -244,7 +244,7 @@ struct RidgelineTileView: View {
                 && AudioInputs.muted(uid: input.isEmpty ? nil : input) == true
             if #available(macOS 14.2, *) {
                 captureDenied = hearing == .silent && input == RoomSpectrumListener.systemOutput
-                    && SystemAudioTap.permission() == .denied
+                    && SystemAudioTap.othersPlaying()
             }
             #endif
             let still = feed.settled

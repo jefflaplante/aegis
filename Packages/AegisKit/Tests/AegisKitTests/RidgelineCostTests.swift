@@ -74,3 +74,13 @@ final class RidgelineSystemSoundTests: XCTestCase {
     }
 }
 #endif
+
+#if os(macOS)
+final class RidgelineSystemSoundPlayingTests: XCTestCase {
+    /// Asking Core Audio who is playing answers without a prompt or a crash.
+    func testOthersPlayingAnswers() throws {
+        guard #available(macOS 14.2, *) else { throw XCTSkip("needs macOS 14.2") }
+        _ = SystemAudioTap.othersPlaying()
+    }
+}
+#endif

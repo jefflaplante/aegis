@@ -95,28 +95,41 @@ final class SystemAudioTap {
 
     deinit { stop() }
 
-    /// Whether the user has let this app capture the Mac's audio (Privacy
-    /// & Security > Screen & System Audio Recording).
-    enum Permission { case allowed, denied, unknown }
-
-    /// Asked of TCC, the privacy database, without prompting. macOS has no
-    /// public call for this permission, so this uses TCC's own preflight
-    /// (as Apple's tools do); where that is missing the answer is unknown.
-    static func permission() -> Permission {
-        guard let preflight = preflight else { return .unknown }
-        switch preflight("kTCCServiceAudioCapture" as CFString, nil) {
-        case 0: return .allowed
-        case 1: return .denied
-        default: return .unknown
+    /// Whether another app is sending sound to an output right now, as
+    /// Core Audio reports each process. A tap that stays exactly silent
+    /// while this is true has been refused in Privacy & Security: macOS
+    /// gives a refused tap zeros rather than an error, and has no public
+    /// call to ask about the permission itself.
+    static func othersPlaying() -> Bool {
+        let me = getpid()
+        return processes().contains { process in
+            guard let pid: pid_t = property(process, kAudioProcessPropertyPID), pid != me else { return false }
+            let running: UInt32? = property(process, kAudioProcessPropertyIsRunningOutput)
+            return (running ?? 0) != 0
         }
     }
 
-    private typealias Preflight = @convention(c) (CFString, CFDictionary?) -> Int
-    private static let preflight: Preflight? = {
-        guard let tcc = dlopen("/System/Library/PrivateFrameworks/TCC.framework/Versions/A/TCC", RTLD_NOW),
-              let symbol = dlsym(tcc, "TCCAccessPreflight") else { return nil }
-        return unsafeBitCast(symbol, to: Preflight.self)
-    }()
+    private static func processes() -> [AudioObjectID] {
+        var address = AudioObjectPropertyAddress(
+            mSelector: kAudioHardwarePropertyProcessObjectList, mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain)
+        let system = AudioObjectID(kAudioObjectSystemObject)
+        var size: UInt32 = 0
+        guard AudioObjectGetPropertyDataSize(system, &address, 0, nil, &size) == noErr, size > 0 else { return [] }
+        var list = [AudioObjectID](repeating: 0, count: Int(size) / MemoryLayout<AudioObjectID>.size)
+        guard AudioObjectGetPropertyData(system, &address, 0, nil, &size, &list) == noErr else { return [] }
+        return Array(list.prefix(Int(size) / MemoryLayout<AudioObjectID>.size))
+    }
+
+    private static func property<T: BitwiseCopyable>(_ object: AudioObjectID, _ selector: AudioObjectPropertySelector) -> T? {
+        var address = AudioObjectPropertyAddress(
+            mSelector: selector, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+        var size = UInt32(MemoryLayout<T>.size)
+        let value = UnsafeMutablePointer<T>.allocate(capacity: 1)
+        defer { value.deallocate() }
+        guard AudioObjectGetPropertyData(object, &address, 0, nil, &size, value) == noErr else { return nil }
+        return value.pointee
+    }
 
     /// This process as Core Audio knows it, to leave its own sounds out.
     private static func ownProcess() -> AudioObjectID? {
