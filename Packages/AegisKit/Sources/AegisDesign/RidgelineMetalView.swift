@@ -20,15 +20,21 @@ public struct RidgelineView: View {
     let source: RidgelineSource
     let color: SIMD4<Float>
     let front: SIMD4<Float>
+    let amplitude: Float
     let paused: Bool
 
     /// - Parameters:
     ///   - color: the lines, straight (not premultiplied) RGBA.
     ///   - front: the newest line.
-    public init(source: RidgelineSource, color: SIMD4<Float>, front: SIMD4<Float>, paused: Bool) {
+    ///   - amplitude: how tall a full band stands, as a multiple of the
+    ///     standard height.
+    public init(
+        source: RidgelineSource, color: SIMD4<Float>, front: SIMD4<Float>, amplitude: Float = 1, paused: Bool
+    ) {
         self.source = source
         self.color = color
         self.front = front
+        self.amplitude = amplitude
         self.paused = paused
     }
 
@@ -38,7 +44,7 @@ public struct RidgelineView: View {
         NSClassFromString("XCTestCase") == nil && MTLCreateSystemDefaultDevice() != nil
 
     public var body: some View {
-        RidgelineHost(source: source, style: .init(color: color, front: front), paused: paused)
+        RidgelineHost(source: source, style: .init(color: color, front: front, amplitude: amplitude), paused: paused)
     }
 }
 
@@ -67,6 +73,7 @@ public struct RidgelineFrame {
 struct RidgelineStyle: Equatable {
     var color: SIMD4<Float>
     var front: SIMD4<Float>
+    var amplitude: Float = 1
 }
 
 // MARK: The view
@@ -89,7 +96,11 @@ private struct RidgelineHost: NSViewRepresentable {
     func updateNSView(_ view: MTKView, context: Context) {
         context.coordinator?.source = source
         context.coordinator?.style = style
+        let was = view.isPaused
         view.isPaused = paused || context.coordinator == nil
+        // Paused, the view keeps its last picture: draw once when the
+        // amplitude changes so a drag still shows.
+        if was, view.isPaused, context.coordinator != nil { view.draw() }
     }
 
     static func dismantleNSView(_ view: MTKView, coordinator: RidgelineRenderer?) {
@@ -117,7 +128,11 @@ private struct RidgelineHost: UIViewRepresentable {
     func updateUIView(_ view: MTKView, context: Context) {
         context.coordinator?.source = source
         context.coordinator?.style = style
+        let was = view.isPaused
         view.isPaused = paused || context.coordinator == nil
+        // Paused, the view keeps its last picture: draw once when the
+        // amplitude changes so a drag still shows.
+        if was, view.isPaused, context.coordinator != nil { view.draw() }
     }
 
     static func dismantleUIView(_ view: MTKView, coordinator: RidgelineRenderer?) {
@@ -330,7 +345,8 @@ final class RidgelineRenderer: NSObject, MTKViewDelegate {
         let top = h * 0.06, bottom = h * 0.07
         let spacing = (h - top - bottom) / (Float(rows - 1) + reach)
         var u = RidgelineUniforms(
-            size: SIMD2(w, h), scroll: min(1, max(0, frame.scroll)), spacing: spacing, lift: spacing * reach,
+            size: SIMD2(w, h), scroll: min(1, max(0, frame.scroll)), spacing: spacing,
+            lift: spacing * reach * max(0.05, style.amplitude),
             bottomPad: bottom, sidePad: w * 0.06, halfWidth: max(0.6, 0.75 * scale),
             rows: UInt32(rows), bands: UInt32(bands), segments: UInt32(Self.segments),
             color: style.color, front: style.front)

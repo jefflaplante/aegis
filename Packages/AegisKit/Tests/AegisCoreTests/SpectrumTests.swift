@@ -48,12 +48,29 @@ final class SpectrumTests: XCTestCase {
         XCTAssertEqual(h.pushed, 4)
     }
 
-    func testSyntheticIsRepeatableAndInRange() {
-        let a = SyntheticSpectrum.bands(count: 64, time: 12.5)
-        XCTAssertEqual(a, SyntheticSpectrum.bands(count: 64, time: 12.5))
-        XCTAssertTrue(a.allSatisfy { $0 >= 0 && $0 <= 1 })
-        let calm = SyntheticSpectrum.bands(count: 64, time: 12.5, energy: 0)
-        XCTAssertLessThan(calm.max()!, a.max()!)
+    func testShaperFlattensASteadyFloorAndLiftsPeaks() {
+        var shaper = SpectrumShaper(count: 32)
+        let hum = [Float](repeating: 0.3, count: 32)
+        var out: [Float] = []
+        // A steady hum everywhere: the floor learns it and the line lies flat.
+        for _ in 0..<3000 { out = shaper.shape(hum) }
+        XCTAssertLessThan(out.max()!, 0.05)
+        // A note on top of it stands up, its neighbours less, the far bands not at all.
+        var note = hum
+        note[16] = 0.9
+        out = shaper.shape(note)
+        XCTAssertGreaterThan(out[16], 0.5)
+        XCTAssertLessThan(out[18], out[16])
+        XCTAssertEqual(out[2], 0, accuracy: 0.01)
+        XCTAssertTrue(out.allSatisfy { $0 >= 0 && $0 <= 1 })
+    }
+
+    func testAmplitudeDrag() {
+        XCTAssertEqual(RidgelineTile.amplitude(from: 1, drag: 0), 1)
+        XCTAssertGreaterThan(RidgelineTile.amplitude(from: 1, drag: -60), 1)
+        XCTAssertLessThan(RidgelineTile.amplitude(from: 1, drag: 60), 1)
+        XCTAssertEqual(RidgelineTile.amplitude(from: 1, drag: -10_000), RidgelineTile.amplitudeRange.upperBound)
+        XCTAssertEqual(RidgelineTile.amplitude(from: 1, drag: 10_000), RidgelineTile.amplitudeRange.lowerBound)
     }
 }
 
