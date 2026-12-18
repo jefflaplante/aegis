@@ -515,6 +515,7 @@ public final class AppModel: ObservableObject {
         voice.objectWillChange.sink { Perf.count(.publishes, label: .voice) }.store(in: &publishWatch)
         #if os(iOS)
         WatchRelay.shared.attach(self)
+        PhoneWorkout.shared.prepare()
         #endif
         // Observers do not run in the initializer: the cached home screen
         // may already bind sparks.

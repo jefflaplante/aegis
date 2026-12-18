@@ -57,9 +57,13 @@ public final class TrainingModel: ObservableObject {
         self.workout = workout ?? NoWorkoutSession()
         self.now = now
         reload()
+        self.workout.changed = { [weak self] in self?.objectWillChange.send() }
         plan = try? store.activePlan()
         // A rest that ran out while the app was away.
         if plan?.isPaused == false, let rest = plan?.rest, rest.isOver(now: now()) { plan?.rest = nil }
+        // A session that was running when the app was closed: its workout
+        // picks up again (the watch's, if it is still going).
+        if let plan { self.workout.begin(sessionID: plan.sessionID, at: plan.startedAt) }
     }
 
     /// The store the app uses: a file in Application Support, or, for the
@@ -68,7 +72,7 @@ public final class TrainingModel: ObservableObject {
     /// `fixture`: an empty store is filled with the demo's invented
     /// sessions, all of them queued to send (for trying the sync against
     /// a test gateway in the simulator).
-    public static func standard(demo: Bool, fixture: Bool = false) -> TrainingModel {
+    public static func standard(demo: Bool, fixture: Bool = false, workout: WorkoutSession? = nil) -> TrainingModel {
         if demo, let store = try? TrainingStore() {
             try? TrainingDemo.load(into: store)
             // No notification in the demo: it would ask for permission.
@@ -80,7 +84,7 @@ public final class TrainingModel: ObservableObject {
                 try TrainingDemo.load(into: store)
                 try store.queueEverythingForSync()
             }
-            return TrainingModel(store: store, surfaces: liveSurfaces(notifications: true))
+            return TrainingModel(store: store, surfaces: liveSurfaces(notifications: true), workout: workout)
         } catch {
             // In memory so the pane still opens; nothing would be kept.
             let model = TrainingModel(store: (try? TrainingStore()) ?? Self.emptyStore, surfaces: [])
@@ -208,6 +212,7 @@ public final class TrainingModel: ObservableObject {
     public func logSet() {
         guard var plan else { return }
         let at = now()
+        if plan.isPaused { workout.resume(at: at) }
         plan.resume(now: at)
         guard let logged = plan.log(exercise: currentExercise, now: at) else { return }
         attempt("The set") { try store.save(logged.record, now: at) }
@@ -260,16 +265,20 @@ public final class TrainingModel: ObservableObject {
     /// leaves the Lock Screen and its notification is called off.
     public func pause() {
         guard var plan, !plan.isPaused else { return }
-        plan.pause(now: now())
+        let at = now()
+        plan.pause(now: at)
         keep(plan)
         announceRest()
+        workout.pause(at: at)
     }
 
     public func resume() {
         guard var plan, plan.isPaused else { return }
-        plan.resume(now: now())
+        let at = now()
+        plan.resume(now: at)
         keep(plan)
         announceRest()
+        workout.resume(at: at)
     }
 
     /// The exercises still to come, in a new order.

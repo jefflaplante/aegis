@@ -17,6 +17,20 @@ private final class SurfaceSpy: RestSurface {
 }
 
 @MainActor
+private final class WorkoutSpy: WorkoutSession {
+    var events: [String] = []
+    var heart: Double?
+    var heartRate: Double? { heart }
+    var changed: (() -> Void)?
+    func begin(sessionID: String, at: Date) { events.append("begin \(sessionID)") }
+    func pause(at: Date) { events.append("pause") }
+    func resume(at: Date) { events.append("resume") }
+    func setLogged(id: String, at: Date) { events.append("set") }
+    func end(at: Date) async -> WorkoutMeasurements? { nil }
+    func discard() {}
+}
+
+@MainActor
 final class SessionTests: XCTestCase {
     private let clock = TestClock()
     private var surface: SurfaceSpy!
@@ -273,6 +287,48 @@ final class SessionTests: XCTestCase {
         XCTAssertEqual(SessionView.moving("a", to: 2, in: ["a", "b", "c"]), ["b", "c", "a"])
         XCTAssertEqual(SessionView.moving("a", to: 9, in: ["a", "b"]), ["b", "a"])
         XCTAssertEqual(SessionView.moving("z", to: 0, in: ["a", "b"]), ["a", "b"])
+    }
+
+    func testHeartRateOverTheSessionAndEachSet() {
+        let start = clock.now
+        let beat = { (seconds: TimeInterval, bpm: Double) in (at: start.addingTimeInterval(seconds), bpm: bpm) }
+        let measured = WorkoutMeasurements.heart(
+            [beat(-30, 70), beat(10, 100), beat(50, 120), beat(70, 140), beat(100, 110), beat(400, 90)],
+            start: start, end: start.addingTimeInterval(300),
+            sets: [(id: "b", at: start.addingTimeInterval(110)), (id: "a", at: start.addingTimeInterval(60)), (id: "c", at: start.addingTimeInterval(200))])
+        XCTAssertEqual(measured.hrAvg, 118, "only beats inside the session")
+        XCTAssertEqual(measured.hrMin, 100)
+        XCTAssertEqual(measured.hrMax, 140)
+        XCTAssertEqual(measured.sets["a"], .init(avg: 110, peak: 120))
+        XCTAssertEqual(measured.sets["b"], .init(avg: 125, peak: 140), "from the set before it")
+        XCTAssertNil(measured.sets["c"], "no beat in its window")
+    }
+
+    func testTheWorkoutFollowsTheSession() throws {
+        let store = try TrainingStore()
+        try store.load(
+            exercises: [Fixture.squat], routines: [Routine(id: "r1", name: "Day one", rev: 1, items: [
+                RoutineItem(exerciseID: Fixture.squat.id, sets: [SetTarget(reps: 5), SetTarget(reps: 5)], restS: 60),
+            ])],
+            schedule: Schedule(rotation: ["r1"], rev: 1), sessions: [], sets: [])
+        let spy = WorkoutSpy()
+        let clock = self.clock
+        let model = TrainingModel(store: store, workout: spy, now: { clock.now })
+        model.start(model.nextRoutine)
+        let id = try XCTUnwrap(model.plan?.sessionID)
+        model.pause()
+        model.logSet()
+        model.pause()
+        model.resume()
+        XCTAssertEqual(spy.events, ["begin \(id)", "pause", "resume", "set", "pause", "resume"])
+        spy.heart = 131
+        spy.changed?()
+        XCTAssertEqual(model.heartRate, 131)
+
+        // Opened again with the session running: its workout picks up.
+        let again = WorkoutSpy()
+        _ = TrainingModel(store: store, workout: again, now: { clock.now })
+        XCTAssertEqual(again.events, ["begin \(id)"])
     }
 
     func testJumpSkipAndUpNext() throws {

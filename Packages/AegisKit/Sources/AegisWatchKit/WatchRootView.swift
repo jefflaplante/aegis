@@ -7,6 +7,7 @@ import SwiftUI
 /// conversation's last exchange. The avatar is the control.
 public struct WatchRootView: View {
     @StateObject private var model = WatchModel()
+    @ObservedObject private var workout = WatchWorkout.shared
     @Environment(\.scenePhase) private var scenePhase
 
     public init() {}
@@ -35,7 +36,10 @@ public struct WatchRootView: View {
                         .foregroundStyle(statusColor)
                         .multilineTextAlignment(.center)
 
-                    if let fault = model.fault {
+                    if workout.running {
+                        workoutLine
+                    }
+                    if let fault = model.fault ?? workout.fault {
                         Text(fault)
                             .font(.system(size: 13))
                             .foregroundStyle(Palette.crit)
@@ -71,6 +75,28 @@ public struct WatchRootView: View {
         .sheet(item: $model.openCamera) { camera in
             WatchCameraView(model: model, camera: camera)
         }
+    }
+
+    /// A Training session on the iPhone: its workout runs here.
+    private var workoutLine: some View {
+        HStack(spacing: 6) {
+            Image(systemName: workout.paused ? "pause.fill" : "figure.strengthtraining.traditional")
+                .font(.system(size: 12))
+                .foregroundStyle(workout.paused ? Palette.warn : Palette.ok)
+            Text(workout.paused ? "PAUSED" : "LIFTING")
+                .font(.system(size: 10, weight: .medium, design: .monospaced))
+                .tracking(1.2)
+                .foregroundStyle(Palette.dim)
+            Spacer(minLength: 4)
+            Image(systemName: "heart.fill").font(.system(size: 11)).foregroundStyle(Palette.crit)
+            Text(workout.heartRate.map { "\(Int($0))" } ?? "--")
+                .font(.system(size: 15, weight: .medium, design: .monospaced))
+                .foregroundStyle(Palette.text)
+                .monospacedDigit()
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(workout.paused ? "Workout paused" : "Workout running")
+        .accessibilityValue(workout.heartRate.map { "Heart rate \(Int($0))" } ?? "Heart rate not measured yet")
     }
 
     private var cameraList: some View {
