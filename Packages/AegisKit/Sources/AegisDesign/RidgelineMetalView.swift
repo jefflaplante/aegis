@@ -22,6 +22,7 @@ public struct RidgelineView: View {
     let front: SIMD4<Float>
     let amplitude: Float
     let paused: Bool
+    let blur: Bool
     let meter: RidgelineMeter?
 
     /// - Parameters:
@@ -29,11 +30,14 @@ public struct RidgelineView: View {
     ///   - front: the newest line.
     ///   - amplitude: how tall a full band stands, as a multiple of the
     ///     standard height.
+    ///   - blur: a soft Gaussian blur under the lines, for a sense of
+    ///     motion.
     ///   - meter: told what each frame cost the CPU and the GPU.
     public init(
         source: RidgelineSource, color: SIMD4<Float>, front: SIMD4<Float>, amplitude: Float = 1, paused: Bool,
-        meter: RidgelineMeter? = nil
+        blur: Bool = true, meter: RidgelineMeter? = nil
     ) {
+        self.blur = blur
         self.source = source
         self.color = color
         self.front = front
@@ -49,7 +53,7 @@ public struct RidgelineView: View {
 
     public var body: some View {
         RidgelineHost(
-            source: source, style: .init(color: color, front: front, amplitude: amplitude), paused: paused, meter: meter)
+            source: source, style: .init(color: color, front: front, amplitude: amplitude, blur: blur), paused: paused, meter: meter)
     }
 }
 
@@ -80,6 +84,7 @@ struct RidgelineStyle: Equatable {
     var color: SIMD4<Float>
     var front: SIMD4<Float>
     var amplitude: Float = 1
+    var blur = false
 }
 
 // MARK: The view
@@ -320,7 +325,7 @@ private struct RidgelineUniforms {
     var rows: UInt32
     var bands: UInt32
     var segments: UInt32
-    var pad: Float = 0
+    var topPad: Float
     var color: SIMD4<Float>
     var front: SIMD4<Float>
 }
@@ -331,6 +336,8 @@ final class RidgelineRenderer: @unchecked Sendable {
     static let framesPerSecond = 30
     /// Straight pieces each line is drawn with, across the whole width.
     static let segments = 192
+    /// Points between rows, whatever the height.
+    static let rowSpacing: Float = 4.2
     /// Frames whose rows the GPU may still be reading.
     private static let ring = 3
 
@@ -344,6 +351,8 @@ final class RidgelineRenderer: @unchecked Sendable {
     private let line: MTLRenderPipelineState
     private let hides: MTLDepthStencilState
     private let hidden: MTLDepthStencilState
+    /// Draws the frame's lines over a blurred copy of them.
+    private let soften: MTLRenderPipelineState
     private let sampleCount: Int
     private var buffers: [MTLBuffer] = []
     private var next = 0
@@ -354,7 +363,9 @@ final class RidgelineRenderer: @unchecked Sendable {
               let library = try? device.makeLibrary(source: RidgelineShaders.source, options: nil),
               let fillVertex = library.makeFunction(name: "ridgeFill"),
               let lineVertex = library.makeFunction(name: "ridgeLine"),
-              let fragment = library.makeFunction(name: "ridgeColour") else { return nil }
+              let fragment = library.makeFunction(name: "ridgeColour"),
+              let wholeVertex = library.makeFunction(name: "ridgeWhole"),
+              let softFragment = library.makeFunction(name: "ridgeSoften") else { return nil }
         let samples = device.supportsTextureSampleCount(4) ? 4 : 1
 
         func pipeline(_ vertex: MTLFunction, writesColour: Bool) -> MTLRenderPipelineState? {
@@ -379,6 +390,11 @@ final class RidgelineRenderer: @unchecked Sendable {
         }
         guard let fill = pipeline(fillVertex, writesColour: false),
               let line = pipeline(lineVertex, writesColour: true) else { return nil }
+        let soft = MTLRenderPipelineDescriptor()
+        soft.vertexFunction = wholeVertex
+        soft.fragmentFunction = softFragment
+        soft.colorAttachments[0].pixelFormat = .bgra8Unorm
+        guard let soften = try? device.makeRenderPipelineState(descriptor: soft) else { return nil }
 
         let write = MTLDepthStencilDescriptor()
         write.depthCompareFunction = .less
@@ -395,6 +411,7 @@ final class RidgelineRenderer: @unchecked Sendable {
         self.line = line
         self.hides = hides
         self.hidden = hidden
+        self.soften = soften
         sampleCount = samples
     }
 
@@ -408,7 +425,8 @@ final class RidgelineRenderer: @unchecked Sendable {
     private weak var layer: CAMetalLayer?
     // Render thread only: the multisampled colour and the depth, kept
     // while the size stays.
-    private var targets: (size: CGSize, colour: MTLTexture?, depth: MTLTexture)?
+    // The lines before the blur, when there is one.
+    private var targets: (size: CGSize, colour: MTLTexture?, depth: MTLTexture, scene: MTLTexture)?
 
     func configure(_ layer: CAMetalLayer) {
         layer.device = device
@@ -460,7 +478,8 @@ final class RidgelineRenderer: @unchecked Sendable {
               let pass = pass(for: drawable.texture),
               let commands = queue.makeCommandBuffer(),
               let encoder = commands.makeRenderCommandEncoder(descriptor: pass),
-              encode(frame, into: encoder, size: CGSize(width: drawable.texture.width, height: drawable.texture.height), scale: scale)
+              encode(frame, into: encoder, size: CGSize(width: drawable.texture.width, height: drawable.texture.height), scale: scale),
+              !style.blur || soften(targets!.scene, into: drawable.texture, commands: commands, scale: scale)
         else {
             inFlight.signal()
             return
@@ -498,10 +517,16 @@ final class RidgelineRenderer: @unchecked Sendable {
                 depth.sampleCount = sampleCount
                 guard colour != nil else { return nil }
             }
-            guard let depthTexture = device.makeTexture(descriptor: depth) else { return nil }
-            targets = (size, colour, depthTexture)
+            let scene = MTLTextureDescriptor.texture2DDescriptor(
+                pixelFormat: .bgra8Unorm, width: texture.width, height: texture.height, mipmapped: false)
+            scene.usage = [.renderTarget, .shaderRead]
+            scene.storageMode = .private
+            guard let depthTexture = device.makeTexture(descriptor: depth),
+                  let sceneTexture = device.makeTexture(descriptor: scene) else { return nil }
+            targets = (size, colour, depthTexture, sceneTexture)
         }
         guard let targets else { return nil }
+        let texture = style.blur ? targets.scene : texture
         let pass = MTLRenderPassDescriptor()
         if let colour = targets.colour {
             pass.colorAttachments[0].texture = colour
@@ -525,7 +550,8 @@ final class RidgelineRenderer: @unchecked Sendable {
     /// thread) and the GPU to draw it. For the cost test; nothing is read
     /// back.
     func measure(_ frames: (Int) -> RidgelineFrame, width: Int, height: Int, count: Int, scale: Float = 2) -> RidgelineMeter.Reading? {
-        guard let (pass, _) = offscreen(width: width, height: height) else { return nil }
+        guard let (pass, scene) = offscreen(width: width, height: height),
+              let out = blank(width: width, height: height) else { return nil }
         let meter = RidgelineMeter()
         _ = meter.take()
         let semaphore = inFlight
@@ -536,7 +562,8 @@ final class RidgelineRenderer: @unchecked Sendable {
             let started = RidgelineMeter.threadCPUMs()
             guard let commands = queue.makeCommandBuffer(),
                   let encoder = commands.makeRenderCommandEncoder(descriptor: pass),
-                  encode(frame, into: encoder, size: CGSize(width: width, height: height), scale: scale) else {
+                  encode(frame, into: encoder, size: CGSize(width: width, height: height), scale: scale),
+                  !style.blur || soften(scene, into: out, commands: commands, scale: scale) else {
                 semaphore.signal()
                 return nil
             }
@@ -558,10 +585,13 @@ final class RidgelineRenderer: @unchecked Sendable {
     /// One frame as a picture `width` by `height` pixels, on a clear
     /// background: for stills and tests.
     func picture(_ frame: RidgelineFrame, width: Int, height: Int, scale: Float = 2) -> CGImage? {
-        guard let (pass, out) = offscreen(width: width, height: height),
+        guard let (pass, scene) = offscreen(width: width, height: height),
+              let blurred = blank(width: width, height: height),
               let commands = queue.makeCommandBuffer(),
               let encoder = commands.makeRenderCommandEncoder(descriptor: pass),
-              encode(frame, into: encoder, size: CGSize(width: width, height: height), scale: scale) else { return nil }
+              encode(frame, into: encoder, size: CGSize(width: width, height: height), scale: scale),
+              !style.blur || soften(scene, into: blurred, commands: commands, scale: scale) else { return nil }
+        let out = style.blur ? blurred : scene
         commands.commit()
         commands.waitUntilCompleted()
 
@@ -573,6 +603,31 @@ final class RidgelineRenderer: @unchecked Sendable {
             space: CGColorSpaceCreateDeviceRGB(),
             bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue),
             provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent)
+    }
+
+    private func blank(width: Int, height: Int) -> MTLTexture? {
+        let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: width, height: height, mipmapped: false)
+        d.usage = [.renderTarget, .shaderRead]
+        d.storageMode = .shared
+        return device.makeTexture(descriptor: d)
+    }
+
+    /// Draws `scene` into `target` over a Gaussian-blurred copy of itself:
+    /// a soft halo, stretched a little up and down, the way the rows move.
+    private func soften(_ scene: MTLTexture, into target: MTLTexture, commands: MTLCommandBuffer, scale: Float) -> Bool {
+        let pass = MTLRenderPassDescriptor()
+        pass.colorAttachments[0].texture = target
+        pass.colorAttachments[0].loadAction = .dontCare
+        pass.colorAttachments[0].storeAction = .store
+        guard let encoder = commands.makeRenderCommandEncoder(descriptor: pass) else { return false }
+        encoder.setRenderPipelineState(soften)
+        encoder.setFragmentTexture(scene, index: 0)
+        // Sigma in pixels: a point across, two up and down.
+        var sigma = SIMD2<Float>(0.9 * scale, 1.8 * scale)
+        encoder.setFragmentBytes(&sigma, length: MemoryLayout<SIMD2<Float>>.stride, index: 0)
+        encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+        encoder.endEncoding()
+        return true
     }
 
     /// A pass drawing off screen like the view does, and the texture the
@@ -632,16 +687,23 @@ final class RidgelineRenderer: @unchecked Sendable {
         // A full-scale band stands this many rows tall.
         let reach: Float = 6
         let top = h * 0.06, bottom = h * 0.07
-        let spacing = (h - top - bottom) / (Float(rows - 1) + reach)
+        // Rows keep their spacing: a taller view shows more of them (as
+        // far back as the history goes) rather than spreading them out.
+        let spacing = Self.rowSpacing * scale
+        let fits = Int(((h - top - bottom) / spacing - reach).rounded(.down)) + 1
+        let drawn = min(rows, max(8, fits))
+        let skip = rows - drawn
         var u = RidgelineUniforms(
             size: SIMD2(w, h), scroll: min(1, max(0, frame.scroll)), spacing: spacing,
             lift: spacing * reach * max(0.05, style.amplitude),
             bottomPad: bottom, sidePad: w * 0.06, halfWidth: max(0.6, 0.75 * scale),
-            rows: UInt32(rows), bands: UInt32(bands), segments: UInt32(Self.segments),
+            rows: UInt32(drawn), bands: UInt32(bands), segments: UInt32(Self.segments),
+            topPad: top,
             color: style.color, front: style.front)
         let vertices = (Self.segments + 1) * 2
 
-        encoder.setVertexBuffer(buffer, offset: 0, index: 0)
+        // The newest `drawn` rows: the oldest are first in the buffer.
+        encoder.setVertexBuffer(buffer, offset: skip * bands * MemoryLayout<Float>.stride, index: 0)
         encoder.setVertexBytes(&u, length: MemoryLayout<RidgelineUniforms>.stride, index: 1)
 
         // Each row's shape, into the depth buffer only.
@@ -654,7 +716,7 @@ final class RidgelineRenderer: @unchecked Sendable {
         encoder.setDepthStencilState(hidden)
         var glow = SIMD2<Float>(4, 0.14)
         encoder.setVertexBytes(&glow, length: MemoryLayout<SIMD2<Float>>.stride, index: 2)
-        encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: vertices, instanceCount: rows)
+        encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: vertices, instanceCount: drawn)
         var sharp = SIMD2<Float>(1, 1)
         encoder.setVertexBytes(&sharp, length: MemoryLayout<SIMD2<Float>>.stride, index: 2)
         encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: vertices, instanceCount: rows)
@@ -689,7 +751,7 @@ enum RidgelineShaders {
         uint rows;
         uint bands;
         uint segments;
-        float pad;
+        float topPad;
         float4 color;
         float4 front;
     };
@@ -716,7 +778,7 @@ enum RidgelineShaders {
         float c = 0.5 * (2.0 * p1 + (p2 - p0) * t + (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * t2
                          + (3.0 * p1 - p0 - 3.0 * p2 + p3) * t3);
         float taper = smoothstep(0.0, 0.12, x) * smoothstep(1.0, 0.88, x);
-        return clamp(c, 0.0, 1.0) * taper;
+        return max(c, 0.0) * taper;
     }
 
     // How many rows back from the front: the newest row is between 0 and 1.
@@ -724,9 +786,18 @@ enum RidgelineShaders {
 
     static float baseline(constant U& u, uint row) { return u.size.y - u.bottomPad - age(u, row) * u.spacing; }
 
+    // How high the line stands above its baseline: the band's height
+    // times the lift, eased into the room above the row so a tall peak
+    // bends over below the top instead of being cut off there.
+    static float rise(device const float* v, constant U& u, uint row, float x) {
+        float room = max(1.0, baseline(u, row) - u.topPad);
+        float want = height(v, u, row, x) * u.lift;
+        return room * (1.0 - exp(-want / room));
+    }
+
     static float2 at(device const float* v, constant U& u, uint row, float x) {
         float px = u.sidePad + x * (u.size.x - 2.0 * u.sidePad);
-        return float2(px, baseline(u, row) - height(v, u, row, x) * u.lift);
+        return float2(px, baseline(u, row) - rise(v, u, row, x));
     }
 
     static float depth(constant U& u, uint row) { return clamp(age(u, row) / float(u.rows + 2), 0.0, 1.0); }
@@ -769,8 +840,12 @@ enum RidgelineShaders {
         float light = (1.0 - 0.7 * ag / float(u.rows))
                     * smoothstep(float(u.rows), float(u.rows) - 2.5, ag)
                     * smoothstep(0.0, 1.0, ag);
-        // Brighter where the line stands up.
-        light *= 0.75 + 0.25 * smoothstep(0.0, 0.5, height(v, u, row, x));
+        // Faint where the line lies flat, brighter where it stands up,
+        // and fading out again as a peak nears the top.
+        float up = rise(v, u, row, x) / max(1.0, u.lift);
+        light *= 0.3 + 0.7 * smoothstep(0.0, 0.25, up);
+        float topFade = max(1.0, u.size.y * 0.18);
+        light *= smoothstep(u.topPad * 0.5, u.topPad * 0.5 + topFade, p.y);
         float4 c = mix(u.color, u.front, clamp(1.6 - ag, 0.0, 1.0));
         float alpha = clamp(light * look.y, 0.0, 1.0) * c.a;
 
@@ -781,6 +856,37 @@ enum RidgelineShaders {
     }
 
     fragment float4 ridgeColour(VOut in [[stage_in]]) { return in.colour; }
+
+    // One triangle over the whole target, for the blur.
+    struct Whole { float4 position [[position]]; };
+    vertex Whole ridgeWhole(uint vid [[vertex_id]]) {
+        float2 p = float2((vid << 1) & 2, vid & 2);
+        Whole o;
+        o.position = float4(p * 2.0 - 1.0, 0.0, 1.0);
+        return o;
+    }
+
+    // The lines over a Gaussian blur of themselves (premultiplied).
+    fragment float4 ridgeSoften(Whole in [[stage_in]], texture2d<float> scene [[texture(0)]],
+                                constant float2& sigma [[buffer(0)]]) {
+        constexpr sampler s(address::clamp_to_zero, filter::linear);
+        float2 size = float2(scene.get_width(), scene.get_height());
+        float2 uv = in.position.xy / size;
+        float4 sharp = scene.sample(s, uv);
+        float4 sum = float4(0.0);
+        float total = 0.0;
+        for (int j = -3; j <= 3; j++) {
+            for (int i = -2; i <= 2; i++) {
+                float2 o = float2(i, j) * sigma * 0.75;
+                float wgt = exp(-0.5 * (float(i * i) * 0.5625 + float(j * j) * 0.5625));
+                sum += scene.sample(s, uv + o / size) * wgt;
+                total += wgt;
+            }
+        }
+        float4 blurred = sum / total;
+        // The sharp lines, with a soft glow of the blur under them.
+        return clamp(sharp * 0.8 + blurred * 0.55, 0.0, 1.0);
+    }
     """
 }
 #endif

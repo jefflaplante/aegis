@@ -11,7 +11,7 @@ final class RidgelineTests: XCTestCase {
     /// change that makes a frame many times dearer, not a slow machine.
     func testCostOfAFrame() throws {
         guard let renderer = RidgelineRenderer() else { throw XCTSkip("no Metal device") }
-        let rows = 36, bands = 64
+        let rows = 120, bands = 64
         func frame(_ i: Int) -> RidgelineFrame {
             var values = [Float](repeating: 0, count: rows * bands)
             for r in 0..<rows {
@@ -37,7 +37,7 @@ final class RidgelineTests: XCTestCase {
     /// Draws one frame off screen. Set AEGIS_SNAPSHOT_DIR to keep it as a PNG.
     func testDrawsAFrame() throws {
         guard let renderer = RidgelineRenderer() else { throw XCTSkip("no Metal device") }
-        let rows = 36, bands = 64
+        let rows = 120, bands = 64
         var values: [Float] = []
         for r in 0..<rows {
             for b in 0..<bands {
@@ -51,13 +51,18 @@ final class RidgelineTests: XCTestCase {
             }
         }
         let frame = RidgelineFrame(rows: rows, bands: bands, values: values, scroll: 0.4)
-        let image = try XCTUnwrap(renderer.picture(frame, width: 900, height: 520))
-        XCTAssertEqual(image.width, 900)
-        if let dir = ProcessInfo.processInfo.environment["AEGIS_SNAPSHOT_DIR"] {
-            let url = URL(fileURLWithPath: dir).appendingPathComponent("ridgeline.png")
-            let dest = try XCTUnwrap(CGImageDestinationCreateWithURL(url as CFURL, UTType.png.identifier as CFString, 1, nil))
-            CGImageDestinationAddImage(dest, image, nil)
-            XCTAssertTrue(CGImageDestinationFinalize(dest))
+        // Short and tall, sharp and blurred, at the amplitude the tile starts at.
+        for (name, height, blur) in [("ridgeline", 520, true), ("ridgeline-tall", 1100, true), ("ridgeline-sharp", 520, false)] {
+            renderer.style.amplitude = 2.5
+            renderer.style.blur = blur
+            let image = try XCTUnwrap(renderer.picture(frame, width: 900, height: height))
+            XCTAssertEqual(image.height, height)
+            if let dir = ProcessInfo.processInfo.environment["AEGIS_SNAPSHOT_DIR"] {
+                let url = URL(fileURLWithPath: dir).appendingPathComponent(name + ".png")
+                let dest = try XCTUnwrap(CGImageDestinationCreateWithURL(url as CFURL, UTType.png.identifier as CFString, 1, nil))
+                CGImageDestinationAddImage(dest, image, nil)
+                XCTAssertTrue(CGImageDestinationFinalize(dest))
+            }
         }
     }
 }
