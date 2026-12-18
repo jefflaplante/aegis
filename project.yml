@@ -51,6 +51,7 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         LSApplicationCategoryType: public.app-category.developer-tools
         NSMicrophoneUsageDescription: Aegis listens when you press the microphone control, and while the Ridgeline tile is set to follow the music in the room.
+        NSAudioCaptureUsageDescription: Aegis follows the Mac's own sound in the Ridgeline tile when you choose This Mac's sound. Nothing is recorded or sent.
         NSSpeechRecognitionUsageDescription: Aegis turns what you say into text on this Mac.
         NSAppTransportSecurity:
           # Allows http://localhost for a gateway on this machine. Every
