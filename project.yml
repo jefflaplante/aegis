@@ -135,8 +135,8 @@ targets:
         # are read only. The one thing the app writes is the food log, and
         # only after "Food and supplements" is switched on there: that
         # switch is what asks, with the update description.
-        NSHealthShareUsageDescription: Aegis reads the health categories you switch on and sends them to your own Conduit server for your Health page and your food log. Your server's assistant may pass them to the AI service you set it up with. Aegis writes to Health only if you switch on Food and supplements.
-        NSHealthUpdateUsageDescription: Aegis writes the food, drinks and supplements you log to Health when you switch that on.
+        NSHealthShareUsageDescription: Aegis reads the health categories you switch on, and your heart rate during a Training session, and sends them to your own Conduit server for your Health page, your food log and your training log. Your server's assistant may pass them to the AI service you set it up with. Aegis writes to Health only if you switch on Food and supplements, or when you finish a Training session.
+        NSHealthUpdateUsageDescription: Aegis writes the food, drinks and supplements you log to Health when you switch that on, and saves each Training session as a strength workout.
         NSCameraUsageDescription: Aegis uses the camera to scan a barcode when you log food.
         # The Home Screen quick action that opens the food log sheet
         # (FoodShortcut in AegisKit).
@@ -239,6 +239,17 @@ targets:
         ITSAppUsesNonExemptEncryption: false
         WKCompanionAppBundleIdentifier: $(AEGIS_IOS_BUNDLE_PREFIX).ios
         NSMicrophoneUsageDescription: Aegis records your question when you tap the avatar and hands it to your iPhone, which puts it to your own Conduit server.
+        # A Training session started on the iPhone runs a strength workout
+        # here (WatchWorkout): heart rate while it runs, the workout saved
+        # to Health at the end.
+        NSHealthShareUsageDescription: Aegis reads your heart rate during a Training session and passes it to your iPhone, which keeps it with the session and sends it to your own Conduit server. Your server's assistant may pass it to the AI service you set it up with.
+        NSHealthUpdateUsageDescription: Aegis saves each Training session to Health as a strength workout, with the heart rate and energy measured during it.
+        WKBackgroundModes:
+          - workout-processing
+    entitlements:
+      path: Apps/watchOS/AegisWatch.entitlements
+      properties:
+        com.apple.developer.healthkit: true
     settings:
       base:
         # Must be prefixed by the iPhone app's bundle identifier.

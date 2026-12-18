@@ -13,7 +13,12 @@ extension AppModel {
         if let model = trainingModels[demoMode] { return model }
         // Invented sessions to send, only ever to a test gateway.
         let fixture = TestGateway.current != nil && ProcessInfo.processInfo.arguments.contains("--training-fixture")
-        let model = TrainingModel.standard(demo: demoMode, fixture: fixture)
+        #if os(iOS)
+        let workout: WorkoutSession? = demoMode ? nil : PhoneWorkout.shared
+        #else
+        let workout: WorkoutSession? = nil
+        #endif
+        let model = TrainingModel.standard(demo: demoMode, fixture: fixture, workout: workout)
         trainingModels[demoMode] = model
         #if os(iOS)
         if !demoMode {

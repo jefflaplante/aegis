@@ -1,7 +1,8 @@
 import Foundation
 
-// What later steps plug into. The workout session does nothing yet; its
-// shape is fixed so the session code does not change when it arrives.
+// What the app plugs in: the workout that measures a session (on an
+// iPhone, a watch workout mirrored to it, or the iPhone's own record in
+// Health). The module itself knows nothing of HealthKit.
 
 /// What a workout session measured, to be written on the session record
 /// and its sets.
@@ -20,16 +21,45 @@ public struct WorkoutMeasurements: Equatable, Sendable {
     }
 
     public init() {}
+
+    /// Heart rate over the session and over each set, from the beats
+    /// measured while it ran. A set's window runs from the set before it
+    /// (or the start) to the moment it was logged. Nil figures where no
+    /// beat fell.
+    public static func heart(
+        _ beats: [(at: Date, bpm: Double)], start: Date, end: Date, sets: [(id: String, at: Date)]
+    ) -> WorkoutMeasurements {
+        var result = WorkoutMeasurements()
+        let inSession = beats.filter { $0.at >= start && $0.at <= end }.map(\.bpm)
+        if !inSession.isEmpty {
+            result.hrAvg = (inSession.reduce(0, +) / Double(inSession.count)).rounded()
+            result.hrMin = inSession.min()
+            result.hrMax = inSession.max()
+        }
+        var from = start
+        for set in sets.sorted(by: { $0.at < $1.at }) {
+            let window = beats.filter { $0.at > from && $0.at <= set.at }.map(\.bpm)
+            if let peak = window.max() {
+                result.sets[set.id] = SetHeartRate(avg: (window.reduce(0, +) / Double(window.count)).rounded(), peak: peak)
+            }
+            from = set.at
+        }
+        return result
+    }
 }
 
 /// The health side of a session: heart rate while it runs and a workout
-/// saved at the end. The Watch's HKWorkoutSession will be one of these;
-/// until then `NoWorkoutSession` stands in and every heart figure is empty.
+/// saved at the end. Where nothing measures, `NoWorkoutSession` stands in
+/// and every heart figure is empty.
 @MainActor
 public protocol WorkoutSession: AnyObject {
     /// Beats per minute now. Nil: not known.
     var heartRate: Double? { get }
+    /// Called when `heartRate` changes, so the screen can follow.
+    var changed: (() -> Void)? { get set }
     func begin(sessionID: String, at: Date)
+    func pause(at: Date)
+    func resume(at: Date)
     /// A set was logged at `at`, having started after the set before it.
     func setLogged(id: String, at: Date)
     /// Ends the workout. Nil: nothing was measured.
@@ -42,7 +72,10 @@ public protocol WorkoutSession: AnyObject {
 public final class NoWorkoutSession: WorkoutSession {
     public init() {}
     public var heartRate: Double? { nil }
+    public var changed: (() -> Void)?
     public func begin(sessionID: String, at: Date) {}
+    public func pause(at: Date) {}
+    public func resume(at: Date) {}
     public func setLogged(id: String, at: Date) {}
     public func end(at: Date) async -> WorkoutMeasurements? { nil }
     public func discard() {}
