@@ -42,14 +42,14 @@ public final class TrainingModel: ObservableObject {
 
     private var sync: TrainingSync?
 
-    private let now: () -> Date
+    private let now: @Sendable () -> Date
     private var surfaces: [RestSurface]
     private let workout: WorkoutSession
     private var restWatch: Task<Void, Never>?
 
     public init(
         store: TrainingStore, isDemo: Bool = false, surfaces: [RestSurface] = [], workout: WorkoutSession? = nil,
-        now: @escaping () -> Date = Date.init
+        now: @escaping @Sendable () -> Date = Date.init
     ) {
         self.store = store
         self.isDemo = isDemo

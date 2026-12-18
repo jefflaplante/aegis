@@ -38,7 +38,7 @@ extension AppModel {
     /// Every per-identity default, by its base key. The state saved before
     /// identities existed is moved under the first identity once.
     static var identityBases: [String] {
-        [threadsDefaultsKey, sessionDefaultsKey, homeCacheKey, homePagesCacheKey, homeDismissedKey, homeAddedKey,
+        [threadsDefaultsKey, sessionDefaultsKey, homeCacheKey, homePagesCacheKey, homeDismissedKey,
          homeCollapsedKey, homeOrderKey, homePageKey, sharedTileHidesKey, accessKey, threadSyncFlagsKey]
     }
 
@@ -56,7 +56,7 @@ extension AppModel {
     /// the cached home screen and its arrangement. Not hidden shared tiles
     /// or the saved access, which are a member's.
     static var ownerCarriedBases: [String] {
-        [threadsDefaultsKey, sessionDefaultsKey, homeCacheKey, homePagesCacheKey, homeDismissedKey, homeAddedKey,
+        [threadsDefaultsKey, sessionDefaultsKey, homeCacheKey, homePagesCacheKey, homeDismissedKey,
          homeCollapsedKey, homeOrderKey, homePageKey]
     }
 
@@ -132,7 +132,6 @@ extension AppModel {
 
         // The arrangement of the home screen on this device.
         homeDismissedBuiltIns = Set(defaults.stringArray(forKey: scoped(Self.homeDismissedKey)) ?? [])
-        homeAddedTiles = Set(defaults.stringArray(forKey: scoped(Self.homeAddedKey)) ?? [])
         homeCollapsed = Set(defaults.stringArray(forKey: scoped(Self.homeCollapsedKey)) ?? [])
         homeOrder = defaults.stringArray(forKey: scoped(Self.homeOrderKey)) ?? []
         homePageID = defaults.string(forKey: scoped(Self.homePageKey))

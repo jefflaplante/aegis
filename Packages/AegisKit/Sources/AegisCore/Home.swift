@@ -71,28 +71,15 @@ public enum HomeBoard {
         ("system", "System"),
     ]
 
-    /// Tiles the app ships that are not on the home screen until the user
-    /// adds one on this device, or the gateway places it (a placement-only
-    /// entry, which is how it moves to another page). Drawn by the app.
-    public static let addable: [(id: String, title: String)] = [
-        (RidgelineTile.id, RidgelineTile.title),
-    ]
-
     /// Where a tile sorts when the agent gave it no `order`: built-in tiles
-    /// in their shipped order, then the ones the user adds, any other tile
-    /// after them.
+    /// in their shipped order, any other tile after them.
     public static func defaultOrder(for id: String) -> Int {
-        if let index = builtIns.firstIndex(where: { $0.id == id }) { return (index + 1) * 10 }
-        if let index = addable.firstIndex(where: { $0.id == id }) { return (builtIns.count + index + 1) * 10 }
-        return 1000
+        guard let index = builtIns.firstIndex(where: { $0.id == id }) else { return 1000 }
+        return (index + 1) * 10
     }
 
     public static func isBuiltIn(_ id: String) -> Bool {
-        builtIns.contains { $0.id == id } || isAddable(id)
-    }
-
-    public static func isAddable(_ id: String) -> Bool {
-        addable.contains { $0.id == id }
+        builtIns.contains { $0.id == id }
     }
 
     /// Whether the gateway holds content for this tile, so that closing it
@@ -119,12 +106,11 @@ public enum HomeBoard {
     ///   - placeholders: whether built-in tiles with no content are shown.
     ///     A member's home screen has none: it is only the member's own
     ///     tiles and the ones the owner shares.
-    ///   - added: tiles of `addable` the user added on this device.
     public static func tiles(
         widgets: [SurfaceWidget], closing: Set<String> = [], dismissedBuiltIns: Set<String> = [],
-        placeholders: Bool = true, added: Set<String> = []
+        placeholders: Bool = true
     ) -> [HomeTile] {
-        tiles(widgets: widgets, added: added).filter { tile in
+        tiles(widgets: widgets).filter { tile in
             if !placeholders, tile.builtIn, tile.widget == nil { return false }
             if tile.id == fixedTile { return true }
             if closing.contains(tile.id) { return false }
@@ -132,7 +118,7 @@ public enum HomeBoard {
         }
     }
 
-    public static func tiles(widgets: [SurfaceWidget], added: Set<String> = []) -> [HomeTile] {
+    public static func tiles(widgets: [SurfaceWidget]) -> [HomeTile] {
         let home = widgets.filter { $0.slot == slot }
         var byID: [String: SurfaceWidget] = [:]
         for widget in home { byID[widget.id] = widget }
@@ -152,25 +138,13 @@ public enum HomeBoard {
                     id: builtIn.id, title: title, widget: content, builtIn: true,
                     page: widget?.page, placedSpan: widget?.span)))
         }
-        for (index, tile) in addable.enumerated() {
-            let widget = byID.removeValue(forKey: tile.id)
-            guard widget != nil || added.contains(tile.id) else { continue }
-            if widget?.hidden == true || widget?.dismissed == true { continue }
-            let title = widget?.title.flatMap { $0.isEmpty ? nil : $0 } ?? tile.title
-            let content = widget?.isPlacementOnly == true ? nil : widget
-            entries.append((
-                widget?.order ?? defaultOrder(for: tile.id), builtIns.count + index,
-                HomeTile(
-                    id: tile.id, title: title, widget: content, builtIn: true,
-                    page: widget?.page, placedSpan: widget?.span)))
-        }
         // Placement-only entries for other ids have nothing to draw (the
         // gateway does not send them; `place` refuses such an id).
         let extras = byID.values.filter { !$0.isPlacementOnly }.sorted { $0.id < $1.id }
         for (index, widget) in extras.enumerated() where widget.hidden != true && widget.dismissed != true {
             let title = widget.title.flatMap { $0.isEmpty ? nil : $0 } ?? widget.id
             entries.append((
-                widget.order ?? defaultOrder(for: widget.id), builtIns.count + addable.count + index,
+                widget.order ?? defaultOrder(for: widget.id), builtIns.count + index,
                 HomeTile(id: widget.id, title: title, widget: widget, builtIn: false, page: widget.page)))
         }
         return entries

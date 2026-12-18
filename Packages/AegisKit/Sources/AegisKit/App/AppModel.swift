@@ -203,8 +203,6 @@ public final class AppModel: ObservableObject {
     @Published var homeAwaiting: Set<String> = []
     /// Built-in tiles closed on this device (saved).
     @Published var homeDismissedBuiltIns: Set<String> = []
-    /// Tiles of `HomeBoard.addable` the user added on this device.
-    @Published var homeAddedTiles: Set<String> = []
     /// The close that can still be undone: what the bar on the home
     /// screen offers.
     @Published var homeUndo: HomeUndo?

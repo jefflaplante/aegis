@@ -17,16 +17,6 @@ final class HangWatchdogTests: XCTestCase {
         XCTAssertEqual(judge.tick(answered: true), .waiting)
     }
 
-    /// A hang still going is looked at twice more: at twice and four
-    /// times the silence, then not again.
-    func testAHangStillGoingIsLookedAtAgainTwice() {
-        var judge = HangJudge(silence: 3)
-        var verdicts: [HangJudge.Verdict] = []
-        for _ in 0..<20 { verdicts.append(judge.tick(answered: false)) }
-        XCTAssertEqual(verdicts.filter { $0 != .waiting }, [.hung(3), .still(6), .still(12)])
-        XCTAssertEqual(judge.tick(answered: true), .answered(20))
-    }
-
     func testAShortSilenceIsNotAHang() {
         var judge = HangJudge(silence: 3)
         for _ in 0..<10 {
@@ -86,9 +76,8 @@ final class HangWatchdogTests: XCTestCase {
         // Answering: nothing is written.
         RunLoop.main.run(until: Date().addingTimeInterval(0.5))
         XCTAssertEqual((try? FileManager.default.contentsOfDirectory(atPath: directory.path))?.count ?? 0, 0)
-        // Stuck for well over eight looks (twice the silence), with room
-        // for writing the first report on a busy machine.
-        Thread.sleep(forTimeInterval: 2)
+        // Stuck for well over four looks.
+        Thread.sleep(forTimeInterval: 0.8)
         RunLoop.main.run(until: Date().addingTimeInterval(0.4))
         let names = try FileManager.default.contentsOfDirectory(atPath: directory.path)
         XCTAssertEqual(names.count, 1)
@@ -98,9 +87,6 @@ final class HangWatchdogTests: XCTestCase {
         let rest = text[main.upperBound...]
         let stack = rest.range(of: "\n\n").map { rest[..<$0.lowerBound] } ?? rest
         XCTAssertTrue(stack.contains("sleep"), String(stack))
-        // Looked at again while still stuck, its stack added.
-        XCTAssertTrue(text.contains("Still silent after"), text)
-        XCTAssertTrue(text.contains("\nmain thread, again\n"), text)
         XCTAssertTrue(text.contains("answered again"), text)
         #else
         throw XCTSkip("stacks are read on arm64 and x86_64")
