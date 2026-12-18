@@ -161,6 +161,9 @@ public enum RidgelineTile {
     public static let title = "Ridgeline"
     /// The stored choice to listen to the room (per device).
     public static let listenKey = "aegis.ridgeline.listen"
+    /// The stored input to listen to (a Core Audio device UID on the Mac);
+    /// empty for the default input.
+    public static let inputKey = "aegis.ridgeline.input"
     /// New spectra a second: how fast the lines move back.
     public static let rowsPerSecond = 16.0
     /// Under this loudness (0 to 1, the loudest band of a spectrum) for

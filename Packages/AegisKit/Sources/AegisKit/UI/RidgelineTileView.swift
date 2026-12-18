@@ -9,6 +9,10 @@ import SwiftUI
 /// screen.
 struct RidgelineTileView: View {
     @AppStorage(RidgelineTile.listenKey) private var listen = false
+    @AppStorage(RidgelineTile.inputKey) private var input = ""
+    #if os(macOS)
+    @State private var inputs: [AudioInputs.Device] = []
+    #endif
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.homePageInView) private var pageInView
     @Environment(\.windowInView) private var windowInView
@@ -39,6 +43,9 @@ struct RidgelineTileView: View {
                     .font(Theme.mono(10))
                     .foregroundStyle(problem == nil ? Theme.dim : Theme.warn)
                     .lineLimit(1)
+                #if os(macOS)
+                inputMenu
+                #endif
                 Button {
                     problem = nil
                     listen.toggle()
@@ -58,16 +65,60 @@ struct RidgelineTileView: View {
         .frame(maxWidth: .infinity, minHeight: Theme.scaled(190))
         .onAppear { onScreen = true }
         .onDisappear { onScreen = false }
-        .task(id: listen && showing) { await run(listening: listen && showing) }
+        .task(id: RunKey(listening: listen && showing, input: input)) { await run(listening: listen && showing) }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Ridgeline, a moving spectrum of the music")
+    }
+
+    private struct RunKey: Equatable {
+        var listening: Bool
+        var input: String
     }
 
     private var caption: String {
         if let problem { return problem }
         if !listen { return "drifting" }
-        return hearing ? "listening" : "listening · quiet"
+        let source = inputName.map { " · \($0)" } ?? ""
+        return (hearing ? "listening" : "quiet") + source
     }
+
+    /// The chosen input's name, when it is not the default.
+    private var inputName: String? {
+        #if os(macOS)
+        guard !input.isEmpty else { return nil }
+        return inputs.first { $0.uid == input }?.name ?? "input gone"
+        #else
+        return nil
+        #endif
+    }
+
+    #if os(macOS)
+    /// Which input to listen to: the default (the microphone) or another,
+    /// such as an audio interface fed by a Sonos Port's line out.
+    private var inputMenu: some View {
+        Menu {
+            Picker("Listen to", selection: $input) {
+                Text("Default input").tag("")
+                ForEach(inputs) { device in Text(device.name).tag(device.uid) }
+                if !input.isEmpty, !inputs.contains(where: { $0.uid == input }) {
+                    Text("Unplugged input").tag(input)
+                }
+            }
+            .pickerStyle(.inline)
+        } label: {
+            Image(systemName: "waveform.badge.mic")
+                .font(.system(size: Theme.scaled(12), weight: .semibold))
+                .foregroundStyle(input.isEmpty ? Theme.dim : Theme.accent)
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help("Choose what Ridgeline listens to")
+        .accessibilityLabel("Listen to")
+        .onAppear { inputs = AudioInputs.list() }
+        .simultaneousGesture(TapGesture().onEnded { inputs = AudioInputs.list() })
+    }
+    #endif
 
     /// Listens while asked to and on screen; stops when either ends.
     private func run(listening: Bool) async {
@@ -78,7 +129,7 @@ struct RidgelineTileView: View {
             hearing = false
             return
         }
-        guard let listener = RoomSpectrumListener() else {
+        guard let listener = RoomSpectrumListener(deviceUID: input) else {
             problem = "no microphone"
             listen = false
             return
@@ -87,6 +138,10 @@ struct RidgelineTileView: View {
             try await listener.start()
         } catch RoomSpectrumListener.Failure.denied {
             problem = "microphone is off for Aegis"
+            listen = false
+            return
+        } catch RoomSpectrumListener.Failure.deviceGone {
+            problem = "that input is not connected"
             listen = false
             return
         } catch {
