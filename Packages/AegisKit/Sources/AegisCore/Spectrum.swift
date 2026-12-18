@@ -190,6 +190,8 @@ public enum RidgelineTile {
     /// The stored input to listen to (a Core Audio device UID on the Mac);
     /// empty for the default input.
     public static let inputKey = "aegis.ridgeline.input"
+    /// Whether the tile shows what it costs (CPU and GPU), per device.
+    public static let statsKey = "aegis.ridgeline.stats"
     /// The stored amplitude, a multiple of the lines' standard height.
     public static let amplitudeKey = "aegis.ridgeline.amplitude"
     public static let amplitudeRange = 0.25...3.0

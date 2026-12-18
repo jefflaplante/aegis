@@ -8,7 +8,7 @@ import SwiftUI
 /// listening, or with no sound, the lines settle flat and nothing is drawn
 /// until sound comes back. The input runs only while the tile is on screen
 /// and listening is on. Drag up or down on the lines to set how tall they
-/// stand.
+/// stand. Tap the caption to show what it costs the CPU and the GPU.
 struct RidgelineTileView: View {
     @AppStorage(RidgelineTile.listenKey) private var listen = false
     @AppStorage(RidgelineTile.inputKey) private var input = ""
@@ -27,6 +27,9 @@ struct RidgelineTileView: View {
     @AppStorage(RidgelineTile.amplitudeKey) private var amplitude = 1.0
     /// The amplitude when the drag began, while one is under way.
     @State private var dragStart: Double?
+    @AppStorage(RidgelineTile.statsKey) private var showStats = false
+    @State private var meter = RidgelineTileView.makeMeter()
+    @State private var stats: String?
 
     private var showing: Bool {
         onScreen && pageInView && AppShowing.now(windowInView: windowInView, scenePhase: scenePhase)
@@ -38,7 +41,7 @@ struct RidgelineTileView: View {
             if RidgelineView.available {
                 RidgelineView(
                     source: feed, color: Self.rgba(0x5BE1FF), front: Self.rgba(0xE6FAFF),
-                    amplitude: Float(amplitude), paused: !showing || settled)
+                    amplitude: Float(amplitude), paused: !showing || settled, meter: meter)
                     .contentShape(Rectangle())
                     .gesture(amplitudeDrag)
             } else {
@@ -48,11 +51,23 @@ struct RidgelineTileView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             #endif
+            if showStats, let stats {
+                Text(verbatim: stats)
+                    .font(Theme.mono(10))
+                    .foregroundStyle(Theme.dim)
+                    .lineLimit(1)
+                    .padding(.leading, 4)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    .allowsHitTesting(false)
+            }
             HStack(spacing: 8) {
                 Text(verbatim: caption)
                     .font(Theme.mono(10))
                     .foregroundStyle(problem == nil ? Theme.dim : Theme.warn)
                     .lineLimit(1)
+                    .contentShape(Rectangle())
+                    .onTapGesture { showStats.toggle() }
+                    .help("Show what Ridgeline costs the CPU and the GPU")
                 #if os(macOS)
                 inputMenu
                 #endif
@@ -78,6 +93,7 @@ struct RidgelineTileView: View {
         .onDisappear { onScreen = false }
         .task(id: RunKey(listening: listen && showing, input: input)) { await run(listening: listen && showing) }
         .onChange(of: showing) { _, now in if now { settled = false } }
+        .task(id: showStats && showing) { await readStats(showStats && showing) }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Ridgeline, a moving spectrum of the music")
     }
@@ -177,7 +193,7 @@ struct RidgelineTileView: View {
             if !Task.isCancelled { settled = true }
             return
         }
-        guard let listener = RoomSpectrumListener(deviceUID: input) else {
+        guard let listener = RoomSpectrumListener(deviceUID: input, meter: meter) else {
             problem = "no microphone"
             listen = false
             return
@@ -213,6 +229,48 @@ struct RidgelineTileView: View {
         listener.stop()
         if feed.listener === listener { feed.listen(nil) }
         #endif
+    }
+
+    /// A meter that also feeds the app's metrics (Diagnostics, and the
+    /// ridgeline_* lines of its export).
+    private static func makeMeter() -> RidgelineMeter {
+        let meter = RidgelineMeter()
+        let registry = Perf.registry
+        meter.onFrame = { registry.record(.ridgelineFrame, $0) }
+        meter.onGPU = { registry.record(.ridgelineGPU, $0) }
+        meter.onAnalysis = { registry.record(.ridgelineSpectrum, $0) }
+        return meter
+    }
+
+    /// Once a second while shown: frames a second, then the share of one
+    /// core the frames and the spectra took, the share of the GPU's time,
+    /// and the whole app's CPU for comparison.
+    private func readStats(_ on: Bool) async {
+        guard on else { stats = nil; return }
+        _ = meter.take()
+        var cpu = RidgelineMeter.processCPUMs()
+        var at = DispatchTime.now().uptimeNanoseconds
+        stats = "measuring…"
+        while !Task.isCancelled {
+            try? await Task.sleep(nanoseconds: 1_000_000_000)
+            guard !Task.isCancelled else { break }
+            let now = DispatchTime.now().uptimeNanoseconds
+            let cpuNow = RidgelineMeter.processCPUMs()
+            let app = Double(now) > Double(at) ? (cpuNow - cpu) / (Double(now - at) / 1e6) * 100 : 0
+            cpu = cpuNow
+            at = now
+            stats = Self.describe(meter.take(), app: app)
+        }
+    }
+
+    static func describe(_ r: RidgelineMeter.Reading, app: Double) -> String {
+        func pct(_ v: Double) -> String { String(format: v < 10 ? "%.1f%%" : "%.0f%%", v) }
+        var parts = [String(format: "%.0f fps", r.framesPerSecond)]
+        parts.append("draw " + pct(r.frameCPUPercent))
+        parts.append("gpu " + pct(r.gpuPercent))
+        parts.append("fft " + pct(r.analysisCPUPercent))
+        parts.append("app " + pct(app))
+        return parts.joined(separator: " · ")
     }
 
     private static func rgba(_ hex: UInt32) -> SIMD4<Float> {

@@ -152,6 +152,9 @@ public enum Metric: Int, Sendable, CaseIterable {
     case mainPass
     case publishes
     case viewBodies
+    case ridgelineFrame
+    case ridgelineGPU
+    case ridgelineSpectrum
 
     public struct Descriptor: Sendable {
         public let name: String
@@ -351,6 +354,18 @@ public enum Metric: Int, Sendable, CaseIterable {
                 "view_bodies_total", .ui, .count,
                 "Times a view's body was run, by which: the whole interface, the home screen, one home tile, the canvas, the conversation.",
                 labels: [.interface, .home, .tile, .canvas, .chat])
+        case .ridgelineFrame:
+            return Descriptor(
+                "ridgeline_frame_ms", .render, .milliseconds,
+                "CPU time of one Ridgeline frame on the main thread: its rows taken from the feed and three draws encoded. Waiting for a drawable is not counted.")
+        case .ridgelineGPU:
+            return Descriptor(
+                "ridgeline_gpu_ms", .render, .milliseconds,
+                "GPU time of one Ridgeline frame, from the command buffer's own start and end.")
+        case .ridgelineSpectrum:
+            return Descriptor(
+                "ridgeline_spectrum_ms", .render, .milliseconds,
+                "CPU time of one Ridgeline spectrum on the audio thread: FFT, bands and shaping (about 30 a second while listening).")
         }
     }
 }

@@ -316,6 +316,37 @@ tighter and a cell's a little wider; a firing cell's flare is a soft disc
 worked out in the shader, not a blurred one; and the halo's gradient is
 not dithered.
 
+### Ridgeline
+
+The Ridgeline tile measures itself. Tap its caption to show, once a
+second: frames drawn a second, the share of one core the frames took on the
+main thread (`draw`), the share of the GPU's time (`gpu`), the share of one
+core the spectra took on the audio thread (`fft`), and the whole app's CPU
+for comparison (`app`). Every frame and spectrum also goes into
+`ridgeline_frame_ms`, `ridgeline_gpu_ms` and `ridgeline_spectrum_ms` in
+Diagnostics. The CPU figures are each thread's own CPU time, so waiting
+for a drawable or for the GPU is not counted.
+
+What it costs, release build, one Mac (Apple silicon), from the cost tests
+(`swift test -c release -Xswiftc -enable-testing --filter
+'RidgelineTests/testCostOfAFrame|RidgelineCostTests'`):
+
+| | per frame or spectrum | per second |
+|---|---|---|
+| a frame, 1800 x 640 px, 4x MSAA: CPU | 0.02 ms | 0.07% of a core at 30 fps |
+| the same frame: GPU | 0.22 ms | 0.7% of the GPU at 30 fps |
+| a spectrum (2048-point FFT, 64 bands, shaping) | 0.007 ms | 0.02% of a core at about 23 a second |
+| the whole tap, 48 kHz stereo in 1024-frame blocks | | under 0.15% of a core |
+
+When it does nothing: with listen off, or once the lines have settled flat
+with no sound, the view is paused and nothing is drawn, so `draw` and `gpu`
+are 0. With listen off the input is closed too. Listening to silence keeps
+the input open (to hear the music come back): that is the audio engine's
+I/O thread plus a spectrum about 23 times a second.
+
+Not in these figures: what the window server spends putting the view on
+screen (the view is not opaque), and the audio engine's own I/O thread.
+
 ### Reading the stream's waits
 
 Text that streams in is shown at most once per 40 ms. The first text

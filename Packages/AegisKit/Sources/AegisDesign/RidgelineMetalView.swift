@@ -22,20 +22,24 @@ public struct RidgelineView: View {
     let front: SIMD4<Float>
     let amplitude: Float
     let paused: Bool
+    let meter: RidgelineMeter?
 
     /// - Parameters:
     ///   - color: the lines, straight (not premultiplied) RGBA.
     ///   - front: the newest line.
     ///   - amplitude: how tall a full band stands, as a multiple of the
     ///     standard height.
+    ///   - meter: told what each frame cost the CPU and the GPU.
     public init(
-        source: RidgelineSource, color: SIMD4<Float>, front: SIMD4<Float>, amplitude: Float = 1, paused: Bool
+        source: RidgelineSource, color: SIMD4<Float>, front: SIMD4<Float>, amplitude: Float = 1, paused: Bool,
+        meter: RidgelineMeter? = nil
     ) {
         self.source = source
         self.color = color
         self.front = front
         self.amplitude = amplitude
         self.paused = paused
+        self.meter = meter
     }
 
     /// Whether the GPU can draw it in this run: not under test, where a
@@ -44,7 +48,8 @@ public struct RidgelineView: View {
         NSClassFromString("XCTestCase") == nil && MTLCreateSystemDefaultDevice() != nil
 
     public var body: some View {
-        RidgelineHost(source: source, style: .init(color: color, front: front, amplitude: amplitude), paused: paused)
+        RidgelineHost(
+            source: source, style: .init(color: color, front: front, amplitude: amplitude), paused: paused, meter: meter)
     }
 }
 
@@ -83,6 +88,7 @@ private struct RidgelineHost: NSViewRepresentable {
     let source: RidgelineSource
     let style: RidgelineStyle
     let paused: Bool
+    let meter: RidgelineMeter?
 
     func makeCoordinator() -> RidgelineRenderer? { RidgelineRenderer() }
 
@@ -96,6 +102,7 @@ private struct RidgelineHost: NSViewRepresentable {
     func updateNSView(_ view: MTKView, context: Context) {
         context.coordinator?.source = source
         context.coordinator?.style = style
+        context.coordinator?.meter = meter
         let was = view.isPaused
         view.isPaused = paused || context.coordinator == nil
         // Paused, the view keeps its last picture: draw once when the
@@ -113,6 +120,7 @@ private struct RidgelineHost: UIViewRepresentable {
     let source: RidgelineSource
     let style: RidgelineStyle
     let paused: Bool
+    let meter: RidgelineMeter?
 
     func makeCoordinator() -> RidgelineRenderer? { RidgelineRenderer() }
 
@@ -128,6 +136,7 @@ private struct RidgelineHost: UIViewRepresentable {
     func updateUIView(_ view: MTKView, context: Context) {
         context.coordinator?.source = source
         context.coordinator?.style = style
+        context.coordinator?.meter = meter
         let was = view.isPaused
         view.isPaused = paused || context.coordinator == nil
         // Paused, the view keeps its last picture: draw once when the
@@ -171,6 +180,7 @@ final class RidgelineRenderer: NSObject, MTKViewDelegate {
     private static let ring = 3
 
     var source: RidgelineSource?
+    var meter: RidgelineMeter?
     var style = RidgelineStyle(color: SIMD4(0.36, 0.88, 1, 1), front: SIMD4(0.9, 0.98, 1, 1))
 
     private let device: MTLDevice
@@ -254,6 +264,10 @@ final class RidgelineRenderer: NSObject, MTKViewDelegate {
         guard let source else { return }
         let size = view.drawableSize
         guard size.width > 1, size.height > 1 else { return }
+        let meter = self.meter
+        // CPU time on this thread only: waiting for a drawable or for the
+        // GPU to free a buffer costs no CPU and is not counted.
+        let started = meter == nil ? 0 : RidgelineMeter.threadCPUMs()
         let frame = source.frame(at: CACurrentMediaTime())
         guard frame.values.count >= max(1, frame.rows) * max(2, frame.bands) else { return }
 
@@ -269,13 +283,74 @@ final class RidgelineRenderer: NSObject, MTKViewDelegate {
         }
         commands.present(drawable)
         let semaphore = inFlight
-        commands.addCompletedHandler { _ in semaphore.signal() }
+        commands.addCompletedHandler { done in
+            semaphore.signal()
+            if let meter, done.gpuEndTime > done.gpuStartTime {
+                meter.gpu(ms: (done.gpuEndTime - done.gpuStartTime) * 1000)
+            }
+        }
         commands.commit()
+        if let meter { meter.frame(cpuMs: RidgelineMeter.threadCPUMs() - started) }
+    }
+
+    /// What drawing `count` frames off screen costs, `width` by `height`
+    /// pixels at 4x MSAA like the view: the CPU to encode each (on this
+    /// thread) and the GPU to draw it. For the cost test; nothing is read
+    /// back.
+    func measure(_ frames: (Int) -> RidgelineFrame, width: Int, height: Int, count: Int, scale: Float = 2) -> RidgelineMeter.Reading? {
+        guard let (pass, _) = offscreen(width: width, height: height) else { return nil }
+        let meter = RidgelineMeter()
+        _ = meter.take()
+        let semaphore = inFlight
+        var last: MTLCommandBuffer?
+        for i in 0..<count {
+            let frame = frames(i)
+            semaphore.wait()
+            let started = RidgelineMeter.threadCPUMs()
+            guard let commands = queue.makeCommandBuffer(),
+                  let encoder = commands.makeRenderCommandEncoder(descriptor: pass),
+                  encode(frame, into: encoder, size: CGSize(width: width, height: height), scale: scale) else {
+                semaphore.signal()
+                return nil
+            }
+            commands.addCompletedHandler { done in
+                if done.gpuEndTime > done.gpuStartTime { meter.gpu(ms: (done.gpuEndTime - done.gpuStartTime) * 1000) }
+                semaphore.signal()
+            }
+            commands.commit()
+            meter.frame(cpuMs: RidgelineMeter.threadCPUMs() - started)
+            last = commands
+        }
+        last?.waitUntilCompleted()
+        // The last completion handler may still be running.
+        for _ in 0..<Self.ring { semaphore.wait() }
+        for _ in 0..<Self.ring { semaphore.signal() }
+        return meter.take()
     }
 
     /// One frame as a picture `width` by `height` pixels, on a clear
     /// background: for stills and tests.
     func picture(_ frame: RidgelineFrame, width: Int, height: Int, scale: Float = 2) -> CGImage? {
+        guard let (pass, out) = offscreen(width: width, height: height),
+              let commands = queue.makeCommandBuffer(),
+              let encoder = commands.makeRenderCommandEncoder(descriptor: pass),
+              encode(frame, into: encoder, size: CGSize(width: width, height: height), scale: scale) else { return nil }
+        commands.commit()
+        commands.waitUntilCompleted()
+
+        var bytes = [UInt8](repeating: 0, count: width * height * 4)
+        out.getBytes(&bytes, bytesPerRow: width * 4, from: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0)
+        guard let provider = CGDataProvider(data: Data(bytes) as CFData) else { return nil }
+        return CGImage(
+            width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: width * 4,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue),
+            provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent)
+    }
+
+    /// A pass drawing off screen like the view does, and the texture the
+    /// picture ends up in.
+    private func offscreen(width: Int, height: Int) -> (MTLRenderPassDescriptor, MTLTexture)? {
         let colour = MTLTextureDescriptor.texture2DDescriptor(
             pixelFormat: .bgra8Unorm, width: width, height: height, mipmapped: false)
         colour.usage = [.renderTarget]
@@ -310,20 +385,7 @@ final class RidgelineRenderer: NSObject, MTKViewDelegate {
         pass.depthAttachment.loadAction = .clear
         pass.depthAttachment.clearDepth = 1
         pass.depthAttachment.storeAction = .dontCare
-        guard let commands = queue.makeCommandBuffer(),
-              let encoder = commands.makeRenderCommandEncoder(descriptor: pass),
-              encode(frame, into: encoder, size: CGSize(width: width, height: height), scale: scale) else { return nil }
-        commands.commit()
-        commands.waitUntilCompleted()
-
-        var bytes = [UInt8](repeating: 0, count: width * height * 4)
-        out.getBytes(&bytes, bytesPerRow: width * 4, from: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0)
-        guard let provider = CGDataProvider(data: Data(bytes) as CFData) else { return nil }
-        return CGImage(
-            width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: width * 4,
-            space: CGColorSpaceCreateDeviceRGB(),
-            bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue),
-            provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent)
+        return (pass, out)
     }
 
     /// Encodes the three draws of a frame and ends the encoder. False when
