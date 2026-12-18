@@ -287,8 +287,15 @@ struct HomeView: View, Equatable {
                             .transition(.opacity.combined(with: .scale(scale: 0.96)))
                     }
                 }
-                if !model.kiosk, !model.homeDismissedBuiltIns.isEmpty || !model.homeOrder.isEmpty {
+                let addable = model.kiosk || model.memberAccess.isMember ? [] : HomeBoard.addable.filter { item in
+                    !model.homeTiles.contains { $0.id == item.id }
+                }
+                if !model.kiosk, !model.homeDismissedBuiltIns.isEmpty || !model.homeOrder.isEmpty || !addable.isEmpty {
                     HStack(spacing: 10) {
+                        ForEach(addable, id: \.id) { item in
+                            HUDButton(title: "Add \(item.title)", tint: Theme.dim) { model.addHomeTile(item.id) }
+                                .fixedSize()
+                        }
                         if !model.homeDismissedBuiltIns.isEmpty {
                             HUDButton(title: "Show closed tiles (\(model.homeDismissedBuiltIns.count))", tint: Theme.dim) {
                                 model.restoreDismissedHomeTiles()
@@ -670,6 +677,15 @@ struct HomeTileView: View, Equatable {
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, minHeight: 54, alignment: .topLeading)
                 }
+            }
+        } else if tile.id == RidgelineTile.id, tile.widget == nil {
+            // Drawn on this device from what it hears: nothing of the
+            // gateway's, unless the agent fills the tile with its own.
+            HUDPanel(
+                title: tile.title, padding: 12, fillHeight: true,
+                onClose: closer, collapsed: folded, onToggle: toggle, dragID: drag, menu: menu
+            ) {
+                RidgelineTileView()
             }
         } else if let widget = tile.widget, inputs.shared {
             // The owner's tile, shared with this member: read-only, marked

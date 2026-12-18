@@ -50,7 +50,7 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         LSApplicationCategoryType: public.app-category.developer-tools
-        NSMicrophoneUsageDescription: Aegis listens when you press the microphone control.
+        NSMicrophoneUsageDescription: Aegis listens when you press the microphone control, and while the Ridgeline tile is set to follow the music in the room.
         NSSpeechRecognitionUsageDescription: Aegis turns what you say into text on this Mac.
         NSAppTransportSecurity:
           # Allows http://localhost for a gateway on this machine. Every
@@ -115,7 +115,7 @@ targets:
           - UIInterfaceOrientationPortraitUpsideDown
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
-        NSMicrophoneUsageDescription: Aegis listens when you press the microphone control.
+        NSMicrophoneUsageDescription: Aegis listens when you press the microphone control, and while the Ridgeline tile is set to follow the music in the room.
         NSSpeechRecognitionUsageDescription: Aegis turns what you say into text on this device.
         # Health sync (Config > Health sync on an iPhone). Its categories
         # are read only. The one thing the app writes is the food log, and
