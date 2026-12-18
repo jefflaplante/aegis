@@ -52,7 +52,7 @@ targets:
         # writes a fixed 1.0 unless these point at the build settings.
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
-        LSApplicationCategoryType: public.app-category.developer-tools
+        LSApplicationCategoryType: public.app-category.productivity
         NSMicrophoneUsageDescription: Aegis listens when you press the microphone control, and while the Ridgeline tile follows the music in the room. With Gateway listening chosen in Config, what you say is sent to your own Conduit server to be turned into text. Ridgeline's sound is never recorded or sent.
         NSAudioCaptureUsageDescription: Aegis follows the Mac's own sound in the Ridgeline tile when you choose This Mac's sound. Nothing is recorded or sent.
         # The gateway on this network, and the embedded tailnet finding its
@@ -113,6 +113,10 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UILaunchScreen: {}
+        # Export compliance (docs/app-store.md): the only encryption beyond
+        # the system's is TailscaleKit's WireGuard and TLS, standard
+        # algorithms in a mass-market app, which is exempt.
+        ITSAppUsesNonExemptEncryption: false
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
           - UIInterfaceOrientationLandscapeLeft
@@ -191,6 +195,10 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         AegisAppGroup: group.$(AEGIS_IOS_BUNDLE_PREFIX).ios
+        # Export compliance (docs/app-store.md): the only encryption beyond
+        # the system's is TailscaleKit's WireGuard and TLS, standard
+        # algorithms in a mass-market app, which is exempt.
+        ITSAppUsesNonExemptEncryption: false
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
     entitlements:
@@ -225,6 +233,10 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         WKApplication: true
+        # Export compliance (docs/app-store.md): the only encryption beyond
+        # the system's is TailscaleKit's WireGuard and TLS, standard
+        # algorithms in a mass-market app, which is exempt.
+        ITSAppUsesNonExemptEncryption: false
         WKCompanionAppBundleIdentifier: $(AEGIS_IOS_BUNDLE_PREFIX).ios
         NSMicrophoneUsageDescription: Aegis records your question when you tap the avatar and hands it to your iPhone, which puts it to your own Conduit server.
     settings:

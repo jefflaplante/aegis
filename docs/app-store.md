@@ -26,6 +26,11 @@ stays true between submissions.
 
 ## App Store Connect
 
+Decided by Jeff on 2026-12-18: everything in this section.
+
+**Name and category.** Store name "Aegis for Conduit" (the home-screen
+name stays Aegis). Category Productivity.
+
 **App Privacy.** "Data Not Collected": the developer receives nothing,
 and data sent to a server the user runs is not collection by the developer.
 The one third party is the tailnet's control server (Tailscale by default),
@@ -36,10 +41,15 @@ Revisit this if Aegis ever sends anything to a server Jeff runs.
 (check that the Pages site serves it over https).
 
 **Export compliance.** TailscaleKit brings WireGuard and TLS of its own,
-which is encryption beyond the operating system's. Standard algorithms,
-mass-market: answer "Yes, uses encryption" and "standard encryption
-algorithms" in App Store Connect, or, once decided, set
-`ITSAppUsesNonExemptEncryption` in `project.yml` so builds stop asking.
+which is encryption beyond the operating system's: standard algorithms in a
+mass-market app, which is exempt. `ITSAppUsesNonExemptEncryption` is false
+in `project.yml` (iPhone, widget, watch), so builds do not stop to ask. If
+App Store Connect's questionnaire is ever answered by hand: uses encryption,
+not proprietary, standard algorithms; for France, a declaration may be
+needed (or leave France out).
+
+**Privacy contact.** GitHub issues (in the policy). No review gateway: the
+demo covers review.
 
 **Review notes** (paste and fill in):
 
@@ -64,11 +74,9 @@ algorithms" in App Store Connect, or, once decided, set
 > short messages (Relay); members are invited by the server's owner, and
 > each can mute another.
 
-## Still open
+## Mac
 
-- Mac App Store or Developer ID only. For the store the Mac target needs
-  an entitlements file without `com.apple.security.cs.disable-library-validation`
-  (`project.yml`), and the Core Audio process tap and TailscaleKit's state
-  directory need a check in a sandboxed, team-signed archive.
-- App Store name: "Aegis" is probably taken; the home-screen name can stay.
-- Mac category (`LSApplicationCategoryType`, now Developer Tools).
+Decided (Jeff, 2026-12-18): iPhone, iPad and Watch go through the App
+Store; the Mac app stays Developer ID (notarized, `make release`), so it
+needs no App Review. Its `com.apple.security.cs.disable-library-validation`
+and sandbox setup stay as they are.
