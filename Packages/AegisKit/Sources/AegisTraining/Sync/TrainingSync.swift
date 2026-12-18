@@ -97,7 +97,7 @@ public actor TrainingSync {
 
     public init(
         store: TrainingStore, transport: SyncTransport, device: String? = nil, batchSize: Int = 200,
-        autoRetry: Bool = true, now: @escaping @Sendable () -> Date = Date.init,
+        autoRetry: Bool = true, now: @escaping @Sendable () -> Date = { Date() },
         timeZone: @escaping @Sendable () -> TimeZone = { .current },
         onChange: @escaping @Sendable () -> Void = {}, retryDelays: [Double]? = nil
     ) {
