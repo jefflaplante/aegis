@@ -9,6 +9,15 @@ struct HealthSyncView: View {
     let model: AppModel
     @ObservedObject var health: HealthSync
     @ObservedObject var foodHealth: FoodHealthLink = .shared
+    /// Set once the user has read where health data goes and agreed
+    /// (App Store Review Guidelines 5.1.2(i) and 5.1.3): asked the first
+    /// time sync is switched on, never again.
+    @AppStorage(HealthSyncView.consentKey) private var consented = false
+    @State private var askingConsent = false
+
+    static let consentKey = "aegis.health.sendConsent"
+    static let consentTitle = "Before health data leaves this iPhone"
+    static let consentMessage = "Aegis sends the categories you switch on to your own Conduit server, and to nobody else. The assistant on that server may pass them to the AI service you set it up with, to answer you and to draw your Health page. You can switch any category off, or all of sync, at any time here."
 
     var body: some View {
         ZStack {
@@ -41,6 +50,24 @@ struct HealthSyncView: View {
             }
         }
         .transition(.opacity)
+        .alert(Self.consentTitle, isPresented: $askingConsent) {
+            Button("Send to my server") {
+                consented = true
+                health.setEnabled(true)
+            }
+            Button("Not now", role: .cancel) {}
+        } message: {
+            Text(Self.consentMessage)
+        }
+    }
+
+    /// Switching sync on asks first, once; switching off never asks.
+    private func setSync(_ on: Bool) {
+        if on, !consented, !health.demo {
+            askingConsent = true
+        } else {
+            health.setEnabled(on)
+        }
     }
 
     private var state: HealthSyncState { health.status.state }
@@ -56,8 +83,8 @@ struct HealthSyncView: View {
     private var master: some View {
         HUDPanel(title: "iPhone", trailing: health.status.syncing ? "uploading" : nil) {
             HUDSwitch(title: "Send health data to Conduit", isOn: Binding(
-                get: { state.enabled }, set: { health.setEnabled($0) }))
-            note("From this iPhone only. These categories are read, never written.")
+                get: { state.enabled }, set: { setSync($0) }))
+            note("From this iPhone only. These categories are read, never written. They go to your Conduit server, whose assistant may pass them to the AI service it uses.")
             HStack(alignment: .top, spacing: 12) {
                 figure("Last upload", HealthSyncText.time(state.lastUpload?.at), detail: HealthSyncText.run(state.lastUpload))
                 figure("Waiting", "\(health.status.waiting)", detail: health.status.waiting == 1 ? "type to catch up" : "types to catch up")

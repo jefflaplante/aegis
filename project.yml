@@ -4,8 +4,11 @@ name: Aegis
 options:
   bundleIdPrefix: dev.aegis
   deploymentTarget:
-    macOS: "14.0"
-    iOS: "17.0"
+    # TailscaleKit needs macOS 15.6 and iOS 18.1 (Packages/AegisKit/
+    # Package.swift). The apps claim the same, so the App Store never
+    # offers a build that links it to a system it cannot launch on.
+    macOS: "15.6"
+    iOS: "18.1"
     watchOS: "10.0"
   createIntermediateGroups: true
 packages:
@@ -50,8 +53,11 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         LSApplicationCategoryType: public.app-category.developer-tools
-        NSMicrophoneUsageDescription: Aegis listens when you press the microphone control, and while the Ridgeline tile is set to follow the music in the room.
+        NSMicrophoneUsageDescription: Aegis listens when you press the microphone control, and while the Ridgeline tile follows the music in the room. With Gateway listening chosen in Config, what you say is sent to your own Conduit server to be turned into text. Ridgeline's sound is never recorded or sent.
         NSAudioCaptureUsageDescription: Aegis follows the Mac's own sound in the Ridgeline tile when you choose This Mac's sound. Nothing is recorded or sent.
+        # The gateway on this network, and the embedded tailnet finding its
+        # peers here, both raise the local network prompt.
+        NSLocalNetworkUsageDescription: Aegis connects to your Conduit server and to your tailnet's devices on this network.
         NSSpeechRecognitionUsageDescription: Aegis turns what you say into text on this Mac.
         NSAppTransportSecurity:
           # Allows http://localhost for a gateway on this machine. Every
@@ -116,13 +122,16 @@ targets:
           - UIInterfaceOrientationPortraitUpsideDown
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
-        NSMicrophoneUsageDescription: Aegis listens when you press the microphone control, and while the Ridgeline tile is set to follow the music in the room.
+        NSMicrophoneUsageDescription: Aegis listens when you press the microphone control, and while the Ridgeline tile follows the music in the room. With Gateway listening chosen in Config, what you say is sent to your own Conduit server to be turned into text. Ridgeline's sound is never recorded or sent.
+        # The gateway on this network, and the embedded tailnet finding its
+        # peers here, both raise the local network prompt.
+        NSLocalNetworkUsageDescription: Aegis connects to your Conduit server and to your tailnet's devices on this network.
         NSSpeechRecognitionUsageDescription: Aegis turns what you say into text on this device.
         # Health sync (Config > Health sync on an iPhone). Its categories
         # are read only. The one thing the app writes is the food log, and
         # only after "Food and supplements" is switched on there: that
         # switch is what asks, with the update description.
-        NSHealthShareUsageDescription: Aegis reads the health categories you switch on and sends them to your own Conduit server for your Health page and your food log. It writes to Health only if you switch on Food and supplements.
+        NSHealthShareUsageDescription: Aegis reads the health categories you switch on and sends them to your own Conduit server for your Health page and your food log. Your server's assistant may pass them to the AI service you set it up with. Aegis writes to Health only if you switch on Food and supplements.
         NSHealthUpdateUsageDescription: Aegis writes the food, drinks and supplements you log to Health when you switch that on.
         NSCameraUsageDescription: Aegis uses the camera to scan a barcode when you log food.
         # The Home Screen quick action that opens the food log sheet
@@ -217,7 +226,7 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         WKApplication: true
         WKCompanionAppBundleIdentifier: $(AEGIS_IOS_BUNDLE_PREFIX).ios
-        NSMicrophoneUsageDescription: Aegis records your question when you tap the avatar.
+        NSMicrophoneUsageDescription: Aegis records your question when you tap the avatar and hands it to your iPhone, which puts it to your own Conduit server.
     settings:
       base:
         # Must be prefixed by the iPhone app's bundle identifier.
