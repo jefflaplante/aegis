@@ -1,4 +1,5 @@
 #if !os(watchOS)
+import AegisCore
 import AegisDesign
 import AVFoundation
 import XCTest
@@ -44,6 +45,32 @@ final class RidgelineCostTests: XCTestCase {
                      r.spectra, seconds, perSpectrum, r.analysisMs / Double(seconds) / 10, total / Double(seconds) / 10))
         XCTAssertGreaterThan(r.spectra, 20 * seconds)
         XCTAssertLessThan(perSpectrum, 2)
+    }
+}
+#endif
+
+#if os(macOS)
+final class RidgelineSystemSoundTests: XCTestCase {
+    /// Interleaved stereo (the system tap's form) reaches the spectrum.
+    func testInterleavedBlocksMakeSpectra() throws {
+        let listener = try XCTUnwrap(RoomSpectrumListener(deviceUID: RoomSpectrumListener.systemOutput))
+        let rate = 48_000.0, frames = 512
+        var block = [Float](repeating: 0, count: frames * 2)
+        var n = 0
+        for _ in 0..<200 {
+            for i in 0..<frames {
+                let v = Float(0.5 * sin(2 * .pi * 220 * Double(n + i) / rate))
+                block[2 * i] = v
+                block[2 * i + 1] = v
+            }
+            n += frames
+            block.withUnsafeBufferPointer {
+                listener.take(interleaved: $0.baseAddress!, channels: 2, frames: frames, sampleRate: rate)
+            }
+        }
+        let spectrum = try XCTUnwrap(listener.drain())
+        XCTAssertEqual(spectrum.count, SpectrumBands().count)
+        XCTAssertGreaterThan(spectrum.max() ?? 0, 0)
     }
 }
 #endif

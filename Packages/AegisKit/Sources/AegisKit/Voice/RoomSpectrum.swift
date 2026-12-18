@@ -15,7 +15,10 @@ import CoreAudio
 /// Nothing is recorded or sent anywhere. Each block of sound becomes 64
 /// numbers on the audio thread and the sound itself is dropped.
 final class RoomSpectrumListener: @unchecked Sendable {
-    enum Failure: Error { case denied, noInput, deviceGone }
+    enum Failure: Error { case denied, noInput, deviceGone, unsupported }
+
+    /// The input value that means the Mac's own sound rather than a device.
+    static let systemOutput = "aegis.system-output"
 
     /// Samples in one FFT: about 46 ms at 44.1 kHz, fine enough to tell
     /// the bass notes apart.
@@ -47,6 +50,8 @@ final class RoomSpectrumListener: @unchecked Sendable {
     private var samples: [Float]
     private var filled = 0
     private var sinceLast = 0
+    /// Room for a block mixed to one channel (a tap's blocks are small).
+    private var mono = [Float](repeating: 0, count: 16384)
 
     /// Told what each spectrum cost the CPU.
     private let meter: RidgelineMeter?
@@ -66,11 +71,41 @@ final class RoomSpectrumListener: @unchecked Sendable {
         vDSP_destroy_fftsetup(setup)
     }
 
+    #if os(macOS)
+    /// The Mac's own sound, when that is what is listened to.
+    private var systemTap: AnyObject?
+    #endif
+
     /// Asks for the microphone if it has not been granted, then listens.
+    /// The Mac's own sound needs no microphone: macOS asks about it itself
+    /// on the first start.
     func start() async throws {
+        #if os(macOS)
+        if deviceUID == Self.systemOutput {
+            try beginSystem()
+            return
+        }
+        #endif
         guard await AVCaptureDevice.requestAccess(for: .audio) else { throw Failure.denied }
         try begin()
     }
+
+    #if os(macOS)
+    private func beginSystem() throws {
+        guard #available(macOS 14.2, *) else { throw Failure.unsupported }
+        lock.lock()
+        defer { lock.unlock() }
+        guard !running else { return }
+        let tap = SystemAudioTap()
+        try tap.start { [weak self] data, channels, frames, rate in
+            self?.take(interleaved: data, channels: channels, frames: frames, sampleRate: rate)
+        }
+        systemTap = tap
+        running = true
+        startedAt = ProcessInfo.processInfo.systemUptime
+        signalAt = startedAt
+    }
+    #endif
 
     private func begin() throws {
         lock.lock()
@@ -120,6 +155,13 @@ final class RoomSpectrumListener: @unchecked Sendable {
         running = false
         lock.unlock()
         guard was else { return }
+        #if os(macOS)
+        if #available(macOS 14.2, *), let tap = systemTap as? SystemAudioTap {
+            tap.stop()
+            systemTap = nil
+            return
+        }
+        #endif
         engine.inputNode.removeTap(onBus: 0)
         engine.stop()
     }
@@ -173,6 +215,29 @@ final class RoomSpectrumListener: @unchecked Sendable {
             if rms > loudest { loudest = rms; channel = channels[c] }
             if rms > 0 { anything = true }
         }
+        process(channel, count: count, sampleRate: sampleRate, anything: anything)
+    }
+
+    /// One block of interleaved sound (the Mac's own output, from a
+    /// process tap): the channels averaged into one.
+    func take(interleaved data: UnsafePointer<Float>, channels: Int, frames count: Int, sampleRate: Double) {
+        guard channels > 0, count > 0 else { return }
+        if mono.count < count { return }  // never grows on the audio thread
+        mono.withUnsafeMutableBufferPointer { out in
+            let m = out.baseAddress!
+            vDSP_vclr(m, 1, vDSP_Length(count))
+            for c in 0..<channels {
+                vDSP_vadd(data + c, vDSP_Stride(channels), m, 1, m, 1, vDSP_Length(count))
+            }
+            var scale = 1 / Float(channels)
+            vDSP_vsmul(m, 1, &scale, m, 1, vDSP_Length(count))
+            var peak: Float = 0
+            vDSP_maxmgv(m, 1, &peak, vDSP_Length(count))
+            process(m, count: count, sampleRate: sampleRate, anything: peak > 0)
+        }
+    }
+
+    private func process(_ channel: UnsafePointer<Float>, count: Int, sampleRate: Double, anything: Bool) {
         if anything {
             lock.lock()
             signalAt = ProcessInfo.processInfo.systemUptime

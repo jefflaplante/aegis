@@ -111,7 +111,13 @@ struct RidgelineTileView: View {
         switch hearing {
         case .sound: state = "listening"
         case .quiet: state = "quiet"
-        case .silent: state = muted ? "input muted" : "no signal"
+        case .silent:
+            // A refused system audio capture also delivers zeros: say where
+            // to allow it.
+            if input == RoomSpectrumListener.systemOutput {
+                return "no sound from this Mac · allow Aegis under Privacy & Security > Screen & System Audio Recording if music is playing"
+            }
+            state = muted ? "input muted" : "no signal"
         case .stopped: state = "starting"
         }
         let source = inputName.map { " · \($0)" } ?? ""
@@ -145,6 +151,7 @@ struct RidgelineTileView: View {
     private var inputName: String? {
         #if os(macOS)
         guard !input.isEmpty else { return nil }
+        if input == RoomSpectrumListener.systemOutput { return "this Mac" }
         return inputs.first { $0.uid == input }?.name ?? "input gone"
         #else
         return nil
@@ -158,8 +165,12 @@ struct RidgelineTileView: View {
         Menu {
             Picker("Listen to", selection: $input) {
                 Text("Default input").tag("")
+                if #available(macOS 14.2, *) {
+                    Text("This Mac's sound").tag(RoomSpectrumListener.systemOutput)
+                }
                 ForEach(inputs) { device in Text(device.name).tag(device.uid) }
-                if !input.isEmpty, !inputs.contains(where: { $0.uid == input }) {
+                if !input.isEmpty, input != RoomSpectrumListener.systemOutput,
+                   !inputs.contains(where: { $0.uid == input }) {
                     Text("Unplugged input").tag(input)
                 }
             }
@@ -208,8 +219,13 @@ struct RidgelineTileView: View {
             problem = "that input is not connected"
             listen = false
             return
+        } catch RoomSpectrumListener.Failure.unsupported {
+            problem = "needs macOS 14.2"
+            listen = false
+            return
         } catch {
-            problem = "the microphone could not start"
+            problem = input == RoomSpectrumListener.systemOutput
+                ? "could not hear this Mac" : "the microphone could not start"
             listen = false
             return
         }
@@ -220,7 +236,8 @@ struct RidgelineTileView: View {
         while !Task.isCancelled {
             hearing = feed.hearing
             #if os(macOS)
-            muted = hearing == .silent && AudioInputs.muted(uid: input.isEmpty ? nil : input) == true
+            muted = hearing == .silent && input != RoomSpectrumListener.systemOutput
+                && AudioInputs.muted(uid: input.isEmpty ? nil : input) == true
             #endif
             let still = feed.settled
             if still != settled { settled = still }
