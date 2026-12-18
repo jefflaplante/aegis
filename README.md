@@ -1603,7 +1603,9 @@ food log, and only when you switch on Food and supplements (see Food log).
 
 **Config > Health sync** (iPhone only; an iPad and a Mac do not have it):
 
-- **Send health data to Conduit** is the master switch.
+- **Send health data to Conduit** is the master switch. The first time it
+  is switched on, Aegis says where the data goes (your Conduit server, and
+  from there whatever AI service its assistant uses) and asks once.
 - **Categories**: Activity, Heart, Sleep, Workouts, Body, Vitals. Turning
   one on opens the iOS permission sheet for just that category's types.
   iOS does not tell an app what you answered, so a type that is on but

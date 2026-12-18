@@ -133,7 +133,7 @@ struct SettingsView: View {
                             selection: $draft.voice.output)
                         HUDSwitch(title: "Only answer aloud when I spoke", isOn: $draft.voice.speakOnlyVoiceTurns)
                         Text(verbatim: gatewayVoice
-                            ? "On device keeps audio on this device. Gateway sends it to your Conduit server over the same connection."
+                            ? "On device keeps audio on this device. Gateway sends it to your Conduit server over the same connection, which may use a speech or AI service you set it up with."
                             : "Speech is recognized and spoken on this device. Gateway voice is not available on this connection.")
                             .font(Theme.body(11)).foregroundStyle(Theme.dim)
                             .fixedSize(horizontal: false, vertical: true)
@@ -212,6 +212,14 @@ struct SettingsView: View {
                         }
                     }
                     #endif
+
+                    HUDPanel(title: "Privacy") {
+                        Text(AegisPrivacy.summary)
+                            .font(Theme.body(11)).foregroundStyle(Theme.dim)
+                            .fixedSize(horizontal: false, vertical: true)
+                        HUDButton(title: "Privacy policy", tint: Theme.dim) { openURL(AegisPrivacy.policyURL) }
+                            .accessibilityHint("Opens the privacy policy in the browser")
+                    }
 
                     HUDPanel(title: "Diagnostics") {
                         Text("How long the app's own work takes: connecting, reading frames, streaming a reply, drawing it, loading pictures. Kept in memory since launch, on this device only.")

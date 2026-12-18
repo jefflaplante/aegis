@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Aegis privacy policy</title>
+<meta name="description" content="What the Aegis apps do with your data.">
+<link rel="icon" type="image/png" href="img/icon.png">
+<style>
+:root { color-scheme: dark; --void: #04070C; --text: #D9ECF7; --dim: #8198AA; --accent: #5BE1FF; --line: #1D3346; }
+body { margin: 0; background: var(--void); color: var(--text); font: 16px/1.6 -apple-system, "Segoe UI", Roboto, sans-serif; }
+main { max-width: 720px; margin: 0 auto; padding: 48px 24px 80px; }
+h1 { font-size: 28px; margin: 0 0 4px; }
+h2 { font-size: 18px; color: var(--accent); margin: 36px 0 8px; border-top: 1px solid var(--line); padding-top: 20px; }
+p, li { color: var(--text); }
+.dim { color: var(--dim); }
+a { color: var(--accent); }
+table { border-collapse: collapse; width: 100%; font-size: 15px; }
+th, td { text-align: left; vertical-align: top; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+th { color: var(--dim); font-weight: 500; }
+</style>
+</head>
+<body>
+<main>
+<h1>Aegis privacy policy</h1>
+<p class="dim">Applies to Aegis for Mac, iPhone, iPad and Apple Watch. Last updated 18 December 2026.</p>
+
+<p>Aegis is a client for Conduit, an assistant server that you run yourself. Aegis sends what you give it to that server and to nobody else. Its developer receives none of your data: there is no account with us, no analytics, no advertising and no tracking.</p>
+
+<h2>Where your data goes</h2>
+<table>
+<tr><th>Data</th><th>When</th><th>Sent to</th></tr>
+<tr><td>Messages, pictures and files you attach</td><td>When you send them</td><td>Your Conduit server</td></tr>
+<tr><td>Voice</td><td>Only while you hold or tap the microphone control. With On device listening it never leaves the device; with Gateway listening it is sent to be turned into text.</td><td>On device, or your Conduit server</td></tr>
+<tr><td>Apple Health figures (activity, heart, sleep, workouts, body, vitals)</td><td>Only for the categories you switch on in Config &gt; Health sync, on iPhone</td><td>Your Conduit server</td></tr>
+<tr><td>Food, drinks and supplements you log</td><td>When you log them</td><td>Your Conduit server; to Apple Health only if you switch on Food and supplements</td></tr>
+<tr><td>Barcode camera</td><td>While the scanner is open</td><td>Nowhere: the picture stays on the device, only the number is used</td></tr>
+<tr><td>Microphone or the Mac's own sound for the Ridgeline tile</td><td>While that tile listens</td><td>Nowhere: analysed on the device and dropped, never recorded</td></tr>
+<tr><td>Device name, operating system and network address</td><td>Only with the embedded tailnet switched on</td><td>The tailnet's control server you chose (Tailscale by default, under <a href="https://tailscale.com/privacy-policy">Tailscale's privacy policy</a>)</td></tr>
+</table>
+
+<h2>AI services</h2>
+<p>Your Conduit server runs an assistant. Depending on how you set it up, it passes what you send it, including Health figures you chose to sync, to an AI model provider such as Anthropic or OpenAI, or to a model on your own hardware. That choice and that provider's terms are yours; Aegis asks before Health data is first sent and says so in Config.</p>
+
+<h2>Apple Health</h2>
+<p>Health data is read only for the categories you switch on and is used only to show your own health and food log back to you. It is never used for advertising, never sold, and never stored in iCloud by Aegis. You can switch any category, or all of health sync, off at any time, and revoke access in iOS Settings &gt; Health &gt; Data Access &amp; Devices.</p>
+
+<h2>On the device</h2>
+<p>Aegis keeps its settings, a cache of pictures and your training and food logs on the device. The access token for your server is kept in the system Keychain. Diagnostics (how long the app's own work takes) stay on the device and are never sent.</p>
+
+<h2>Deleting your data</h2>
+<p>Deleting the app deletes everything it keeps on the device. Data on your Conduit server is under your control there; Aegis's developer cannot see or delete it.</p>
+
+<h2>Children</h2>
+<p>Aegis is not directed at children under 13.</p>
+
+<h2>Contact</h2>
+<p>Questions about this policy: open an issue at <a href="https://github.com/jefflaplante/aegis/issues">github.com/jefflaplante/aegis</a>.</p>
+</main>
+</body>
+</html>

@@ -68,7 +68,19 @@ for platform in $PLATFORMS; do
   make -C "$work/swift" "$platform"
   [ -d "$products/$dir/TailscaleKit.framework" ] || {
     echo "error: $platform build produced no framework in $products/$dir" >&2; exit 1; }
-  frameworks+=(-framework "$products/$dir/TailscaleKit.framework")
+  # App Store uploads need a privacy manifest in every embedded framework
+  # that calls a required-reason API. The Go runtime and libtailscale stat
+  # their own state files (file timestamps) and read mach_absolute_time
+  # (system boot time). A macOS framework keeps resources under Resources/,
+  # an iOS one at its top level.
+  fw="$products/$dir/TailscaleKit.framework"
+  if [ -d "$fw/Versions/A" ]; then
+    mkdir -p "$fw/Versions/A/Resources"
+    cp "$root/scripts/TailscaleKit-PrivacyInfo.xcprivacy" "$fw/Versions/A/Resources/PrivacyInfo.xcprivacy"
+  else
+    cp "$root/scripts/TailscaleKit-PrivacyInfo.xcprivacy" "$fw/PrivacyInfo.xcprivacy"
+  fi
+  frameworks+=(-framework "$fw")
 done
 
 rm -rf "$out"
