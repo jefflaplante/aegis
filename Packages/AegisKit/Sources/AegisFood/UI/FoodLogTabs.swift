@@ -43,13 +43,15 @@ struct FoodCopyTab: View {
     }
 
     var body: some View {
-        let today = model.today
+        // Relative to the day the sheet adds to: today, or the day amended.
+        let target = model.targetDay
+        let amending = model.amending
         let quick: [(title: String, day: String, symbol: String)] = [
-            ("Yesterday, whole day", FoodTime.addDays(today, -1), "arrow.uturn.backward"),
-            ("Last \(Self.weekday(today))", FoodTime.addDays(today, -7), "calendar"),
-            ("Two days ago", FoodTime.addDays(today, -2), "clock.arrow.circlepath"),
+            (amending ? "The day before, whole day" : "Yesterday, whole day", FoodTime.addDays(target, -1), "arrow.uturn.backward"),
+            (amending ? "The \(Self.weekday(target)) before" : "Last \(Self.weekday(target))", FoodTime.addDays(target, -7), "calendar"),
+            (amending ? "Two days before" : "Two days ago", FoodTime.addDays(target, -2), "clock.arrow.circlepath"),
         ]
-        FPanel(title: "Copy onto today", symbol: "doc.on.doc") {
+        FPanel(title: amending ? "Copy onto \(FoodUI.day(target))" : "Copy onto today", symbol: "doc.on.doc") {
             VStack(spacing: 0) {
                 ForEach(Array(quick.enumerated()), id: \.offset) { index, q in
                     let totals = model.snapshot.totals(on: q.day)
@@ -74,7 +76,8 @@ struct FoodCopyTab: View {
         FPanel(title: "Pick another day", trailing: "each day's energy", symbol: "calendar") {
             FoodCopyCalendar(model: model)
         }
-        FoodDrinksPanel(model: model)
+        // Its counts and buttons are today's: not while amending.
+        if !amending { FoodDrinksPanel(model: model) }
     }
 
     /// "Wednesday" for a YYYY-MM-DD day.
@@ -83,10 +86,14 @@ struct FoodCopyTab: View {
     }
 }
 
-/// A month of days, each with the energy logged on it. A day with entries
-/// opens it, to copy all of it, a part of it or single entries.
+/// A month of days, each with the energy logged on it. To copy, a day
+/// with entries opens it, to copy all of it, a part of it or single
+/// entries; to amend, any earlier day this phone holds opens its entries.
 struct FoodCopyCalendar: View {
+    enum Opens { case copy, amend }
+
     @ObservedObject var model: FoodModel
+    var opens: Opens = .copy
     /// How many months back from today's is shown.
     @State private var back = 0
 
@@ -105,7 +112,7 @@ struct FoodCopyCalendar: View {
         let cells = Self.cells(of: month, calendar: calendar)
         let logged = Set(model.snapshot.loggedDays)
         // The phone keeps about two months of entries: there is nothing to show before.
-        let oldest = model.snapshot.loggedDays.last ?? today
+        let oldest = opens == .amend ? model.oldestAmendable : model.snapshot.loggedDays.last ?? today
         let canBack = FoodTime.day(calendar.date(from: calendar.dateComponents([.year, .month], from: month)) ?? month) > oldest
         VStack(spacing: 6) {
             HStack(spacing: 8) {
@@ -124,25 +131,32 @@ struct FoodCopyCalendar: View {
                 ForEach(cells) { cell in
                     if let day = cell.day {
                         let has = logged.contains(day) && day < today
-                        NavigationLink(value: FoodRoute.copyDay(day)) {
-                            dayCell(cell.number, kcal: has ? model.snapshot.totals(on: day).foodKcal : nil, today: day == today)
+                        let opensDay = opens == .copy ? has : day < today && day >= oldest
+                        NavigationLink(value: opens == .copy ? FoodRoute.copyDay(day) : FoodRoute.day(day)) {
+                            dayCell(cell.number, kcal: has ? model.snapshot.totals(on: day).foodKcal : nil, today: day == today, open: opensDay)
                         }
                         .buttonStyle(.plain)
-                        .disabled(!has)
+                        .disabled(!opensDay)
                         .accessibilityLabel(FoodUI.day(day))
-                        .accessibilityValue(has ? "\(FoodFormat.whole(model.snapshot.totals(on: day).foodKcal)) kilocalories" : "nothing to copy")
+                        .accessibilityValue(
+                            has ? "\(FoodFormat.whole(model.snapshot.totals(on: day).foodKcal)) kilocalories"
+                                : opens == .copy ? "nothing to copy" : opensDay ? "nothing logged" : "not held on this phone")
                     } else {
                         Color.clear.frame(height: 42)
                     }
                 }
             }
-            FNote("Days this phone still holds. A day opens to copy all of it, a part of it, or single entries.", color: Palette.faint)
+            FNote(
+                opens == .copy
+                    ? "Days this phone still holds. A day opens to copy all of it, a part of it, or single entries."
+                    : "Days this phone still holds, the last \(FoodStore.keepDays). A day opens to change, remove or add to its entries.",
+                color: Palette.faint)
         }
     }
 
-    private func dayCell(_ number: Int, kcal: Double?, today: Bool) -> some View {
+    private func dayCell(_ number: Int, kcal: Double?, today: Bool, open: Bool) -> some View {
         VStack(spacing: 2) {
-            Text("\(number)").font(FoodStyle.mono(11)).foregroundStyle(kcal == nil ? Palette.ghost : Palette.text)
+            Text("\(number)").font(FoodStyle.mono(11)).foregroundStyle(kcal == nil && !open ? Palette.ghost : Palette.text)
             Text(kcal.map { FoodFormat.whole($0) } ?? " ").font(FoodStyle.label(8)).foregroundStyle(FMacroTint.kcal)
                 .lineLimit(1).minimumScaleFactor(0.6)
         }
@@ -194,7 +208,10 @@ struct FoodCopyDayView: View {
     var body: some View {
         let entries = model.snapshot.entries(on: day)
         FScreen(model: model, title: FoodUI.day(day)) {
-            FPanel(title: "Copy onto today", trailing: summary(model.snapshot.totals(on: day)), symbol: "doc.on.doc") {
+            FPanel(
+                title: model.amending ? "Copy onto \(FoodUI.day(model.targetDay))" : "Copy onto today", trailing: summary(model.snapshot.totals(on: day)),
+                symbol: "doc.on.doc"
+            ) {
                 FButton("Whole day", wide: true) {
                     let leftOut = includeDrinks ? 0 : model.drinksLeftOut(from: day)
                     note = copied(model.copy(from: day, includeDrinks: includeDrinks), from: "that day", leftOut: leftOut)

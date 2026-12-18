@@ -1529,6 +1529,17 @@ it, works out your targets and draws the Nutrition page.
   **Meals**, **Search** (your own meals and foods at once, fuel's
   reference foods when the gateway answers), **Scan** (a barcode) and
   **Quick** (figures typed in). Supplements due now are at the top.
+- **An earlier day.** The Today card has **Earlier days**: a calendar
+  of the days the phone holds (the last 60), each with its energy. Any
+  of them opens, empty ones too, with its entries to change (amount,
+  time, name), remove or log again today, and arrows to the day before
+  and after. **Add to this day** goes back to the sheet, which then adds
+  to that day until **Back to today**: the plate is logged onto it (at
+  the present clock time, or noon before the day's end, and Eaten at
+  can move it), Copy copies onto it, and Coffee and the drink builder
+  log onto it. The sheet forgets the day when it closes. The Nutrition
+  page's Food log tile has the same: **Earlier days** opens fuel's own
+  sheets of the days before today.
 - **Drinks** are logged like food and shown the same way: as figures.
   Under Copy, **Drinks** lists the ones you logged lately; plus logs one
   more now and minus removes the latest one logged today. Quick has

@@ -45,6 +45,10 @@ public final class FoodModel: ObservableObject {
     /// The entry last removed, so it can be put back. Forgotten when the
     /// sheet closes.
     @Published public private(set) var lastRemoved: Entry?
+    /// An earlier day the log sheet adds to, while the owner amends it:
+    /// the plate is logged onto it and a copy goes onto it. Nil is today.
+    /// Forgotten when the sheet closes.
+    @Published public private(set) var logDay: String?
     /// The app's "write to Apple Health" switch, when the app has one:
     /// the food screens cannot reach it themselves.
     public var healthSwitch: (isOn: @MainActor () -> Bool, set: @MainActor (Bool) -> Void)?
@@ -147,7 +151,7 @@ public final class FoodModel: ObservableObject {
     /// hold of its day's targets, with what to add or halve to get
     /// closer. Nil while there is no target.
     public func mealPlan(at: Date? = nil) -> MealPlan? {
-        let moment = at ?? now()
+        let moment = at ?? plateMoment
         let day = FoodTime.logDay(moment, dayEnd: dayEnd)
         guard let target = target(on: day) else { return nil }
         let room = day == today ? todayRoom : nil
@@ -208,6 +212,37 @@ public final class FoodModel: ObservableObject {
 
     public func isComplete(_ day: String) -> Bool { snapshot.days[day]?.complete ?? false }
 
+    // MARK: Amending an earlier day
+
+    /// The day the log sheet adds to: today, or the earlier day chosen.
+    public var targetDay: String {
+        guard let logDay, logDay < today else { return today }
+        return logDay
+    }
+
+    /// Whether the sheet adds to an earlier day, not today.
+    public var amending: Bool { targetDay != today }
+
+    /// The earliest day this phone can amend: it keeps entries this far
+    /// back, so an older day would look empty when it may not be.
+    public var oldestAmendable: String { FoodTime.addDays(today, -FoodStore.keepDays) }
+
+    /// Makes the log sheet add to a day: an earlier one this phone holds,
+    /// or today (nil, or today's date). A day not begun is today.
+    public func addTo(_ day: String?) {
+        guard let day, day < today, day >= oldestAmendable else {
+            logDay = nil
+            return
+        }
+        logDay = day
+    }
+
+    /// When something logged now counts: now for today; on an earlier
+    /// day, its date at the present clock time, or noon while the clock
+    /// reads earlier than the day's end (so early a time would count
+    /// toward the day before).
+    public var plateMoment: Date { FoodTime.moment(on: targetDay, now: now(), dayEnd: dayEnd) }
+
     public func reload() {
         do {
             snapshot = try store.snapshot()
@@ -233,7 +268,7 @@ public final class FoodModel: ObservableObject {
     /// Logs the plate now and clears it.
     public func logPlate(at: Date? = nil) {
         guard !plate.isEmpty else { return }
-        let entries = Plate.entries(plate, at: at ?? now(), dayEnd: dayEnd)
+        let entries = Plate.entries(plate, at: at ?? plateMoment, dayEnd: dayEnd)
         // A food made for this plate (the drink builder's) becomes one
         // of the owner's the first time it is logged.
         for item in plate {
@@ -250,12 +285,12 @@ public final class FoodModel: ObservableObject {
         syncSoon()
     }
 
-    /// Copies a day's entries onto today (or another day). What the day
-    /// already holds stays; an entry copied once is not copied again.
-    /// Drinks are left out unless `includeDrinks` is set.
+    /// Copies a day's entries onto the day the sheet adds to (or another
+    /// day). What the day already holds stays; an entry copied once is
+    /// not copied again. Drinks are left out unless `includeDrinks` is set.
     @discardableResult
     public func copy(from day: String, to target: String? = nil, hours: ClosedRange<Int>? = nil, includeDrinks: Bool = false) -> Int {
-        let target = target ?? today
+        let target = target ?? targetDay
         let copies = CopyDay.copies(
             of: snapshot.entries(on: day), onto: target, already: snapshot.entries(on: target), hours: hours,
             includeDrinks: includeDrinks, now: now())
@@ -263,12 +298,13 @@ public final class FoodModel: ObservableObject {
         return copies.count
     }
 
-    /// How many drinks a copy of a day (or a meal window of it) onto
-    /// today leaves out.
+    /// How many drinks a copy of a day (or a meal window of it) onto the
+    /// day the sheet adds to leaves out.
     public func drinksLeftOut(from day: String, hours: ClosedRange<Int>? = nil) -> Int {
+        let target = targetDay
         func count(_ drinks: Bool) -> Int {
             CopyDay.copies(
-                of: snapshot.entries(on: day), onto: today, already: snapshot.entries(on: today), hours: hours, includeDrinks: drinks,
+                of: snapshot.entries(on: day), onto: target, already: snapshot.entries(on: target), hours: hours, includeDrinks: drinks,
                 now: now()
             ).count
         }
@@ -286,12 +322,12 @@ public final class FoodModel: ObservableObject {
         remove(last)
     }
 
-    /// Logs a drink from the builder now. Its food is saved the first
-    /// time.
+    /// Logs a drink from the builder now (or onto the day being
+    /// amended). Its food is saved the first time.
     public func log(drink draft: DrinkDraft) {
         guard let item = draft.plateItem(in: snapshot.foods), case .food(let food, _) = item.what else { return }
         if snapshot.foods[food.id] == nil { write { try store.save(food, now: now()) } }
-        log(Plate.entries([item], at: now(), dayEnd: dayEnd))
+        log(Plate.entries([item], at: plateMoment, dayEnd: dayEnd))
     }
 
     /// Logs one of the coffee orders now. Its food is saved the first
@@ -302,7 +338,7 @@ public final class FoodModel: ObservableObject {
         let food = snapshot.foods[order.id] ?? order.food
         if snapshot.foods[food.id] == nil { write { try store.save(food, now: now()) } }
         var entries = Plate.entries(
-            [PlateItem(.food(food, grams: food.serving.first?.grams ?? order.grams))], at: at ?? now(), dayEnd: dayEnd)
+            [PlateItem(.food(food, grams: food.serving.first?.grams ?? order.grams))], at: at ?? plateMoment, dayEnd: dayEnd)
         if let id { entries[0].id = id }
         log(entries)
     }
@@ -359,11 +395,12 @@ public final class FoodModel: ObservableObject {
         snapshot.entries.filter { !$0.isDeleted && $0.mealID == meal.id }.count
     }
 
-    /// Saves a meal and logs one serving of it now.
+    /// Saves a meal and logs one serving of it now (or onto the day
+    /// being amended).
     public func saveAndLog(_ meal: Meal) {
         save(meal)
         let saved = snapshot.meals.first { $0.id == meal.id } ?? meal
-        log(Plate.entries([Plate.plateItem(saved, foods: snapshot.foods)], at: now(), dayEnd: dayEnd))
+        log(Plate.entries([Plate.plateItem(saved, foods: snapshot.foods)], at: plateMoment, dayEnd: dayEnd))
     }
 
     /// Changes how much of an entry was eaten; its figures scale.
@@ -399,11 +436,12 @@ public final class FoodModel: ObservableObject {
         syncSoon()
     }
 
-    /// Saves a drink food and logs one pour of it now.
+    /// Saves a drink food and logs one pour of it now (or onto the day
+    /// being amended).
     public func saveAndLog(drink food: Food) {
         write { try store.save(food, now: now()) }
         let grams = food.serving.first?.grams ?? 100
-        log(Plate.entries([PlateItem(.food(food, grams: grams))], at: now(), dayEnd: dayEnd))
+        log(Plate.entries([PlateItem(.food(food, grams: grams))], at: plateMoment, dayEnd: dayEnd))
     }
 
     /// The kinds a drink food can be built as: fuel's last list, or the

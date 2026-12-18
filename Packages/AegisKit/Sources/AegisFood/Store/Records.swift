@@ -795,6 +795,18 @@ public enum FoodTime {
         return calendar(zone).date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2]))
     }
 
+    /// The moment to log something onto a day of the log: `now` when it
+    /// is that day; on another, its date at the clock time of `now`, or
+    /// noon when that clock time is earlier than the day's end.
+    public static func moment(on day: String, now: Date, dayEnd: Int, zone: TimeZone = .current) -> Date {
+        guard logDay(now, dayEnd: dayEnd, zone: zone) != day, let midnight = date(day: day, zone: zone) else { return now }
+        let cal = calendar(zone)
+        let c = cal.dateComponents([.hour, .minute], from: now)
+        var (h, m) = (c.hour ?? 12, c.minute ?? 0)
+        if h * 60 + m < dayEnd { (h, m) = (12, 0) }
+        return cal.date(bySettingHour: h, minute: m, second: 0, of: midnight) ?? midnight
+    }
+
     public static func addDays(_ day: String, _ n: Int, zone: TimeZone = .current) -> String {
         guard let date = date(day: day, zone: zone), let moved = calendar(zone).date(byAdding: .day, value: n, to: date)
         else { return day }

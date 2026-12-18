@@ -20,12 +20,16 @@ public enum FoodLogTab: String, CaseIterable, Sendable {
 /// A screen to open on top of the log sheet at once (screenshots).
 public enum FoodDemoRoute: String, Sendable {
     case goal, mealBuilder, supplements, supplementEditor, reminders, day, drinkBuilder, foodSettings, foods, body, target, bottleEditor
+    /// The earlier days to amend, and the sheet adding to yesterday.
+    case days, amend
 }
 
 /// Where the log sheet can go.
 enum FoodRoute: Hashable {
     case goal
     case day(String)
+    /// The earlier days, to open one and amend it.
+    case days
     case copyDay(String)
     case mealBuilder(String?)
     /// `plate` puts the saved food on the plate.
@@ -71,6 +75,8 @@ public struct FoodLogSheet: View {
         case .supplementEditor: first = [.supplements, .supplementEditor(model.snapshot.supplements.first?.id)]
         case .reminders: first = [.supplements, .reminders]
         case .day: first = [.day(model.today)]
+        case .days: first = [.days]
+        case .amend: model.addTo(FoodTime.addDays(model.today, -1))
         case .drinkBuilder: first = [.drinkBuilder]
         case .bottleEditor: first = [.bottleEditor(id: nil, barcode: "0000000000017", name: "Acme bourbon", logs: true)]
         case .foodSettings: first = [.settings]
@@ -84,9 +90,10 @@ public struct FoodLogSheet: View {
 
     public var body: some View {
         NavigationStack(path: $path) {
-            FScreen(model: model, title: "Log food", root: true) {
+            FScreen(model: model, title: model.amending ? "Amend \(FoodUI.day(model.targetDay))" : "Log food", root: true) {
                 // Logging comes first: it is what the sheet is opened for.
                 // The check-in, the supplements due and the day follow.
+                if model.amending { FoodAmendingBanner(model: model) { path = [.day(model.targetDay)] } }
                 FSegments(
                     options: FoodLogTab.allCases.map { (value: $0, label: $0.rawValue) }, selection: $tab,
                     symbols: Dictionary(uniqueKeysWithValues: FoodLogTab.allCases.map { ($0, $0.symbol) }))
@@ -106,7 +113,14 @@ public struct FoodLogSheet: View {
             .navigationDestination(for: FoodRoute.self) { route in
                 switch route {
                 case .goal: FoodGoalView(model: model)
-                case .day(let day): FoodDayView(model: model, day: day)
+                case .day(let day):
+                    // Adding to a day goes back to the sheet, which then
+                    // logs onto that day.
+                    FoodDayView(model: model, day: day) { chosen in
+                        model.addTo(chosen)
+                        path = []
+                    }
+                case .days: FoodDaysView(model: model)
                 case .copyDay(let day): FoodCopyDayView(model: model, day: day)
                 case .mealBuilder(let id): FoodMealBuilder(model: model, mealID: id)
                 case .foodEditor(let id, let barcode, let name, let plate):
@@ -134,7 +148,10 @@ public struct FoodLogSheet: View {
         }
         .tint(Palette.accent)
         .preferredColorScheme(.dark)
-        .onDisappear { model.forgetRemoved() }
+        .onDisappear {
+            model.forgetRemoved()
+            model.addTo(nil)
+        }
     }
 }
 
@@ -297,6 +314,45 @@ struct FoodTodayCard: View {
                 FRow(title: "Today's entries", detail: "Change an amount or a time, remove, log again", value: "\(totals.entries)", symbol: "list.bullet")
             }
             .buttonStyle(.plain)
+            FRule()
+            NavigationLink(value: FoodRoute.days) {
+                FRow(title: "Earlier days", detail: "Open a day to change, remove or add to it", symbol: "calendar")
+            }
+            .buttonStyle(.plain)
+        }
+    }
+}
+
+/// What the sheet adds to while an earlier day is being amended: the
+/// plate, a copy and Coffee all go onto it until Back to today.
+struct FoodAmendingBanner: View {
+    @ObservedObject var model: FoodModel
+    let open: () -> Void
+
+    var body: some View {
+        let day = model.targetDay
+        let totals = model.snapshot.totals(on: day)
+        FPanel(title: "Adding to \(FoodUI.day(day))", trailing: "\(FoodFormat.whole(totals.foodKcal)) kcal", symbol: "calendar.badge.plus", tint: Palette.warn) {
+            FNote("What you log here goes onto that day, not today.", color: Palette.text)
+            HStack(spacing: 8) {
+                FButton("Its entries", wide: true, action: open)
+                FButton("Back to today", tint: Palette.warn, wide: true) { model.addTo(nil) }
+            }
+        }
+    }
+}
+
+/// The earlier days this phone holds, a month at a time, each with its
+/// energy. Any of them opens, empty ones too: an empty day may be the one
+/// to fill in.
+struct FoodDaysView: View {
+    @ObservedObject var model: FoodModel
+
+    var body: some View {
+        FScreen(model: model, title: "Earlier days") {
+            FPanel(title: "Pick a day", trailing: "each day's energy", symbol: "calendar") {
+                FoodCopyCalendar(model: model, opens: .amend)
+            }
         }
     }
 }
