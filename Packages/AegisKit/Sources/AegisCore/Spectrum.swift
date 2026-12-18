@@ -184,6 +184,17 @@ public struct SpectrumShaper: Sendable {
 public enum RidgelineTile {
     /// Its id on the home screen.
     public static let id = "ridgeline"
+    /// Whether the lines also run along the bottom of the now-playing
+    /// tile, on this device. On unless switched off.
+    public static let nowPlayingKey = "aegis.ridgeline.nowplaying"
+
+    /// A music plugin's "Now playing" tile, which can carry the lines too:
+    /// its id ends in ".now" (spot's `plugin.spot.now`) or it is titled
+    /// Now playing.
+    public static func isNowPlaying(id: String, title: String) -> Bool {
+        (id.hasPrefix("plugin.") && id.hasSuffix(".now"))
+            || title.trimmingCharacters(in: .whitespaces).caseInsensitiveCompare("Now playing") == .orderedSame
+    }
     public static let title = "Ridgeline"
     /// The stored choice to listen to the room (per device).
     public static let listenKey = "aegis.ridgeline.listen"

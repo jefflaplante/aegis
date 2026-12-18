@@ -648,6 +648,8 @@ struct HomeTileInputs: Equatable {
 struct HomeTileView: View, Equatable {
     let model: AppModel
     let inputs: HomeTileInputs
+    /// Ridgeline along the bottom of the now-playing tile, on this device.
+    @AppStorage(RidgelineTile.nowPlayingKey) private var ridgelineInNowPlaying = true
 
     nonisolated static func == (lhs: HomeTileView, rhs: HomeTileView) -> Bool {
         lhs.model === rhs.model && lhs.inputs == rhs.inputs
@@ -710,9 +712,11 @@ struct HomeTileView: View, Equatable {
             .accessibilityElement(children: .contain)
             .accessibilityLabel("\(tile.title), shared by the owner, read-only")
         } else if let widget = tile.widget {
+            let nowPlaying = RidgelineTile.isNowPlaying(id: tile.id, title: tile.title)
             HUDPanel(
                 title: tile.title, trailing: inputs.freshness, detail: widget.detail, padding: 12, fillHeight: true,
-                onClose: closer, collapsed: folded, onToggle: toggle, dragID: drag, menu: menu, accessory: sound
+                onClose: closer, collapsed: folded, onToggle: toggle, dragID: drag, menu: menu,
+                accessory: sound ?? (nowPlaying ? ridgelineSwitch : nil)
             ) {
                 VStack(alignment: .leading, spacing: 8) {
                     // A button on this tile was refused, or did not work.
@@ -724,6 +728,12 @@ struct HomeTileView: View, Equatable {
                             .transition(.opacity)
                     }
                     scene(widget)
+                    #if !os(watchOS)
+                    if nowPlaying, ridgelineInNowPlaying {
+                        RidgelineTileView(height: 110)
+                            .transition(.opacity)
+                    }
+                    #endif
                 }
             }
         } else {
@@ -759,6 +769,17 @@ struct HomeTileView: View, Equatable {
             symbol: on ? "speaker.wave.2" : "speaker.slash",
             label: on ? "Mute the flap sound" : "Play the flap sound"
         ) { model.setFlapSound(!on) }
+    }
+
+    /// The waveform on the now-playing tile: Ridgeline's lines along its
+    /// bottom on or off, on this device. None in kiosk mode.
+    private var ridgelineSwitch: PanelAccessory? {
+        guard !inputs.kiosk else { return nil }
+        let on = ridgelineInNowPlaying
+        return PanelAccessory(
+            symbol: on ? "waveform" : "waveform.slash",
+            label: on ? "Hide the Ridgeline lines" : "Show the Ridgeline lines"
+        ) { withAnimation(.easeInOut(duration: 0.2)) { ridgelineInNowPlaying.toggle() } }
     }
 
     /// The x on the tile. None in kiosk mode, which has no controls, and
