@@ -110,6 +110,7 @@ public final class WatchWorkout: NSObject, ObservableObject {
     fileprivate func received(_ message: WorkoutMessage) {
         if case .status(let status) = message {
             self.status = status
+            watchRest(status)
             return
         }
         guard case .end(let at, let discard) = message, let session else { return }
@@ -150,6 +151,30 @@ public final class WatchWorkout: NSObject, ObservableObject {
         send(.heart(bpm: bpm, at: statistics?.mostRecentQuantityDateInterval()?.end ?? Date()))
     }
 
+    /// Two taps on the wrist when the rest is up. The workout keeps this
+    /// app running with the wrist down, so a timer here is enough.
+    private var restAlarm: Task<Void, Never>?
+    private var alarmedRest: Date?
+
+    private func watchRest(_ status: WorkoutStatus) {
+        guard let ends = status.restEnds, !status.isPaused, ends > Date() else {
+            restAlarm?.cancel()
+            restAlarm = nil
+            return
+        }
+        guard ends != alarmedRest else { return }
+        alarmedRest = ends
+        restAlarm?.cancel()
+        restAlarm = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(ends.timeIntervalSinceNow))
+            guard !Task.isCancelled, self?.running == true else { return }
+            WKInterfaceDevice.current().play(.notification)
+            try? await Task.sleep(for: .milliseconds(600))
+            guard !Task.isCancelled else { return }
+            WKInterfaceDevice.current().play(.notification)
+        }
+    }
+
     private func send(_ message: WorkoutMessage) {
         guard let session, let data = WorkoutMessage.encode(message) else { return }
         session.sendToRemoteWorkoutSession(data: data) { _, _ in }
@@ -162,6 +187,9 @@ public final class WatchWorkout: NSObject, ObservableObject {
         paused = false
         heartRate = nil
         status = nil
+        restAlarm?.cancel()
+        restAlarm = nil
+        alarmedRest = nil
         discard = false
         endAt = nil
     }
