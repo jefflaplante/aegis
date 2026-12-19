@@ -189,6 +189,8 @@ struct HomeView: View, Equatable {
                         entry.tiles, id: entry.id, targets: targets(from: entry, in: board),
                         showsPinned: entry.number == 1, now: now)
                         .containerRelativeFrame(.horizontal)
+                        // Nothing of one page drawn over another.
+                        .clipped()
                         .onGeometryChange(for: CGRect.self) { $0.frame(in: .scrollView) } action: { frame in
                             PagerLog.note(
                                 "page \(entry.number): x \(String(format: "%.1f", frame.minX))"
@@ -334,6 +336,12 @@ struct HomeView: View, Equatable {
                 }
             }
             .padding(.bottom, 12)
+            // Never wider than the page: a scroll view centres content
+            // wider than itself, so one tile that would not narrow (a
+            // long line that does not wrap) pushed the whole page part
+            // way off the screen and under the next, which looked like
+            // a pager stopped between pages.
+            .modifier(PageWidth())
         }
         // A tile's capture line keeps the keyboard up between lines;
         // scrolling the page puts it away.
@@ -888,6 +896,34 @@ private struct PagerAtRest: ViewModifier {
         } else {
             content
         }
+    }
+}
+
+/// Holds a page's content to the width it is offered, from its leading
+/// edge: what will not narrow runs off the trailing edge (and is clipped
+/// there) instead of shifting the whole page. Logs content that asked
+/// for more, to find it.
+private struct PageWidth: ViewModifier {
+    func body(content: Content) -> some View {
+        PageWidthLayout { content }
+    }
+}
+
+private struct PageWidthLayout: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let first = subviews.first else { return .zero }
+        let wanted = first.sizeThatFits(proposal)
+        let width = proposal.width ?? wanted.width
+        if let offered = proposal.width, wanted.width > offered + 0.5 {
+            PagerLog.note("page content wants \(Int(wanted.width)) of \(Int(offered)) wide")
+        }
+        return CGSize(width: width, height: wanted.height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(
+            at: bounds.origin, anchor: .topLeading,
+            proposal: ProposedViewSize(width: bounds.width, height: proposal.height))
     }
 }
 
