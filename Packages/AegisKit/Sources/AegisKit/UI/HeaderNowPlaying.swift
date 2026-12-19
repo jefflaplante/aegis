@@ -68,6 +68,8 @@ struct NowPlayingStrip: View {
                 Text(verbatim: now.title)
                     .font(Theme.body(11).weight(.semibold))
                     .foregroundStyle(Theme.text)
+                    // The title keeps its room; the artist gives way first.
+                    .layoutPriority(1)
                 if let subtitle = now.subtitle {
                     Text(verbatim: "· " + subtitle)
                         .font(Theme.body(11))
@@ -77,11 +79,9 @@ struct NowPlayingStrip: View {
             .lineLimit(1)
             .truncationMode(.tail)
         }
-        .padding(.leading, 3)
-        .padding(.trailing, 8)
+        // No outline, and as wide as what it shows: it shrinks (the artist
+        // first, then the title) only when the row runs out of room.
         .frame(height: 24)
-        .frame(maxWidth: 300, alignment: .leading)
-        .overlay(RoundedRectangle(cornerRadius: 6).stroke(Theme.line, lineWidth: 1))
         .fixedSize(horizontal: false, vertical: true)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Now playing: \(now.title)")
