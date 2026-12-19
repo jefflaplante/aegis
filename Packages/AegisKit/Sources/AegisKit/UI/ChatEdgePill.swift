@@ -126,14 +126,11 @@ struct ChatEdgePill: View {
     }
 }
 
-/// The water-drop ripple from the pill, where it is (global points) and
-/// how far it has run: set on the home screen while a ripple runs, and
-/// read by its tiles (`ChatRippleBob`) and by the waves drawn over them
-/// (`ChatRippleWaves`).
+/// The water-drop ripple from the pill, as the home screen hands it to
+/// its tiles: how far it has run and where the pill is (global points).
+/// `elapsed` is animated by the system from 0 to the ripple's end.
 struct ChatRipple: Equatable {
-    /// Seconds into the ripple, animated by the system from 0 to its end.
     var elapsed: Double = ChatPillCue.tailSeconds
-    /// The pill's centre, in global points.
     var origin: CGPoint = .zero
     var seed: Double = 0
 
@@ -156,6 +153,10 @@ extension EnvironmentValues {
 /// A tile on the water: as a wave passes under it, it rides up and over
 /// it, pushed along the wave's way by its slope and lifted a little by its
 /// height. Still between ripples.
+///
+/// Moved, not bent: a shader that bends what is under it (a layer effect)
+/// cannot draw a scroll view, and left tiles with one in them (the inbox)
+/// empty, even with the effect off. A move draws anything.
 struct ChatRippleBob: ViewModifier {
     @Environment(\.chatRipple) private var ripple
 
@@ -194,9 +195,11 @@ private struct ChatRippleBobEffect: ViewModifier, Animatable {
     }
 }
 
-/// The waves themselves, drawn over the home screen in the pill's colour:
-/// for each drop, a few crests behind its front, the rings wobbling like
-/// water held by its surface, the nearest brightest, all dying away.
+/// The water itself, over the home screen while a ripple runs: drawn
+/// point by point by the app's shader (`Apps/iOS/ChatRipple.metal`), the
+/// crests lit in the pill's colour with a bright rim, the troughs faintly
+/// dark, the rings wobbling as water held by its surface does. Its own
+/// layer, so it draws over anything. Not in the tree between ripples.
 struct ChatRippleWaves: View, Animatable {
     var elapsed: Double
     /// The pill's centre, in this view's points.
@@ -209,49 +212,23 @@ struct ChatRippleWaves: View, Animatable {
         set { elapsed = newValue }
     }
 
-    var body: some View {
-        Canvas { context, size in
-            let drops = ChatPillCue.drops(elapsed: elapsed)
-            for (index, drop) in drops.enumerated() where drop.amplitude > 0.01 {
-                let s = seed + Double(index) * 1.7
-                let front = ChatPillCue.dropFront(age: drop.age)
-                // Three crests: at the front and a wavelength or so behind.
-                for crest in 0..<3 {
-                    let behind = (Double(crest) + 0.25) * 38
-                    let radius = front - behind
-                    guard radius > 8 else { continue }
-                    let fade = drop.amplitude * exp(-behind / 80) / (1 + radius / 420)
-                    guard fade > 0.01 else { continue }
-                    let ring = wobblyRing(radius: radius, age: drop.age, seed: s)
-                    var glow = context
-                    glow.addFilter(.blur(radius: 6))
-                    glow.stroke(ring, with: .color(tint.opacity(0.5 * fade)), lineWidth: 8)
-                    context.stroke(ring, with: .color(tint.opacity(0.95 * fade)), lineWidth: 1.6)
-                    // The light on the crest's back, faint and narrow.
-                    context.stroke(
-                        wobblyRing(radius: radius - 5, age: drop.age, seed: s),
-                        with: .color(.white.opacity(0.12 * fade)), lineWidth: 0.8)
-                }
-            }
-        }
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
-    }
+    /// The shader is the iPhone app's own: not in the Mac app or in tests.
+    static let available = Bundle.main.url(forResource: "default", withExtension: "metallib") != nil
 
-    /// A ring of `radius` around the pill whose edge wanders with the
-    /// angle and, slowly, with time: never quite round.
-    private func wobblyRing(radius: Double, age: Double, seed: Double) -> Path {
-        var path = Path()
-        let steps = 72
-        for step in 0...steps {
-            let angle = Double(step) / Double(steps) * 2 * .pi
-            let wobble = (ChatPillCue.smoothNoiseForDrawing(angle * 2.2 + seed * 7, age * 0.9 + seed) - 0.5) * 18
-            let r = max(radius + wobble, 1)
-            let point = CGPoint(x: origin.x + cos(angle) * r, y: origin.y + sin(angle) * r)
-            if step == 0 { path.move(to: point) } else { path.addLine(to: point) }
-        }
-        path.closeSubpath()
-        return path
+    var body: some View {
+        let drops = ChatPillCue.drops(elapsed: elapsed)
+        Rectangle()
+            // Every point drawn, so the shader sees every point: what it
+            // returns replaces the black.
+            .fill(.black)
+            .colorEffect(ShaderLibrary.default.chatRippleWater(
+                .float2(origin),
+                .float3(Float(drops[0].age), Float(drops[1].age), Float(drops[2].age)),
+                .float3(Float(drops[0].amplitude), Float(drops[1].amplitude), Float(drops[2].amplitude)),
+                .color(tint),
+                .float(Float(seed))))
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 }
 

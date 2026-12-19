@@ -713,7 +713,8 @@ struct InterfaceView: View {
                         // Waves from the pill run under the tiles, which
                         // ride them (`ChatRippleBob`).
                         .environment(\.chatRipple, ChatRipple(
-                            elapsed: rippleElapsed,
+                            elapsed: reduceMotion || pane != .home || showsCanvas
+                                ? ChatPillCue.tailSeconds : rippleElapsed,
                             origin: CGPoint(
                                 x: geo.frame(in: .global).minX + pillCentreX, y: geo.frame(in: .global).midY),
                             seed: rippleSeed))
@@ -742,12 +743,14 @@ struct InterfaceView: View {
                         .offset(x: -(1 - chatReveal) * span)
                         .accessibilityHidden(pane != .chat)
                 }
-                // Drawn for the ripple only (`rippleElapsed` here is
-                // already its end: the waves see the steps between).
-                if pane == .home, !showsCanvas, chatReveal == 0, !reduceMotion, pillBursting {
+                // The water over the tiles, for the ripple only
+                // (`rippleElapsed` here is already its end: the waves see
+                // the steps between).
+                if pane == .home, !showsCanvas, chatReveal == 0, !reduceMotion, pillBursting,
+                   ChatRippleWaves.available {
                     ChatRippleWaves(
                         elapsed: rippleElapsed,
-                        origin: CGPoint(x: pillCentreX, y: geo.size.height / 2),
+                        origin: CGPoint(x: 14 + pillCentreX, y: geo.size.height / 2),
                         tint: ChatEdgePill.colour(phase: phase, replyWaiting: pillCue.replyWaiting),
                         seed: rippleSeed)
                         .frame(width: geo.size.width + 14, height: geo.size.height)

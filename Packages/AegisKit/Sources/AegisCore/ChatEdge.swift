@@ -153,7 +153,8 @@ public struct ChatPillCue: Equatable, Sendable {
     /// its slope along the radius, each about -1 to 1. A short train of
     /// crests behind each drop's front, smaller further out and as the
     /// drop dies away; the rings are never quite round (`seed` makes each
-    /// ripple's wobble its own).
+    /// ripple's wobble its own). The app's shader (`ChatRipple.metal`)
+    /// draws the same water.
     public static func surface(r: Double, angle: Double, elapsed: Double, seed: Double) -> (height: Double, slope: Double) {
         var height = 0.0, slope = 0.0
         for (index, drop) in drops(elapsed: elapsed).enumerated() where drop.amplitude > 0 {
@@ -170,10 +171,6 @@ public struct ChatPillCue: Equatable, Sendable {
         }
         return (height, slope)
     }
-
-    /// The noise the rings wobble by, for drawing them where `surface`
-    /// puts them.
-    public static func smoothNoiseForDrawing(_ x: Double, _ y: Double) -> Double { smoothNoise(x, y) }
 
     /// Smooth value noise, 0 to 1.
     static func smoothNoise(_ x: Double, _ y: Double) -> Double {
