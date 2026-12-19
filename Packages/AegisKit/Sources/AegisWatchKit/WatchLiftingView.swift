@@ -146,7 +146,7 @@ struct WatchLiftingView: View {
                 .frame(maxWidth: .infinity)
         }
         .tint(Palette.accent)
-        .handGestureShortcut(.primaryAction)
+        .modifier(PrimaryGesture())
         .padding(.top, 2)
     }
 
@@ -170,6 +170,16 @@ struct WatchLiftingView: View {
         let hours = total / 3600, minutes = total / 60 % 60, secs = total % 60
         return hours > 0
             ? String(format: "%d:%02d:%02d", hours, minutes, secs) : String(format: "%d:%02d", minutes, secs)
+    }
+}
+/// Double tap (finger and thumb) presses the button, where watchOS has it.
+private struct PrimaryGesture: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(watchOS 11.0, *) {
+            content.handGestureShortcut(.primaryAction)
+        } else {
+            content
+        }
     }
 }
 #endif
