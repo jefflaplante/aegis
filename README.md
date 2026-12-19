@@ -1930,11 +1930,7 @@ already there, and `TAILNET=0 make ios-install` does not build them.
 ## Build
 
 Requirements: Xcode 16.1+, [XcodeGen](https://github.com/yonaskolb/XcodeGen),
-and Go (only for the tailnet framework). The iPhone app also needs Xcode's
-Metal Toolchain component, for the shader of the home screen's ripple
-(`Apps/iOS/ChatRipple.metal`): `xcodebuild -downloadComponent MetalToolchain`
-once per Mac (about 840 MB). Without it the iOS build stops with "missing
-Metal Toolchain".
+and Go (only for the tailnet framework).
 
 ```bash
 # 1. Optional: build the embedded tailnet framework (~5 min). Without it the
@@ -1962,7 +1958,7 @@ make ios-install    # iPhone: build, sign, install on the connected phone
 
 | Step | Command | What it does |
 |---|---|---|
-| 1 | `make deps` | Installs XcodeGen and Go with Homebrew. Xcode itself (16.1+) must already be installed and selected (`sudo xcode-select -s /Applications/Xcode.app/Contents/Developer`), with its Metal Toolchain for the iPhone app (`xcodebuild -downloadComponent MetalToolchain`). |
+| 1 | `make deps` | Installs XcodeGen and Go with Homebrew. Xcode itself (16.1+) must already be installed and selected (`sudo xcode-select -s /Applications/Xcode.app/Contents/Developer`). |
 | 2 | `make tailnet-ios` | Optional: builds the tailnet framework for Mac and iPhone now (several minutes). `make`, `make install` and `make ios-install` do it by themselves when it is missing. |
 | 3 | `make ios-project IOS_BUNDLE_PREFIX=com.yourname.aegis` | Writes your bundle prefix to `project.local.yml` (not tracked), generates the project and opens Xcode. Pick your team for **AegisIOS** and **AegisWatch** under Signing & Capabilities and Run once on the phone. See [iPhone and Apple Watch](#iphone-and-apple-watch-build-and-install-with-xcode). |
 

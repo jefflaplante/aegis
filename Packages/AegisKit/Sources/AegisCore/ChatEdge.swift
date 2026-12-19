@@ -119,78 +119,41 @@ public struct ChatPillCue: Equatable, Sendable {
         return now >= burstStart && now - burstStart < Self.burstSeconds
     }
 
-    /// When each drop of a ripple falls, in seconds from its start: three
-    /// drops on the same spot while the ripple runs, each sending its own
-    /// wave out over the home screen.
-    public static let dropStarts: [Double] = [0, 1.1, 2.2]
-    /// Seconds one drop's wave takes to die away.
-    public static let dropSeconds: Double = 1.6
-    /// Seconds a drop's wave takes to rise to full height.
-    public static let dropRise: Double = 0.08
+    /// Seconds one ring takes to run out: slowly, so the ripple reads as
+    /// calm water rather than an alarm.
+    public static let ringSeconds: Double = 2.8
+    /// When each ring of a ripple starts, in seconds from its start: two
+    /// at a time at most, for as long as the ripple runs.
+    public static let ringStarts: [Double] = [0, 1.4, 2.8]
+    /// The brightest a ring is, as an opacity.
+    public static let ringPeak: Double = 0.45
 
-    /// Seconds from a ripple's start until its last wave has died away.
-    public static var tailSeconds: Double { (dropStarts.last ?? 0) + dropSeconds }
+    /// Seconds from a ripple's start until its last ring has run out.
+    public static var tailSeconds: Double { (ringStarts.last ?? 0) + ringSeconds }
 
-    /// How tall one drop's wave stands, 0 to 1, `age` seconds after it
-    /// fell: a quick rise, then a decay like a drop's on water, reaching
-    /// nothing exactly at the end of its life.
-    public static func dropAmplitude(age: Double) -> Double {
-        guard age > 0, age < dropSeconds else { return 0 }
-        if age < dropRise { return age / dropRise }
-        let decay = exp(-(age - dropRise) * 2.2)
-        let end = 1 - (age - dropRise) / (dropSeconds - dropRise)
-        return decay * end
-    }
-
-    /// How far one drop's front has run, in points, `age` seconds after it
-    /// fell: quickly at first, then slower, as a drop's does.
-    public static func dropFront(age: Double) -> Double {
-        age <= 0 ? 0 : 380 * age / (1 + age * 0.9)
-    }
-
-    /// The water's surface `r` points from the pill, in the direction
-    /// `angle` (radians), `elapsed` seconds into a ripple: its height and
-    /// its slope along the radius, each about -1 to 1. A short train of
-    /// crests behind each drop's front, smaller further out and as the
-    /// drop dies away; the rings are never quite round (`seed` makes each
-    /// ripple's wobble its own). The app's shader (`ChatRipple.metal`)
-    /// draws the same water.
-    public static func surface(r: Double, angle: Double, elapsed: Double, seed: Double) -> (height: Double, slope: Double) {
-        var height = 0.0, slope = 0.0
-        for (index, drop) in drops(elapsed: elapsed).enumerated() where drop.amplitude > 0 {
-            let s = seed + Double(index) * 1.7
-            let wobble = smoothNoise(angle * 2.2 + s * 7, drop.age * 0.9 + s) - 0.5
-            let rr = r + wobble * 18
-            let behind = dropFront(age: drop.age) - rr
-            guard behind >= 0 else { continue }
-            let wavelength = 34 + rr * 0.05 + (smoothNoise(rr * 0.015, s * 3) - 0.5) * 10
-            let phase = behind * 2 * .pi / wavelength
-            let size = drop.amplitude * exp(-behind / (wavelength * 1.8)) / (1 + rr / 140)
-            height += sin(phase) * size
-            slope += cos(phase) * size
+    /// How bright one ring is, 0 to `ringPeak`, `age` seconds after it
+    /// started: a gentle fade in over its first fifth, then a long, soft
+    /// fade out to nothing at the end of its run.
+    public static func ringOpacity(age: Double) -> Double {
+        guard age > 0, age < ringSeconds else { return 0 }
+        let t = age / ringSeconds
+        if t < 0.2 {
+            let rise = t / 0.2
+            return ringPeak * rise * rise * (3 - 2 * rise)
         }
-        return (height, slope)
+        let fall = (t - 0.2) / 0.8
+        return ringPeak * (1 - fall) * (1 - fall)
     }
 
-    /// Smooth value noise, 0 to 1.
-    static func smoothNoise(_ x: Double, _ y: Double) -> Double {
-        func hash(_ x: Double, _ y: Double) -> Double {
-            let v = sin(x * 127.1 + y * 311.7) * 43758.5453
-            return v - v.rounded(.down)
-        }
-        let ix = x.rounded(.down), iy = y.rounded(.down)
-        let fx = x - ix, fy = y - iy
-        let ux = fx * fx * (3 - 2 * fx), uy = fy * fy * (3 - 2 * fy)
-        let a = hash(ix, iy), b = hash(ix + 1, iy), c = hash(ix, iy + 1), d = hash(ix + 1, iy + 1)
-        return (a + (b - a) * ux) + ((c + (d - c) * ux) - (a + (b - a) * ux)) * uy
+    /// How far out one ring is, 0 (at the pill) to 1 (full size), `age`
+    /// seconds after it started: easing out, quick at first and slowing.
+    public static func ringReach(age: Double) -> Double {
+        let t = min(max(age / ringSeconds, 0), 1)
+        return 1 - (1 - t) * (1 - t)
     }
 
-    /// Each drop's age (negative before it falls) and height, `elapsed`
-    /// seconds into a ripple.
-    public static func drops(elapsed: Double) -> [(age: Double, amplitude: Double)] {
-        dropStarts.map { start in
-            let age = elapsed - start
-            return (age, dropAmplitude(age: age))
-        }
+    /// The rings drawn `elapsed` seconds into a ripple.
+    public static func ringsRunning(elapsed: Double) -> Int {
+        ringStarts.filter { elapsed - $0 > 0 && elapsed - $0 < ringSeconds }.count
     }
 }
