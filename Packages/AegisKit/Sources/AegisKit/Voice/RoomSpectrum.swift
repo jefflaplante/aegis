@@ -468,3 +468,99 @@ enum AudioInputs {
     }
 }
 #endif
+
+#if !os(watchOS)
+/// The one input every Ridgeline view listens through. Views join while
+/// they want sound and leave when they stop; the input runs while any view
+/// is joined. Two engines opening the same audio interface at once (the
+/// tile and the now-playing strip, or the Mac's band) can leave one of them
+/// delivering nothing, so there is only ever one, and one feed of rows
+/// that all of them draw.
+@MainActor
+final class RidgelineHub {
+    static let shared = RidgelineHub()
+
+    let feed = RidgelineFeed()
+    /// Why the input could not start, until it is asked for again.
+    private(set) var problem: String?
+
+    /// The views listening, in the order they joined, and the input each
+    /// asked for. The last to join chooses the input (they share one
+    /// setting, so they agree).
+    private var users: [(id: UUID, input: String)] = []
+    private var meter: RidgelineMeter?
+    private var runningInput: String?
+    private var task: Task<Void, Never>?
+
+    func join(_ id: UUID, input: String, meter: RidgelineMeter?) {
+        users.removeAll { $0.id == id }
+        users.append((id, input))
+        if self.meter == nil { self.meter = meter }
+        reconcile()
+    }
+
+    func leave(_ id: UUID) {
+        users.removeAll { $0.id == id }
+        reconcile()
+    }
+
+    private func reconcile() {
+        let wanted = users.last?.input
+        if wanted == runningInput { return }
+        task?.cancel()
+        task = nil
+        feed.listener?.stop()
+        feed.listen(nil)
+        runningInput = wanted
+        guard let wanted else {
+            meter = nil
+            return
+        }
+        problem = nil
+        task = Task { [weak self] in await self?.run(input: wanted) }
+    }
+
+    /// Runs the input until cancelled. A listener whose input stops
+    /// delivering is replaced: the engine or the system tap can stop under
+    /// it (another app changing the device's format, the default device
+    /// changing), and a stopped one never comes back by itself.
+    private func run(input: String) async {
+        while !Task.isCancelled {
+            guard let listener = RoomSpectrumListener(deviceUID: input, meter: meter) else {
+                problem = "no microphone"
+                return
+            }
+            do {
+                try await listener.start()
+            } catch {
+                problem = Self.describe(error, input: input)
+                return
+            }
+            // Cancelled while starting: a newer run owns the feed.
+            guard !Task.isCancelled, runningInput == input else {
+                listener.stop()
+                return
+            }
+            feed.listen(listener)
+            while !Task.isCancelled, !listener.stalled() {
+                try? await Task.sleep(nanoseconds: 250_000_000)
+            }
+            listener.stop()
+            if feed.listener === listener { feed.listen(nil) }
+            if Task.isCancelled { return }
+            try? await Task.sleep(nanoseconds: 300_000_000)
+        }
+    }
+
+    private static func describe(_ error: Error, input: String) -> String {
+        switch error {
+        case RoomSpectrumListener.Failure.denied: return "microphone is off for Aegis"
+        case RoomSpectrumListener.Failure.deviceGone: return "that input is not connected"
+        case RoomSpectrumListener.Failure.unsupported: return "needs macOS 14.2"
+        default:
+            return input == RoomSpectrumListener.systemOutput
+                ? "could not hear this Mac" : "the microphone could not start"
+        }
+    }
+}
+#endif

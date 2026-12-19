@@ -29,7 +29,10 @@ struct RidgelineTileView: View {
     @Environment(\.homePageInView) private var pageInView
     @Environment(\.windowInView) private var windowInView
     @State private var onScreen = false
-    @State private var feed = RidgelineFeed()
+    /// The rows, shared by every Ridgeline view: one input feeds them all.
+    private var feed: RidgelineFeed { RidgelineHub.shared.feed }
+    /// Who this view is to the hub while it listens.
+    @State private var viewID = UUID()
     @State private var problem: String?
     @State private var hearing: RoomSpectrumListener.Hearing = .stopped
     @State private var muted = false
@@ -237,12 +240,15 @@ struct RidgelineTileView: View {
     }
     #endif
 
-    /// Listens while asked to and on screen; stops when either ends.
+    /// Listens while asked to and on screen; stops when either ends. The
+    /// input itself is the hub's, shared by every view that listens (the
+    /// tile, the now-playing strip, the Mac's band): one engine per input,
+    /// never two opening the same device.
     private func run(listening: Bool) async {
         #if !os(watchOS)
+        let hub = RidgelineHub.shared
         guard listening else {
-            feed.listener?.stop()
-            feed.listen(nil)
+            hub.leave(viewID)
             hearing = .stopped
             bandShown = false
             soundSince = nil
@@ -253,62 +259,23 @@ struct RidgelineTileView: View {
             if !Task.isCancelled { settled = true }
             return
         }
-        // A listener whose input stops delivering is replaced: the engine
-        // or the system tap can stop under it (another app changing the
-        // device's format, the default device changing), and a stopped one
-        // never comes back by itself.
+        hub.join(viewID, input: input, meter: meter)
+        defer {
+            hub.leave(viewID)
+            if bare {
+                bandShown = false
+                soundSince = nil
+            }
+        }
+        // What the caption says, and whether there is anything to draw.
+        // The input keeps running when the lines are still, so it can tell
+        // when sound comes back.
         while !Task.isCancelled {
-            guard await listen(once: true) else { return }
-            if Task.isCancelled { return }
-            try? await Task.sleep(nanoseconds: 300_000_000)
-        }
-        #endif
-    }
-
-    /// Listens until the task ends (false) or the input stalls (true: start
-    /// again).
-    private func listen(once: Bool) async -> Bool {
-        #if os(watchOS)
-        return false
-        #else
-        guard let listener = RoomSpectrumListener(deviceUID: input, meter: meter) else {
-            problem = "no microphone"
-            listen = false
-            return false
-        }
-        do {
-            try await listener.start()
-        } catch RoomSpectrumListener.Failure.denied {
-            problem = "microphone is off for Aegis"
-            listen = false
-            return false
-        } catch RoomSpectrumListener.Failure.deviceGone {
-            problem = "that input is not connected"
-            listen = false
-            return false
-        } catch RoomSpectrumListener.Failure.unsupported {
-            problem = "needs macOS 14.2"
-            listen = false
-            return false
-        } catch {
-            problem = input == RoomSpectrumListener.systemOutput
-                ? "could not hear this Mac" : "the microphone could not start"
-            listen = false
-            return false
-        }
-        // Ended while the input was starting (the window went out of view
-        // and came back): a newer run owns the feed now, so this one must
-        // not take it over and then empty it.
-        guard !Task.isCancelled else {
-            listener.stop()
-            return false
-        }
-        feed.listen(listener)
-        var restart = false
-        // Twice a second until the task ends: what the caption says, and
-        // whether there is anything to draw. The input keeps running when
-        // the lines are still, so it can tell when sound comes back.
-        while !Task.isCancelled {
+            if let failed = hub.problem {
+                problem = failed
+                listen = false
+                return
+            }
             hearing = feed.hearing
             #if os(macOS)
             muted = hearing == .silent && input != RoomSpectrumListener.systemOutput
@@ -321,20 +288,9 @@ struct RidgelineTileView: View {
             let still = feed.settled
             if still != settled { settled = still }
             if bare { gateBand() }
-            if listener.stalled() {
-                restart = true
-                break
-            }
             // The band follows sound closely; the tile's caption need not.
             try? await Task.sleep(nanoseconds: bare ? 100_000_000 : 500_000_000)
         }
-        listener.stop()
-        if bare {
-            bandShown = false
-            soundSince = nil
-        }
-        if feed.listener === listener { feed.listen(nil) }
-        return restart
         #endif
     }
 

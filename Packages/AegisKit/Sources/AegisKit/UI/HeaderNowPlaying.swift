@@ -1,4 +1,3 @@
-#if os(macOS)
 import AegisCore
 import SwiftUI
 
@@ -10,6 +9,7 @@ struct HomeClockBottomKey: PreferenceKey {
     static func reduce(value: inout CGFloat?, nextValue: () -> CGFloat?) { value = nextValue() ?? value }
 }
 
+#if os(macOS)
 /// What spot is playing, for the strip by the corner buttons and the band
 /// behind the window's top: shown only while music plays. A pause pressed
 /// on the strip keeps it a minute, so the same button can start it again.
