@@ -98,11 +98,63 @@ final class ChatPillCueTests: XCTestCase {
         XCTAssertEqual(cue.burstCount, 0)
     }
 
-    func testThreeRingsRunAtOnceForThreeSeconds() {
-        let starts = ChatPillCue.ringStarts()
-        XCTAssertEqual(starts.count, 5)
+    func testThreeDropsFallWithinTheBurst() {
+        let starts = ChatPillCue.dropStarts
+        XCTAssertEqual(starts.count, 3)
         XCTAssertEqual(starts.first, 0)
-        XCTAssertEqual(starts.last ?? 0, 2.4, accuracy: 1e-9)
-        XCTAssertEqual(ChatPillCue.tailSeconds, 4.2, accuracy: 1e-9)
+        XCTAssertTrue(starts.allSatisfy { $0 < ChatPillCue.burstSeconds })
+        XCTAssertEqual(ChatPillCue.tailSeconds, 3.8, accuracy: 1e-9)
+    }
+
+    func testADropRisesQuicklyThenDiesAwayToNothing() {
+        XCTAssertEqual(ChatPillCue.dropAmplitude(age: -0.1), 0)
+        XCTAssertEqual(ChatPillCue.dropAmplitude(age: 0), 0)
+        XCTAssertEqual(ChatPillCue.dropAmplitude(age: 0.04), 0.5, accuracy: 1e-9)
+        XCTAssertEqual(ChatPillCue.dropAmplitude(age: ChatPillCue.dropRise), 1, accuracy: 1e-9)
+        // Falling all the way down after the rise.
+        var last = 1.0
+        for step in 1...30 {
+            let age = ChatPillCue.dropRise + Double(step) * (ChatPillCue.dropSeconds - ChatPillCue.dropRise) / 30
+            let height = ChatPillCue.dropAmplitude(age: age)
+            XCTAssertLessThan(height, last)
+            last = height
+        }
+        XCTAssertEqual(ChatPillCue.dropAmplitude(age: ChatPillCue.dropSeconds), 0)
+    }
+
+    func testTheWaterIsFlatAheadOfTheFrontAndAfterTheRipple() {
+        // Half a second in, the first front has run about 145 points.
+        let front = ChatPillCue.dropFront(age: 0.5)
+        XCTAssertEqual(front, 380 * 0.5 / 1.45, accuracy: 1e-9)
+        let ahead = ChatPillCue.surface(r: front + 60, angle: 0.3, elapsed: 0.5, seed: 2)
+        XCTAssertEqual(ahead.height, 0)
+        XCTAssertEqual(ahead.slope, 0)
+        // Behind the front, the water moves.
+        var moved = 0.0
+        for r in stride(from: front - 50, to: front - 5, by: 3) {
+            let s = ChatPillCue.surface(r: r, angle: 0.3, elapsed: 0.5, seed: 2)
+            moved = max(moved, abs(s.height) + abs(s.slope))
+        }
+        XCTAssertGreaterThan(moved, 0.1)
+        // Bounded, so nothing is moved further than the effect allows.
+        for r in stride(from: 0.0, to: 800, by: 7) {
+            for t in stride(from: 0.0, to: ChatPillCue.tailSeconds, by: 0.13) {
+                let s = ChatPillCue.surface(r: r, angle: 1, elapsed: t, seed: 5)
+                XCTAssertLessThanOrEqual(abs(s.height), 3)
+                XCTAssertLessThanOrEqual(abs(s.slope), 3)
+            }
+        }
+        let after = ChatPillCue.surface(r: 120, angle: 0.3, elapsed: ChatPillCue.tailSeconds, seed: 2)
+        XCTAssertEqual(after.height, 0)
+    }
+
+    func testTheRippleIsStillOnceItsLastWaveHasDiedAway() {
+        XCTAssertGreaterThan(ChatPillCue.drops(elapsed: 0.5).map(\.amplitude).max() ?? 0, 0)
+        XCTAssertGreaterThan(ChatPillCue.drops(elapsed: 3.0).map(\.amplitude).max() ?? 0, 0)
+        XCTAssertEqual(ChatPillCue.drops(elapsed: ChatPillCue.tailSeconds).map(\.amplitude).max(), 0)
+        // A drop that has not fallen yet has a negative age and no height.
+        let early = ChatPillCue.drops(elapsed: 0.5)
+        XCTAssertLessThan(early[2].age, 0)
+        XCTAssertEqual(early[2].amplitude, 0)
     }
 }

@@ -72,6 +72,10 @@ struct InterfaceView: View {
     /// The pill's ripple is running.
     @State private var pillBursting = false
     @State private var pillBurstEnd: Task<Void, Never>?
+    /// Seconds into the water-drop ripple over the home screen, animated
+    /// (`ChatRippleEffect`); at its end the effect is off.
+    @State private var rippleElapsed: Double = ChatPillCue.tailSeconds
+    @State private var rippleSeed: Double = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     // Width of the conversation column on a wide layout, saved per device.
@@ -622,63 +626,74 @@ struct InterfaceView: View {
             .accessibilityAction { if !model.kiosk { toggleChat() } }
     }
 
-    /// The gateway's state, what the avatar is doing, and the tailnet's, in
-    /// one line: two dots and the words. A tap shows the gateway details.
-    @ViewBuilder
+    /// The status badges of the other layouts (Online, Tailnet, who is
+    /// signed in), each opening its own details, then what the avatar is
+    /// doing in words when there is room: the words go first, never cut
+    /// short. The pills and the pill at the left edge carry the phase too.
     private var phoneStatusLine: some View {
-        let gateway = gatewayDot
-        let line = HStack(spacing: 6) {
-            statusDot(gateway.color, pulsing: gateway.pulsing)
-            if case .running = model.tailnet {
-                statusDot(Theme.accent, pulsing: false)
-            } else if case .needsLogin = model.tailnet {
-                statusDot(Theme.warn, pulsing: true)
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) {
+                phoneStatusPills
+                HUDLabel(text: presenceLine, color: phase.tint, size: 10)
+                    .fixedSize()
+                    .animation(.easeInOut(duration: 0.3), value: phase)
             }
-            if let who = model.memberAccess.signedInAs {
-                HUDLabel(text: who, color: Theme.info, size: 9).fixedSize()
-            }
-            HUDLabel(text: presenceLine, color: phase.tint, size: 10)
-                .animation(.easeInOut(duration: 0.3), value: phase)
-        }
-        .padding(.vertical, 3)
-        let spoken = [gateway.label, tailnetWords, presenceLine].compactMap { $0 }.joined(separator: ", ")
-        if model.kiosk {
-            line.accessibilityElement(children: .ignore).accessibilityLabel(spoken)
-        } else {
-            Button { model.statusSheet = .gateway } label: { line.contentShape(Rectangle()) }
-                .buttonStyle(.plain)
-                .accessibilityLabel(spoken)
-                .accessibilityHint("Show gateway details")
+            HStack(spacing: 8) { phoneStatusPills }
         }
     }
 
-    /// The gateway's dot: the colour its badge has on the other layouts.
-    private var gatewayDot: (color: Color, pulsing: Bool, label: String) {
+    /// `statusPillItems`, the size of a pill to see and of a finger to
+    /// touch: the hit area reaches 8 points past the pill above and below,
+    /// so the header is no taller for it.
+    @ViewBuilder
+    private var phoneStatusPills: some View {
+        if let who = model.memberAccess.signedInAs {
+            StatusPill(label: who, color: Theme.info, minHeight: Theme.pillTarget).fixedSize()
+        }
         switch model.connection {
-        case .online: return (Theme.ok, false, "Online")
-        case .connecting: return (Theme.info, true, "Connecting")
-        case .retrying(let reason): return (Theme.warn, true, reason)
-        case .failed(let reason): return (Theme.crit, false, reason)
-        case .idle: return (Theme.dim, false, "Standby")
+        case .online:
+            phoneBadge(StatusPill(label: "Online", color: Theme.ok, minHeight: Theme.pillTarget), opens: .gateway)
+        case .connecting:
+            phoneBadge(
+                StatusPill(label: "Connecting", color: Theme.info, pulsing: true, minHeight: Theme.pillTarget),
+                opens: .gateway)
+        case .retrying(let reason):
+            phoneBadge(
+                StatusPill(label: reason, color: Theme.warn, pulsing: true, minHeight: Theme.pillTarget),
+                opens: .gateway)
+        case .failed(let reason):
+            phoneBadge(StatusPill(label: reason, color: Theme.crit, minHeight: Theme.pillTarget), opens: .gateway)
+        case .idle:
+            phoneBadge(StatusPill(label: "Standby", color: Theme.dim, minHeight: Theme.pillTarget), opens: .gateway)
+        }
+        if case .running = model.tailnet {
+            phoneBadge(StatusPill(label: "Tailnet", color: Theme.accent, minHeight: Theme.pillTarget), opens: .tailnet)
+        } else if case .needsLogin = model.tailnet {
+            phoneBadge(
+                StatusPill(label: "Tailnet needs approval", color: Theme.warn, pulsing: true, minHeight: Theme.pillTarget),
+                opens: .tailnet)
         }
     }
 
-    private var tailnetWords: String? {
-        if case .running = model.tailnet { return "Tailnet" }
-        if case .needsLogin = model.tailnet { return "Tailnet needs approval" }
-        return nil
-    }
-
-    private func statusDot(_ color: Color, pulsing: Bool) -> some View {
-        // Not drawn again for every step of the pulse: see Breathing.
-        let dot = Circle()
-            .fill(color)
-            .frame(width: 6, height: 6)
-            .shadow(color: color.opacity(0.8), radius: 4)
-        return Group {
-            if pulsing { Breathing(period: .pi / 2, size: CGSize(width: 6, height: 6)) { dot } } else { dot }
+    @ViewBuilder
+    private func phoneBadge(_ pill: StatusPill, opens sheet: StatusSheet) -> some View {
+        if model.kiosk {
+            pill.fixedSize()
+        } else {
+            let hint = sheet == .gateway ? "Show gateway details" : "Show tailnet details"
+            Button { model.statusSheet = sheet } label: {
+                pill.fixedSize()
+                    .padding(.vertical, 8)
+                    .contentShape(Rectangle())
+                    .padding(.vertical, -8)
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint(hint)
         }
     }
+
+    /// The pill's centre across the panes (it sits in the margin).
+    private var pillCentreX: CGFloat { -14 + ChatEdgePill.inset + ChatEdgePill.width / 2 }
 
     /// The home screen covered by the conversation, at rest.
     private var chatCovers: Bool { pane == .chat && !chatSwiping && chatReveal >= 1 }
@@ -695,6 +710,13 @@ struct InterfaceView: View {
                 case .home, .chat:
                     HomeView(model: model).equatable()
                         .modifier(CoveredByCanvas(covered: showsCanvas || chatCovers))
+                        // Waves from the pill run under the tiles, which
+                        // ride them (`ChatRippleBob`).
+                        .environment(\.chatRipple, ChatRipple(
+                            elapsed: rippleElapsed,
+                            origin: CGPoint(
+                                x: geo.frame(in: .global).minX + pillCentreX, y: geo.frame(in: .global).midY),
+                            seed: rippleSeed))
                         .opacity(chatCovers ? 0 : 1)
                         .accessibilityHidden(pane == .chat)
                 case .activity:
@@ -719,6 +741,18 @@ struct InterfaceView: View {
                         }
                         .offset(x: -(1 - chatReveal) * span)
                         .accessibilityHidden(pane != .chat)
+                }
+                // Drawn for the ripple only (`rippleElapsed` here is
+                // already its end: the waves see the steps between).
+                if pane == .home, !showsCanvas, chatReveal == 0, !reduceMotion, pillBursting {
+                    ChatRippleWaves(
+                        elapsed: rippleElapsed,
+                        origin: CGPoint(x: pillCentreX, y: geo.size.height / 2),
+                        tint: ChatEdgePill.colour(phase: phase, replyWaiting: pillCue.replyWaiting),
+                        seed: rippleSeed)
+                        .frame(width: geo.size.width + 14, height: geo.size.height)
+                        .offset(x: -14)
+                        .transition(.opacity)
                 }
                 if pane == .home, !showsCanvas, chatReveal == 0 {
                     ChatEdgePill(phase: phase, cue: pillCue, bursting: pillBursting) { pane = .chat }
@@ -821,11 +855,27 @@ struct InterfaceView: View {
         }
     }
 
-    /// A ripple from the pill: drawn for its length, and with motion until
-    /// its last ring has run out.
+    /// A ripple from the pill: with motion, waves over the home screen until
+    /// the last has died away (`ChatRippleEffect`, its time animated by the
+    /// system); with Reduce Motion, the pill's still glow for the burst.
     private func startPillBurst() {
         pillBursting = true
         pillBurstEnd?.cancel()
+        if !reduceMotion {
+            // Back to the start at once, then run to the end: a new burst
+            // during one starts its drops again.
+            var now = Transaction()
+            now.disablesAnimations = true
+            withTransaction(now) {
+                rippleElapsed = 0
+                rippleSeed = Double.random(in: 0..<100)
+            }
+            DispatchQueue.main.async {
+                withAnimation(.linear(duration: ChatPillCue.tailSeconds)) {
+                    rippleElapsed = ChatPillCue.tailSeconds
+                }
+            }
+        }
         let count = pillCue.burstCount
         let seconds = reduceMotion ? ChatPillCue.burstSeconds : ChatPillCue.tailSeconds
         pillBurstEnd = Task { @MainActor in
