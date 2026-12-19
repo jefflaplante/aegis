@@ -138,7 +138,6 @@ struct WatchLiftingView: View {
     /// A double tap of finger and thumb presses it too.
     private var logButton: some View {
         Button {
-            WKInterfaceDevice.current().play(.click)
             workout.command(.logSet)
         } label: {
             Label("Log set", systemImage: "checkmark")
