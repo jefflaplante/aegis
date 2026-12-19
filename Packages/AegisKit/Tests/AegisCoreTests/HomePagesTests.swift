@@ -4,6 +4,22 @@ import XCTest
 /// Home pages, client side (home pages contract v1, A2 and A4). All names
 /// here are invented.
 final class HomePagesTests: XCTestCase {
+    // A pager left part way between two pages (Health with a quarter of
+    // the next page showing) goes on to the nearest; one on a page stays.
+    func testAPagerCaughtBetweenPagesSettlesOnTheNearest() {
+        let width = 402.0
+        XCTAssertEqual(HomePages.settle(offset: 4 * width + 100, width: width, count: 7), 4)
+        XCTAssertEqual(HomePages.settle(offset: 4 * width + 300, width: width, count: 7), 5)
+        XCTAssertEqual(HomePages.settle(offset: 4 * width - 120, width: width, count: 7), 4)
+        XCTAssertNil(HomePages.settle(offset: 4 * width, width: width, count: 7))
+        XCTAssertNil(HomePages.settle(offset: 4 * width + 0.3, width: width, count: 7))
+        // Pulled past either end, it comes back to the end.
+        XCTAssertEqual(HomePages.settle(offset: -60, width: width, count: 7), 0)
+        XCTAssertEqual(HomePages.settle(offset: 6 * width + 80, width: width, count: 7), 6)
+        XCTAssertNil(HomePages.settle(offset: 50, width: 0, count: 7))
+        XCTAssertNil(HomePages.settle(offset: 50, width: width, count: 0))
+    }
+
     private let divider: JSONValue = .object(["type": .string("divider")])
 
     private func op(_ json: String) throws -> SurfaceOp {

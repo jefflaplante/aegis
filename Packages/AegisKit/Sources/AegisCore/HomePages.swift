@@ -166,6 +166,18 @@ public enum HomePages {
         return byHand ? .show(pages[drawn]) : .scroll(to: wanted)
     }
 
+    /// Where a pager that has come to rest at `offset` points should be:
+    /// the index of the nearest page when it is caught between two, or nil
+    /// when it is on one (within half a point). A touch that stops a page
+    /// turn without becoming a swipe of the pager's own (a tap, or a touch
+    /// another gesture held and let go) leaves it where it stopped, with
+    /// part of each page showing.
+    public static func settle(offset: Double, width: Double, count: Int) -> Int? {
+        guard width > 0, count > 0, offset.isFinite else { return nil }
+        let nearest = min(max(Int((offset / width).rounded()), 0), count - 1)
+        return abs(offset - Double(nearest) * width) > 0.5 ? nearest : nil
+    }
+
     /// The page with this number, or nil when there is none.
     public static func page(number: Int, in pages: [HomePage]?) -> HomePage? {
         let list = normalized(pages)

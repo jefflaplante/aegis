@@ -63,13 +63,15 @@ struct ChatEdgePill: View {
     static let length: CGFloat = 72
     /// From the screen's edge to the pill's outer side.
     static let inset: CGFloat = 3
-    /// The ring's diameter at full size (scale 1).
-    static let ringDiameter: CGFloat = 120
+    /// The still glow's diameter with Reduce Motion.
+    static let glowDiameter: CGFloat = 320
 
     var body: some View {
         let colour = Self.colour(phase: phase, replyWaiting: cue.replyWaiting)
         ZStack(alignment: .leading) {
-            if bursting { rings(colour).id(cue.burstCount) }
+            // With motion the ripple is the home screen's own
+            // (`ChatRippleEffect`); without, a soft glow that comes and goes.
+            if bursting, reduceMotion { stillGlow(colour) }
             bar(colour)
             if cue.replyWaiting {
                 Circle()
@@ -83,6 +85,7 @@ struct ChatEdgePill: View {
         .frame(width: Self.inset + Self.width, height: Self.length, alignment: .leading)
         .animation(.easeInOut(duration: 0.4), value: colour)
         .animation(.easeInOut(duration: 0.3), value: cue.replyWaiting)
+        .animation(.easeInOut(duration: 0.6), value: bursting)
         .allowsHitTesting(false)
         .accessibilityElement()
         .accessibilityLabel("Chat")
@@ -108,53 +111,147 @@ struct ChatEdgePill: View {
             .padding(.leading, Self.inset)
     }
 
-    /// Rings running out from the pill: three at a time, for the length
-    /// of the ripple. With Reduce Motion, still rings, faint.
-    private func rings(_ colour: Color) -> some View {
-        ZStack {
-            if reduceMotion {
-                ForEach([0.5, 0.9, 1.3], id: \.self) { scale in
-                    Circle()
-                        .stroke(colour.opacity(0.22), lineWidth: 1.5)
-                        .frame(width: Self.ringDiameter * scale, height: Self.ringDiameter * scale)
-                }
-            } else {
-                ForEach(Array(ChatPillCue.ringStarts().enumerated()), id: \.offset) { _, start in
-                    ChatPillRing(colour: colour, delay: start, diameter: Self.ringDiameter)
-                }
-            }
-        }
-        // Centred on the pill, half of it off the screen.
-        .frame(width: 0, height: 0)
-        .offset(x: Self.inset + Self.width / 2, y: 0)
-        .accessibilityHidden(true)
+    /// Reduce Motion's ripple: a soft glow in the pill's colour, still,
+    /// fading in and out with the burst.
+    private func stillGlow(_ colour: Color) -> some View {
+        RadialGradient(
+            colors: [colour.opacity(0.28), colour.opacity(0.08), .clear],
+            center: .center, startRadius: 0, endRadius: Self.glowDiameter / 2)
+            .frame(width: Self.glowDiameter, height: Self.glowDiameter)
+            // Centred on the pill, half of it off the screen.
+            .frame(width: 0, height: 0)
+            .offset(x: Self.inset + Self.width / 2, y: 0)
+            .transition(.opacity)
+            .accessibilityHidden(true)
     }
 }
 
-/// One ring of the ripple: from a quarter of its size to one and a half,
-/// fading as it goes. Animated once, by the system, from when it appears.
-private struct ChatPillRing: View {
-    let colour: Color
-    let delay: Double
-    let diameter: CGFloat
-    /// Its turn has come: drawn, and running out. Not seen before then.
-    @State private var started = false
-    @State private var out = false
+/// The water-drop ripple from the pill, where it is (global points) and
+/// how far it has run: set on the home screen while a ripple runs, and
+/// read by its tiles (`ChatRippleBob`) and by the waves drawn over them
+/// (`ChatRippleWaves`).
+struct ChatRipple: Equatable {
+    /// Seconds into the ripple, animated by the system from 0 to its end.
+    var elapsed: Double = ChatPillCue.tailSeconds
+    /// The pill's centre, in global points.
+    var origin: CGPoint = .zero
+    var seed: Double = 0
+
+    var running: Bool { elapsed > 0 && elapsed < ChatPillCue.tailSeconds }
+
+    /// The surface under a point given in global points.
+    func surface(at point: CGPoint) -> (height: Double, slope: Double, direction: CGVector) {
+        let dx = Double(point.x - origin.x), dy = Double(point.y - origin.y)
+        let r = (dx * dx + dy * dy).squareRoot()
+        let s = ChatPillCue.surface(r: r, angle: atan2(dy, dx), elapsed: elapsed, seed: seed)
+        let direction = r > 0.5 ? CGVector(dx: dx / r, dy: dy / r) : CGVector(dx: 0, dy: 0)
+        return (s.height, s.slope, direction)
+    }
+}
+
+extension EnvironmentValues {
+    @Entry var chatRipple = ChatRipple()
+}
+
+/// A tile on the water: as a wave passes under it, it rides up and over
+/// it, pushed along the wave's way by its slope and lifted a little by its
+/// height. Still between ripples.
+struct ChatRippleBob: ViewModifier {
+    @Environment(\.chatRipple) private var ripple
+
+    func body(content: Content) -> some View {
+        content.modifier(ChatRippleBobEffect(elapsed: ripple.elapsed, origin: ripple.origin, seed: ripple.seed))
+    }
+}
+
+/// See `ChatRippleBob`. Animatable: the system steps `elapsed` along, and
+/// only this is evaluated for each frame, not the tile.
+private struct ChatRippleBobEffect: ViewModifier, Animatable {
+    var elapsed: Double
+    let origin: CGPoint
+    let seed: Double
+
+    var animatableData: Double {
+        get { elapsed }
+        set { elapsed = newValue }
+    }
+
+    func body(content: Content) -> some View {
+        let ripple = ChatRipple(elapsed: elapsed, origin: origin, seed: seed)
+        return content.visualEffect { view, proxy in
+            guard ripple.running else {
+                return view.offset(.zero).scaleEffect(1)
+            }
+            let frame = proxy.frame(in: .global)
+            // Where the wave meets the tile: the side nearest the pill.
+            let near = CGPoint(x: max(frame.minX, min(ripple.origin.x, frame.maxX)), y: frame.midY)
+            let s = ripple.surface(at: CGPoint(x: (near.x + frame.midX) / 2, y: near.y))
+            let push = CGFloat(max(-1, min(1, s.slope))) * 7
+            return view
+                .offset(CGSize(width: s.direction.dx * push, height: s.direction.dy * push))
+                .scaleEffect(1 + CGFloat(max(-1, min(1, s.height))) * 0.018)
+        }
+    }
+}
+
+/// The waves themselves, drawn over the home screen in the pill's colour:
+/// for each drop, a few crests behind its front, the rings wobbling like
+/// water held by its surface, the nearest brightest, all dying away.
+struct ChatRippleWaves: View, Animatable {
+    var elapsed: Double
+    /// The pill's centre, in this view's points.
+    let origin: CGPoint
+    let tint: Color
+    let seed: Double
+
+    var animatableData: Double {
+        get { elapsed }
+        set { elapsed = newValue }
+    }
 
     var body: some View {
-        Circle()
-            .stroke(colour, lineWidth: 2)
-            .frame(width: diameter, height: diameter)
-            .scaleEffect(out ? 1.5 : 0.25)
-            .opacity(out ? 0 : 0.85)
-            .shadow(color: colour.opacity(0.6), radius: 4)
-            .opacity(started ? 1 : 0)
-            .task {
-                if delay > 0 { try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000)) }
-                guard !Task.isCancelled else { return }
-                started = true
-                withAnimation(.easeOut(duration: ChatPillCue.ringSeconds)) { out = true }
+        Canvas { context, size in
+            let drops = ChatPillCue.drops(elapsed: elapsed)
+            for (index, drop) in drops.enumerated() where drop.amplitude > 0.01 {
+                let s = seed + Double(index) * 1.7
+                let front = ChatPillCue.dropFront(age: drop.age)
+                // Three crests: at the front and a wavelength or so behind.
+                for crest in 0..<3 {
+                    let behind = (Double(crest) + 0.25) * 38
+                    let radius = front - behind
+                    guard radius > 8 else { continue }
+                    let fade = drop.amplitude * exp(-behind / 80) / (1 + radius / 420)
+                    guard fade > 0.01 else { continue }
+                    let ring = wobblyRing(radius: radius, age: drop.age, seed: s)
+                    var glow = context
+                    glow.addFilter(.blur(radius: 6))
+                    glow.stroke(ring, with: .color(tint.opacity(0.5 * fade)), lineWidth: 8)
+                    context.stroke(ring, with: .color(tint.opacity(0.95 * fade)), lineWidth: 1.6)
+                    // The light on the crest's back, faint and narrow.
+                    context.stroke(
+                        wobblyRing(radius: radius - 5, age: drop.age, seed: s),
+                        with: .color(.white.opacity(0.12 * fade)), lineWidth: 0.8)
+                }
             }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    /// A ring of `radius` around the pill whose edge wanders with the
+    /// angle and, slowly, with time: never quite round.
+    private func wobblyRing(radius: Double, age: Double, seed: Double) -> Path {
+        var path = Path()
+        let steps = 72
+        for step in 0...steps {
+            let angle = Double(step) / Double(steps) * 2 * .pi
+            let wobble = (ChatPillCue.smoothNoiseForDrawing(angle * 2.2 + seed * 7, age * 0.9 + seed) - 0.5) * 18
+            let r = max(radius + wobble, 1)
+            let point = CGPoint(x: origin.x + cos(angle) * r, y: origin.y + sin(angle) * r)
+            if step == 0 { path.move(to: point) } else { path.addLine(to: point) }
+        }
+        path.closeSubpath()
+        return path
     }
 }
 

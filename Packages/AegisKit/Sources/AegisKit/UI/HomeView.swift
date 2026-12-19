@@ -156,7 +156,7 @@ struct HomeView: View, Equatable {
                 // (a touch on the pager stops it) with `scrolledPage` already
                 // naming the new page and nothing reported: the strip marked
                 // one page over the tiles of another until the next turn.
-                .modifier(PagerAtRest { drawn, byHand in
+                .modifier(PagerAtRest(rested: { drawn, byHand in
                     let wanted = model.homePageInView.id
                     switch HomePages.atRest(drawn: drawn, wanted: wanted, pages: board.map(\.id), byHand: byHand) {
                     case .inStep: break
@@ -167,7 +167,13 @@ struct HomeView: View, Equatable {
                         if scrolledPage != id { scrolledPage = id }
                         proxy.scrollTo(id, anchor: .leading)
                     }
-                })
+                }, caught: { nearest in
+                    guard board.indices.contains(nearest) else { return }
+                    let id = board[nearest].id
+                    withAnimation(.snappy(duration: 0.3)) { proxy.scrollTo(id, anchor: .leading) }
+                    if scrolledPage != id { scrolledPage = id }
+                    if model.homePageInView.id != id { model.showHomePage(id) }
+                }, count: board.count))
         }
     }
 
@@ -263,6 +269,8 @@ struct HomeView: View, Equatable {
                     ForEach(tiles) { tile in
                         HomeTileView(model: model, inputs: tileInputs(tile, now: now, targets: targets))
                             .equatable()
+                            // Riding the pill's ripple on a phone.
+                            .modifier(ChatRippleBob())
                             // Scenes inside a tile get two columns per
                             // column of the board the tile covers.
                             .environment(\.sceneMaxColumns, 2 * tile.span)
@@ -818,13 +826,23 @@ struct HomeTileScene: View {
 private struct PagerAtRest: ViewModifier {
     /// The index of the page drawn, and whether the user's hand put it there.
     let rested: (Int, Bool) -> Void
+    /// Caught between two pages at rest: the index of the nearest.
+    let caught: (Int) -> Void
+    /// Pages in the pager.
+    let count: Int
 
     func body(content: Content) -> some View {
         if #available(iOS 18.0, macOS 15.0, *) {
             content.onScrollPhaseChange { old, new, context in
                 let size = context.geometry.containerSize.width
                 guard new == .idle, size > 0 else { return }
-                let drawn = Int((context.geometry.contentOffset.x / size).rounded())
+                let offset = context.geometry.contentOffset.x
+                if let nearest = HomePages.settle(offset: offset, width: size, count: count) {
+                    // Stopped part way: finish the turn, to the nearest
+                    // page, before anything takes it for the page shown.
+                    return caught(nearest)
+                }
+                let drawn = Int((offset / size).rounded())
                 // A swipe ends by coming to rest from a move of the user's.
                 // A pager just built says it is at rest having never moved
                 // (idle to idle, on its first page): that is no swipe, or

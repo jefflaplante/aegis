@@ -424,6 +424,9 @@ struct StatusPill: View {
     let label: String
     let color: Color
     var pulsing = false
+    /// The pill's own height, at least (the phone's header: a pill to
+    /// touch, not only to read).
+    var minHeight: CGFloat?
 
     var body: some View {
         HStack(spacing: 7) {
@@ -437,6 +440,7 @@ struct StatusPill: View {
         }
         .padding(.horizontal, 9)
         .padding(.vertical, 5)
+        .frame(minHeight: minHeight)
         .background(ChamferedRect(cut: 5).fill(color.opacity(0.07)))
         .overlay(ChamferedRect(cut: 5).strokeBorder(color.opacity(0.35), lineWidth: 1))
         .accessibilityElement()
