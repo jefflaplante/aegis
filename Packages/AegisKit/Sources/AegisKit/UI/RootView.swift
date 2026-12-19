@@ -52,6 +52,12 @@ struct InterfaceView: View {
     @State private var dragStartWidth: CGFloat?
     @State private var dragOffset: CGFloat = 0
     @State private var hoveringHandle = false
+    #if os(macOS)
+    /// How far down the home column the clock reaches (the band stops there).
+    @State private var clockBottom: CGFloat?
+    /// When the header strip's pause was pressed: it stays a minute after.
+    @State private var pausedHereAt: Date?
+    #endif
 
     init(model: AppModel, slot: AvatarSlot) {
         self.model = model
@@ -321,7 +327,20 @@ struct InterfaceView: View {
             VStack(alignment: .trailing, spacing: 6) {
                 // The corner controls get a row of their own, so nothing
                 // below (the canvas, the activity pane) can cover them.
-                if !model.kiosk { cornerControls(activityShown: model.showActivity) { model.showActivity.toggle() } }
+                if !model.kiosk {
+                    HStack(spacing: 6) {
+                        #if os(macOS)
+                        if let music = headerMusic {
+                            NowPlayingStrip(model: model, now: music) { pausedHereAt = Date() }
+                                .transition(.opacity)
+                        }
+                        #endif
+                        cornerControls(activityShown: model.showActivity) { model.showActivity.toggle() }
+                    }
+                    #if os(macOS)
+                    .animation(.easeInOut(duration: 0.3), value: headerMusic != nil)
+                    #endif
+                }
                 HStack(alignment: .top, spacing: 0) {
                     // The canvas covers the home screen, not the conversation, so
                     // the user can keep talking about what is on it. Both follow the
@@ -340,6 +359,24 @@ struct InterfaceView: View {
                     }
                 }
             }
+            #if os(macOS)
+            .coordinateSpace(name: HomeClockBottomKey.space)
+            .onPreferenceChange(HomeClockBottomKey.self) { clockBottom = $0 }
+            // Ridgeline behind the home column's top, while spot plays: from
+            // the window's top edge (past the padding) to the clock's bottom,
+            // and out to the window's right edge. It stops at the divider,
+            // clear of the avatar.
+            .background(alignment: .topLeading) {
+                if headerMusic?.playing == true, let clockBottom, clockBottom > 0 {
+                    HeaderRidgelineBand()
+                        .frame(height: clockBottom + 18)
+                        .padding(.top, -18)
+                        .padding(.trailing, -18)
+                        .transition(.opacity)
+                }
+            }
+            .animation(.easeInOut(duration: 1.2), value: headerMusic?.playing == true)
+            #endif
         }
         .padding(18)
         .animation(.easeInOut(duration: 0.2), value: activityShown)
@@ -468,6 +505,14 @@ struct InterfaceView: View {
         }
         .padding(.horizontal, 2)
     }
+
+    #if os(macOS)
+    /// What spot is playing, for the strip and the band: nil when nothing
+    /// plays (a pause pressed on the strip keeps it a minute).
+    private var headerMusic: NowPlaying? {
+        HeaderMusic.shown(NowPlaying.find(in: model.surface.widgets), pausedHereAt: pausedHereAt)
+    }
+    #endif
 
     /// Config (a gear) and Activity (a bolt): the window's upper right
     /// corner. Not on a wall display.

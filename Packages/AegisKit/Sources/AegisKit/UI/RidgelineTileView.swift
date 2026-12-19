@@ -13,6 +13,11 @@ struct RidgelineTileView: View {
     /// How tall the lines stand: the tile of its own is tall, the strip in
     /// the now-playing tile short.
     var height: CGFloat = 190
+    /// Lines only, no caption or controls, filling the space it is given:
+    /// the band behind the Mac window's top. It follows the tile's own
+    /// switches (listen, input, amplitude) and fades away when not
+    /// listening or nothing comes in.
+    var bare = false
     @AppStorage(RidgelineTile.listenKey) private var listen = false
     @AppStorage(RidgelineTile.inputKey) private var input = ""
     #if os(macOS)
@@ -49,20 +54,20 @@ struct RidgelineTileView: View {
                     source: feed, color: Self.rgba(0x5BE1FF), front: Self.rgba(0xE6FAFF),
                     amplitude: Float(amplitude), paused: !showing || settled, blur: blur, meter: meter)
                     .contentShape(Rectangle())
-                    .gesture(amplitudeDrag)
+                    .gesture(amplitudeDrag, including: bare ? .none : .all)
                     #if os(macOS)
                     .contextMenu {
-                        Toggle("Motion blur", isOn: $blur)
+                        if !bare { Toggle("Motion blur", isOn: $blur) }
                     }
                     #endif
-            } else {
+            } else if !bare {
                 Text("This device cannot draw the lines.")
                     .font(Theme.body(12))
                     .foregroundStyle(Theme.faint)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             #endif
-            if showStats, let stats {
+            if !bare, showStats, let stats {
                 Text(verbatim: stats)
                     .font(Theme.mono(10))
                     .foregroundStyle(Theme.dim)
@@ -71,6 +76,7 @@ struct RidgelineTileView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                     .allowsHitTesting(false)
             }
+            if !bare {
             HStack(spacing: 8) {
                 Text(verbatim: caption)
                     .font(Theme.mono(10))
@@ -98,8 +104,12 @@ struct RidgelineTileView: View {
                 .accessibilityLabel(listen ? "Stop listening" : "Listen to the room")
             }
             .padding(.trailing, 2)
+            }
         }
-        .frame(maxWidth: .infinity, minHeight: Theme.scaled(height))
+        .frame(maxWidth: .infinity, minHeight: bare ? 0 : Theme.scaled(height), maxHeight: bare ? .infinity : nil)
+        .opacity(bare ? (heard ? 1 : 0) : 1)
+        .animation(.easeInOut(duration: 1.2), value: heard)
+        .allowsHitTesting(!bare)
         .onAppear { onScreen = true }
         .onDisappear { onScreen = false }
         .task(id: RunKey(listening: listen && showing, input: input)) { await run(listening: listen && showing) }
@@ -107,7 +117,11 @@ struct RidgelineTileView: View {
         .task(id: showStats && showing) { await readStats(showStats && showing) }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Ridgeline, a moving spectrum of the music")
+        .accessibilityHidden(bare)
     }
+
+    /// Something coming in to follow: the band shows only then.
+    private var heard: Bool { listen && (hearing == .sound || hearing == .quiet) }
 
     private struct RunKey: Equatable {
         var listening: Bool
