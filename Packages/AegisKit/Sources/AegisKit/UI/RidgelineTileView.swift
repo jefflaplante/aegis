@@ -65,7 +65,10 @@ struct RidgelineTileView: View {
     }
 
     var body: some View {
-        ZStack(alignment: .bottomTrailing) {
+        // The lines keep their full height; the caption and controls sit
+        // under them, never over them.
+        VStack(spacing: 6) {
+        ZStack(alignment: .topLeading) {
             #if !os(watchOS)
             if RidgelineView.available {
                 RidgelineView(
@@ -96,6 +99,8 @@ struct RidgelineTileView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                     .allowsHitTesting(false)
             }
+        }
+        .frame(maxWidth: .infinity, minHeight: bare ? 0 : Theme.scaled(height), maxHeight: bare ? .infinity : nil)
             if !bare {
             HStack(spacing: 8) {
                 Text(verbatim: caption)
@@ -124,9 +129,10 @@ struct RidgelineTileView: View {
                 .accessibilityLabel(listen ? "Stop listening" : "Listen to the room")
             }
             .padding(.trailing, 2)
+            .frame(maxWidth: .infinity, alignment: .trailing)
             }
         }
-        .frame(maxWidth: .infinity, minHeight: bare ? 0 : Theme.scaled(height), maxHeight: bare ? .infinity : nil)
+        .frame(maxWidth: .infinity, maxHeight: bare ? .infinity : nil)
         .opacity(bare ? (bandShown ? 1 : 0) : 1)
         .animation(.easeInOut(duration: bandShown ? 0.8 : 1.5), value: bandShown)
         .allowsHitTesting(!bare)
