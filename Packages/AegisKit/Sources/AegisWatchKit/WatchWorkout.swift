@@ -37,8 +37,17 @@ public final class WatchWorkout: NSObject, ObservableObject {
     /// no session to ask.
     @discardableResult
     public func command(_ command: WorkoutCommand) -> Bool {
-        guard session != nil else { return false }
+        guard session != nil else {
+            WKInterfaceDevice.current().play(.failure)
+            return false
+        }
         send(.command(command))
+        // Felt, so a press of the Action button needs no look at the screen.
+        switch command {
+        case .logSet: WKInterfaceDevice.current().play(.success)
+        case .pause: WKInterfaceDevice.current().play(.stop)
+        case .resume: WKInterfaceDevice.current().play(.start)
+        }
         return true
     }
 
