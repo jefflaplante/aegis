@@ -150,6 +150,9 @@ public final class WatchModel: NSObject, ObservableObject {
         stage = .waiting
         WKInterfaceDevice.current().play(.click)
         WCSession.default.transferFile(url, metadata: [WatchLink.requestIDKey: id])
+        // A file transfer waits until the iPhone app next runs; a message
+        // wakes it in the background, so the recording arrives now.
+        send(.hello)
 
         watchdog?.cancel()
         watchdog = Task { [weak self] in

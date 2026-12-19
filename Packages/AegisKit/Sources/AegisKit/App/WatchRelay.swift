@@ -47,6 +47,9 @@ public final class WatchRelay: NSObject {
         switch request {
         case .hello:
             sendState()
+            // The watch says hello as it hands over a recording: stay up
+            // for it, since the message alone buys only a moment.
+            holdAwake()
         case .ask(let id, let text):
             Task { await ask(id: id, text: text) }
         case .cameras:
@@ -173,6 +176,27 @@ public final class WatchRelay: NSObject {
         guard session.activationState == .activated, session.isReachable,
               let data = WatchLink.encode(event) else { return }
         session.sendMessageData(data, replyHandler: nil, errorHandler: nil)
+    }
+
+    /// Keeps the app running in the background long enough for a file
+    /// transfer the watch just started to arrive.
+    private func holdAwake() {
+        let id = "wake"
+        guard backgroundTasks[id] == nil else { return }
+        let task = UIApplication.shared.beginBackgroundTask(withName: "aegis.watch.wake") { [weak self] in
+            Task { @MainActor in self?.endHold(id) }
+        }
+        backgroundTasks[id] = task
+        Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 20_000_000_000)
+            self?.endHold(id)
+        }
+    }
+
+    private func endHold(_ id: String) {
+        if let task = backgroundTasks.removeValue(forKey: id) {
+            UIApplication.shared.endBackgroundTask(task)
+        }
     }
 
     private func beginBackground(_ id: String) {
