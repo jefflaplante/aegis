@@ -217,6 +217,18 @@ public enum MediaAction {
 
     /// The symbol of an `action` node's icon; nil when it has none or one
     /// this build does not know (the button is then its label).
+    /// For a play or pause button that was just pressed: the symbol of the
+    /// other, shown until the plugin's answer redraws the tile. Nil for
+    /// any other button.
+    public static func flippedToggle(_ node: SceneNode) -> String? {
+        guard node.type == "action" else { return nil }
+        switch node.string("icon") {
+        case "pause": return symbols["play"]
+        case "play": return symbols["pause"]
+        default: return nil
+        }
+    }
+
     public static func symbol(_ node: SceneNode) -> String? {
         guard node.type == "action", let name = node.string("icon") else { return nil }
         return symbols[name]

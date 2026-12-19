@@ -1122,12 +1122,15 @@ private struct ActionView: View {
         } else if MediaAction.isRound(node), let symbol = MediaAction.symbol(node) {
             // A round button that shows its icon (SceneMediaViews.swift).
             // Armed by a `confirm` text it turns to the warning colour and
-            // says so to assistive technology.
+            // says so to assistive technology. Play and pause turn into
+            // each other the moment they are pressed, not when the speaker
+            // has answered: the press is seen at once.
+            let flipped = busy ? MediaAction.flippedToggle(node) : nil
             RoundIconButton(
-                symbol: symbol, label: armed ? "Confirm: \(node.string("confirm") ?? label)" : label,
+                symbol: flipped ?? symbol, label: armed ? "Confirm: \(node.string("confirm") ?? label)" : label,
                 tint: armed ? Theme.warn : Theme.mark(node.tone), on: armed || MediaAction.isOn(node),
                 enabled: usable, action: press)
-                .opacity(busy ? 0.55 : 1)
+                .opacity(busy && flipped == nil ? 0.55 : 1)
                 .animation(.easeInOut(duration: 0.15), value: busy)
                 .decision(question)
                 .sheet(item: $formAsk) { ActionFormSheet(ask: $0) }

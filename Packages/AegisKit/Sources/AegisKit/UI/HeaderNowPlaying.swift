@@ -31,6 +31,10 @@ struct NowPlayingStrip: View {
     let model: AppModel
     let now: NowPlaying
     let onPause: () -> Void
+    /// What a press asked for, shown until spot's tile says so (or a few
+    /// seconds pass): the button answers at once.
+    @State private var asked: Bool?
+    private var playing: Bool { asked ?? now.playing }
 
     /// The tile's cover, drawn small by the scene's own image view (which
     /// loads the media from the gateway).
@@ -52,18 +56,24 @@ struct NowPlayingStrip: View {
                     .allowsHitTesting(false)
             }
             Button {
-                if now.playing { onPause() }
+                if playing { onPause() }
+                let want = !playing
+                asked = want
                 model.activate(actionID: now.toggleActionID, widgetID: now.widgetID, plugin: true)
+                Task {
+                    try? await Task.sleep(nanoseconds: 8_000_000_000)
+                    if asked == want { asked = nil }
+                }
             } label: {
-                Image(systemName: now.playing ? "pause.fill" : "play.fill")
+                Image(systemName: playing ? "pause.fill" : "play.fill")
                     .font(.system(size: 10, weight: .semibold))
                     .foregroundStyle(Theme.accent)
                     .frame(width: 18, height: 18)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .help(now.playing ? "Pause" : "Play")
-            .accessibilityLabel(now.playing ? "Pause" : "Play")
+            .help(playing ? "Pause" : "Play")
+            .accessibilityLabel(playing ? "Pause" : "Play")
             HStack(spacing: 4) {
                 Text(verbatim: now.title)
                     .font(Theme.body(11).weight(.semibold))
@@ -84,6 +94,7 @@ struct NowPlayingStrip: View {
         .frame(height: 24)
         .padding(.trailing, 6)
         .fixedSize(horizontal: false, vertical: true)
+        .onChange(of: now.playing) { _, tile in if asked == tile { asked = nil } }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Now playing: \(now.title)")
     }
