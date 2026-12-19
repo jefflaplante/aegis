@@ -106,16 +106,19 @@ struct ThreadSwipeArea: ViewModifier {
     }
 
     private func dragged(_ total: CGFloat) {
+        if travel == 0 { PagerLog.note("thread swipe: began, width \(Int(width))") }
         travel = total
     }
 
     /// The drag was taken away by the system: nothing changes.
     private func cancelled() {
+        PagerLog.note("thread swipe: cancelled at \(Int(travel))")
         withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { travel = 0 }
     }
 
     private func dropped(_ total: CGFloat, velocity: CGFloat) {
         let forward = ThreadSwipe.direction(travel: Double(total), velocity: Double(velocity), width: Double(width))
+        PagerLog.note("thread swipe: dropped at \(Int(total)), v \(Int(velocity)), width \(Int(width)), forward \(String(describing: forward)), next \(next ?? "-"), previous \(previous ?? "-")")
         if let forward, (forward ? next : previous) != nil {
             // The thread that comes slides in from where this one went.
             travel = 0
@@ -208,19 +211,28 @@ enum SidewaysScroll {
     static func free(at point: CGPoint, in window: UIWindow?) -> Bool {
         guard let window else { return true }
         if point.x < edge || point.x > window.bounds.width - edge { return false }
-        return !scrollsSideways(under: point, in: window, from: window)
+        let free = !scrollsSideways(under: point, in: window)
+        if !free { PagerLog.note("thread swipe: left to a sideways scroll under \(Int(point.x)),\(Int(point.y))") }
+        return free
     }
 
-    private static func scrollsSideways(under point: CGPoint, in window: UIWindow, from view: UIView) -> Bool {
-        guard !view.isHidden, view.convert(view.bounds, to: window).contains(point) else { return false }
-        // One that scrolls up and down as well is a page, not a strip:
-        // the conversation itself, should a row ever be too wide for it.
-        if let scroll = view as? UIScrollView, scroll.isScrollEnabled,
-           scroll.contentSize.width > scroll.bounds.width + 1,
-           scroll.contentSize.height <= scroll.bounds.height + 1 {
-            return true
+    /// Whether the view the touch lands on, or one it sits in, scrolls
+    /// sideways. Only what the touch is on: a view merely under the point
+    /// but covered (the home pages behind the conversation) is no
+    /// reason, or no swipe would ever start there.
+    private static func scrollsSideways(under point: CGPoint, in window: UIWindow) -> Bool {
+        var view = window.hitTest(point, with: nil)
+        while let current = view {
+            // One that scrolls up and down as well is a page, not a strip:
+            // the conversation itself, should a row ever be too wide for it.
+            if let scroll = current as? UIScrollView, scroll.isScrollEnabled,
+               scroll.contentSize.width > scroll.bounds.width + 1,
+               scroll.contentSize.height <= scroll.bounds.height + 1 {
+                return true
+            }
+            view = current.superview
         }
-        return view.subviews.contains { scrollsSideways(under: point, in: window, from: $0) }
+        return false
     }
     #elseif os(macOS)
     /// False when the pointer is over a scroll view with more to show
