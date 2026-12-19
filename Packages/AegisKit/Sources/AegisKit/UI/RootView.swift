@@ -47,6 +47,33 @@ struct InterfaceView: View {
         }
     }
 
+    // MARK: Phone
+
+    /// The Training icon: Training, or back to Home.
+    private func toggleTraining() {
+        pane = pane == .training ? .home : .training
+    }
+
+    /// The avatar on a phone: the conversation, or back to Home.
+    private func toggleChat() {
+        pane = pane == .chat ? .home : .chat
+    }
+
+    /// How much of the conversation is in view on a phone, 0 to 1. It
+    /// comes in from the left over the home screen.
+    @State private var chatReveal: CGFloat = 0
+    /// The conversation is drawn while it comes in or goes out, not only
+    /// while it is the pane.
+    @State private var chatMounted = false
+    /// A swipe is moving it.
+    @State private var chatSwiping = false
+    /// What the left-edge pill says (`ChatPillCue`).
+    @State private var pillCue = ChatPillCue()
+    /// The pill's ripple is running.
+    @State private var pillBursting = false
+    @State private var pillBurstEnd: Task<Void, Never>?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     // Width of the conversation column on a wide layout, saved per device.
     @AppStorage("aegis.sidebarWidth.v1") private var storedSidebarWidth: Double = 380
     @State private var dragStartWidth: CGFloat?
@@ -431,6 +458,19 @@ struct InterfaceView: View {
 
     private var narrow: some View {
         ZStack {
+            if PhoneLayout.applies { phone } else { narrowTabs }
+
+            if showsCanvas {
+                CanvasOverlay(model: model, inset: 10)
+                    .equatable()
+                    .transition(.opacity)
+            }
+        }
+    }
+
+    /// The narrow layout of an iPad split or a narrow Mac window: the
+    /// header with the status pills, and tabs.
+    private var narrowTabs: some View {
             VStack(spacing: 12) {
                 HStack(spacing: 12) {
                     avatar().frame(width: 64, height: 64)
@@ -472,12 +512,343 @@ struct InterfaceView: View {
             // flipping the wide layout's switch: here that opens or closes
             // Activity too.
             .onChange(of: model.showActivity) { _, _ in if !model.kiosk { toggleNarrowActivity() } }
+    }
 
-            if showsCanvas {
-                CanvasOverlay(model: model, inset: 10)
-                    .equatable()
-                    .transition(.opacity)
+    // MARK: Phone layout
+
+    /// A phone: one header row, the panes under it, and the conversation
+    /// at the left edge (see `ChatEdgePill`).
+    private var phone: some View {
+        VStack(spacing: 10) {
+            phoneHeader
+            if let notice = wakeNotice { notice }
+            if model.kiosk {
+                // A wall display shows the home screen; requests are spoken.
+                HomeView(model: model).equatable()
+                    .modifier(CoveredByCanvas(covered: showsCanvas))
+            } else {
+                phonePanes
             }
+        }
+        .padding(.horizontal, 14)
+        .padding(.top, 4)
+        .padding(.bottom, 14)
+        .onChange(of: model.showActivity) { _, _ in if !model.kiosk { toggleNarrowActivity() } }
+        .onChange(of: pane) { old, new in paneChanged(from: old, to: new) }
+        .onChange(of: phase) { old, new in
+            pillCue.phaseChanged(
+                from: old.pillActivity, oldKey: old.pillKey, to: new.pillActivity, newKey: new.pillKey,
+                inChat: pane == .chat, now: Date().timeIntervalSinceReferenceDate)
+        }
+        .onChange(of: pillCue.burstCount) { _, _ in startPillBurst() }
+        .onAppear {
+            if pane == .chat { chatReveal = 1 }
+            if model.demoMode { demoPill() }
+        }
+    }
+
+    /// The header on a phone, one row: the avatar (a tap opens the
+    /// conversation), the name and the date, the state in a line that
+    /// opens the gateway details, and the corner icons.
+    private var phoneHeader: some View {
+        HStack(spacing: 10) {
+            phoneAvatar
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 6) {
+                    HUDLabel(text: model.assistantName, color: Theme.text, size: 13)
+                        .layoutPriority(1)
+                    HUDLabel(text: "\u{00B7}", color: Theme.ghost, size: 13)
+                    Ticking(every: 60) { now in
+                        HUDLabel(
+                            text: now.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())
+                                .replacingOccurrences(of: ",", with: ""),
+                            color: Theme.dim, size: 9)
+                            .fixedSize()
+                    }
+                }
+                phoneStatusLine
+            }
+            Spacer(minLength: 4)
+            if !model.kiosk {
+                HStack(spacing: 0) {
+                    PhoneHeaderIcon(symbol: "dumbbell.fill", label: "Training", lit: pane == .training) {
+                        toggleTraining()
+                    }
+                    PhoneHeaderIcon(
+                        symbol: "bolt.fill", label: "Activity", lit: pane == .activity
+                    ) { toggleNarrowActivity() }
+                    PhoneHeaderIcon(symbol: "gearshape.fill", label: "Config") { model.showSettings = true }
+                }
+                // The icons' touch areas reach into the margin.
+                .padding(.trailing, -8)
+            }
+        }
+        .contentShape(Rectangle())
+        .onLongPressGesture(minimumDuration: 1.5) { leaveKioskForConfig() }
+    }
+
+    /// The avatar, lit while the conversation is open. A dot at its corner
+    /// while the household has something unread.
+    private var phoneAvatar: some View {
+        let lit = pane == .chat
+        let unread = model.householdAvailable && model.relayAvailable && model.relayInbox.unreadCount > 0
+        return avatar()
+            .frame(width: 48, height: 48)
+            .overlay {
+                Circle()
+                    .strokeBorder(Theme.accent.opacity(0.85), lineWidth: 1.5)
+                    .shadow(color: Theme.accent.opacity(0.8), radius: 8)
+                    .background(Circle().fill(Theme.accent.opacity(0.06)).blur(radius: 6))
+                    .padding(-4)
+                    .opacity(lit ? 1 : 0)
+                    .animation(.easeOut(duration: 0.2), value: lit)
+                    .allowsHitTesting(false)
+            }
+            .overlay(alignment: .topTrailing) {
+                if unread {
+                    Circle()
+                        .fill(Theme.info)
+                        .frame(width: 9, height: 9)
+                        .overlay(Circle().strokeBorder(Theme.void, lineWidth: 2).padding(-2))
+                        .offset(x: 1, y: -1)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+            }
+            .contentShape(Circle())
+            .onTapGesture { if !model.kiosk { toggleChat() } }
+            .accessibilityAddTraits(model.kiosk ? [] : .isButton)
+            .accessibilityHint(model.kiosk ? "" : (lit ? "Back to Home" : "Opens the conversation"))
+            .accessibilityAction { if !model.kiosk { toggleChat() } }
+    }
+
+    /// The gateway's state, what the avatar is doing, and the tailnet's, in
+    /// one line: two dots and the words. A tap shows the gateway details.
+    @ViewBuilder
+    private var phoneStatusLine: some View {
+        let gateway = gatewayDot
+        let line = HStack(spacing: 6) {
+            statusDot(gateway.color, pulsing: gateway.pulsing)
+            if case .running = model.tailnet {
+                statusDot(Theme.accent, pulsing: false)
+            } else if case .needsLogin = model.tailnet {
+                statusDot(Theme.warn, pulsing: true)
+            }
+            if let who = model.memberAccess.signedInAs {
+                HUDLabel(text: who, color: Theme.info, size: 9).fixedSize()
+            }
+            HUDLabel(text: presenceLine, color: phase.tint, size: 10)
+                .animation(.easeInOut(duration: 0.3), value: phase)
+        }
+        .padding(.vertical, 3)
+        let spoken = [gateway.label, tailnetWords, presenceLine].compactMap { $0 }.joined(separator: ", ")
+        if model.kiosk {
+            line.accessibilityElement(children: .ignore).accessibilityLabel(spoken)
+        } else {
+            Button { model.statusSheet = .gateway } label: { line.contentShape(Rectangle()) }
+                .buttonStyle(.plain)
+                .accessibilityLabel(spoken)
+                .accessibilityHint("Show gateway details")
+        }
+    }
+
+    /// The gateway's dot: the colour its badge has on the other layouts.
+    private var gatewayDot: (color: Color, pulsing: Bool, label: String) {
+        switch model.connection {
+        case .online: return (Theme.ok, false, "Online")
+        case .connecting: return (Theme.info, true, "Connecting")
+        case .retrying(let reason): return (Theme.warn, true, reason)
+        case .failed(let reason): return (Theme.crit, false, reason)
+        case .idle: return (Theme.dim, false, "Standby")
+        }
+    }
+
+    private var tailnetWords: String? {
+        if case .running = model.tailnet { return "Tailnet" }
+        if case .needsLogin = model.tailnet { return "Tailnet needs approval" }
+        return nil
+    }
+
+    private func statusDot(_ color: Color, pulsing: Bool) -> some View {
+        // Not drawn again for every step of the pulse: see Breathing.
+        let dot = Circle()
+            .fill(color)
+            .frame(width: 6, height: 6)
+            .shadow(color: color.opacity(0.8), radius: 4)
+        return Group {
+            if pulsing { Breathing(period: .pi / 2, size: CGSize(width: 6, height: 6)) { dot } } else { dot }
+        }
+    }
+
+    /// The home screen covered by the conversation, at rest.
+    private var chatCovers: Bool { pane == .chat && !chatSwiping && chatReveal >= 1 }
+
+    /// The panes on a phone. Home stays under the conversation, which
+    /// comes in over it from the left; Training and Activity take its place.
+    private var phonePanes: some View {
+        GeometryReader { geo in
+            // The conversation slides from the screen's edge, past the
+            // margin.
+            let span = geo.size.width + 14
+            ZStack(alignment: .topLeading) {
+                switch pane {
+                case .home, .chat:
+                    HomeView(model: model).equatable()
+                        .modifier(CoveredByCanvas(covered: showsCanvas || chatCovers))
+                        .opacity(chatCovers ? 0 : 1)
+                        .accessibilityHidden(pane == .chat)
+                case .activity:
+                    ActivityView(model: model)
+                case .training:
+                    TrainingPane(model: model.training())
+                }
+                if chatMounted || pane == .chat {
+                    ChatView(model: model).id(model.activeThreadID)
+                        .frame(width: geo.size.width, height: geo.size.height)
+                        .background {
+                            // Solid while it moves over the home screen; at
+                            // rest the window's backdrop shows, as before.
+                            Theme.void
+                                .padding(.leading, -14)
+                                .padding(.bottom, -40)
+                                .opacity(chatCovers ? 0 : 1)
+                                .overlay(alignment: .trailing) {
+                                    Rectangle().fill(Theme.accent.opacity(0.5)).frame(width: 1)
+                                        .opacity(chatCovers ? 0 : 1)
+                                }
+                        }
+                        .offset(x: -(1 - chatReveal) * span)
+                        .accessibilityHidden(pane != .chat)
+                }
+                if pane == .home, !showsCanvas, chatReveal == 0 {
+                    ChatEdgePill(phase: phase, cue: pillCue, bursting: pillBursting) { pane = .chat }
+                        // At the screen's edge, in the middle of the panes.
+                        .position(
+                            x: -14 + (ChatEdgePill.inset + ChatEdgePill.width) / 2,
+                            y: geo.size.height / 2)
+                        .transition(.opacity)
+                }
+                #if canImport(UIKit)
+                chatEdgeZones(span: span, height: geo.size.height, width: geo.size.width)
+                #endif
+            }
+        }
+    }
+
+    #if canImport(UIKit)
+    /// Where the swipes start: on Home the strip at the left edge brings
+    /// the conversation in; with it open, a swipe to the left from either
+    /// edge puts it away (the middle is the threads' own swipe).
+    @ViewBuilder
+    private func chatEdgeZones(span: CGFloat, height: CGFloat, width: CGFloat) -> some View {
+        let zone = CGFloat(ChatEdgeSwipe.zoneWidth)
+        let enabled = !showsCanvas && model.statusSheet == nil && !model.householdOpen && !model.showSettings
+            && !model.savedViewPickerOpen && model.openSheet == nil
+        let opening = pane != .chat
+        let edgeArea = ChatEdgeTouchArea(
+            enabled: enabled && (pane == .home || pane == .chat), opening: opening,
+            began: {
+                chatSwiping = true
+                chatMounted = true
+            },
+            moved: { travel in
+                chatReveal = CGFloat(ChatEdgeSwipe.reveal(travel: travel, width: Double(span), opening: opening))
+            },
+            ended: { travel, velocity in
+                let commits = ChatEdgeSwipe.commits(
+                    travel: travel, velocity: velocity, width: Double(span), opening: opening)
+                chatSwiping = false
+                #if os(iOS)
+                if commits { UIImpactFeedbackGenerator(style: .soft).impactOccurred() }
+                #endif
+                if commits {
+                    pane = opening ? .chat : .home
+                } else {
+                    settleChat(at: opening ? 0 : 1)
+                }
+            },
+            cancelled: {
+                chatSwiping = false
+                settleChat(at: pane == .chat ? 1 : 0)
+            })
+        edgeArea
+            .frame(width: zone, height: height)
+            .position(x: -14 + zone / 2, y: height / 2)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        if pane == .chat {
+            edgeArea
+                .frame(width: zone, height: height)
+                .position(x: width + 14 - zone / 2, y: height / 2)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+    }
+    #endif
+
+    private var chatSlide: Animation? {
+        reduceMotion ? .easeOut(duration: 0.15) : .spring(response: 0.32, dampingFraction: 0.86)
+    }
+
+    /// The conversation slides to fully in (1) or out (0), and is let go
+    /// once it is out.
+    private func settleChat(at target: CGFloat) {
+        withAnimation(chatSlide) {
+            chatReveal = target
+        } completion: {
+            if pane != .chat, !chatSwiping, chatReveal == 0 { chatMounted = false }
+        }
+    }
+
+    /// The pane changed, by a tap, a swipe, a widget or the demo: the
+    /// conversation comes in, goes out to Home, or makes way at once for
+    /// Training or Activity.
+    private func paneChanged(from old: Pane, to new: Pane) {
+        guard PhoneLayout.applies else { return }
+        if new == .chat {
+            pillCue.chatOpened()
+            chatMounted = true
+            if !chatSwiping { settleChat(at: 1) }
+        } else if old == .chat, new == .home {
+            settleChat(at: 0)
+        } else {
+            var now = Transaction()
+            now.disablesAnimations = true
+            withTransaction(now) {
+                chatReveal = 0
+                chatMounted = false
+            }
+        }
+    }
+
+    /// A ripple from the pill: drawn for its length, and with motion until
+    /// its last ring has run out.
+    private func startPillBurst() {
+        pillBursting = true
+        pillBurstEnd?.cancel()
+        let count = pillCue.burstCount
+        let seconds = reduceMotion ? ChatPillCue.burstSeconds : ChatPillCue.tailSeconds
+        pillBurstEnd = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+            guard !Task.isCancelled, pillCue.burstCount == count else { return }
+            pillBursting = false
+        }
+    }
+
+    /// `--demo-pill=thinking` (or `waiting`): the assistant starts to think
+    /// a few seconds after launch, on Home; `waiting` then finishes, so the pill
+    /// shows a reply waiting. Bare `--demo` leaves the demo's busy thread.
+    private func demoPill() {
+        let arguments = ProcessInfo.processInfo.arguments
+        guard let flag = arguments.first(where: { $0.hasPrefix("--demo-pill=") }) else { return }
+        let mode = String(flag.dropFirst("--demo-pill=".count))
+        model.setDemoPresence(thinking: false)
+        guard mode != "idle" else { return }
+        // Late enough to put away the demo's relay notice first.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5) {
+            model.setDemoPresence(thinking: true)
+            guard mode == "waiting" else { return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { model.setDemoPresence(thinking: false) }
         }
     }
 

@@ -52,6 +52,16 @@ extension AppModel {
         Presence.satellites(presenceInput(listening: listening, speaking: speaking))
     }
 
+    /// Demo only: the thread on screen thinking (busy, no tool running) or
+    /// at rest, for pictures of the phone's left-edge pill.
+    func setDemoPresence(thinking: Bool) {
+        guard demoMode else { return }
+        activity = []
+        // The demo's reply being written would make it "writing".
+        if let last = items.last, last.role == .assistant, last.streaming { items.removeLast() }
+        busy = thinking
+    }
+
     /// Marks something that just happened: the avatar sends a ring outward,
     /// and after a failure it stays red for a few seconds.
     func pulse(_ kind: CorePulse.Kind) {

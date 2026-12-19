@@ -402,7 +402,11 @@ struct HomeView: View, Equatable {
 
     @ViewBuilder
     private func header(now: Date) -> some View {
-        if widthClass == .compact {
+        // A phone has the date in the window's header, the household space
+        // and the canvas in the conversation's bar: no header here.
+        if PhoneLayout.applies {
+            EmptyView()
+        } else if widthClass == .compact {
             compactHeader(now: now)
         } else {
             // Where the clock ends: the Mac's Ridgeline band reaches down to it.
