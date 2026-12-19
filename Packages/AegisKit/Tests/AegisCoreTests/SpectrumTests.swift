@@ -110,7 +110,7 @@ final class NowPlayingTests: XCTestCase {
           {"type": "image", "media": "abc", "media_type": "image/png", "width": 112, "height": 112},
           {"type": "text", "style": "title", "value": "Paper Lanterns"},
           {"type": "text", "tone": "muted", "value": "Odalie Quince · Tin Roof Weather"},
-          {"type": "action", "action_id": "\\(action)", "label": "x", "icon": "\\(action)", "plugin": {"tool": "transport", "args": {"action": "\\(action)"}}}
+          {"type": "action", "action_id": "\(action)", "label": "x", "icon": "\(action)", "plugin": {"tool": "transport", "args": {"action": "\(action)"}}}
         ]}}
         """
         return try JSONDecoder().decode(SurfaceWidget.self, from: Data(json.utf8))
