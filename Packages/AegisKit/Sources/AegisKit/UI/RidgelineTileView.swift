@@ -18,6 +18,8 @@ struct RidgelineTileView: View {
     /// switches (listen, input, amplitude) and fades away when not
     /// listening or nothing comes in.
     var bare = false
+    /// Lines from edge to edge, with no margin at the sides.
+    var fullBleed = false
     @AppStorage(RidgelineTile.listenKey) private var listen = false
     @AppStorage(RidgelineTile.inputKey) private var input = ""
     #if os(macOS)
@@ -52,7 +54,7 @@ struct RidgelineTileView: View {
             if RidgelineView.available {
                 RidgelineView(
                     source: feed, color: Self.rgba(0x5BE1FF), front: Self.rgba(0xE6FAFF),
-                    amplitude: Float(amplitude), paused: !showing || settled, blur: blur, meter: meter)
+                    amplitude: Float(amplitude), paused: !showing || settled, blur: blur, fullBleed: fullBleed, meter: meter)
                     .contentShape(Rectangle())
                     .gesture(amplitudeDrag, including: bare ? .none : .all)
                     #if os(macOS)

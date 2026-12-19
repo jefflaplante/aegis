@@ -360,19 +360,22 @@ struct InterfaceView: View {
                 }
             }
             #if os(macOS)
-            .coordinateSpace(name: HomeClockBottomKey.space)
             .onPreferenceChange(HomeClockBottomKey.self) { clockBottom = $0 }
             // Ridgeline behind the home column's top, while spot plays: from
             // the window's top edge (past the padding) to the clock's bottom,
             // and out to the window's right edge. It stops at the divider,
             // clear of the avatar.
             .background(alignment: .topLeading) {
-                if headerMusic?.playing == true, let clockBottom, clockBottom > 0 {
-                    HeaderRidgelineBand()
-                        .frame(height: clockBottom + 18)
-                        .padding(.top, -18)
-                        .padding(.trailing, -18)
-                        .transition(.opacity)
+                if headerMusic?.playing == true, let clockBottom {
+                    GeometryReader { column in
+                        let below = clockBottom - column.frame(in: .global).minY
+                        if below > 0 {
+                            HeaderRidgelineBand()
+                                .frame(width: column.size.width + 18, height: below + 18)
+                                .offset(y: -18)
+                        }
+                    }
+                    .transition(.opacity)
                 }
             }
             .animation(.easeInOut(duration: 1.2), value: headerMusic?.playing == true)
