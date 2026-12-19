@@ -13,6 +13,7 @@ Apps/iOSWidgets/Info.plist
 Apps/iOS/Aegis.entitlements
 Apps/iOSWidgets/AegisWidgets.entitlements
 Apps/watchOS/Info.plist
+Apps/watchOS/AegisWatch.entitlements
 
 # Written by `make ios-project`: your team and bundle prefix.
 project.local.yml
