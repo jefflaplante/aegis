@@ -132,6 +132,31 @@ struct ChatView: View {
             && !model.savedViewPickerOpen
     }
 
+    /// On a phone the household space and the canvas are chips in the
+    /// session bar, beside "/": the home screen has no header for them.
+    @ViewBuilder
+    private var phoneBarChips: some View {
+        if model.householdAvailable {
+            let unread = model.relayAvailable ? model.relayInbox.unreadCount : 0
+            BarIconChip(
+                symbol: "person.2.fill", count: unread, tint: unread > 0 ? Theme.ok : Theme.accent,
+                accessibilityName: unread > 0 ? "Household, \(unread) unread messages" : "Household"
+            ) { model.toggleHousehold() }
+        }
+        if CanvasButton.shown(model) {
+            let views = model.savedViewsAvailable
+            let canvas = CanvasButton.closedCanvas(model)
+            BarIconChip(
+                symbol: "square.on.square", tint: Theme.accent,
+                accessibilityName: canvas ? "Open canvas" : "Canvas, saved views",
+                onLongPress: views ? { model.openSavedViewPicker() } : nil
+            ) {
+                if canvas { model.canvasPresented = true } else { model.openSavedViewPicker() }
+            }
+            .accessibilityAction(named: "Saved views") { model.openSavedViewPicker() }
+        }
+    }
+
     init(model: AppModel, readOnly: Bool = false) {
         self.model = model
         self.voice = model.voice
@@ -202,7 +227,8 @@ struct ChatView: View {
             SessionBar(
                 status: model.session, busy: model.canStop, readOnly: readOnly,
                 modelsOpen: menu == .models, commandsOpen: menu == .commands || !typedMatches.isEmpty,
-                onModels: { toggle(.models) }, onCommands: { toggle(.commands) }, onStop: { model.stopTapped() })
+                onModels: { toggle(.models) }, onCommands: { toggle(.commands) }, onStop: { model.stopTapped() },
+                extras: PhoneLayout.applies && !readOnly ? AnyView(phoneBarChips) : nil)
                 // The bar and the message box keep their height; the
                 // transcript and an open menu share what is left.
                 .layoutPriority(1)

@@ -66,6 +66,8 @@ struct SessionBar: View {
     var onModels: () -> Void = {}
     var onCommands: () -> Void = {}
     var onStop: () -> Void = {}
+    /// Chips before "/": on a phone, the household space and the canvas.
+    var extras: AnyView?
 
     private var meterTint: Color {
         switch status.contextPressure {
@@ -102,6 +104,7 @@ struct SessionBar: View {
                 if busy {
                     BarChip(title: "Stop", tint: Theme.crit, accessibilityName: "Stop the current operation", action: onStop)
                 }
+                if let extras { extras }
                 BarChip(title: "/", active: commandsOpen, accessibilityName: "Commands", action: onCommands)
             }
         }

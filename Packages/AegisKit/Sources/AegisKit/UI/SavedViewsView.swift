@@ -13,7 +13,7 @@ struct CanvasButton: View {
         !model.kiosk && (model.savedViewsAvailable || closedCanvas(model))
     }
 
-    private static func closedCanvas(_ model: AppModel) -> Bool {
+    static func closedCanvas(_ model: AppModel) -> Bool {
         model.surface.canvas != nil && !model.canvasPresented
     }
 

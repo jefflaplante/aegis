@@ -395,7 +395,15 @@ struct HomeView: View, Equatable {
 
     @ViewBuilder
     private func header(now: Date) -> some View {
-        if widthClass == .compact { compactHeader(now: now) } else { wideHeader(now: now) }
+        // A phone has the date in the window's header, the household space
+        // and the canvas in the conversation's bar: no header here.
+        if PhoneLayout.applies {
+            EmptyView()
+        } else if widthClass == .compact {
+            compactHeader(now: now)
+        } else {
+            wideHeader(now: now)
+        }
     }
 
     /// The header on a phone: the status bar already shows the time, so
