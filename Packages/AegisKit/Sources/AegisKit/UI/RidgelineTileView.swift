@@ -20,6 +20,12 @@ struct RidgelineTileView: View {
     var bare = false
     /// Lines from edge to edge, with no margin at the sides.
     var fullBleed = false
+    /// The lines fade to nothing while no sound comes in, as the band
+    /// does, rather than lying flat (the now-playing strip). The caption
+    /// and controls stay.
+    var fadesWhenSilent = false
+    /// Whether the lines follow the sound gate (the band, the strip).
+    private var gated: Bool { bare || fadesWhenSilent }
     @AppStorage(RidgelineTile.listenKey) private var listen = false
     @AppStorage(RidgelineTile.inputKey) private var input = ""
     #if os(macOS)
@@ -67,6 +73,8 @@ struct RidgelineTileView: View {
                     amplitude: Float(amplitude), paused: !showing || settled, blur: blur, fullBleed: fullBleed, meter: meter)
                     .contentShape(Rectangle())
                     .gesture(amplitudeDrag, including: bare ? .none : .all)
+                    .opacity(fadesWhenSilent ? (bandShown ? 1 : 0) : 1)
+                    .animation(.easeInOut(duration: bandShown ? 0.8 : 1.5), value: bandShown)
                     #if os(macOS)
                     .contextMenu {
                         if !bare { Toggle("Motion blur", isOn: $blur) }
@@ -262,7 +270,7 @@ struct RidgelineTileView: View {
         hub.join(viewID, input: input, meter: meter)
         defer {
             hub.leave(viewID)
-            if bare {
+            if gated {
                 bandShown = false
                 soundSince = nil
             }
@@ -287,9 +295,9 @@ struct RidgelineTileView: View {
             #endif
             let still = feed.settled
             if still != settled { settled = still }
-            if bare { gateBand() }
+            if gated { gateBand() }
             // The band follows sound closely; the tile's caption need not.
-            try? await Task.sleep(nanoseconds: bare ? 100_000_000 : 500_000_000)
+            try? await Task.sleep(nanoseconds: gated ? 100_000_000 : 500_000_000)
         }
         #endif
     }

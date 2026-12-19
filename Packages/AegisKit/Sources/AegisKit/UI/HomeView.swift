@@ -739,7 +739,7 @@ struct HomeTileView: View, Equatable {
                     scene(widget)
                     #if !os(watchOS)
                     if nowPlaying, ridgelineInNowPlaying {
-                        RidgelineTileView(height: 110)
+                        RidgelineTileView(height: 110, fadesWhenSilent: true)
                             .transition(.opacity)
                     }
                     #endif
