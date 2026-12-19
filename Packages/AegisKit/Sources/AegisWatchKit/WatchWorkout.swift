@@ -29,6 +29,19 @@ public final class WatchWorkout: NSObject, ObservableObject {
 
     private static let bpm = HKUnit.count().unitDivided(by: .minute())
 
+    /// Called once a workout is running here, by the app: it makes the
+    /// Action button log sets.
+    public var onStarted: (() -> Void)?
+
+    /// Asks the iPhone's session to log the set, pause or resume. False:
+    /// no session to ask.
+    @discardableResult
+    public func command(_ command: WorkoutCommand) -> Bool {
+        guard session != nil else { return false }
+        send(.command(command))
+        return true
+    }
+
     /// The iPhone asked for a workout. One at a time: a second ask while
     /// one runs is the same session, picked up again.
     public func start(_ configuration: HKWorkoutConfiguration) {
@@ -41,7 +54,10 @@ public final class WatchWorkout: NSObject, ObservableObject {
         health.recoverActiveWorkoutSession { session, _ in
             guard let session else { return }
             let box = WorkoutSessionBox(session)
-            Task { @MainActor in WatchWorkout.shared.adopt(box.session) }
+            Task { @MainActor in
+                WatchWorkout.shared.adopt(box.session)
+                WatchWorkout.shared.onStarted?()
+            }
         }
     }
 
@@ -59,6 +75,7 @@ public final class WatchWorkout: NSObject, ObservableObject {
             try await builder.beginCollection(at: at)
             try await session.startMirroringToCompanionDevice()
             fault = nil
+            onStarted?()
         } catch {
             fault = "The workout could not start: \(error.localizedDescription)"
             if let session {

@@ -23,6 +23,7 @@ private final class WorkoutSpy: WorkoutSession {
     var heart: Double?
     var heartRate: Double? { heart }
     var changed: (() -> Void)?
+    var commanded: ((WorkoutCommand) -> Void)?
     func begin(sessionID: String, at: Date) { events.append("begin \(sessionID)") }
     func pause(at: Date) { events.append("pause") }
     func resume(at: Date) { events.append("resume") }
@@ -368,6 +369,31 @@ final class SessionTests: XCTestCase {
         let done = try XCTUnwrap(spy.shown.last)
         XCTAssertNil(done.exercise)
         XCTAssertEqual(done.logged, 2)
+    }
+
+    func testTheWatchCanLogPauseAndResume() throws {
+        let store = try TrainingStore()
+        try store.load(
+            exercises: [Fixture.squat], routines: [Routine(id: "r1", name: "Day one", rev: 1, items: [
+                RoutineItem(exerciseID: Fixture.squat.id, sets: [SetTarget(reps: 5), SetTarget(reps: 5)], restS: 60),
+            ])],
+            schedule: Schedule(rotation: ["r1"], rev: 1), sessions: [], sets: [])
+        let spy = WorkoutSpy()
+        let clock = self.clock
+        let model = TrainingModel(store: store, workout: spy, now: { clock.now })
+        spy.commanded?(.logSet)
+        XCTAssertNil(model.plan, "nothing to log before a session starts")
+
+        model.start(model.nextRoutine)
+        spy.commanded?(.logSet)
+        XCTAssertEqual(model.plan?.loggedCount, 1)
+        spy.commanded?(.pause)
+        XCTAssertEqual(model.plan?.isPaused, true)
+        spy.commanded?(.resume)
+        XCTAssertEqual(model.plan?.isPaused, false)
+        spy.commanded?(.logSet)
+        spy.commanded?(.logSet)
+        XCTAssertEqual(model.plan?.loggedCount, 2, "every set done: a press does nothing")
     }
 
     func testJumpSkipAndUpNext() throws {

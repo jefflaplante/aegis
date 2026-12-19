@@ -12,6 +12,9 @@ public enum WorkoutMessage: Codable, Equatable, Sendable {
     case ended(WorkoutResult)
     /// The watch could not run the workout, in words.
     case failed(String)
+    /// Asked on the watch (a button, the Action button): the iPhone's
+    /// session does it, as if tapped there.
+    case command(WorkoutCommand)
 
     // iPhone to watch.
     /// The Training session on the iPhone is over: save the workout, or
@@ -22,6 +25,14 @@ public enum WorkoutMessage: Codable, Equatable, Sendable {
 
     public static func encode(_ message: WorkoutMessage) -> Data? { try? JSONEncoder().encode(message) }
     public static func decode(_ data: Data) -> WorkoutMessage? { try? JSONDecoder().decode(WorkoutMessage.self, from: data) }
+}
+
+/// What the watch can ask of the session on the iPhone.
+public enum WorkoutCommand: String, Codable, Equatable, Sendable {
+    /// Log the set in hand as it stands and move on.
+    case logSet
+    case pause
+    case resume
 }
 
 /// What the watch's workout came to.

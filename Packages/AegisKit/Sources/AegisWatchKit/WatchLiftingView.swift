@@ -2,6 +2,7 @@
 import AegisCore
 import AegisDesign
 import SwiftUI
+import WatchKit
 
 /// A Training session on the iPhone, while its workout runs here: the
 /// clock and heart rate, then the rest counting down or the set in hand.
@@ -18,6 +19,9 @@ struct WatchLiftingView: View {
                         rest(until: ends, status: status, now: context.date)
                     } else {
                         setInHand(status)
+                    }
+                    if status.exercise != nil {
+                        logButton
                     }
                     progress(status)
                 } else {
@@ -128,6 +132,22 @@ struct WatchLiftingView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .fixedSize(horizontal: false, vertical: true)
         }
+    }
+
+    /// The same as the Action button: logs the set in hand as planned.
+    /// A double tap of finger and thumb presses it too.
+    private var logButton: some View {
+        Button {
+            WKInterfaceDevice.current().play(.click)
+            workout.command(.logSet)
+        } label: {
+            Label("Log set", systemImage: "checkmark")
+                .font(.system(size: 15, weight: .semibold))
+                .frame(maxWidth: .infinity)
+        }
+        .tint(Palette.accent)
+        .handGestureShortcut(.primaryAction)
+        .padding(.top, 2)
     }
 
     private func progress(_ status: WorkoutStatus) -> some View {

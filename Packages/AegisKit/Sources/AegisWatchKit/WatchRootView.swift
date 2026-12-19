@@ -17,30 +17,31 @@ public struct WatchRootView: View {
             Palette.void.ignoresSafeArea()
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(spacing: 6) {
-                    // A Training session: what it needs comes first, the
-                    // avatar (still the voice control) below it, smaller.
+                    // A Training session: the lift fills the screen; asking
+                    // Aegis is a small button, and the cameras wait.
                     if workout.running {
                         WatchLiftingView(workout: workout)
+                        talkButton
+                    } else {
+                        CoreView(phase: model.phase, level: model.level)
+                            // Not drawn while the wrist is down or another app
+                            // is in front; it goes on from where it stopped.
+                            .environment(\.coreViewPaused, scenePhase != .active)
+                            .frame(height: 118)
+                            .contentShape(Circle())
+                            .onTapGesture { model.tap() }
+                            .accessibilityElement()
+                            .accessibilityLabel(model.assistantName)
+                            .accessibilityValue(model.statusLine)
+                            .accessibilityAddTraits(.isButton)
+                            .accessibilityAction { model.tap() }
+
+                        Text(model.statusLine.uppercased())
+                            .font(.system(size: 10, weight: .medium, design: .monospaced))
+                            .tracking(1.2)
+                            .foregroundStyle(statusColor)
+                            .multilineTextAlignment(.center)
                     }
-                    CoreView(phase: model.phase, level: model.level)
-                        // Not drawn while the wrist is down or another app
-                        // is in front; it goes on from where it stopped.
-                        .environment(\.coreViewPaused, scenePhase != .active)
-                        .frame(height: workout.running ? 56 : 118)
-                        .contentShape(Circle())
-                        .onTapGesture { model.tap() }
-                        .accessibilityElement()
-                        .accessibilityLabel(model.assistantName)
-                        .accessibilityValue(model.statusLine)
-                        .accessibilityAddTraits(.isButton)
-                        .accessibilityAction { model.tap() }
-
-                    Text(model.statusLine.uppercased())
-                        .font(.system(size: 10, weight: .medium, design: .monospaced))
-                        .tracking(1.2)
-                        .foregroundStyle(statusColor)
-                        .multilineTextAlignment(.center)
-
                     if let fault = model.fault ?? workout.fault {
                         Text(fault)
                             .font(.system(size: 13))
@@ -66,7 +67,7 @@ public struct WatchRootView: View {
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                     }
-                    if !model.cameras.isEmpty {
+                    if !model.cameras.isEmpty, !workout.running {
                         cameraList
                     }
                 }
@@ -77,6 +78,25 @@ public struct WatchRootView: View {
         .sheet(item: $model.openCamera) { camera in
             WatchCameraView(model: model, camera: camera)
         }
+    }
+
+    /// Asking Aegis during a Training session, without the avatar.
+    private var talkButton: some View {
+        Button { model.tap() } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "mic.fill").font(.system(size: 12))
+                Text(model.statusLine.uppercased())
+                    .font(.system(size: 10, weight: .medium, design: .monospaced))
+                    .tracking(1.2)
+                    .lineLimit(1)
+            }
+            .foregroundStyle(statusColor)
+            .frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.bordered)
+        .padding(.top, 6)
+        .accessibilityLabel("Ask \(model.assistantName)")
+        .accessibilityValue(model.statusLine)
     }
 
     private var cameraList: some View {
