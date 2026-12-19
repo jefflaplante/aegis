@@ -82,6 +82,7 @@ struct NowPlayingStrip: View {
         // No outline, and as wide as what it shows: it shrinks (the artist
         // first, then the title) only when the row runs out of room.
         .frame(height: 24)
+        .padding(.trailing, 6)
         .fixedSize(horizontal: false, vertical: true)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Now playing: \(now.title)")
