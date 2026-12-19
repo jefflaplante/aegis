@@ -29,9 +29,11 @@ private final class WorkoutSpy: WorkoutSession {
     func resume(at: Date) { events.append("resume") }
     func setLogged(id: String, at: Date) { events.append("set") }
     func end(at: Date) async -> WorkoutMeasurements? { nil }
-    func discard() {}
+    func discard() { events.append("discard") }
     var shown: [WorkoutStatus] = []
     func show(_ status: WorkoutStatus) { shown.append(status) }
+    var removed: [String] = []
+    func removeSaved(workoutUUID: String) { removed.append(workoutUUID) }
 }
 
 @MainActor
@@ -369,6 +371,38 @@ final class SessionTests: XCTestCase {
         let done = try XCTUnwrap(spy.shown.last)
         XCTAssertNil(done.exercise)
         XCTAssertEqual(done.logged, 2)
+    }
+
+    func testAbandonThrowsAwayASessionWithSets() throws {
+        let store = try TrainingStore()
+        try store.load(
+            exercises: [Fixture.squat], routines: [Routine(id: "r1", name: "Day one", rev: 1, items: [
+                RoutineItem(exerciseID: Fixture.squat.id, sets: [SetTarget(reps: 5), SetTarget(reps: 5)], restS: 60),
+            ])],
+            schedule: Schedule(rotation: ["r1"], rev: 1), sessions: [], sets: [])
+        let spy = WorkoutSpy()
+        let clock = self.clock
+        let model = TrainingModel(store: store, workout: spy, now: { clock.now })
+        model.start(model.nextRoutine)
+        let id = try XCTUnwrap(model.plan?.sessionID)
+        model.logSet()
+        model.abandon()
+        XCTAssertNil(model.plan)
+        XCTAssertNil(try store.session(id: id))
+        XCTAssertNil(try store.activePlan())
+        XCTAssertEqual(spy.events.last, "discard")
+    }
+
+    func testRemovingASessionRemovesItsHealthWorkout() throws {
+        let store = try TrainingStore()
+        try store.load(
+            exercises: [Fixture.squat], routines: [], schedule: Schedule(rotation: [], rev: 1),
+            sessions: [SessionRecord(id: "s1", startedAt: "2026-12-01T09:00:00Z", endedAt: "2026-12-01T10:00:00Z", hkWorkoutUUID: "W-1")],
+            sets: [])
+        let spy = WorkoutSpy()
+        let model = TrainingModel(store: store, workout: spy, now: { Date() })
+        model.removeSession("s1")
+        XCTAssertEqual(spy.removed, ["W-1"])
     }
 
     func testTheWatchCanLogPauseAndResume() throws {

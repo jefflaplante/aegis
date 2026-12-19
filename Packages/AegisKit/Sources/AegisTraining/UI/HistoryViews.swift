@@ -451,7 +451,7 @@ struct SessionDetailView: View {
                             SavedPanel(model: model, sessionID: sessionID)
                             if confirmingRemoval {
                                 TPanel(title: "Remove this session?", icon: TrainingIcon.caution, tint: TrainingTint.danger) {
-                                    Text("The session and its \(figures.setCount) \(figures.setCount == 1 ? "set" : "sets") are removed here\(model.canSync ? " and on your server" : ""). This cannot be undone.")
+                                    Text("The session and its \(figures.setCount) \(figures.setCount == 1 ? "set" : "sets") are removed here\(model.canSync ? " and on your server" : ""), with its workout in Health. This cannot be undone.")
                                         .font(TrainingStyle.body(12)).foregroundStyle(Palette.dim)
                                         .fixedSize(horizontal: false, vertical: true)
                                     HStack(spacing: 10) {
