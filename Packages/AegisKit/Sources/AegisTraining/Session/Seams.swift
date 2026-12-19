@@ -58,6 +58,8 @@ public protocol WorkoutSession: AnyObject {
     var heartRate: Double? { get }
     /// Called when `heartRate` changes, so the screen can follow.
     var changed: (() -> Void)? { get set }
+    /// Called with what the watch asks the session to do.
+    var commanded: ((WorkoutCommand) -> Void)? { get set }
     func begin(sessionID: String, at: Date)
     func pause(at: Date)
     func resume(at: Date)
@@ -76,6 +78,7 @@ public final class NoWorkoutSession: WorkoutSession {
     public init() {}
     public var heartRate: Double? { nil }
     public var changed: (() -> Void)?
+    public var commanded: ((WorkoutCommand) -> Void)?
     public func begin(sessionID: String, at: Date) {}
     public func pause(at: Date) {}
     public func resume(at: Date) {}

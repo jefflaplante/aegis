@@ -26,6 +26,7 @@ public final class PhoneWorkout: NSObject, WorkoutSession {
         didSet { if heartRate != oldValue { changed?() } }
     }
     public var changed: (() -> Void)?
+    public var commanded: ((WorkoutCommand) -> Void)?
 
     private var sessionID: String?
     private var startedAt: Date?
@@ -227,6 +228,8 @@ public final class PhoneWorkout: NSObject, WorkoutSession {
                     await self.startHere(at: startedAt)
                 }
             }
+        case .command(let command):
+            commanded?(command)
         case .end, .status:
             break
         }

@@ -1,3 +1,4 @@
+import AegisCore
 import Foundation
 import SwiftUI
 
@@ -58,6 +59,7 @@ public final class TrainingModel: ObservableObject {
         self.now = now
         reload()
         self.workout.changed = { [weak self] in self?.objectWillChange.send() }
+        self.workout.commanded = { [weak self] command in self?.obey(command) }
         plan = try? store.activePlan()
         // A rest that ran out while the app was away.
         if plan?.isPaused == false, let rest = plan?.rest, rest.isOver(now: now()) { plan?.rest = nil }
@@ -262,6 +264,16 @@ public final class TrainingModel: ObservableObject {
             try? await Task.sleep(nanoseconds: UInt64(max(0, wait) * 1_000_000_000) + 200_000_000)
             guard !Task.isCancelled else { return }
             self?.restRanOut()
+        }
+    }
+
+    /// What the watch asked for, done as if tapped here.
+    func obey(_ command: WorkoutCommand) {
+        guard plan != nil else { return }
+        switch command {
+        case .logSet: if plan?.current != nil { logSet() }
+        case .pause: pause()
+        case .resume: resume()
         }
     }
 
