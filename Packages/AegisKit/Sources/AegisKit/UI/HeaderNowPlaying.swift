@@ -104,6 +104,15 @@ struct HeaderRidgelineBand: View {
                     .init(color: .clear, location: 1),
                 ],
                 startPoint: .top, endPoint: .bottom))
+            // And at both sides, to blend into the window's edges.
+            .mask(LinearGradient(
+                stops: [
+                    .init(color: .clear, location: 0),
+                    .init(color: .black, location: 0.12),
+                    .init(color: .black, location: 0.88),
+                    .init(color: .clear, location: 1),
+                ],
+                startPoint: .leading, endPoint: .trailing))
             .allowsHitTesting(false)
     }
 }
