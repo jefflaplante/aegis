@@ -63,7 +63,10 @@ public final class TrainingModel: ObservableObject {
         if plan?.isPaused == false, let rest = plan?.rest, rest.isOver(now: now()) { plan?.rest = nil }
         // A session that was running when the app was closed: its workout
         // picks up again (the watch's, if it is still going).
-        if let plan { self.workout.begin(sessionID: plan.sessionID, at: plan.startedAt) }
+        if let plan {
+            self.workout.begin(sessionID: plan.sessionID, at: plan.startedAt)
+            self.workout.show(plan.workoutStatus(in: snapshot))
+        }
     }
 
     /// The store the app uses: a file in Application Support, or, for the
@@ -165,6 +168,7 @@ public final class TrainingModel: ObservableObject {
     private func keep(_ plan: SessionPlan?) {
         self.plan = plan
         try? store.saveActivePlan(plan)
+        if let plan { workout.show(plan.workoutStatus(in: snapshot)) }
     }
 
     // MARK: Session
@@ -181,8 +185,8 @@ public final class TrainingModel: ObservableObject {
                     id: new.sessionID, routineID: routine?.id, routineRev: routine?.rev, startedAt: TrainingTime.string(at),
                     device: .phone), now: at)
             }
-            keep(new)
             workout.begin(sessionID: new.sessionID, at: at)
+            keep(new)
         }
         if route != .session { path = [.session] }
     }

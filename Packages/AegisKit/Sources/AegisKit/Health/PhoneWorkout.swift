@@ -32,6 +32,9 @@ public final class PhoneWorkout: NSObject, WorkoutSession {
     private var beats: [(at: Date, bpm: Double)] = []
     private var sets: [(id: String, at: Date)] = []
     private var pausedAt: Date?
+    /// Where the session stands, for the watch: sent when it changes and
+    /// again when the watch's workout reaches this iPhone.
+    private var status: WorkoutStatus?
 
     /// The watch's workout, mirrored here.
     private var mirrored: HKWorkoutSession?
@@ -123,13 +126,21 @@ public final class PhoneWorkout: NSObject, WorkoutSession {
             }
         }
         reset()
+        status = nil
         return measured
+    }
+
+    public func show(_ status: WorkoutStatus) {
+        guard status != self.status else { return }
+        self.status = status
+        if let mirrored { send(.status(status), to: mirrored) }
     }
 
     public func discard() {
         if let mirrored { send(.end(at: Date(), discard: true), to: mirrored) }
         builder?.discardWorkout()
         reset()
+        status = nil
     }
 
     // MARK: Starting
@@ -196,6 +207,7 @@ public final class PhoneWorkout: NSObject, WorkoutSession {
         if let heartQuery { health.stop(heartQuery) }
         heartQuery = nil
         if pausedAt != nil { session.pause() }
+        if let status { send(.status(status), to: session) }
     }
 
     private func received(_ message: WorkoutMessage) {
@@ -215,7 +227,7 @@ public final class PhoneWorkout: NSObject, WorkoutSession {
                     await self.startHere(at: startedAt)
                 }
             }
-        case .end:
+        case .end, .status:
             break
         }
     }

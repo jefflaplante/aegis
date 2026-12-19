@@ -17,6 +17,8 @@ public final class WatchWorkout: NSObject, ObservableObject {
     @Published public private(set) var paused = false
     @Published public private(set) var heartRate: Double?
     @Published public private(set) var fault: String?
+    /// Where the iPhone's session stands. Nil until it says.
+    @Published public private(set) var status: WorkoutStatus?
 
     private let health = HKHealthStore()
     private var session: HKWorkoutSession?
@@ -80,6 +82,10 @@ public final class WatchWorkout: NSObject, ObservableObject {
     // MARK: From the iPhone
 
     fileprivate func received(_ message: WorkoutMessage) {
+        if case .status(let status) = message {
+            self.status = status
+            return
+        }
         guard case .end(let at, let discard) = message, let session else { return }
         self.discard = discard
         endAt = at
@@ -129,6 +135,7 @@ public final class WatchWorkout: NSObject, ObservableObject {
         running = false
         paused = false
         heartRate = nil
+        status = nil
         discard = false
         endAt = nil
     }

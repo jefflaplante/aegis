@@ -1,3 +1,4 @@
+import AegisCore
 import Foundation
 
 // What the app plugs in: the workout that measures a session (on an
@@ -66,6 +67,8 @@ public protocol WorkoutSession: AnyObject {
     func end(at: Date) async -> WorkoutMeasurements?
     /// The session was thrown away.
     func discard()
+    /// Where the session stands now, for a watch to show.
+    func show(_ status: WorkoutStatus)
 }
 
 @MainActor
@@ -79,6 +82,7 @@ public final class NoWorkoutSession: WorkoutSession {
     public func setLogged(id: String, at: Date) {}
     public func end(at: Date) async -> WorkoutMeasurements? { nil }
     public func discard() {}
+    public func show(_ status: WorkoutStatus) {}
 }
 
 /// Where a rest timer shows outside the app: the Live Activity and the

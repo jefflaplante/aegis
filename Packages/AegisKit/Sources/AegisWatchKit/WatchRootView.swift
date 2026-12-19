@@ -17,11 +17,16 @@ public struct WatchRootView: View {
             Palette.void.ignoresSafeArea()
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(spacing: 6) {
+                    // A Training session: what it needs comes first, the
+                    // avatar (still the voice control) below it, smaller.
+                    if workout.running {
+                        WatchLiftingView(workout: workout)
+                    }
                     CoreView(phase: model.phase, level: model.level)
                         // Not drawn while the wrist is down or another app
                         // is in front; it goes on from where it stopped.
                         .environment(\.coreViewPaused, scenePhase != .active)
-                        .frame(height: 118)
+                        .frame(height: workout.running ? 56 : 118)
                         .contentShape(Circle())
                         .onTapGesture { model.tap() }
                         .accessibilityElement()
@@ -36,9 +41,6 @@ public struct WatchRootView: View {
                         .foregroundStyle(statusColor)
                         .multilineTextAlignment(.center)
 
-                    if workout.running {
-                        workoutLine
-                    }
                     if let fault = model.fault ?? workout.fault {
                         Text(fault)
                             .font(.system(size: 13))
@@ -75,28 +77,6 @@ public struct WatchRootView: View {
         .sheet(item: $model.openCamera) { camera in
             WatchCameraView(model: model, camera: camera)
         }
-    }
-
-    /// A Training session on the iPhone: its workout runs here.
-    private var workoutLine: some View {
-        HStack(spacing: 6) {
-            Image(systemName: workout.paused ? "pause.fill" : "figure.strengthtraining.traditional")
-                .font(.system(size: 12))
-                .foregroundStyle(workout.paused ? Palette.warn : Palette.ok)
-            Text(workout.paused ? "PAUSED" : "LIFTING")
-                .font(.system(size: 10, weight: .medium, design: .monospaced))
-                .tracking(1.2)
-                .foregroundStyle(Palette.dim)
-            Spacer(minLength: 4)
-            Image(systemName: "heart.fill").font(.system(size: 11)).foregroundStyle(Palette.crit)
-            Text(workout.heartRate.map { "\(Int($0))" } ?? "--")
-                .font(.system(size: 15, weight: .medium, design: .monospaced))
-                .foregroundStyle(Palette.text)
-                .monospacedDigit()
-        }
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(workout.paused ? "Workout paused" : "Workout running")
-        .accessibilityValue(workout.heartRate.map { "Heart rate \(Int($0))" } ?? "Heart rate not measured yet")
     }
 
     private var cameraList: some View {
