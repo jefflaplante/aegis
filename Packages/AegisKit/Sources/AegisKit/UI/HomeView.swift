@@ -409,7 +409,7 @@ struct HomeView: View, Equatable {
             wideHeader(now: now)
                 .background(GeometryReader { box in
                     Color.clear.preference(
-                        key: HomeClockBottomKey.self, value: box.frame(in: .named(HomeClockBottomKey.space)).maxY)
+                        key: HomeClockBottomKey.self, value: box.frame(in: .global).maxY)
                 })
         }
     }

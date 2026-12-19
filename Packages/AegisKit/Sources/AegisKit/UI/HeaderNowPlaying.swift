@@ -2,10 +2,10 @@
 import AegisCore
 import SwiftUI
 
-/// How far down the home screen's clock reaches, in `space`: the Mac's
-/// Ridgeline band stops there.
+/// How far down the home screen's clock reaches, in window (global)
+/// coordinates: the Mac's Ridgeline band stops there. Global, because a
+/// named space set above the stage is not seen through its hosting.
 struct HomeClockBottomKey: PreferenceKey {
-    static let space = "aegis.home.column"
     static let defaultValue: CGFloat? = nil
     static func reduce(value: inout CGFloat?, nextValue: () -> CGFloat?) { value = nextValue() ?? value }
 }
@@ -94,7 +94,7 @@ struct NowPlayingStrip: View {
 /// and fades to nothing when not listening or nothing comes in.
 struct HeaderRidgelineBand: View {
     var body: some View {
-        RidgelineTileView(bare: true)
+        RidgelineTileView(bare: true, fullBleed: true)
             .opacity(0.4)
             .mask(LinearGradient(
                 stops: [

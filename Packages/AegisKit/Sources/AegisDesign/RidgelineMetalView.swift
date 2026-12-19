@@ -23,6 +23,7 @@ public struct RidgelineView: View {
     let amplitude: Float
     let paused: Bool
     let blur: Bool
+    let fullBleed: Bool
     let meter: RidgelineMeter?
 
     /// - Parameters:
@@ -32,12 +33,14 @@ public struct RidgelineView: View {
     ///     standard height.
     ///   - blur: a soft Gaussian blur under the lines, for a sense of
     ///     motion.
+    ///   - fullBleed: the lines run to both edges, with no side margin.
     ///   - meter: told what each frame cost the CPU and the GPU.
     public init(
         source: RidgelineSource, color: SIMD4<Float>, front: SIMD4<Float>, amplitude: Float = 1, paused: Bool,
-        blur: Bool = true, meter: RidgelineMeter? = nil
+        blur: Bool = true, fullBleed: Bool = false, meter: RidgelineMeter? = nil
     ) {
         self.blur = blur
+        self.fullBleed = fullBleed
         self.source = source
         self.color = color
         self.front = front
@@ -53,7 +56,7 @@ public struct RidgelineView: View {
 
     public var body: some View {
         RidgelineHost(
-            source: source, style: .init(color: color, front: front, amplitude: amplitude, blur: blur), paused: paused, meter: meter)
+            source: source, style: .init(color: color, front: front, amplitude: amplitude, blur: blur, fullBleed: fullBleed), paused: paused, meter: meter)
     }
 }
 
@@ -85,6 +88,7 @@ struct RidgelineStyle: Equatable {
     var front: SIMD4<Float>
     var amplitude: Float = 1
     var blur = false
+    var fullBleed = false
 }
 
 // MARK: The view
@@ -696,7 +700,7 @@ final class RidgelineRenderer: @unchecked Sendable {
         var u = RidgelineUniforms(
             size: SIMD2(w, h), scroll: min(1, max(0, frame.scroll)), spacing: spacing,
             lift: spacing * reach * max(0.05, style.amplitude),
-            bottomPad: bottom, sidePad: w * 0.06, halfWidth: max(0.6, 0.75 * scale),
+            bottomPad: bottom, sidePad: style.fullBleed ? 0 : w * 0.06, halfWidth: max(0.6, 0.75 * scale),
             rows: UInt32(drawn), bands: UInt32(bands), segments: UInt32(Self.segments),
             topPad: top,
             color: style.color, front: style.front)
