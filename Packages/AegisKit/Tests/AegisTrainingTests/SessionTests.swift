@@ -1,3 +1,4 @@
+import AegisCore
 import XCTest
 @testable import AegisTraining
 
@@ -28,6 +29,8 @@ private final class WorkoutSpy: WorkoutSession {
     func setLogged(id: String, at: Date) { events.append("set") }
     func end(at: Date) async -> WorkoutMeasurements? { nil }
     func discard() {}
+    var shown: [WorkoutStatus] = []
+    func show(_ status: WorkoutStatus) { shown.append(status) }
 }
 
 @MainActor
@@ -329,6 +332,42 @@ final class SessionTests: XCTestCase {
         let again = WorkoutSpy()
         _ = TrainingModel(store: store, workout: again, now: { clock.now })
         XCTAssertEqual(again.events, ["begin \(id)"])
+        XCTAssertEqual(again.shown.count, 1)
+    }
+
+    func testTheWatchIsShownTheSetInHandAndTheRest() throws {
+        let store = try TrainingStore()
+        try store.load(
+            exercises: [Fixture.squat], routines: [Routine(id: "r1", name: "Day one", rev: 1, items: [
+                RoutineItem(exerciseID: Fixture.squat.id, sets: [SetTarget(reps: 5), SetTarget(reps: 5)], restS: 60),
+            ])],
+            schedule: Schedule(rotation: ["r1"], rev: 1), sessions: [], sets: [])
+        let spy = WorkoutSpy()
+        let clock = self.clock
+        let model = TrainingModel(store: store, workout: spy, now: { clock.now })
+        model.start(model.nextRoutine)
+        let first = try XCTUnwrap(spy.shown.last)
+        XCTAssertEqual(first.routine, "Day one")
+        XCTAssertEqual(first.exercise, Fixture.squat.name)
+        XCTAssertEqual([first.set, first.sets, first.logged, first.planned], [1, 2, 0, 2])
+        XCTAssertNil(first.restEnds)
+        XCTAssertFalse(first.isPaused)
+
+        model.logSet()
+        let resting = try XCTUnwrap(spy.shown.last)
+        XCTAssertEqual(resting.set, 2)
+        XCTAssertEqual(resting.logged, 1)
+        XCTAssertEqual(resting.restEnds, clock.now.addingTimeInterval(60))
+
+        clock.advance(30)
+        model.pause()
+        XCTAssertEqual(try XCTUnwrap(spy.shown.last).pausedElapsed, 30)
+
+        model.resume()
+        model.logSet()
+        let done = try XCTUnwrap(spy.shown.last)
+        XCTAssertNil(done.exercise)
+        XCTAssertEqual(done.logged, 2)
     }
 
     func testJumpSkipAndUpNext() throws {

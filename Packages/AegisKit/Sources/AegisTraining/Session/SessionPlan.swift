@@ -1,3 +1,4 @@
+import AegisCore
 import Foundation
 
 /// One set of the session that is running: planned until it is logged.
@@ -145,6 +146,26 @@ public struct SessionPlan: Codable, Equatable, Sendable {
         let name = snapshot.exerciseName(item.exerciseID)
         let weight = set.weight > 0 ? "\(Fmt.weight(set.weight, set.unit)) x \(set.reps)" : "x \(set.reps)"
         return "\(name), set \(current.set + 1) of \(item.sets.count): \(weight)"
+    }
+
+    /// Where the session stands, for a watch to show.
+    public func workoutStatus(in snapshot: TrainingSnapshot) -> WorkoutStatus {
+        var exercise: String?
+        var setNumber = 0
+        var sets = 0
+        var load: String?
+        if let current {
+            let item = items[current.item]
+            let set = item.sets[current.set]
+            exercise = snapshot.exerciseName(item.exerciseID)
+            setNumber = current.set + 1
+            sets = item.sets.count
+            load = set.weight > 0 ? "\(Fmt.weight(set.weight, set.unit)) × \(set.reps)" : "× \(set.reps)"
+        }
+        return WorkoutStatus(
+            routine: routineName, exercise: exercise, set: setNumber, sets: sets, load: load,
+            next: upNext.first.map { snapshot.exerciseName($0.exerciseID) }, logged: loggedCount, planned: plannedCount,
+            clockStart: clockStart, pausedElapsed: isPaused ? elapsed(now: pausedAt ?? startedAt) : nil, restEnds: rest?.endAt)
     }
 
     // MARK: Pausing
