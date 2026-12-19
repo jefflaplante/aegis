@@ -510,7 +510,7 @@ struct InterfaceView: View {
     /// What spot is playing, for the strip and the band: nil when nothing
     /// plays (a pause pressed on the strip keeps it a minute).
     private var headerMusic: NowPlaying? {
-        HeaderMusic.shown(NowPlaying.find(in: model.surface.widgets), pausedHereAt: pausedHereAt)
+        HeaderMusic.shown(NowPlaying.find(in: HomeBoard.merged(home: model.home.widgets, session: model.surface.widgets)), pausedHereAt: pausedHereAt)
     }
     #endif
 
