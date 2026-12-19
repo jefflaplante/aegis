@@ -704,7 +704,7 @@ final class RidgelineRenderer: @unchecked Sendable {
             lift: spacing * reach * max(0.05, style.amplitude),
             bottomPad: bottom, sidePad: style.fullBleed ? 0 : w * 0.06, halfWidth: max(0.6, 0.75 * scale),
             rows: UInt32(drawn), bands: UInt32(bands), segments: UInt32(Self.segments),
-            topPad: top, flatLight: style.fullBleed ? 0 : 0.3,
+            topPad: top, flatLight: style.fullBleed ? 0.14 : 0.3,
             color: style.color, front: style.front)
         let vertices = (Self.segments + 1) * 2
 
