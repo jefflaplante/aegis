@@ -71,6 +71,8 @@ public protocol WorkoutSession: AnyObject {
     func discard()
     /// Where the session stands now, for a watch to show.
     func show(_ status: WorkoutStatus)
+    /// A finished session was removed: so is the workout it saved.
+    func removeSaved(workoutUUID: String)
 }
 
 @MainActor
@@ -86,6 +88,7 @@ public final class NoWorkoutSession: WorkoutSession {
     public func end(at: Date) async -> WorkoutMeasurements? { nil }
     public func discard() {}
     public func show(_ status: WorkoutStatus) {}
+    public func removeSaved(workoutUUID: String) {}
 }
 
 /// Where a rest timer shows outside the app: the Live Activity and the

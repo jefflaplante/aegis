@@ -336,6 +336,19 @@ public final class TrainingModel: ObservableObject {
 
     /// Ends the session and shows its summary. With nothing logged there
     /// is nothing to keep: the session is taken back.
+    /// Throws the running session away, logged sets and all: nothing is
+    /// kept here, sent, or saved to Health.
+    public func abandon() {
+        guard let plan else { return }
+        restWatch?.cancel()
+        for surface in surfaces { surface.restEnded() }
+        attempt("The session") { try store.removeSession(id: plan.sessionID, now: now()) }
+        workout.discard()
+        keep(nil)
+        path = []
+        requestSync()
+    }
+
     public func finish() {
         guard let plan else { return }
         let at = now()
@@ -407,7 +420,10 @@ public final class TrainingModel: ObservableObject {
     /// it has heard of the session. Not for the session that is running.
     public func removeSession(_ sessionID: String) {
         guard plan?.sessionID != sessionID else { return }
+        let saved = (try? store.session(id: sessionID))??.hkWorkoutUUID
         attempt("The removal") { try store.removeSession(id: sessionID, now: now()) }
+        // Its workout in Health goes with it.
+        if let saved { workout.removeSaved(workoutUUID: saved) }
         path.removeAll { $0 == .sessionDetail(sessionID: sessionID) || $0 == .summary(sessionID: sessionID) }
         requestSync()
     }

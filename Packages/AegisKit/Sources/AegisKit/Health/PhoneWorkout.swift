@@ -137,6 +137,20 @@ public final class PhoneWorkout: NSObject, WorkoutSession {
         if let mirrored { send(.status(status), to: mirrored) }
     }
 
+    public func removeSaved(workoutUUID: String) {
+        guard HKHealthStore.isHealthDataAvailable(), let uuid = UUID(uuidString: workoutUUID) else { return }
+        let health = self.health
+        let query = HKSampleQuery(
+            sampleType: HKObjectType.workoutType(), predicate: HKQuery.predicateForObject(with: uuid), limit: 1,
+            sortDescriptors: nil
+        ) { _, samples, _ in
+            // Only what Aegis saved can be deleted; anything else stays.
+            guard let workout = samples?.first else { return }
+            health.delete(workout) { _, _ in }
+        }
+        health.execute(query)
+    }
+
     public func discard() {
         if let mirrored { send(.end(at: Date(), discard: true), to: mirrored) }
         builder?.discardWorkout()

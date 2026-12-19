@@ -15,6 +15,7 @@ struct SessionView: View {
         /// The logged sets of an exercise that is out of hand.
         case amend(itemID: String)
         case finish
+        case abandon
     }
 
     @State private var sheet: Sheet?
@@ -23,6 +24,8 @@ struct SessionView: View {
     /// An exercise that was just held: the tap that ends the hold is not
     /// a tap.
     @State private var held: String?
+    /// Finish was held (to discard): its tap that follows is not a finish.
+    @State private var finishHeld = false
 
     var body: some View {
         ZStack {
@@ -37,7 +40,16 @@ struct SessionView: View {
                             ) {
                                 if plan.isPaused { model.resume() } else { model.pause() }
                             }
-                            TButton("Finish", tint: TrainingTint.done, icon: TrainingIcon.done) { sheet = .finish }
+                            TButton("Finish", tint: TrainingTint.done, icon: TrainingIcon.done) {
+                                // The hold that discards ends in a tap too.
+                                if finishHeld { finishHeld = false } else { sheet = .finish }
+                            }
+                            .simultaneousGesture(LongPressGesture(minimumDuration: 0.5).onEnded { _ in
+                                finishHeld = true
+                                sheet = .abandon
+                            })
+                            .accessibilityHint("Hold to discard the session.")
+                            .accessibilityAction(named: "Discard session") { sheet = .abandon }
                         }
                         // The title gives way before the buttons do.
                         .fixedSize()
@@ -386,6 +398,22 @@ struct SessionView: View {
                 ) {
                     sheet = nil
                     model.finish()
+                }
+            }
+        case .abandon:
+            TOverlay(title: "Discard session", onClose: { sheet = nil }) {
+                let logged = model.plan?.loggedCount ?? 0
+                Text(logged == 0
+                    ? "Nothing is logged yet. The session is thrown away."
+                    : "The \(logged) logged \(logged == 1 ? "set is" : "sets are") thrown away, and no workout is saved to Health. This cannot be undone.")
+                    .font(TrainingStyle.body(13)).foregroundStyle(Palette.text)
+                    .fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: 10) {
+                    TButton("Keep going", tint: Palette.dim, wide: true) { sheet = nil }
+                    TButton("Discard", tint: TrainingTint.danger, prominent: true, wide: true, icon: TrainingIcon.danger) {
+                        sheet = nil
+                        model.abandon()
+                    }
                 }
             }
         }
