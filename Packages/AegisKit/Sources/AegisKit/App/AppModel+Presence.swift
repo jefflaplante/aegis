@@ -57,6 +57,8 @@ extension AppModel {
     func setDemoPresence(thinking: Bool) {
         guard demoMode else { return }
         activity = []
+        // The demo's reply being written would make it "writing".
+        if let last = items.last, last.role == .assistant, last.streaming { items.removeLast() }
         busy = thinking
     }
 

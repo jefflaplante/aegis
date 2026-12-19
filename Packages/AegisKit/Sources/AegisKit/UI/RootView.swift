@@ -520,7 +520,8 @@ struct InterfaceView: View {
                     HUDLabel(text: "\u{00B7}", color: Theme.ghost, size: 13)
                     Ticking(every: 60) { now in
                         HUDLabel(
-                            text: now.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()),
+                            text: now.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())
+                                .replacingOccurrences(of: ",", with: ""),
                             color: Theme.dim, size: 9)
                             .fixedSize()
                     }
@@ -795,7 +796,7 @@ struct InterfaceView: View {
     }
 
     /// `--demo-pill=thinking` (or `waiting`): the assistant starts to think
-    /// a moment after launch, on Home; `waiting` then finishes, so the pill
+    /// a few seconds after launch, on Home; `waiting` then finishes, so the pill
     /// shows a reply waiting. Bare `--demo` leaves the demo's busy thread.
     private func demoPill() {
         let arguments = ProcessInfo.processInfo.arguments
@@ -803,7 +804,8 @@ struct InterfaceView: View {
         let mode = String(flag.dropFirst("--demo-pill=".count))
         model.setDemoPresence(thinking: false)
         guard mode != "idle" else { return }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+        // Late enough to put away the demo's relay notice first.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5) {
             model.setDemoPresence(thinking: true)
             guard mode == "waiting" else { return }
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { model.setDemoPresence(thinking: false) }
