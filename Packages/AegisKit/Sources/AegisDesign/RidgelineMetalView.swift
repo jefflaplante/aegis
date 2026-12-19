@@ -330,6 +330,8 @@ private struct RidgelineUniforms {
     var bands: UInt32
     var segments: UInt32
     var topPad: Float
+    /// How bright a flat stretch of line is (0.3 normally; 0 hides it).
+    var flatLight: Float
     var color: SIMD4<Float>
     var front: SIMD4<Float>
 }
@@ -702,7 +704,7 @@ final class RidgelineRenderer: @unchecked Sendable {
             lift: spacing * reach * max(0.05, style.amplitude),
             bottomPad: bottom, sidePad: style.fullBleed ? 0 : w * 0.06, halfWidth: max(0.6, 0.75 * scale),
             rows: UInt32(drawn), bands: UInt32(bands), segments: UInt32(Self.segments),
-            topPad: top,
+            topPad: top, flatLight: style.fullBleed ? 0 : 0.3,
             color: style.color, front: style.front)
         let vertices = (Self.segments + 1) * 2
 
@@ -756,6 +758,7 @@ enum RidgelineShaders {
         uint bands;
         uint segments;
         float topPad;
+        float flatLight;
         float4 color;
         float4 front;
     };
@@ -847,7 +850,7 @@ enum RidgelineShaders {
         // Faint where the line lies flat, brighter where it stands up,
         // and fading out again as a peak nears the top.
         float up = rise(v, u, row, x) / max(1.0, u.lift);
-        light *= 0.3 + 0.7 * smoothstep(0.0, 0.25, up);
+        light *= u.flatLight + (1.0 - u.flatLight) * smoothstep(0.0, 0.25, up);
         float topFade = max(1.0, u.size.y * 0.18);
         light *= smoothstep(u.topPad * 0.5, u.topPad * 0.5 + topFade, p.y);
         float4 c = mix(u.color, u.front, clamp(1.6 - ag, 0.0, 1.0));

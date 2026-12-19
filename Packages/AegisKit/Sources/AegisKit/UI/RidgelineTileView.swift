@@ -36,6 +36,13 @@ struct RidgelineTileView: View {
     /// The Mac's own sound refused in Privacy & Security.
     @State private var captureDenied = false
     @State private var settled = true
+    /// Bare only: the lines are shown. Set once sound has come in steadily
+    /// for `bandLead`, so the rows have filled a little behind the newest;
+    /// cleared as soon as it stops (quiet, silent, settling, not listening).
+    @State private var bandShown = false
+    /// When the current stretch of sound began, while there is one.
+    @State private var soundSince: Date?
+    static let bandLead: TimeInterval = 0.6
     @AppStorage(RidgelineTile.amplitudeKey) private var amplitude = RidgelineTile.defaultAmplitude
     /// The amplitude when the drag began, while one is under way.
     @State private var dragStart: Double?
@@ -109,8 +116,8 @@ struct RidgelineTileView: View {
             }
         }
         .frame(maxWidth: .infinity, minHeight: bare ? 0 : Theme.scaled(height), maxHeight: bare ? .infinity : nil)
-        .opacity(bare ? (heard ? 1 : 0) : 1)
-        .animation(.easeInOut(duration: 1.2), value: heard)
+        .opacity(bare ? (bandShown ? 1 : 0) : 1)
+        .animation(.easeInOut(duration: bandShown ? 0.8 : 1.5), value: bandShown)
         .allowsHitTesting(!bare)
         .onAppear { onScreen = true }
         .onDisappear { onScreen = false }
@@ -122,8 +129,19 @@ struct RidgelineTileView: View {
         .accessibilityHidden(bare)
     }
 
-    /// Something coming in to follow: the band shows only then.
-    private var heard: Bool { listen && (hearing == .sound || hearing == .quiet) }
+    /// Shows the band once sound has run `bandLead` without a break, and
+    /// hides it the moment it is not sound: no lines while starting,
+    /// settling, quiet or without input.
+    private func gateBand(now: Date = Date()) {
+        guard listen, hearing == .sound else {
+            soundSince = nil
+            if bandShown { bandShown = false }
+            return
+        }
+        let since = soundSince ?? now
+        if soundSince == nil { soundSince = now }
+        if !bandShown, now.timeIntervalSince(since) >= Self.bandLead { bandShown = true }
+    }
 
     private struct RunKey: Equatable {
         var listening: Bool
@@ -226,6 +244,8 @@ struct RidgelineTileView: View {
             feed.listener?.stop()
             feed.listen(nil)
             hearing = .stopped
+            bandShown = false
+            soundSince = nil
             // Let the lines settle flat, then stop drawing.
             while !Task.isCancelled, !feed.settled {
                 try? await Task.sleep(nanoseconds: 500_000_000)
@@ -300,13 +320,19 @@ struct RidgelineTileView: View {
             #endif
             let still = feed.settled
             if still != settled { settled = still }
+            if bare { gateBand() }
             if listener.stalled() {
                 restart = true
                 break
             }
-            try? await Task.sleep(nanoseconds: 500_000_000)
+            // The band follows sound closely; the tile's caption need not.
+            try? await Task.sleep(nanoseconds: bare ? 100_000_000 : 500_000_000)
         }
         listener.stop()
+        if bare {
+            bandShown = false
+            soundSince = nil
+        }
         if feed.listener === listener { feed.listen(nil) }
         return restart
         #endif
