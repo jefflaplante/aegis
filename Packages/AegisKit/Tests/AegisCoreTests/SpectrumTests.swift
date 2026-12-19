@@ -102,3 +102,36 @@ final class RidgelineNowPlayingTests: XCTestCase {
         XCTAssertFalse(RidgelineTile.isNowPlaying(id: "now", title: "Weather"))
     }
 }
+
+final class NowPlayingTests: XCTestCase {
+    private func widget(_ action: String) throws -> SurfaceWidget {
+        let json = """
+        {"id": "plugin.spot.now", "title": "Now playing", "root": {"type": "stack", "children": [
+          {"type": "image", "media": "abc", "media_type": "image/png", "width": 112, "height": 112},
+          {"type": "text", "style": "title", "value": "Paper Lanterns"},
+          {"type": "text", "tone": "muted", "value": "Odalie Quince · Tin Roof Weather"},
+          {"type": "action", "action_id": "\(action)", "label": "x", "icon": "\(action)", "plugin": {"tool": "transport", "args": {"action": "\(action)"}}}
+        ]}}
+        """
+        return try JSONDecoder().decode(SurfaceWidget.self, from: Data(json.utf8))
+    }
+
+    func testReadsAPlayingTrack() throws {
+        let now = try XCTUnwrap(NowPlaying(try widget("pause")))
+        XCTAssertEqual(now.title, "Paper Lanterns")
+        XCTAssertEqual(now.subtitle, "Odalie Quince · Tin Roof Weather")
+        XCTAssertEqual(now.cover?["media"]?.stringValue, "abc")
+        XCTAssertEqual(now.toggleActionID, "pause")
+        XCTAssertTrue(now.playing)
+    }
+
+    func testPausedIsNotPlaying() throws {
+        let now = try XCTUnwrap(NowPlaying(try widget("play")))
+        XCTAssertFalse(now.playing)
+    }
+
+    func testOtherTilesAreNothing() throws {
+        let other = SurfaceWidget(id: "plugin.spot.music", title: "Your music", root: .object(["type": .string("text")]))
+        XCTAssertNil(NowPlaying(other))
+    }
+}

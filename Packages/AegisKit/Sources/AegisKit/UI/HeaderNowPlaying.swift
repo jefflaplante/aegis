@@ -1,0 +1,110 @@
+#if os(macOS)
+import AegisCore
+import SwiftUI
+
+/// How far down the home screen's clock reaches, in `space`: the Mac's
+/// Ridgeline band stops there.
+struct HomeClockBottomKey: PreferenceKey {
+    static let space = "aegis.home.column"
+    static let defaultValue: CGFloat? = nil
+    static func reduce(value: inout CGFloat?, nextValue: () -> CGFloat?) { value = nextValue() ?? value }
+}
+
+/// What spot is playing, for the strip by the corner buttons and the band
+/// behind the window's top: shown only while music plays. A pause pressed
+/// on the strip keeps it a minute, so the same button can start it again.
+@MainActor
+enum HeaderMusic {
+    static let keepAfterPause: TimeInterval = 60
+
+    static func shown(_ now: NowPlaying?, pausedHereAt: Date?, at time: Date = Date()) -> NowPlaying? {
+        guard let now else { return nil }
+        if now.playing { return now }
+        if let pausedHereAt, time.timeIntervalSince(pausedHereAt) < keepAfterPause { return now }
+        return nil
+    }
+}
+
+/// The strip on the Mac's corner row: the cover, play or pause, and the
+/// track. Small, one line, as tall as the corner buttons.
+struct NowPlayingStrip: View {
+    let model: AppModel
+    let now: NowPlaying
+    let onPause: () -> Void
+
+    /// The tile's cover, drawn small by the scene's own image view (which
+    /// loads the media from the gateway).
+    private var coverNode: SceneNode? {
+        guard var raw = now.cover else { return nil }
+        raw["width"] = .number(18)
+        raw["height"] = .number(18)
+        raw["fit"] = .string("cover")
+        raw.removeValue(forKey: "alt")
+        return SceneNode(raw: raw, path: "header.cover")
+    }
+
+    var body: some View {
+        HStack(spacing: 7) {
+            if let cover = coverNode {
+                SceneNodeView(node: cover)
+                    .frame(width: 18, height: 18)
+                    .clipShape(RoundedRectangle(cornerRadius: 3))
+                    .allowsHitTesting(false)
+            }
+            Button {
+                if now.playing { onPause() }
+                model.activate(actionID: now.toggleActionID, widgetID: now.widgetID, plugin: true)
+            } label: {
+                Image(systemName: now.playing ? "pause.fill" : "play.fill")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(Theme.accent)
+                    .frame(width: 18, height: 18)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help(now.playing ? "Pause" : "Play")
+            .accessibilityLabel(now.playing ? "Pause" : "Play")
+            HStack(spacing: 4) {
+                Text(verbatim: now.title)
+                    .font(Theme.body(11).weight(.semibold))
+                    .foregroundStyle(Theme.text)
+                if let subtitle = now.subtitle {
+                    Text(verbatim: "· " + subtitle)
+                        .font(Theme.body(11))
+                        .foregroundStyle(Theme.dim)
+                }
+            }
+            .lineLimit(1)
+            .truncationMode(.tail)
+        }
+        .padding(.leading, 3)
+        .padding(.trailing, 8)
+        .frame(height: 24)
+        .frame(maxWidth: 300, alignment: .leading)
+        .overlay(RoundedRectangle(cornerRadius: 6).stroke(Theme.line, lineWidth: 1))
+        .fixedSize(horizontal: false, vertical: true)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Now playing: \(now.title)")
+    }
+}
+
+/// Ridgeline behind the top of the home column, from the window's top
+/// edge to the clock's bottom: faded, under everything, fading in at the
+/// top and out at the clock line. It follows the Ridgeline tile's switches
+/// and fades to nothing when not listening or nothing comes in.
+struct HeaderRidgelineBand: View {
+    var body: some View {
+        RidgelineTileView(bare: true)
+            .opacity(0.4)
+            .mask(LinearGradient(
+                stops: [
+                    .init(color: .clear, location: 0),
+                    .init(color: .black, location: 0.2),
+                    .init(color: .black, location: 0.8),
+                    .init(color: .clear, location: 1),
+                ],
+                startPoint: .top, endPoint: .bottom))
+            .allowsHitTesting(false)
+    }
+}
+#endif

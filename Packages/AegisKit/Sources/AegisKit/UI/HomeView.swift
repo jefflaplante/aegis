@@ -402,7 +402,16 @@ struct HomeView: View, Equatable {
 
     @ViewBuilder
     private func header(now: Date) -> some View {
-        if widthClass == .compact { compactHeader(now: now) } else { wideHeader(now: now) }
+        if widthClass == .compact {
+            compactHeader(now: now)
+        } else {
+            // Where the clock ends: the Mac's Ridgeline band reaches down to it.
+            wideHeader(now: now)
+                .background(GeometryReader { box in
+                    Color.clear.preference(
+                        key: HomeClockBottomKey.self, value: box.frame(in: .named(HomeClockBottomKey.space)).maxY)
+                })
+        }
     }
 
     /// The header on a phone: the status bar already shows the time, so
