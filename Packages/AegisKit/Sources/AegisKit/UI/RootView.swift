@@ -72,10 +72,6 @@ struct InterfaceView: View {
     /// The pill's ripple is running.
     @State private var pillBursting = false
     @State private var pillBurstEnd: Task<Void, Never>?
-    /// Seconds into the water-drop ripple over the home screen, animated
-    /// (`ChatRippleEffect`); at its end the effect is off.
-    @State private var rippleElapsed: Double = ChatPillCue.tailSeconds
-    @State private var rippleSeed: Double = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     // Width of the conversation column on a wide layout, saved per device.
@@ -692,9 +688,6 @@ struct InterfaceView: View {
         }
     }
 
-    /// The pill's centre across the panes (it sits in the margin).
-    private var pillCentreX: CGFloat { -14 + ChatEdgePill.inset + ChatEdgePill.width / 2 }
-
     /// The home screen covered by the conversation, at rest.
     private var chatCovers: Bool { pane == .chat && !chatSwiping && chatReveal >= 1 }
 
@@ -710,14 +703,6 @@ struct InterfaceView: View {
                 case .home, .chat:
                     HomeView(model: model).equatable()
                         .modifier(CoveredByCanvas(covered: showsCanvas || chatCovers))
-                        // Waves from the pill run under the tiles, which
-                        // ride them (`ChatRippleBob`).
-                        .environment(\.chatRipple, ChatRipple(
-                            elapsed: reduceMotion || pane != .home || showsCanvas
-                                ? ChatPillCue.tailSeconds : rippleElapsed,
-                            origin: CGPoint(
-                                x: geo.frame(in: .global).minX + pillCentreX, y: geo.frame(in: .global).midY),
-                            seed: rippleSeed))
                         .opacity(chatCovers ? 0 : 1)
                         .accessibilityHidden(pane == .chat)
                 case .activity:
@@ -742,20 +727,6 @@ struct InterfaceView: View {
                         }
                         .offset(x: -(1 - chatReveal) * span)
                         .accessibilityHidden(pane != .chat)
-                }
-                // The water over the tiles, for the ripple only
-                // (`rippleElapsed` here is already its end: the waves see
-                // the steps between).
-                if pane == .home, !showsCanvas, chatReveal == 0, !reduceMotion, pillBursting,
-                   ChatRippleWaves.available {
-                    ChatRippleWaves(
-                        elapsed: rippleElapsed,
-                        origin: CGPoint(x: 14 + pillCentreX, y: geo.size.height / 2),
-                        tint: ChatEdgePill.colour(phase: phase, replyWaiting: pillCue.replyWaiting),
-                        seed: rippleSeed)
-                        .frame(width: geo.size.width + 14, height: geo.size.height)
-                        .offset(x: -14)
-                        .transition(.opacity)
                 }
                 if pane == .home, !showsCanvas, chatReveal == 0 {
                     ChatEdgePill(phase: phase, cue: pillCue, bursting: pillBursting) { pane = .chat }
@@ -858,27 +829,11 @@ struct InterfaceView: View {
         }
     }
 
-    /// A ripple from the pill: with motion, waves over the home screen until
-    /// the last has died away (`ChatRippleEffect`, its time animated by the
-    /// system); with Reduce Motion, the pill's still glow for the burst.
+    /// A ripple from the pill: with motion, its rings until the last has
+    /// run out; with Reduce Motion, the pill's still glow for the burst.
     private func startPillBurst() {
         pillBursting = true
         pillBurstEnd?.cancel()
-        if !reduceMotion {
-            // Back to the start at once, then run to the end: a new burst
-            // during one starts its drops again.
-            var now = Transaction()
-            now.disablesAnimations = true
-            withTransaction(now) {
-                rippleElapsed = 0
-                rippleSeed = Double.random(in: 0..<100)
-            }
-            DispatchQueue.main.async {
-                withAnimation(.linear(duration: ChatPillCue.tailSeconds)) {
-                    rippleElapsed = ChatPillCue.tailSeconds
-                }
-            }
-        }
         let count = pillCue.burstCount
         let seconds = reduceMotion ? ChatPillCue.burstSeconds : ChatPillCue.tailSeconds
         pillBurstEnd = Task { @MainActor in

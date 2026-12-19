@@ -121,6 +121,7 @@ struct HomeView: View, Equatable {
     /// instead (`HomePageArrival`).
     private func openFromWheel(_ id: String) {
         guard id != model.homePageInView.id else { return }
+        PagerLog.note("wheel: picked \(id)")
         var now = Transaction()
         now.disablesAnimations = true
         withTransaction(now) { scrolledPage = id }
@@ -144,7 +145,8 @@ struct HomeView: View, Equatable {
                 // beside it) keeps its offset in points, which is another
                 // page at the new width, and says nothing about it: it is
                 // put back on the model's page once it has its new size.
-                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { _ in
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
+                    PagerLog.note("pager: width now \(String(format: "%.1f", width)), back to \(model.homePageInView.id)")
                     DispatchQueue.main.async {
                         let wanted = model.homePageInView.id
                         if scrolledPage != wanted { scrolledPage = wanted }
@@ -187,6 +189,11 @@ struct HomeView: View, Equatable {
                         entry.tiles, id: entry.id, targets: targets(from: entry, in: board),
                         showsPinned: entry.number == 1, now: now)
                         .containerRelativeFrame(.horizontal)
+                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .scrollView) } action: { frame in
+                            PagerLog.note(
+                                "page \(entry.number): x \(String(format: "%.1f", frame.minX))"
+                                + " width \(String(format: "%.1f", frame.width))")
+                        }
                         // Every page is laid out and has "appeared": this
                         // is how a tile knows it is not the one shown.
                         // The pager's own position decides, so a page
@@ -269,8 +276,6 @@ struct HomeView: View, Equatable {
                     ForEach(tiles) { tile in
                         HomeTileView(model: model, inputs: tileInputs(tile, now: now, targets: targets))
                             .equatable()
-                            // Riding the pill's ripple on a phone.
-                            .modifier(ChatRippleBob())
                             // Scenes inside a tile get two columns per
                             // column of the board the tile covers.
                             .environment(\.sceneMaxColumns, 2 * tile.span)
@@ -873,13 +878,43 @@ private struct PagerAtRest: ViewModifier {
     /// Pages in the pager.
     let count: Int
 
+    /// The pager's last offset and width, and whether a finger is on it.
+    @State private var still = StillWatch()
+
     func body(content: Content) -> some View {
         if #available(iOS 18.0, macOS 15.0, *) {
-            content.onScrollPhaseChange { old, new, context in
+            content
+            // A pager that stops between pages without saying it is at rest
+            // (no idle phase: a gesture took its touch, or a turn it was
+            // told to make ended early) is caught once it has not moved
+            // for a moment, and finishes its turn to the nearest page.
+            .onScrollGeometryChange(for: CGSize.self) { geometry in
+                CGSize(width: geometry.contentOffset.x, height: geometry.containerSize.width)
+            } action: { _, now in
+                still.offset = now.width
+                still.width = now.height
+                still.watch(count: count) { nearest in
+                    PagerLog.note(
+                        "pager: still between pages at \(String(format: "%.1f", still.offset))"
+                        + " (width \(String(format: "%.1f", still.width)), touched \(still.touched)),"
+                        + " settling on \(nearest)")
+                    caught(nearest)
+                }
+            }
+            .onScrollPhaseChange { old, new, context in
+                still.touched = new == .interacting
                 let size = context.geometry.containerSize.width
+                let g = context.geometry
+                PagerLog.note(
+                    "pager: \(old) -> \(new) offset \(String(format: "%.1f", g.contentOffset.x))"
+                    + " container \(String(format: "%.1f", g.containerSize.width))"
+                    + " content \(String(format: "%.1f", g.contentSize.width))"
+                    + " insets \(String(format: "%.1f", g.contentInsets.leading))/\(String(format: "%.1f", g.contentInsets.trailing))"
+                    + " pages \(count)")
                 guard new == .idle, size > 0 else { return }
                 let offset = context.geometry.contentOffset.x
                 if let nearest = HomePages.settle(offset: offset, width: size, count: count) {
+                    PagerLog.note("pager: at rest between pages, settling on \(nearest)")
                     // Stopped part way: finish the turn, to the nearest
                     // page, before anything takes it for the page shown.
                     return caught(nearest)
@@ -894,6 +929,30 @@ private struct PagerAtRest: ViewModifier {
             }
         } else {
             content
+        }
+    }
+}
+
+/// See `PagerAtRest`: waits for the pager to be still, then checks it is
+/// on a page. A class, so the waiting is not redrawn.
+@MainActor
+private final class StillWatch {
+    var offset: Double = 0
+    var width: Double = 0
+    /// A finger on the pager: it may rest between pages a while.
+    var touched = false
+    private var pending: Task<Void, Never>?
+
+    func watch(count: Int, settle: @escaping (Int) -> Void) {
+        pending?.cancel()
+        pending = Task { @MainActor [weak self] in
+            // Longer while a finger holds it there.
+            let seconds = (self?.touched ?? false) ? 2.5 : 0.6
+            try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+            guard let self, !Task.isCancelled else { return }
+            if let nearest = HomePages.settle(offset: self.offset, width: self.width, count: count) {
+                settle(nearest)
+            }
         }
     }
 }

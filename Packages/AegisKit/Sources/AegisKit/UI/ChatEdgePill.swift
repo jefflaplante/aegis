@@ -69,9 +69,11 @@ struct ChatEdgePill: View {
     var body: some View {
         let colour = Self.colour(phase: phase, replyWaiting: cue.replyWaiting)
         ZStack(alignment: .leading) {
-            // With motion the ripple is the home screen's own
-            // (`ChatRippleEffect`); without, a soft glow that comes and goes.
-            if bursting, reduceMotion { stillGlow(colour) }
+            // With motion, calm rings run out from the pill; without, a
+            // soft glow that comes and goes.
+            if bursting {
+                if reduceMotion { stillGlow(colour) } else { ChatPillRings(colour: colour).id(cue.burstCount) }
+            }
             bar(colour)
             if cue.replyWaiting {
                 Circle()
@@ -111,6 +113,9 @@ struct ChatEdgePill: View {
             .padding(.leading, Self.inset)
     }
 
+    /// The rings' diameter at full size.
+    static let ringDiameter: CGFloat = 300
+
     /// Reduce Motion's ripple: a soft glow in the pill's colour, still,
     /// fading in and out with the burst.
     private func stillGlow(_ colour: Color) -> some View {
@@ -126,109 +131,40 @@ struct ChatEdgePill: View {
     }
 }
 
-/// The water-drop ripple from the pill, as the home screen hands it to
-/// its tiles: how far it has run and where the pill is (global points).
-/// `elapsed` is animated by the system from 0 to the ripple's end.
-struct ChatRipple: Equatable {
-    var elapsed: Double = ChatPillCue.tailSeconds
-    var origin: CGPoint = .zero
-    var seed: Double = 0
-
-    var running: Bool { elapsed > 0 && elapsed < ChatPillCue.tailSeconds }
-
-    /// The surface under a point given in global points.
-    func surface(at point: CGPoint) -> (height: Double, slope: Double, direction: CGVector) {
-        let dx = Double(point.x - origin.x), dy = Double(point.y - origin.y)
-        let r = (dx * dx + dy * dy).squareRoot()
-        let s = ChatPillCue.surface(r: r, angle: atan2(dy, dx), elapsed: elapsed, seed: seed)
-        let direction = r > 0.5 ? CGVector(dx: dx / r, dy: dy / r) : CGVector(dx: 0, dy: 0)
-        return (s.height, s.slope, direction)
-    }
-}
-
-extension EnvironmentValues {
-    @Entry var chatRipple = ChatRipple()
-}
-
-/// A tile on the water: as a wave passes under it, it rides up and over
-/// it, pushed along the wave's way by its slope and lifted a little by its
-/// height. Still between ripples.
-///
-/// Moved, not bent: a shader that bends what is under it (a layer effect)
-/// cannot draw a scroll view, and left tiles with one in them (the inbox)
-/// empty, even with the effect off. A move draws anything.
-struct ChatRippleBob: ViewModifier {
-    @Environment(\.chatRipple) private var ripple
-
-    func body(content: Content) -> some View {
-        content.modifier(ChatRippleBobEffect(elapsed: ripple.elapsed, origin: ripple.origin, seed: ripple.seed))
-    }
-}
-
-/// See `ChatRippleBob`. Animatable: the system steps `elapsed` along, and
-/// only this is evaluated for each frame, not the tile.
-private struct ChatRippleBobEffect: ViewModifier, Animatable {
-    var elapsed: Double
-    let origin: CGPoint
-    let seed: Double
-
-    var animatableData: Double {
-        get { elapsed }
-        set { elapsed = newValue }
-    }
-
-    func body(content: Content) -> some View {
-        let ripple = ChatRipple(elapsed: elapsed, origin: origin, seed: seed)
-        return content.visualEffect { view, proxy in
-            guard ripple.running else {
-                return view.offset(.zero).scaleEffect(1)
-            }
-            let frame = proxy.frame(in: .global)
-            // Where the wave meets the tile: the side nearest the pill.
-            let near = CGPoint(x: max(frame.minX, min(ripple.origin.x, frame.maxX)), y: frame.midY)
-            let s = ripple.surface(at: CGPoint(x: (near.x + frame.midX) / 2, y: near.y))
-            let push = CGFloat(max(-1, min(1, s.slope))) * 7
-            return view
-                .offset(CGSize(width: s.direction.dx * push, height: s.direction.dy * push))
-                .scaleEffect(1 + CGFloat(max(-1, min(1, s.height))) * 0.018)
-        }
-    }
-}
-
-/// The water itself, over the home screen while a ripple runs: drawn
-/// point by point by the app's shader (`Apps/iOS/ChatRipple.metal`), the
-/// crests lit in the pill's colour with a bright rim, the troughs faintly
-/// dark, the rings wobbling as water held by its surface does. Its own
-/// layer, so it draws over anything. Not in the tree between ripples.
-struct ChatRippleWaves: View, Animatable {
-    var elapsed: Double
-    /// The pill's centre, in this view's points.
-    let origin: CGPoint
-    let tint: Color
-    let seed: Double
-
-    var animatableData: Double {
-        get { elapsed }
-        set { elapsed = newValue }
-    }
-
-    /// The shader is the iPhone app's own: not in the Mac app or in tests.
-    static let available = Bundle.main.url(forResource: "default", withExtension: "metallib") != nil
+/// The pill's ripple: thin rings in its colour running slowly out from it
+/// across the home screen, two at most at a time, each easing out as it
+/// grows and fading in gently, then out softly to nothing
+/// (`ChatPillCue.ringOpacity`). Drawn only while the ripple runs, over the
+/// tiles but touching nothing.
+private struct ChatPillRings: View {
+    let colour: Color
+    @State private var start = Date()
 
     var body: some View {
-        let drops = ChatPillCue.drops(elapsed: elapsed)
-        Rectangle()
-            // Every point drawn, so the shader sees every point: what it
-            // returns replaces the black.
-            .fill(.black)
-            .colorEffect(ShaderLibrary.default.chatRippleWater(
-                .float2(origin),
-                .float3(Float(drops[0].age), Float(drops[1].age), Float(drops[2].age)),
-                .float3(Float(drops[0].amplitude), Float(drops[1].amplitude), Float(drops[2].amplitude)),
-                .color(tint),
-                .float(Float(seed))))
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
+        TimelineView(.animation) { timeline in
+            let elapsed = timeline.date.timeIntervalSince(start)
+            Canvas { context, size in
+                let centre = CGPoint(x: size.width / 2, y: size.height / 2)
+                for begun in ChatPillCue.ringStarts {
+                    let age = elapsed - begun
+                    let opacity = ChatPillCue.ringOpacity(age: age)
+                    guard opacity > 0.005 else { continue }
+                    let radius = 8 + ChatPillCue.ringReach(age: age) * (ChatEdgePill.ringDiameter / 2 - 8)
+                    let ring = Path(ellipseIn: CGRect(
+                        x: centre.x - radius, y: centre.y - radius, width: radius * 2, height: radius * 2))
+                    var glow = context
+                    glow.addFilter(.blur(radius: 5))
+                    glow.stroke(ring, with: .color(colour.opacity(opacity * 0.5)), lineWidth: 5)
+                    context.stroke(ring, with: .color(colour.opacity(opacity)), lineWidth: 1.2)
+                }
+            }
+        }
+        .frame(width: ChatEdgePill.ringDiameter + 20, height: ChatEdgePill.ringDiameter + 20)
+        // Centred on the pill, half of it off the screen.
+        .frame(width: 0, height: 0)
+        .offset(x: ChatEdgePill.inset + ChatEdgePill.width / 2, y: 0)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
 
@@ -391,6 +327,12 @@ final class ChatEdgeRecognizer: UIGestureRecognizer {
     /// The last two places, for the speed at letting go.
     private var last: (point: CGPoint, time: TimeInterval) = (.zero, 0)
     private var before: (point: CGPoint, time: TimeInterval) = (.zero, 0)
+    /// Lets go of a touch that rests without moving: a thumb on the edge
+    /// holding the phone would otherwise hold up every swipe of the pager
+    /// and scroll, which wait for this to let go.
+    private var restTimer: Timer?
+    /// Seconds a touch may rest in the strip before it is let go.
+    static let restSeconds: TimeInterval = 0.25
 
     init(view: ChatEdgeTouchView) {
         area = view
@@ -410,11 +352,27 @@ final class ChatEdgeRecognizer: UIGestureRecognizer {
             if touch != nil { finish(claimed ? .cancelled : .failed) } else { state = .failed }
             return
         }
+        // Another finger already down (swiping the pager, say): this is a
+        // hand holding the phone, not a swipe for the conversation.
+        if let all = event.allTouches, all.count > 1 {
+            PagerLog.note("edge: touch with \(all.count) down, let go")
+            state = .failed
+            return
+        }
         touch = first
         start = first.location(in: nil)
         claimed = false
         last = (start, first.timestamp)
         before = last
+        PagerLog.note("edge: touch at \(Int(start.x)),\(Int(start.y))")
+        restTimer?.invalidate()
+        let timer = Timer(timeInterval: Self.restSeconds, repeats: false) { [weak self] _ in
+            guard let self, self.touch != nil, !self.claimed, self.state == .possible else { return }
+            PagerLog.note("edge: resting touch let go")
+            self.state = .failed
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        restTimer = timer
     }
 
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
@@ -426,8 +384,12 @@ final class ChatEdgeRecognizer: UIGestureRecognizer {
         if !claimed {
             switch ChatEdgeSwipe.decide(dx: dx, dy: dy, opening: area.opening) {
             case .undecided: return
-            case .release: return finish(.failed)
+            case .release:
+                PagerLog.note("edge: released (dx \(Int(dx)), dy \(Int(dy)))")
+                return finish(.failed)
             case .claim:
+                PagerLog.note("edge: claimed (dx \(Int(dx)), dy \(Int(dy)))")
+                restTimer?.invalidate()
                 claimed = true
                 area.began()
                 area.moved(dx)
@@ -446,6 +408,7 @@ final class ChatEdgeRecognizer: UIGestureRecognizer {
         let interval = max(last.time - before.time, 0.001)
         let velocity = Double(last.point.x - before.point.x) / interval
         claimed = false
+        PagerLog.note("edge: ended (dx \(Int(now.x - start.x)), v \(Int(velocity)))")
         area.ended(Double(now.x - start.x), velocity)
         state = .ended
     }
@@ -456,6 +419,7 @@ final class ChatEdgeRecognizer: UIGestureRecognizer {
     }
 
     private func finish(_ end: UIGestureRecognizer.State) {
+        if end == .cancelled { PagerLog.note("edge: cancelled") }
         if claimed {
             claimed = false
             area?.area?.cancelled()
@@ -465,6 +429,8 @@ final class ChatEdgeRecognizer: UIGestureRecognizer {
 
     override func reset() {
         super.reset()
+        restTimer?.invalidate()
+        restTimer = nil
         if claimed {
             claimed = false
             area?.area?.cancelled()

@@ -587,6 +587,7 @@ final class HomePagePillRecognizer: UIGestureRecognizer {
         start = first.location(in: nil)
         turning = false
         live = true
+        PagerLog.note("wheel: touch at \(Int(start.x)),\(Int(start.y))")
         area.began()
         let timer = Timer(timeInterval: area.hold, repeats: false) { [weak self] _ in
             MainActor.assumeIsolated { self?.rested() }
@@ -598,6 +599,7 @@ final class HomePagePillRecognizer: UIGestureRecognizer {
     private func rested() {
         guard state == .possible, touch != nil, !turning else { return }
         turning = true
+        PagerLog.note("wheel: held, turning")
         area?.area?.held()
         state = .began
     }
@@ -608,6 +610,7 @@ final class HomePagePillRecognizer: UIGestureRecognizer {
         let dx = now.x - start.x, dy = now.y - start.y
         if !turning, hypot(dx, dy) > Self.slop {
             // A scroll or a swipe, not the pill's.
+            PagerLog.note("wheel: moved \(Int(dx)),\(Int(dy)), let go")
             return finish(as: .failed)
         }
         area?.area?.moved(Double(dy))
@@ -620,6 +623,7 @@ final class HomePagePillRecognizer: UIGestureRecognizer {
         live = false
         area?.area?.ended()
         // Held and let go, or a tap: either way the touch was the pill's.
+        PagerLog.note("wheel: ended (\(turning ? "turn" : "tap"))")
         state = .ended
     }
 
