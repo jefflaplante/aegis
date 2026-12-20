@@ -15,7 +15,7 @@ import CoreAudio
 /// Nothing is recorded or sent anywhere. Each block of sound becomes 64
 /// numbers on the audio thread and the sound itself is dropped.
 final class RoomSpectrumListener: @unchecked Sendable {
-    enum Failure: Error { case denied, noInput, deviceGone, unsupported }
+    enum Failure: Error { case denied, noInput, deviceGone, unsupported, bluetoothOnly }
 
     /// The input value that means the Mac's own sound rather than a device.
     static let systemOutput = "aegis.system-output"
@@ -123,13 +123,16 @@ final class RoomSpectrumListener: @unchecked Sendable {
         let input = engine.inputNode
         #if os(macOS)
         if let deviceUID {
-            guard var device = AudioInputs.deviceID(uid: deviceUID), let unit = input.audioUnit else {
+            // An input picked by name is used as it is, Bluetooth or not.
+            guard let device = AudioInputs.deviceID(uid: deviceUID), AudioInputs.pin(input, to: device) else {
                 throw Failure.deviceGone
             }
-            let status = AudioUnitSetProperty(
-                unit, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0,
-                &device, UInt32(MemoryLayout<AudioDeviceID>.size))
-            guard status == noErr else { throw Failure.deviceGone }
+        } else {
+            // The default input, unless it is AirPods or another Bluetooth
+            // microphone: opening that would drop what plays through them
+            // to call quality (AudioInputs+Capture.swift).
+            guard let device = AudioInputs.captureInput() else { throw Failure.bluetoothOnly }
+            guard AudioInputs.pin(input, to: device) else { throw Failure.deviceGone }
         }
         #endif
         let format = input.outputFormat(forBus: 0)
@@ -399,7 +402,7 @@ enum AudioInputs {
     /// Whether the input says it is muted (or turned all the way down).
     /// Nil when it does not say: many audio interfaces do not.
     static func muted(uid: String?) -> Bool? {
-        guard let device = uid.flatMap(deviceID(uid:)) ?? defaultInput() else { return nil }
+        guard let device = uid.flatMap(deviceID(uid:)) ?? captureInput() else { return nil }
         var mute: UInt32 = 0
         if read(device, kAudioDevicePropertyMute, &mute) { return mute != 0 }
         var volume: Float32 = 1
@@ -407,7 +410,7 @@ enum AudioInputs {
         return nil
     }
 
-    private static func defaultInput() -> AudioDeviceID? {
+    static func defaultInput() -> AudioDeviceID? {
         var address = AudioObjectPropertyAddress(
             mSelector: kAudioHardwarePropertyDefaultInputDevice, mScope: kAudioObjectPropertyScopeGlobal,
             mElement: kAudioObjectPropertyElementMain)
@@ -431,7 +434,7 @@ enum AudioInputs {
         allDevices().first { string($0, kAudioDevicePropertyDeviceUID) == uid }
     }
 
-    private static func allDevices() -> [AudioDeviceID] {
+    static func allDevices() -> [AudioDeviceID] {
         var address = AudioObjectPropertyAddress(
             mSelector: kAudioHardwarePropertyDevices, mScope: kAudioObjectPropertyScopeGlobal,
             mElement: kAudioObjectPropertyElementMain)
@@ -444,7 +447,7 @@ enum AudioInputs {
         return ids
     }
 
-    private static func inputChannels(_ device: AudioDeviceID) -> Int {
+    static func inputChannels(_ device: AudioDeviceID) -> Int {
         var address = AudioObjectPropertyAddress(
             mSelector: kAudioDevicePropertyStreamConfiguration, mScope: kAudioDevicePropertyScopeInput,
             mElement: kAudioObjectPropertyElementMain)
@@ -457,7 +460,7 @@ enum AudioInputs {
         return list.reduce(0) { $0 + Int($1.mNumberChannels) }
     }
 
-    private static func string(_ device: AudioDeviceID, _ selector: AudioObjectPropertySelector) -> String? {
+    static func string(_ device: AudioDeviceID, _ selector: AudioObjectPropertySelector) -> String? {
         var address = AudioObjectPropertyAddress(
             mSelector: selector, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
         var value: Unmanaged<CFString>?
@@ -557,6 +560,7 @@ final class RidgelineHub {
         case RoomSpectrumListener.Failure.denied: return "microphone is off for Aegis"
         case RoomSpectrumListener.Failure.deviceGone: return "that input is not connected"
         case RoomSpectrumListener.Failure.unsupported: return "needs macOS 14.2"
+        case RoomSpectrumListener.Failure.bluetoothOnly: return "the only microphone is Bluetooth; pick an input"
         default:
             return input == RoomSpectrumListener.systemOutput
                 ? "could not hear this Mac" : "the microphone could not start"

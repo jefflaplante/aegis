@@ -120,7 +120,7 @@ extension VoiceController {
         try audioSession.setActive(true, options: .notifyOthersOnDeactivation)
         #endif
 
-        let (input, format) = try freshInput()
+        let (input, format) = try freshInput(passive: true)
 
         let request = SFSpeechAudioBufferRecognitionRequest()
         request.shouldReportPartialResults = true

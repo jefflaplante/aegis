@@ -9,6 +9,9 @@ public enum VoiceError: LocalizedError {
     case noMicrophone
     case recognizerUnavailable
     case onDeviceUnavailable
+    /// The only microphone is Bluetooth (AirPods), and opening it would
+    /// drop what plays through them to call quality.
+    case bluetoothMicOnly
 
     public var errorDescription: String? {
         switch self {
@@ -18,6 +21,8 @@ public enum VoiceError: LocalizedError {
         case .recognizerUnavailable: return "Speech recognition is not available right now."
         case .onDeviceUnavailable:
             return "On-device recognition is not available for this language. Switch voice input to the gateway, or change the system language."
+        case .bluetoothMicOnly:
+            return "Wake word is paused: the only microphone is Bluetooth, and listening on it would interrupt what plays."
         }
     }
 }
@@ -55,11 +60,24 @@ public final class VoiceController: NSObject, ObservableObject {
     /// app. A new engine reads the hardware as it is now. The checks below
     /// cover the other two causes of that exception: no usable input, and a
     /// tap that is already installed.
-    func freshInput() throws -> (AVAudioInputNode, AVAudioFormat) {
+    ///
+    /// On the Mac the engine is pinned to a microphone that is not
+    /// Bluetooth (AudioInputs+Capture.swift): opening AirPods' microphone
+    /// drops whatever plays through them to call quality. `passive`
+    /// listening (the wake word) then never opens a Bluetooth microphone;
+    /// push-to-talk uses one only when the Mac has no other.
+    func freshInput(passive: Bool = false) throws -> (AVAudioInputNode, AVAudioFormat) {
         if engine.isRunning { engine.stop() }
         engine.inputNode.removeTap(onBus: 0)
+        #if os(macOS)
+        let device = AudioInputs.captureInput()
+        if device == nil, passive, AudioInputs.defaultIsBluetooth() { throw VoiceError.bluetoothMicOnly }
+        #endif
         engine = AVAudioEngine()
         let input = engine.inputNode
+        #if os(macOS)
+        if let device, !AudioInputs.pin(input, to: device) { throw VoiceError.noMicrophone }
+        #endif
         let format = input.outputFormat(forBus: 0)
         let hardware = input.inputFormat(forBus: 0)
         guard format.sampleRate > 0, format.channelCount > 0,
