@@ -4,7 +4,7 @@ import Foundation
 import ImageIO
 
 /// Invented content for `--demo`: a conversation, some tool activity, a
-/// canvas, home tiles on eight pages (one of home devices, see DemoEntities, and one of their styles, see DemoEntityStyles; a mail-like list on the first; a music plugin's, see DemoMusic) and three pinned widgets. Nothing here comes from a real system.
+/// canvas, home tiles on eight pages (one of home devices, see DemoEntities, and one of their styles, see DemoEntityStyles; a mail-like list on the first; a long reading list that scrolls inside its tile and a fixed-width news tile on Desk; Journal with a hero tile and Health in columns; a music plugin's, see DemoMusic) and three pinned widgets. Nothing here comes from a real system.
 enum DemoContent {
     static let conversation: [ChatItem] = [
         ChatItem(role: .user, text: "How is service alpha doing?"),
@@ -153,10 +153,30 @@ enum DemoContent {
           ["NOVA", "$23.11", "+0.1%", "pre-market", "New high"],
           ["Index A", "5,412.80", "+0.3%", "closed", ""]
         ]}},
-        {"id": "news", "slot": "home", "page": "desk", "title": "News", "root": {"type": "stack", "axis": "v", "gap": 8, "children": [
+        {"id": "news", "slot": "home", "page": "desk", "title": "News", "width": "fixed", "root": {"type": "stack", "axis": "v", "gap": 8, "children": [
           {"type": "link", "label": "Example Cloud reports regional storage latency resolved", "href": "https://news.example.com/cloud-storage-latency", "detail": "Example News, 2 h ago"},
           {"type": "link", "label": "New kernel release lands with scheduler changes", "href": "https://www.example.org/kernel-release"},
           {"type": "link", "label": "Sample Linux distribution ships its spring update", "href": "https://distro.example.net/spring", "detail": "Distro Weekly, yesterday"}
+        ]}},
+        {"id": "reading", "slot": "home", "page": "desk", "title": "Reading list", "order": 30, "root": {"type": "list", "max_rows": 40, "items": [
+            {"id": "r1", "title": "Designing data-intensive systems, ch. 7", "subtitle": "4 min read", "meta": "Mon"},
+            {"id": "r2", "title": "The capacity plan, appendix B", "subtitle": "7 min read", "meta": "Tue"},
+            {"id": "r3", "title": "Notes on the scheduler rewrite", "subtitle": "10 min read", "meta": "Wed"},
+            {"id": "r4", "title": "Postmortem: regional storage latency", "subtitle": "13 min read", "meta": "Thu"},
+            {"id": "r5", "title": "A field guide to cache invalidation", "subtitle": "16 min read", "meta": "Fri"},
+            {"id": "r6", "title": "Rollout safety checklist", "subtitle": "19 min read", "meta": "Sat"},
+            {"id": "r7", "title": "Why queues back up", "subtitle": "5 min read", "meta": "Sun"},
+            {"id": "r8", "title": "Kernel release notes, spring", "subtitle": "8 min read", "meta": "Mon"},
+            {"id": "r9", "title": "Reading a flame graph", "subtitle": "11 min read", "meta": "Tue"},
+            {"id": "r10", "title": "Budgeting error budgets", "subtitle": "14 min read", "meta": "Wed"},
+            {"id": "r11", "title": "The worker's memory profile", "subtitle": "17 min read", "meta": "Thu"},
+            {"id": "r12", "title": "On-call handbook, section 4", "subtitle": "20 min read", "meta": "Fri"},
+            {"id": "r13", "title": "Writing runbooks people use", "subtitle": "6 min read", "meta": "Sat"},
+            {"id": "r14", "title": "Load shedding, revisited", "subtitle": "9 min read", "meta": "Sun"},
+            {"id": "r15", "title": "Distro Weekly 214", "subtitle": "12 min read", "meta": "Mon"},
+            {"id": "r16", "title": "Change board minutes", "subtitle": "15 min read", "meta": "Tue"},
+            {"id": "r17", "title": "Vendor contract, support hours", "subtitle": "18 min read", "meta": "Wed"},
+            {"id": "r18", "title": "Observability without the noise", "subtitle": "4 min read", "meta": "Thu"}
         ]}}
     ]
     """#

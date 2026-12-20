@@ -9,7 +9,11 @@ import Foundation
 // bullet, a line typed or a tracker's square changes this device only.
 
 enum DemoJournal {
-    static let page = HomePage(id: "journal", name: "Journal")
+    /// Today's log is the page's hero, the rest of the ritual beside it
+    /// (`PageLayout.master`), on a pane wide enough for two tiles.
+    static let page = HomePage(
+        id: "journal", name: "Journal",
+        layout: .master(PageLayout.Master(side: .leading, ratio: 0.55, hero: "plugin.bujo.today")))
 
     /// The page's tiles, as `widget.put` payloads.
     static let widgets = #"""

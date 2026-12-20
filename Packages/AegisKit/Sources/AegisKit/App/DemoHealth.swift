@@ -9,7 +9,9 @@ import Foundation
 // looks as it does against a gateway. Every figure is made up.
 
 enum DemoHealth {
-    static let page = HomePage(id: "health", name: "Health")
+    /// Three columns, the first the widest (`PageLayout.columns`): each
+    /// tile goes to the column with the fewest so far.
+    static let page = HomePage(id: "health", name: "Health", layout: .columns([0.4, 0.3, 0.3]))
 
     /// The page's tiles, as `widget.put` payloads.
     static let widgets = #"""

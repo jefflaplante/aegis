@@ -15,10 +15,35 @@ extension Capability {
 public struct HomePage: Codable, Equatable, Sendable, Identifiable {
     public var id: String
     public var name: String
+    /// How the page lays out its tiles (`surface.layout.v1`); nil for the
+    /// grid, as every page was before.
+    public var layout: PageLayout?
 
-    public init(id: String, name: String) {
+    public init(id: String, name: String, layout: PageLayout? = nil) {
         self.id = id
         self.name = name
+        self.layout = layout
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case id, name, layout
+    }
+
+    // Written out so that a layout is kept between runs in the gateway's
+    // own form and read as leniently as the gateway's: one this build
+    // cannot use is the grid, never a page that fails to load.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        name = try c.decode(String.self, forKey: .name)
+        layout = PageLayout.lenient((try? c.decodeIfPresent(JSONValue.self, forKey: .layout)) ?? nil)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encode(name, forKey: .name)
+        try c.encodeIfPresent(layout?.json, forKey: .layout)
     }
 }
 
@@ -48,8 +73,9 @@ public enum HomePages {
 
     /// The pages in a frame, read leniently: entries without a string id are
     /// skipped, a missing or blank name is the id, a repeated id keeps its
-    /// first place. Nil when the frame has no list, or none that can be read,
-    /// which the home screen treats as one page.
+    /// first place, a layout that cannot be used is the grid. Nil when the
+    /// frame has no list, or none that can be read, which the home screen
+    /// treats as one page.
     public static func lenient(_ value: JSONValue?) -> [HomePage]? {
         guard case .array(let entries)? = value else { return nil }
         var seen = Set<String>()
@@ -63,7 +89,7 @@ public enum HomePages {
             if case .string(let raw)? = fields["name"] {
                 name = raw.trimmingCharacters(in: .whitespacesAndNewlines)
             }
-            out.append(HomePage(id: id, name: name.isEmpty ? id : name))
+            out.append(HomePage(id: id, name: name.isEmpty ? id : name, layout: PageLayout.lenient(fields["layout"])))
         }
         return out.isEmpty ? nil : out
     }

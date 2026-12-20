@@ -94,8 +94,8 @@ struct HomeView: View, Equatable {
                 } else {
                     // One page: exactly the home screen from before pages.
                     page(
-                        board.first?.tiles ?? [], id: board.first?.id ?? model.homePageInView.id, targets: [],
-                        showsPinned: true, now: now)
+                        board.first?.tiles ?? [], id: board.first?.id ?? model.homePageInView.id,
+                        layout: board.first?.page.layout, targets: [], showsPinned: true, now: now)
                 }
             }
             .overlayPreferenceValue(HomePageWheelFramesKey.self) { frames in
@@ -189,7 +189,7 @@ struct HomeView: View, Equatable {
                     // Pinned widgets are not home tiles: they stay with the
                     // first page.
                     page(
-                        entry.tiles, id: entry.id, targets: targets(from: entry, in: board),
+                        entry.tiles, id: entry.id, layout: entry.page.layout, targets: targets(from: entry, in: board),
                         showsPinned: entry.number == 1, now: now)
                         .containerRelativeFrame(.horizontal)
                         // Nothing of one page drawn over another.
@@ -257,10 +257,10 @@ struct HomeView: View, Equatable {
     }
 
     /// One page of tiles, scrolling vertically when they do not fit.
-    /// `id` is the page's, `targets` are the pages a tile on this one can
-    /// be moved to.
+    /// `id` is the page's, `layout` its own layout (nil for the grid),
+    /// `targets` are the pages a tile on this one can be moved to.
     private func page(
-        _ all: [HomeTile], id: String, targets: [HomePageTiles], showsPinned: Bool, now: Date
+        _ all: [HomeTile], id: String, layout: PageLayout?, targets: [HomePageTiles], showsPinned: Bool, now: Date
     ) -> some View {
         let compact = widthClass == .compact
         // A tile the gateway leaves out on a phone-width board.
@@ -274,13 +274,16 @@ struct HomeView: View, Equatable {
                 // every tile is as tall as the tallest in its row.
                 // A wide page of one plugin's tiles that each name a
                 // column is stacked in columns instead (a music page).
+                // A page with a layout of its own is drawn in it, and is
+                // never held to the one-plugin page's two columns.
                 HomePageLayout(
                     grid: SpanGridLayout(
                         wanted: nil, minCell: Theme.scaled(CGFloat(HomeBoard.minTileWidth)), cap: 12, spacing: 14,
                         spans: tiles.map { Optional($0.span) },
-                        maxColumns: HomeBoard.maxColumns(tileIDs: tiles.map(\.id)),
+                        maxColumns: layout == nil ? HomeBoard.maxColumns(tileIDs: tiles.map(\.id)) : nil,
                         fixed: tiles.map(\.size.fixed), maxWidths: tiles.map(\.size.maxWidth)),
-                    tileIDs: tiles.map(\.id), columns: tiles.map(\.column)
+                    tileIDs: tiles.map(\.id), columns: tiles.map(\.column), pageLayout: layout,
+                    sizes: tiles.map(\.size)
                 ) {
                     ForEach(tiles) { tile in
                         HomeTileView(model: model, inputs: tileInputs(tile, now: now, targets: targets))
