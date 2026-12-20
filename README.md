@@ -149,7 +149,8 @@ title first). Both are kept on this device only: the Mac and the phone can
 differ, and nothing is sent to the gateway. Once you have dragged a tile,
 this device shows your order instead of the agent's, with tiles added later
 at the end; **Reset tile order** under the tiles goes back to the agent's.
-Kiosk mode has neither.
+Kiosk mode has neither. With a gateway that has `surface.layout.v1` a drag
+is the gateway's instead (see [Tile sizes and page layouts](#tile-sizes-and-page-layouts)).
 
 **Pages.** The home screen can have up to 16 pages, side by side, one
 in view; for example Home, Energy and House. Until a second page is made
@@ -257,6 +258,41 @@ and menu entries go away.
 
 Needs a current Conduit `main`, and Aegis 0.2.1 or later. Aegis 0.2.0 does not ask for the
 saved home screen and shows its tiles empty against that gateway.
+
+### Tile sizes and page layouts
+
+With a gateway that has `surface.layout.v1` (the agent's Widget tool, a
+plugin's view, or a rule the agent keeps on the gateway can set them):
+
+- **A tile that is not stretched.** `width: fixed` keeps a tile to its span
+  of columns: the other tiles in its row take the rest, and a row with
+  nothing left to widen ends short of the edge. `max_width` holds a tile
+  to a number of points the same way.
+- **A tile that scrolls inside.** `max_height` holds a tile to a height;
+  what is beyond it scrolls inside the tile under its fixed title, faded
+  at the edge where it is cut. Without one, a tile of mostly list (a
+  `list`, or a stack whose largest part is one) is held to 520 points at
+  the standard text size, and any other tile is held to that only when it
+  is more than one and a half times as tall. A row is as tall as its
+  tallest tile after that. The tile scrolls only when its content is
+  taller than it: otherwise a drag on it moves the page. On a phone a tile
+  that scrolls is at most 60% of the page's visible height, so the page
+  can always be dragged by the rest; on the Mac the wheel over the tile
+  scrolls it to its end. `compact: hide` leaves a tile off a phone.
+- **Page layouts.** A page can have a hero tile at 50 to 75% of the width
+  with the others stacked beside it (`master`), or two to four columns of
+  given widths, each tile in the column it names or else in the one with
+  the fewest tiles so far (`columns`). Narrower than two tiles side by
+  side, such a page is the grid.
+- **Your own placement is kept.** A drag of a tile onto another is sent to
+  the gateway as the page's new order (and, on a page in columns, the
+  column it was dropped into); a move to another page too. The gateway
+  keeps them as yours: its rules and the plugins' redraws no longer move
+  that tile. It shows at once and goes back if the gateway does not answer.
+  **Reset to default** in a tile's menu, and **Reset page layout** under a
+  page's tiles or in the page strip's menu (Mac and iPad), give the
+  placement back to the rules. This device's own drag order is not used
+  then (it stays saved for an older gateway).
 
 ## Household
 
@@ -2382,7 +2418,7 @@ The current Conduit `main` has all of these. This build declares
 `surface.views.v1`, `surface.list.v1`, `surface.list.v2`,
 `surface.sheet.v1`, `surface.health.v1`, `session.info.v1`, `entities`,
 `shared.v1`, `threads.v1`, `cameras.v1`, `surface.flap.v1`,
-`surface.media.v1` and `surface.rich.v1` (`Capability.declared`, `AegisCore/Entities.swift`); a household
+`surface.media.v1`, `surface.rich.v1` and `surface.layout.v1` (`Capability.declared`, `AegisCore/Entities.swift`); a household
 member's connection declares fewer (see [Household](#household)).
 `threads.live.v1` is asked for only when the gateway lists it in
 `gateway_info.supports`, and `threads.memos.v1` is never declared: Aegis
@@ -2398,6 +2434,7 @@ reads it from `supports`.
 | `surface.health.v1` | [Rings, spans and range charts](#rings-spans-and-range-charts) | An older gateway refuses a scene that uses them, so none arrives; nothing else changes |
 | `surface.media.v1` | [Sliders, playheads and round buttons](#sliders-playheads-and-round-buttons) | The gateway sends the legacy form: − and + buttons for a slider, a still progress bar, labelled buttons |
 | `surface.rich.v1` | [Tile details, thumbnails and compact charts](#tile-details-thumbnails-and-compact-charts) | The gateway sends the legacy form: no header detail, a row's lead and value in its meta and subtitle, sheet buttons as rows of a list, a chip as a label, dots as a line |
+| `surface.layout.v1` | [Tile sizes and page layouts](#tile-sizes-and-page-layouts), drags kept by the gateway, Reset to default | Every page is the grid, a drag is kept on this device only, no reset; the default height for long tiles still applies |
 | `session.info.v1` | [Model list, command list, context meter](#commands-model-and-context) | Typed commands work, the menu has a built-in list, the meter appears after the first reply |
 | `entities` and Conduit's `home` section | [Home devices](#home-devices), live values | Device rows show as unavailable; a bound node shows its own value, dimmed |
 | `gateway_info.principal` and `features` | [Member mode](#signed-in-as-a-member) | The connection is the owner's, as before members |

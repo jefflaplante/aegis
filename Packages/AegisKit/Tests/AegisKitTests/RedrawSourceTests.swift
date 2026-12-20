@@ -45,7 +45,7 @@ final class RedrawSourceTests: XCTestCase {
                 tile: HomeBoard.tiles(widgets: [SurfaceWidget(id: "rain-card", title: title, slot: HomeBoard.slot, root: .object(["type": .string("text"), "text": .string("Rain")]))]).first { $0.id == "rain-card" }!,
                 freshness: age, folded: folded, kiosk: false, shared: false, notice: nil,
                 busyActions: busy, targets: [HomeTileInputs.Target(id: "p2", label: "2  House")], assistant: "Aegis", demo: true,
-                onGateway: true, listsOffered: false, lists: ListOutbox(), itemStates: [:], flapSound: nil)
+                onGateway: true, listsOffered: false, lists: ListOutbox(), itemStates: [:], flapSound: nil, canReset: false)
         }
         let model = AppModel()
         XCTAssertEqual(HomeTileView(model: model, inputs: inputs("Weather")), HomeTileView(model: model, inputs: inputs("Weather")))

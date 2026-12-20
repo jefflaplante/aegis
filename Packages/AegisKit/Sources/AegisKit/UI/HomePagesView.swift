@@ -10,6 +10,10 @@ struct HomePageStrip: View {
     /// The id of the page in view.
     let current: String
     let select: (String) -> Void
+    /// Pages with a tile placed by hand: their context menu offers "Reset
+    /// page layout" (`surface.layout.v1`).
+    var resettable: Set<String> = []
+    var reset: ((String) -> Void)? = nil
 
     var body: some View {
         rows
@@ -71,6 +75,13 @@ struct HomePageStrip: View {
             ? "\(page.page.name) (Option-Command-\(page.number))" : page.page.name)
         .accessibilityLabel(page.spokenName)
         .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
+        // Always applied, so the entry keeps its structure as pages come
+        // and go from the set; empty, it shows no menu.
+        .contextMenu {
+            if let reset, resettable.contains(page.id) {
+                Button("Reset page layout") { reset(page.id) }
+            }
+        }
     }
 
     /// Says which page is now in view, for VoiceOver.

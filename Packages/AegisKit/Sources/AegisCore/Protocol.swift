@@ -143,20 +143,55 @@ public struct SurfaceDismissOut: Encodable, Sendable {
 /// once, without an agent turn, puts the tile at the end of that page and
 /// sends the tile to every client that shows the home screen. Works for a
 /// built-in tile the gateway holds nothing for.
+///
+/// To a gateway with `surface.layout.v1` it also carries a drag within the
+/// page: `orderIDs` are the page's tiles in their new order, and `column`
+/// the column of a page in columns the tile was dropped into. The gateway
+/// keeps both as the user's own placement, which its rules do not move
+/// (`overridden`). Neither is sent when not set, so the frame is as before.
 public struct SurfacePlaceOut: Encodable, Sendable {
     public let type = "surface_place"
     public var scope = "home"
     public var widgetID: String
     /// The page's id.
     public var page: String
+    public var orderIDs: [String]?
+    /// 1 to 4.
+    public var column: Int?
+
+    enum CodingKeys: String, CodingKey {
+        case type, scope, page, column
+        case widgetID = "widget_id"
+        case orderIDs = "order_ids"
+    }
+
+    public init(widgetID: String, page: String, orderIDs: [String]? = nil, column: Int? = nil) {
+        self.widgetID = widgetID
+        self.page = page
+        self.orderIDs = orderIDs
+        self.column = column
+    }
+}
+
+/// Gives a tile's placement, or that of every tile on a page, back to the
+/// gateway's rules: what the user set by hand is dropped (`surface.layout.v1`).
+/// Answered with the tiles that moved, or the home screen when none did.
+public struct SurfaceResetOut: Encodable, Equatable, Sendable {
+    public let type = "surface_reset"
+    public var scope = "home"
+    public var widgetID: String?
+    public var page: String?
 
     enum CodingKeys: String, CodingKey {
         case type, scope, page
         case widgetID = "widget_id"
     }
 
-    public init(widgetID: String, page: String) {
+    public init(widgetID: String) {
         self.widgetID = widgetID
+    }
+
+    public init(page: String) {
         self.page = page
     }
 }

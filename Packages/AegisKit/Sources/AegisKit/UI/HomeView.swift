@@ -82,9 +82,11 @@ struct HomeView: View, Equatable {
                                 HomePageWheelFrames(title: $0)
                             }
                     } else {
-                        HomePageStrip(pages: board, current: model.homePageInView.id) { id in
-                            model.showHomePage(id)
-                        }
+                        HomePageStrip(
+                            pages: board, current: model.homePageInView.id,
+                            select: { id in model.showHomePage(id) },
+                            resettable: model.homePagesPlacedByHand,
+                            reset: { id in model.resetHomePage(id) })
                     }
                     pager(board, now: now)
                         .modifier(HomePageArrival(count: wheelArrivals, reduceMotion: reduceMotion))
@@ -315,7 +317,12 @@ struct HomeView: View, Equatable {
                 let addable = model.kiosk || model.memberAccess.isMember ? [] : HomeBoard.addable.filter { item in
                     !model.homeTiles.contains { $0.id == item.id }
                 }
-                if !model.kiosk, !model.homeDismissedBuiltIns.isEmpty || !model.homeOrder.isEmpty || !addable.isEmpty {
+                // With a gateway that keeps drags, the page's own reset
+                // takes the place of this device's order.
+                let byGateway = model.homePlacedByGateway
+                let ownOrder = !byGateway && !model.homeOrder.isEmpty
+                let placedByHand = model.canResetHomeLayout && all.contains { !$0.overridden.isEmpty }
+                if !model.kiosk, !model.homeDismissedBuiltIns.isEmpty || ownOrder || placedByHand || !addable.isEmpty {
                     HStack(spacing: 10) {
                         ForEach(addable, id: \.id) { item in
                             HUDButton(title: "Add \(item.title)", tint: Theme.dim) { model.addHomeTile(item.id) }
@@ -327,9 +334,14 @@ struct HomeView: View, Equatable {
                             }
                             .fixedSize()
                         }
-                        if !model.homeOrder.isEmpty {
+                        if ownOrder {
                             HUDButton(title: "Reset tile order", tint: Theme.dim) { model.resetHomeOrder() }
                                 .fixedSize()
+                        }
+                        if placedByHand {
+                            HUDButton(title: "Reset page layout", tint: Theme.dim) { model.resetHomePage(id) }
+                                .fixedSize()
+                                .help("Put the tiles you placed by hand back where the rules put them")
                         }
                     }
                 }
@@ -574,7 +586,8 @@ struct HomeView: View, Equatable {
             lists: model.listOutbox,
             itemStates: model.home.itemStates,
             flapSound: tile.widget.map { SceneTree.contains(type: FlapBoardSpec.nodeType, in: $0.root) } == true
-                ? model.settings.flapSound : nil)
+                ? model.settings.flapSound : nil,
+            canReset: model.canResetHomeLayout && !tile.overridden.isEmpty)
     }
 
     /// The pages a tile on `here` can be moved to: the others, and only
@@ -617,6 +630,9 @@ struct HomeInputs: Equatable {
     let dismissed: Set<String>
     let undo: HomeUndo?
     let refresh: TileRefresh
+    /// Whether drags and resets go to the gateway, and can be reset now.
+    let placedByGateway: Bool
+    let canReset: Bool
     let notices: [String: String]
     /// The plugin buttons whose tap is not yet answered: drawn busy.
     let buttons: PluginButtons
@@ -640,6 +656,8 @@ struct HomeInputs: Equatable {
         dismissed = model.homeDismissedBuiltIns
         undo = model.homeUndo
         refresh = model.tileRefresh
+        placedByGateway = model.homePlacedByGateway
+        canReset = model.canResetHomeLayout
         notices = model.tileNotices
         buttons = model.pluginButtons
         lists = model.listOutbox
@@ -688,6 +706,9 @@ struct HomeTileInputs: Equatable {
     /// Whether the flap sound is on, for a tile with a split-flap board on
     /// it; nil for any other tile.
     let flapSound: Bool?
+    /// The tile was placed by hand and can be given back to the gateway's
+    /// rules ("Reset to default").
+    let canReset: Bool
 }
 
 /// One tile of the home screen. A view of its own, compared by what it
@@ -803,14 +824,17 @@ struct HomeTileView: View, Equatable {
     }
 
     /// The tile's "Move to page" menu. Built-in tiles too: the gateway
-    /// records where they go.
+    /// records where they go. "Reset to default" for a tile placed by hand.
     private var menu: PanelMenu? {
-        guard !inputs.targets.isEmpty else { return nil }
         let id = inputs.tile.id
         let items = inputs.targets.map { target in
             PanelMenu.Item(id: target.id, label: target.label) { model.moveHomeTile(id, toPage: target.id) }
         }
-        return PanelMenu(title: "Move to page", items: items)
+        let actions = inputs.canReset
+            ? [PanelMenu.Item(id: "reset", label: "Reset to default") { model.resetHomeTile(id) }]
+            : []
+        guard !items.isEmpty || !actions.isEmpty else { return nil }
+        return PanelMenu(title: "Move to page", items: items, actions: actions)
     }
 
     /// The speaker on a tile with a split-flap board: the flap sound on or

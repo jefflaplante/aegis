@@ -75,8 +75,10 @@ extension AppModel {
     func moveHomeTile(_ id: String, toPage page: String) {
         guard canMoveHomeTiles, HomePages.normalized(home.pages).contains(where: { $0.id == page }) else { return }
         if demoMode {
-            guard let entry = HomePages.placement(of: id, on: page, widgets: home.widgets, pages: home.pages)
+            guard var entry = HomePages.placement(of: id, on: page, widgets: home.widgets, pages: home.pages)
             else { return }
+            // Placed by hand, as the gateway records it.
+            if homePlacedByGateway { entry.overridden = Array(Set(entry.overridden ?? []).union(["page", "order"])).sorted() }
             withAnimation(.easeInOut(duration: 0.25)) { putHomeTileLocally(entry) }
             dropFromHomeOrder(id)
             return
@@ -114,6 +116,7 @@ extension AppModel {
     /// and a tile on a page this device has not heard of asks for the home
     /// screen again (once per such page).
     func homePagesChanged(by op: SurfaceOp) {
+        homeReordersChanged(by: op)
         let confirmed = withAnimation(.easeInOut(duration: 0.25)) { homeMoves.settle(by: op) }
         for id in confirmed { dropFromHomeOrder(id) }
         guard homePageResync.needsSync(widgets: home.widgets, pages: home.pages) else { return }

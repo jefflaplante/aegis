@@ -142,6 +142,7 @@ extension AppModel {
         homeAwaiting = []
         homeUndo = nil
         homeMoves = HomeMoves()
+        homeReorders = HomeReorders()
         homePageResync = HomePageResync()
 
         // Who this identity was last time: a member's cached home is drawn
@@ -181,6 +182,7 @@ extension AppModel {
     func clearHome() {
         home.reset()
         homeMoves = HomeMoves()
+        homeReorders = HomeReorders()
         homePageResync = HomePageResync()
         clearHomeCache()
         UserDefaults.standard.removeObject(forKey: scoped(Self.homeCacheKey))

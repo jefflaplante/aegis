@@ -248,7 +248,8 @@ struct PanelAccessoryMark: View {
     }
 }
 
-/// A panel's context menu: one submenu of plain items.
+/// A panel's context menu: one submenu of plain items, and plain items
+/// after it.
 struct PanelMenu {
     struct Item: Identifiable {
         var id: String
@@ -258,6 +259,8 @@ struct PanelMenu {
 
     var title: String
     var items: [Item]
+    /// Items of the menu itself, under the submenu.
+    var actions: [Item] = []
 }
 
 /// Always applied, so the panel's structure stays the same when the menu
@@ -273,6 +276,11 @@ private struct PanelMenuModifier: ViewModifier {
                     ForEach(menu.items) { item in
                         Button(item.label, action: item.action)
                     }
+                }
+            }
+            if let menu {
+                ForEach(menu.actions) { item in
+                    Button(item.label, action: item.action)
                 }
             }
         }

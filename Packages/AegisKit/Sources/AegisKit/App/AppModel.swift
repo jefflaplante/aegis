@@ -216,6 +216,9 @@ public final class AppModel: ObservableObject {
     @Published var homePageID: String?
     /// Tiles moved to another page and not confirmed by the gateway yet.
     @Published var homeMoves = HomeMoves()
+    /// Drags within a page sent to a `surface.layout.v1` gateway and not
+    /// answered yet (see AppModel+Home).
+    @Published var homeReorders = HomeReorders()
     var homePageResync = HomePageResync()
     /// The gateway's saved views and a show waiting for its answer (see
     /// AppModel+SavedViews). Nil list until the gateway sends one.

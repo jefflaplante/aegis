@@ -36,13 +36,26 @@ extension AppModel {
         // the member closed here stay away until the owner changes them.
         let member = memberAccess.isMember
         let hiddenShared = member ? sharedTileHides.hiddenIDs(in: home.widgets) : []
-        return HomeBoard.arranged(
-            HomeBoard.tiles(
-                widgets: HomeBoard.merged(home: home.widgets, session: surface.widgets),
-                closing: homeClosing.union(homeAwaiting).union(hiddenShared),
-                dismissedBuiltIns: homeDismissedBuiltIns, placeholders: !member,
-                added: member ? [] : homeAddedTiles),
-            order: homeOrder)
+        let tiles = HomeBoard.tiles(
+            widgets: HomeBoard.merged(home: home.widgets, session: surface.widgets),
+            closing: homeClosing.union(homeAwaiting).union(hiddenShared),
+            dismissedBuiltIns: homeDismissedBuiltIns, placeholders: !member,
+            added: member ? [] : homeAddedTiles)
+        // A gateway that keeps drags holds the order: this device's own is
+        // for an older one, and stays saved for it.
+        return homePlacedByGateway ? homeReorders.applied(to: tiles) : HomeBoard.arranged(tiles, order: homeOrder)
+    }
+
+    /// Whether drags and resets go to the gateway (`surface.layout.v1`), or
+    /// in the demo are done here as the gateway would. Never for a member:
+    /// placing tiles is the owner's.
+    var homePlacedByGateway: Bool {
+        !memberAccess.isMember && (demoMode || SurfaceLayout.available(supports: gatewaySupports))
+    }
+
+    /// Whether "Reset to default" and "Reset page layout" are offered.
+    var canResetHomeLayout: Bool {
+        homePlacedByGateway && !kiosk && (demoMode || (connection == .online && gateway != nil))
     }
 
     /// Whether a home tile is one the owner shares with this member: shown
@@ -61,14 +74,135 @@ extension AppModel {
         UserDefaults.standard.set(Array(homeCollapsed).sorted(), forKey: scoped(Self.homeCollapsedKey))
     }
 
-    /// Puts the dragged tile where `target` is. From then on this device
-    /// shows the tiles in the user's order, not the agent's.
+    /// Puts the dragged tile where `target` is. A gateway with
+    /// `surface.layout.v1` is sent the page's new order (and the column it
+    /// was dropped into) and keeps it as the user's; it is shown at once
+    /// and goes back if the gateway does not answer. With an older gateway
+    /// this device shows the tiles in the user's order from then on, not
+    /// the agent's.
     func moveHomeTile(_ id: String, onto target: String) {
+        if homePlacedByGateway { return placeHomeTile(id, onto: target) }
         let shown = homeTiles.map(\.id)
         let next = HomeBoard.moved(shown, id: id, onto: target)
         guard next != shown else { return }
         withAnimation(.easeInOut(duration: 0.25)) { homeOrder = next }
         UserDefaults.standard.set(next, forKey: scoped(Self.homeOrderKey))
+    }
+
+    private func placeHomeTile(_ id: String, onto target: String) {
+        guard let page = homeBoard.first(where: { $0.tiles.contains { $0.id == id } }),
+              let drag = SurfaceLayout.drag(id, onto: target, page: page)
+        else { return }
+        if demoMode {
+            withAnimation(.easeInOut(duration: 0.25)) { placeHomeTilesLocally(drag.orderIDs, on: page.id, moved: id, column: drag.column) }
+            return
+        }
+        // Offline there is nobody to keep it: the tiles stay as they are.
+        guard connection == .online, let gateway else { return }
+        let pageID = page.id
+        let serial = withAnimation(.easeInOut(duration: 0.25)) {
+            homeReorders.begin(page: pageID, ids: drag.orderIDs, moved: id, column: drag.column)
+        }
+        Task { [weak self] in
+            do {
+                try await gateway.send(SurfacePlaceOut(widgetID: id, page: pageID, orderIDs: drag.orderIDs, column: drag.column))
+                try? await Task.sleep(nanoseconds: UInt64(Self.homeConfirmWindow * 1_000_000_000))
+            } catch {
+                // Not sent: the tiles go back now.
+            }
+            guard let self else { return }
+            withAnimation(.easeInOut(duration: 0.25)) { self.homeReorders.end(page: pageID, serial: serial) }
+        }
+    }
+
+    /// The gateway answered drags: each is let go once the rest of its
+    /// tiles have had a moment to arrive, so none jumps back meanwhile.
+    func homeReordersChanged(by op: SurfaceOp) {
+        let answered = withAnimation(.easeInOut(duration: 0.25)) { homeReorders.settle(by: op) }
+        for (page, serial) in answered {
+            Task { [weak self] in
+                try? await Task.sleep(nanoseconds: 600_000_000)
+                guard let self else { return }
+                withAnimation(.easeInOut(duration: 0.25)) { self.homeReorders.end(page: page, serial: serial) }
+            }
+        }
+    }
+
+    // MARK: Back to the gateway's placement (`surface.layout.v1`)
+
+    /// Gives a tile placed by hand back to the gateway's rules.
+    func resetHomeTile(_ id: String) {
+        guard canResetHomeLayout else { return }
+        if demoMode {
+            withAnimation(.easeInOut(duration: 0.25)) { resetHomeTileLocally(id) }
+            return
+        }
+        guard let gateway else { return }
+        Task { try? await gateway.send(SurfaceResetOut(widgetID: id)) }
+    }
+
+    /// Gives every tile on a page placed by hand back to the gateway's rules.
+    func resetHomePage(_ page: String) {
+        guard canResetHomeLayout else { return }
+        if demoMode {
+            let ids = homeBoard.first { $0.id == page }?.tiles.filter { !$0.overridden.isEmpty }.map(\.id) ?? []
+            withAnimation(.easeInOut(duration: 0.25)) { for id in ids { resetHomeTileLocally(id) } }
+            return
+        }
+        guard let gateway else { return }
+        Task { try? await gateway.send(SurfaceResetOut(page: page)) }
+    }
+
+    /// The pages with a tile placed by hand: those that offer "Reset page
+    /// layout".
+    var homePagesPlacedByHand: Set<String> {
+        guard canResetHomeLayout else { return [] }
+        return Set(homeBoard.filter { $0.tiles.contains { !$0.overridden.isEmpty } }.map(\.id))
+    }
+
+    // MARK: The demo, as the gateway would
+
+    /// Stores a drag as the gateway does: orders 10, 20, 30... on every
+    /// tile of the page, each marked as placed by hand, and the dropped
+    /// tile's column. A built-in tile the demo holds nothing for gets a
+    /// placement-only entry.
+    private func placeHomeTilesLocally(_ ids: [String], on page: String, moved: String, column: Int?) {
+        for (index, id) in ids.enumerated() {
+            guard var placed = home.widgets.first(where: { $0.id == id })
+                ?? (HomeBoard.isBuiltIn(id) ? SurfaceWidget(id: id, slot: HomeBoard.slot, root: .null) : nil)
+            else { continue }
+            placed.order = (index + 1) * 10
+            placed.page = page
+            var hand = Set(placed.overridden ?? [])
+            hand.insert("order")
+            if id == moved, let column {
+                placed.column = column
+                hand.insert("column")
+            }
+            placed.overridden = hand.sorted()
+            putHomeTileLocally(placed)
+        }
+    }
+
+    /// Takes a tile back to where the demo first had it, as a reset on the
+    /// gateway takes it back to its rules.
+    func resetHomeTileLocally(_ id: String) {
+        guard let current = home.widgets.first(where: { $0.id == id }), current.overridden != nil else { return }
+        let original = DemoContent.home(now: Date()).widgets?.first { $0.id == id }
+        guard let original else {
+            if current.isPlacementOnly { return removeHomeTileLocally(id) }
+            var reset = current
+            reset.overridden = nil
+            reset.order = nil
+            return putHomeTileLocally(reset)
+        }
+        var reset = current
+        reset.page = original.page
+        reset.order = original.order
+        reset.column = original.column
+        reset.span = original.span
+        reset.overridden = nil
+        putHomeTileLocally(reset)
     }
 
     /// Back to the order the agent gave the tiles.
