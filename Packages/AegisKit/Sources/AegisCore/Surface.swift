@@ -51,6 +51,21 @@ public struct SurfaceWidget: Codable, Equatable, Sendable, Identifiable {
     /// page of that plugin's tiles this one stacks in, 1 to 4
     /// (`HomeBoard.columnStacks`). Nil when the view named none.
     public var column: Int?
+    /// Home tiles (`surface.layout.v1`): "fixed" for a tile that is exactly
+    /// its span of columns, never stretched; nil fills as before.
+    public var width: String?
+    /// Home tiles (`surface.layout.v1`): the widest and tallest the tile is
+    /// drawn, in points. Nil for none (`TileHeight` holds some tiles to a
+    /// height of its own).
+    public var maxWidth: Int?
+    public var maxHeight: Int?
+    /// Home tiles (`surface.layout.v1`): "hide" for a tile left out on a
+    /// phone-width board.
+    public var compact: String?
+    /// Home tiles (`surface.layout.v1`): the placement properties the user
+    /// set by hand (`page`, `order`, `column`, `span`). Nil for none; a tile
+    /// that has any offers "Reset to default".
+    public var overridden: [String]?
     /// The scene. `.null` for a placement-only home tile: the gateway sent
     /// where one of this app's built-in tiles goes (page, order, span) and
     /// no content, so the app keeps drawing its own.
@@ -58,7 +73,10 @@ public struct SurfaceWidget: Codable, Equatable, Sendable, Identifiable {
 
     enum CodingKeys: String, CodingKey {
         case id, title, slot, order, hidden, dismissed, refresh, root, span, page, shared, detail, column
+        case width, compact, overridden
         case updatedAt = "updated_at"
+        case maxWidth = "max_width"
+        case maxHeight = "max_height"
     }
 
     public init(
@@ -99,6 +117,20 @@ public struct SurfaceWidget: Codable, Equatable, Sendable, Identifiable {
         let detail = try? c.decodeIfPresent(String.self, forKey: .detail)
         self.detail = (detail ?? "").isEmpty ? nil : detail
         column = (try? c.decodeIfPresent(Int.self, forKey: .column)).flatMap { $0 }
+        // The size fields never fail a frame: a value this build does not
+        // know is the default.
+        let width = try? c.decodeIfPresent(String.self, forKey: .width)
+        self.width = width == Self.fixedWidth ? width : nil
+        maxWidth = Self.points((try? c.decodeIfPresent(JSONValue.self, forKey: .maxWidth)) ?? nil, least: 160)
+        maxHeight = Self.points((try? c.decodeIfPresent(JSONValue.self, forKey: .maxHeight)) ?? nil, least: 120)
+        let compact = try? c.decodeIfPresent(String.self, forKey: .compact)
+        self.compact = compact == Self.compactHide ? compact : nil
+        let overridden = ((try? c.decodeIfPresent([JSONValue].self, forKey: .overridden)) ?? nil)?
+            .compactMap { entry -> String? in
+                guard case .string(let name) = entry, Self.placementProperties.contains(name) else { return nil }
+                return name
+            }
+        self.overridden = (overridden ?? []).isEmpty ? nil : overridden
         root = try c.decodeIfPresent(JSONValue.self, forKey: .root) ?? .null
     }
 
@@ -289,6 +321,8 @@ public struct SurfaceState: Equatable, Sendable {
                 moved.page = widget.page
                 moved.order = widget.order
                 moved.span = widget.span
+                moved.column = widget.column
+                moved.overridden = widget.overridden
                 widget = moved
             }
             widgets.removeAll { $0.id == widget.id }

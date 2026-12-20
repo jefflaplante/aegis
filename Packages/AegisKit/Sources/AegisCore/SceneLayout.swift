@@ -63,9 +63,15 @@ public enum SceneLayoutMath {
     ///   8-of-12 item stays the wide one on a phone.
     /// - A row left short is stretched to the full width only when the agent
     ///   used spans; a plain uniform grid keeps its empty cells.
+    /// - `fixed` and `maxWidths` (home tiles, `surface.layout.v1`): an item
+    ///   that is fixed is never wider than its span of columns, and none is
+    ///   wider than its max width. What they give up goes to the items of
+    ///   the row that may still widen, in proportion to their spans; when
+    ///   none may, the row ends short of the edge. Without either the grid
+    ///   is laid out exactly as before.
     public static func grid(
         spans: [Int?], wanted: Int?, minCell: Double?, cap: Int, width: Double, spacing: Double,
-        stretchShortRows: Bool = true, maxColumns: Int? = nil
+        stretchShortRows: Bool = true, maxColumns: Int? = nil, fixed: [Bool]? = nil, maxWidths: [Double?]? = nil
     ) -> [Cell] {
         let width = usable(width)
         var base = requestedColumns(wanted: wanted, minCell: minCell, width: width, spacing: spacing)
@@ -99,17 +105,59 @@ public enum SceneLayoutMath {
             let total = row.reduce(0) { $0 + scaled[$1] }
             let stretch = stretchShortRows && usesSpans && total < columns
             let available = width - spacing * Double(row.count - 1)
-            var x = 0.0
-            for index in row {
+            var widths = row.map { index -> Double in
                 let span = scaled[index]
-                let itemWidth = stretch
+                return stretch
                     ? available * Double(span) / Double(total)
                     : unit * Double(span) + spacing * Double(span - 1)
-                cells[index] = Cell(row: rowIndex, x: x, width: max(0, itemWidth))
-                x += itemWidth + spacing
+            }
+            let limits = row.map { index -> Double in
+                let span = scaled[index]
+                var limit = Double.infinity
+                if fixed?.indices.contains(index) == true, fixed?[index] == true {
+                    limit = unit * Double(span) + spacing * Double(span - 1)
+                }
+                if let most = maxWidths?.indices.contains(index) == true ? maxWidths?[index] : nil, most > 0 {
+                    limit = min(limit, most)
+                }
+                return max(0, limit)
+            }
+            if limits.contains(where: \.isFinite) {
+                widths = limited(widths, limits: limits, spans: row.map { scaled[$0] })
+            }
+            var x = 0.0
+            for (place, index) in row.enumerated() {
+                cells[index] = Cell(row: rowIndex, x: x, width: max(0, widths[place]))
+                x += widths[place] + spacing
             }
         }
         return cells
+    }
+
+    /// One row's widths with each item held to its limit. The row keeps
+    /// the width it had: what a limited item gives up is shared by the
+    /// items still below their limits, in proportion to their spans, again
+    /// and again until it is all given out or no item can take more. What
+    /// is left over stays at the row's trailing end.
+    static func limited(_ widths: [Double], limits: [Double], spans: [Int]) -> [Double] {
+        var out = zip(widths, limits).map { min($0, $1) }
+        var spare = widths.reduce(0, +) - out.reduce(0, +)
+        // Each pass fills at least one item to its limit or gives out all
+        // that is spare, so a pass per item is always enough.
+        for _ in 0..<out.count where spare > 1e-9 {
+            let open = out.indices.filter { out[$0] < limits[$0] - 1e-9 }
+            guard !open.isEmpty else { break }
+            let weight = open.reduce(0.0) { $0 + Double(max(1, spans[$1])) }
+            var given = 0.0
+            for index in open {
+                let share = spare * Double(max(1, spans[index])) / weight
+                let next = min(limits[index], out[index] + share)
+                given += next - out[index]
+                out[index] = next
+            }
+            spare -= given
+        }
+        return out
     }
 
     /// How many items go in each row when `count` equal items must fill the

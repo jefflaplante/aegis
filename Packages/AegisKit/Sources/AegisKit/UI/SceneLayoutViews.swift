@@ -18,6 +18,10 @@ struct SpanGridLayout: Layout {
     var rowSpacing: CGFloat?
     /// The most columns, however many `minCell` would fit.
     var maxColumns: Int?
+    /// Home tiles: which are never stretched past their spans, and the
+    /// widest each may be (`TileSize`). Empty for none.
+    var fixed: [Bool] = []
+    var maxWidths: [Double?] = []
 
     /// Containers probe with nil and infinite widths while measuring.
     static func usable(_ width: CGFloat?) -> CGFloat {
@@ -38,7 +42,7 @@ struct SpanGridLayout: Layout {
         let cells = SceneLayoutMath.grid(
             spans: Array(spans.prefix(subviews.count)), wanted: wanted, minCell: minCell.map(Double.init),
             cap: cap, width: Double(width), spacing: Double(spacing), stretchShortRows: stretchShortRows,
-            maxColumns: maxColumns)
+            maxColumns: maxColumns, fixed: fixed.isEmpty ? nil : fixed, maxWidths: maxWidths.isEmpty ? nil : maxWidths)
 
         var rowHeights: [CGFloat] = []
         var heights = [CGFloat](repeating: 0, count: subviews.count)

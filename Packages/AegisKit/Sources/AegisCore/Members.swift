@@ -148,7 +148,9 @@ public struct MemberAccess: Codable, Equatable, Sendable {
             // A split-flap board is only drawn: a member's scenes may hold
             // one, so a member declares surface.flap.v1 like the owner. So
             // with surface.media.v1: a shared tile's slider and buttons
-            // are drawn, and disabled like its other actions.
+            // are drawn, and disabled like its other actions. So with
+            // surface.layout.v1: a shared tile's size is drawn; resetting
+            // a tile is the owner's, and the gateway refuses it to a member.
             default: return true
             }
         }

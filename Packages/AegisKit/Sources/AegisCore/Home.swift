@@ -14,10 +14,21 @@ public struct HomeTile: Identifiable, Equatable, Sendable {
     /// Columns asked for by a placement-only entry for a built-in tile,
     /// which has no `widget`.
     public var placedSpan: Int? = nil
+    /// The column a placement-only entry names, or one the user has just
+    /// dropped the tile into and the gateway has not confirmed yet.
+    public var placedColumn: Int? = nil
+    /// How big the tile may be drawn (`surface.layout.v1`). From the
+    /// tile's entry, placement-only ones too: a rule can size a built-in
+    /// tile.
+    public var size: TileSize = .none
+    /// The placement properties the user set by hand, which "Reset to
+    /// default" gives back to the gateway's rules.
+    public var overridden: [String] = []
 
-    /// The column of a wide one-plugin page the tile stacks in, when its
-    /// view named one (`HomeBoard.columnStacks`).
-    public var column: Int? { widget?.column }
+    /// The column the tile stacks in, when its view named one: on a wide
+    /// page of one plugin's tiles (`HomeBoard.columnStacks`) or a page laid
+    /// out in columns (`PageLayout.columns`).
+    public var column: Int? { placedColumn ?? widget?.column }
 
     /// Columns of the home grid this tile takes: what the agent asked for,
     /// from 1 to `HomeBoard.maxSpan`. One when it did not say.
@@ -43,12 +54,15 @@ public enum HomeBoard {
     /// Where each tile goes on a board `width` wide. Tiles keep their order
     /// and wrap; a tile wider than the board takes the whole row; a row left
     /// short is widened to the board's edge in proportion to its tiles'
-    /// spans, so the board has no empty cells.
-    public static func layout(spans: [Int], width: Double, textScale: Double = 1, spacing: Double = 14)
-        -> [SceneLayoutMath.Cell] {
+    /// spans, so the board has no empty cells. A tile with a size limit
+    /// (`TileSize`) is held to it and its neighbours take the rest.
+    public static func layout(
+        spans: [Int], width: Double, textScale: Double = 1, spacing: Double = 14, sizes: [TileSize]? = nil
+    ) -> [SceneLayoutMath.Cell] {
         SceneLayoutMath.grid(
             spans: spans.map { Optional(max(1, min(maxSpan, $0))) }, wanted: nil,
-            minCell: minTileWidth * max(0.5, textScale), cap: 12, width: width, spacing: spacing)
+            minCell: minTileWidth * max(0.5, textScale), cap: 12, width: width, spacing: spacing,
+            fixed: sizes?.map(\.fixed), maxWidths: sizes?.map(\.maxWidth))
     }
 
     /// The most columns a page of tiles is laid out in. A page that holds
@@ -148,9 +162,9 @@ public enum HomeBoard {
             let content = widget?.isPlacementOnly == true ? nil : widget
             entries.append((
                 widget?.order ?? defaultOrder(for: builtIn.id), index,
-                HomeTile(
+                placed(HomeTile(
                     id: builtIn.id, title: title, widget: content, builtIn: true,
-                    page: widget?.page, placedSpan: widget?.span)))
+                    page: widget?.page, placedSpan: widget?.span), by: widget)))
         }
         for (index, tile) in addable.enumerated() {
             let widget = byID.removeValue(forKey: tile.id)
@@ -160,9 +174,9 @@ public enum HomeBoard {
             let content = widget?.isPlacementOnly == true ? nil : widget
             entries.append((
                 widget?.order ?? defaultOrder(for: tile.id), builtIns.count + index,
-                HomeTile(
+                placed(HomeTile(
                     id: tile.id, title: title, widget: content, builtIn: true,
-                    page: widget?.page, placedSpan: widget?.span)))
+                    page: widget?.page, placedSpan: widget?.span), by: widget)))
         }
         // Placement-only entries for other ids have nothing to draw (the
         // gateway does not send them; `place` refuses such an id).
@@ -171,11 +185,21 @@ public enum HomeBoard {
             let title = widget.title.flatMap { $0.isEmpty ? nil : $0 } ?? widget.id
             entries.append((
                 widget.order ?? defaultOrder(for: widget.id), builtIns.count + addable.count + index,
-                HomeTile(id: widget.id, title: title, widget: widget, builtIn: false, page: widget.page)))
+                placed(HomeTile(id: widget.id, title: title, widget: widget, builtIn: false, page: widget.page), by: widget)))
         }
         return entries
             .sorted { ($0.order, $0.rank) < ($1.order, $1.rank) }
             .map(\.tile)
+    }
+
+    /// The tile with what its entry says about its size and placement.
+    private static func placed(_ tile: HomeTile, by widget: SurfaceWidget?) -> HomeTile {
+        guard let widget else { return tile }
+        var out = tile
+        out.size = widget.size
+        out.overridden = widget.overridden ?? []
+        if widget.isPlacementOnly { out.placedColumn = widget.column }
+        return out
     }
 
     /// The tiles in the order the user dragged them into on this device.

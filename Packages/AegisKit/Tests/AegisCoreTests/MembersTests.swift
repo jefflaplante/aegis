@@ -156,20 +156,21 @@ final class MembersTests: XCTestCase {
         // same way as for the owner: no feature flag gates them. Drawing
         // the health nodes is about this app, not about access; so is
         // drawing a board, a music page's slider and round buttons, and
-        // a page's chips, thumbnails and compact charts.
+        // a page's chips, thumbnails and compact charts, and holding a
+        // tile to its size.
         XCTAssertEqual(
             member(GatewayFeatures()).capabilities(),
             [Capability.surfaceV1, Capability.surfaceHealthV1, Capability.sessionInfoV1, Capability.threadsV1, Capability.surfaceFlapV1, Capability.surfaceMediaV1,
-             Capability.surfaceRichV1])
+             Capability.surfaceRichV1, Capability.surfaceLayoutV1])
         XCTAssertEqual(
             member(GatewayFeatures(homeScreen: true, entities: true, sharedSpace: true, relay: true)).capabilities(),
             [Capability.surfaceV1, Capability.surfaceHomeV1, Capability.surfaceHealthV1, Capability.sessionInfoV1, Capability.entities,
              Capability.sharedV1, Capability.threadsV1, Capability.surfaceFlapV1, Capability.surfaceMediaV1,
-             Capability.surfaceRichV1])
+             Capability.surfaceRichV1, Capability.surfaceLayoutV1])
         XCTAssertEqual(
             member(GatewayFeatures(relay: true)).capabilities(),
             [Capability.surfaceV1, Capability.surfaceHealthV1, Capability.sessionInfoV1, Capability.sharedV1, Capability.threadsV1, Capability.surfaceFlapV1, Capability.surfaceMediaV1,
-             Capability.surfaceRichV1],
+             Capability.surfaceRichV1, Capability.surfaceLayoutV1],
             "relay notices come with shared.v1")
     }
 

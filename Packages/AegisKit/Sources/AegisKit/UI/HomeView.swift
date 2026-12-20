@@ -45,6 +45,9 @@ struct HomeView: View, Equatable {
     @State private var wheel = HomePageWheelModel()
     /// Counts the pages opened from the wheel: each has its tiles come in.
     @State private var wheelArrivals = 0
+    /// The visible height of a page of tiles (every page is as tall). On a
+    /// phone-width board a tile that scrolls is held to part of it.
+    @State private var pageHeight: CGFloat?
     private var pinned: [SurfaceWidget] { HomeBoard.pinned(widgets: model.surface.widgets) }
 
     var body: some View {
@@ -257,9 +260,12 @@ struct HomeView: View, Equatable {
     /// `id` is the page's, `targets` are the pages a tile on this one can
     /// be moved to.
     private func page(
-        _ tiles: [HomeTile], id: String, targets: [HomePageTiles], showsPinned: Bool, now: Date
+        _ all: [HomeTile], id: String, targets: [HomePageTiles], showsPinned: Bool, now: Date
     ) -> some View {
-        ScrollView(.vertical, showsIndicators: false) {
+        let compact = widthClass == .compact
+        // A tile the gateway leaves out on a phone-width board.
+        let tiles = compact ? all.filter { !$0.size.hidesWhenCompact } : all
+        return ScrollView(.vertical, showsIndicators: false) {
             VStack(alignment: .leading, spacing: 16) {
                 // As many columns as fit at a width that shows a small
                 // table or a few lines without cutting them off; a
@@ -272,7 +278,8 @@ struct HomeView: View, Equatable {
                     grid: SpanGridLayout(
                         wanted: nil, minCell: Theme.scaled(CGFloat(HomeBoard.minTileWidth)), cap: 12, spacing: 14,
                         spans: tiles.map { Optional($0.span) },
-                        maxColumns: HomeBoard.maxColumns(tileIDs: tiles.map(\.id))),
+                        maxColumns: HomeBoard.maxColumns(tileIDs: tiles.map(\.id)),
+                        fixed: tiles.map(\.size.fixed), maxWidths: tiles.map(\.size.maxWidth)),
                     tileIDs: tiles.map(\.id), columns: tiles.map(\.column)
                 ) {
                     ForEach(tiles) { tile in
@@ -349,6 +356,10 @@ struct HomeView: View, Equatable {
             // way off the screen and under the next, which looked like
             // a pager stopped between pages.
             .modifier(PageWidth())
+            .environment(\.homeCompactPageHeight, compact ? pageHeight : nil)
+        }
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+            if abs((pageHeight ?? 0) - height) > 1 { pageHeight = height }
         }
         // A tile's capture line keeps the keyboard up between lines;
         // scrolling the page puts it away.
@@ -705,7 +716,7 @@ struct HomeTileView: View, Equatable {
                 // Connection details are behind the status badges by the
                 // assistant's name; this tile is the agent's to fill.
                 if let widget = tile.widget {
-                    scene(widget)
+                    capped(widget) { scene(widget) }
                 } else {
                     Text("Ask \(inputs.assistant) to show the gateway host here: version, uptime, load, memory, disk. Connection details are behind the status badges.")
                         .font(Theme.body(12))
@@ -731,16 +742,18 @@ struct HomeTileView: View, Equatable {
                 detail: widget.detail, tint: Theme.info, padding: 12, fillHeight: true,
                 onClose: closer, collapsed: folded, onToggle: toggle, dragID: drag, menu: nil, accessory: sound
             ) {
-                VStack(alignment: .leading, spacing: 8) {
-                    // The gateway refused a change to this tile.
-                    if let notice = inputs.notice {
-                        Text(verbatim: notice)
-                            .font(Theme.body(11))
-                            .foregroundStyle(Theme.warn)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .transition(.opacity)
+                capped(widget) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        // The gateway refused a change to this tile.
+                        if let notice = inputs.notice {
+                            Text(verbatim: notice)
+                                .font(Theme.body(11))
+                                .foregroundStyle(Theme.warn)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .transition(.opacity)
+                        }
+                        scene(widget, shared: true)
                     }
-                    scene(widget, shared: true)
                 }
             }
             .accessibilityElement(children: .contain)
@@ -752,22 +765,24 @@ struct HomeTileView: View, Equatable {
                 onClose: closer, collapsed: folded, onToggle: toggle, dragID: drag, menu: menu,
                 accessory: sound ?? (nowPlaying ? ridgelineSwitch : nil)
             ) {
-                VStack(alignment: .leading, spacing: 8) {
-                    // A button on this tile was refused, or did not work.
-                    if let notice = inputs.notice {
-                        Text(verbatim: notice)
-                            .font(Theme.body(11))
-                            .foregroundStyle(Theme.warn)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .transition(.opacity)
+                capped(widget) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        // A button on this tile was refused, or did not work.
+                        if let notice = inputs.notice {
+                            Text(verbatim: notice)
+                                .font(Theme.body(11))
+                                .foregroundStyle(Theme.warn)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .transition(.opacity)
+                        }
+                        scene(widget)
+                        #if !os(watchOS)
+                        if nowPlaying, ridgelineInNowPlaying {
+                            RidgelineTileView(height: 110, fadesWhenSilent: true)
+                                .transition(.opacity)
+                        }
+                        #endif
                     }
-                    scene(widget)
-                    #if !os(watchOS)
-                    if nowPlaying, ridgelineInNowPlaying {
-                        RidgelineTileView(height: 110, fadesWhenSilent: true)
-                            .transition(.opacity)
-                    }
-                    #endif
                 }
             }
         } else {
@@ -822,6 +837,12 @@ struct HomeTileView: View, Equatable {
         let tile = inputs.tile
         guard !inputs.kiosk, HomeBoard.canDismiss(tile) else { return nil }
         return { model.closeHomeTile(tile) }
+    }
+
+    /// The tile's body, held to its height (`CappedTileBody`).
+    private func capped<Body: View>(_ widget: SurfaceWidget, @ViewBuilder _ body: @escaping () -> Body) -> some View {
+        CappedTileBody(
+            maxHeight: inputs.tile.size.maxHeight, mostlyList: TileHeight.isMostlyList(widget.root), content: body)
     }
 
     private func scene(_ widget: SurfaceWidget, shared: Bool = false) -> some View {
