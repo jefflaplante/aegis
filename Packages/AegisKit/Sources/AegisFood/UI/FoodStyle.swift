@@ -751,12 +751,15 @@ struct FScreen<Content: View>: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                // Escape goes back, as Done closes on the first screen.
+                .keyboardShortcut(.cancelAction)
             }
             Spacer(minLength: 8)
             FLabel(title, color: Palette.text, size: 12)
             Spacer(minLength: 8)
             if root {
                 FButton("Done") { dismiss() }.frame(minWidth: 64, alignment: .trailing)
+                    .keyboardShortcut(.cancelAction)
             } else {
                 Color.clear.frame(width: 64, height: 1)
             }

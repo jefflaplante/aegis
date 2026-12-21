@@ -210,7 +210,6 @@ struct HomeView: View, Equatable {
                             pages: board.map(\.id)))
                         .accessibilityElement(children: .contain)
                         .accessibilityLabel(entry.spokenName)
-                        #if os(iOS)
                         // The Nutrition page has the food log's way in. It
                         // takes its own strip under the tiles, which scroll
                         // clear of it: floating over them it hid the corner
@@ -234,7 +233,6 @@ struct HomeView: View, Equatable {
                                 .overlay(alignment: .top) { Rectangle().fill(Theme.line).frame(height: 1) }
                             }
                         }
-                        #endif
                 }
             }
             .scrollTargetLayout()

@@ -114,6 +114,10 @@ struct FoodSearchBox: View {
     var listening: Bool?
     var onMic: () -> Void
     var onSubmit: () -> Void
+    /// Up (-1) or down (+1) the results, from the keyboard.
+    var onMove: (Int) -> Void = { _ in }
+    /// Delete in an empty box: the plate's last row comes off.
+    var onDeleteEmpty: () -> Void = {}
 
     var body: some View {
         let active = scanning || !text.isEmpty || focus.wrappedValue
@@ -128,6 +132,38 @@ struct FoodSearchBox: View {
                 .focused(focus)
                 .submitLabel(.done)
                 .onSubmit(onSubmit)
+                #if os(macOS)
+                // The Mac's text field takes arrows, Escape and Delete before
+                // SwiftUI hears them: a key monitor gets them first.
+                .background(FoodBoxKeys(focused: focus.wrappedValue) { key in
+                    switch key {
+                    case .down: onMove(1); return true
+                    case .up: onMove(-1); return true
+                    case .escape:
+                        guard !text.isEmpty else { return false }
+                        text = ""
+                        return true
+                    case .delete:
+                        guard text.isEmpty else { return false }
+                        onDeleteEmpty()
+                        return true
+                    }
+                })
+                #else
+                // A keyboard on an iPad: the same, where UIKit passes them on.
+                .onKeyPress(.downArrow) { onMove(1); return .handled }
+                .onKeyPress(.upArrow) { onMove(-1); return .handled }
+                .onKeyPress(.escape) {
+                    guard !text.isEmpty else { return .ignored }
+                    text = ""
+                    return .handled
+                }
+                .onKeyPress(.delete) {
+                    guard text.isEmpty else { return .ignored }
+                    onDeleteEmpty()
+                    return .handled
+                }
+                #endif
                 .padding(.leading, 6)
                 .frame(minHeight: 44)
                 #if os(iOS)
@@ -272,6 +308,7 @@ struct FoodTiles: View {
 struct FoodTile: View {
     @ObservedObject var model: FoodModel
     let pick: FoodPick
+    @State private var hovered = false
 
     var body: some View {
         let on = model.onPlate(pick.id)
@@ -296,11 +333,12 @@ struct FoodTile: View {
             }
             .padding(10)
             .frame(maxWidth: .infinity, minHeight: 104, alignment: .topLeading)
-            .background(FChamfer(cut: 8).fill(on ? Palette.accent.opacity(0.08) : Palette.deep))
-            .overlay(FChamfer(cut: 8).strokeBorder(on ? Palette.accent : Palette.line, lineWidth: 1))
+            .background(FChamfer(cut: 8).fill(on ? Palette.accent.opacity(0.08) : hovered ? Palette.accent.opacity(0.04) : Palette.deep))
+            .overlay(FChamfer(cut: 8).strokeBorder(on ? Palette.accent : hovered ? Palette.accent.opacity(0.5) : Palette.line, lineWidth: 1))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .onHover { hovered = $0 }
         .contextMenu { FoodPickMenu(model: model, id: pick.id, isMeal: pick.isMeal) }
         .accessibilityLabel("\(pick.name), \(pick.amount), \(FoodFormat.whole(n.kcal)) kilocalories")
         .accessibilityValue(on ? "On the plate. Tap to take it off." : "Tap to put it on the plate.")
@@ -350,7 +388,10 @@ struct FoodTick: View {
 struct FoodFound: View {
     @ObservedObject var model: FoodModel
     let query: String
+    /// The row the keyboard is on (arrows, then Return); nil until used.
+    var highlight: Int? = nil
     var quick: (String) -> Void
+    @State private var hovered: String?
 
     var body: some View {
         let asked = query.trimmingCharacters(in: .whitespaces)
@@ -360,6 +401,12 @@ struct FoodFound: View {
                     ForEach(Array(model.hits.enumerated()), id: \.element.id) { index, hit in
                         if index > 0 { FRule() }
                         row(hit)
+                            .background {
+                                if highlight == index || hovered == hit.id {
+                                    Palette.accent.opacity(highlight == index ? 0.14 : 0.07).padding(.horizontal, -12)
+                                }
+                            }
+                            .onHover { hovered = $0 ? hit.id : (hovered == hit.id ? nil : hovered) }
                     }
                 }
                 .padding(.horizontal, 12)
@@ -666,6 +713,9 @@ struct FoodLogMain: View {
     @Binding var quickText: String
     var focus: FocusState<Bool>.Binding
     @State private var listening = false
+    /// The result the arrow keys are on. On the Mac the first is on from
+    /// the start, so Return takes it; elsewhere only once an arrow is used.
+    @State private var highlight: Int?
 
     var body: some View {
         let text = query.trimmingCharacters(in: .whitespaces)
@@ -681,7 +731,8 @@ struct FoodLogMain: View {
             }
             FoodSearchBox(
                 text: $query, scanning: $scanning, focus: focus, listening: model.dictation == nil ? nil : listening, onMic: mic,
-                onSubmit: { if isLine { addLine(parts) } })
+                onSubmit: { submit(isLine: isLine, parts: parts) },
+                onMove: move, onDeleteEmpty: removeLast)
             if scanning {
                 FoodScanArea(model: model)
             } else if text.isEmpty {
@@ -696,7 +747,7 @@ struct FoodLogMain: View {
             } else if isLine, parts.contains(where: { !$0.words.isEmpty }) {
                 FoodLineCard(model: model, parts: parts, search: { query = $0 }, add: { addLine(parts) })
             } else {
-                FoodFound(model: model, query: text) { name in
+                FoodFound(model: model, query: text, highlight: highlight) { name in
                     if name.isEmpty {
                         query = ""
                     } else {
@@ -710,7 +761,37 @@ struct FoodLogMain: View {
             let t = new.trimmingCharacters(in: .whitespaces)
             // A line of the whole plate is read here; only a name is searched.
             model.search(LineReader.isLine(t) ? "" : t)
+            highlight = Self.startsHighlighted ? 0 : nil
         }
+    }
+
+    #if os(macOS)
+    static let startsHighlighted = true
+    #else
+    static let startsHighlighted = false
+    #endif
+
+    /// Return in the box: a line goes on the plate; otherwise the result
+    /// the keyboard is on is ticked (or unticked), and the box stays for
+    /// the next one.
+    private func submit(isLine: Bool, parts: [LineReader.Part]) {
+        if isLine {
+            addLine(parts)
+        } else if let highlight, model.hits.indices.contains(highlight) {
+            model.toggle(model.hits[highlight])
+        }
+        focus.wrappedValue = true
+    }
+
+    private func move(_ by: Int) {
+        guard !model.hits.isEmpty else { return }
+        let at = (highlight ?? (by > 0 ? -1 : model.hits.count)) + by
+        highlight = min(max(at, 0), model.hits.count - 1)
+    }
+
+    private func removeLast() {
+        guard !model.plate.isEmpty else { return }
+        model.plate.removeLast()
     }
 
     /// The parts read put on the plate, each once, and the box cleared.
@@ -745,3 +826,57 @@ struct FoodLogMain: View {
         }
     }
 }
+
+#if os(macOS)
+import AppKit
+
+/// Keys for the search box on the Mac, heard before the text field: up and
+/// down walk the results, Escape empties the box (an empty box lets Escape
+/// close the sheet), Delete in an empty box takes the plate's last row off.
+/// Only while the box has focus, in this view's window, with no modifier.
+struct FoodBoxKeys: NSViewRepresentable {
+    enum Key { case up, down, escape, delete }
+    var focused: Bool
+    /// True when the key was used.
+    var handle: (Key) -> Bool
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView()
+        context.coordinator.view = view
+        context.coordinator.monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak coordinator = context.coordinator] event in
+            guard let coordinator, coordinator.focused, let window = coordinator.view?.window, event.window === window,
+                  event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty
+            else { return event }
+            let key: Key? = switch event.keyCode {
+            case 125: .down
+            case 126: .up
+            case 53: .escape
+            case 51: .delete
+            default: nil
+            }
+            guard let key, coordinator.handle?(key) == true else { return event }
+            return nil
+        }
+        return view
+    }
+
+    func updateNSView(_ view: NSView, context: Context) {
+        context.coordinator.focused = focused
+        context.coordinator.handle = handle
+    }
+
+    static func dismantleNSView(_ view: NSView, coordinator: Coordinator) {
+        if let monitor = coordinator.monitor { NSEvent.removeMonitor(monitor) }
+        coordinator.monitor = nil
+    }
+
+    final class Coordinator {
+        weak var view: NSView?
+        var monitor: Any?
+        var focused = false
+        var handle: ((Key) -> Bool)?
+    }
+}
+#endif

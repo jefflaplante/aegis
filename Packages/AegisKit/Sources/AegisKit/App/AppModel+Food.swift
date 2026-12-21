@@ -4,9 +4,11 @@ import Foundation
 import UserNotifications
 #if os(iOS)
 import UIKit
+#elseif os(macOS)
+import AppKit
 #endif
 
-// The food log (AegisFood) on the iPhone. Like Training it has a store of
+// The food log (AegisFood) on the iPhone and the Mac. Like Training it has a store of
 // its own on this device and the log sheet reads only that: it opens at
 // once, with or without the gateway. What was logged goes to fuel (the
 // Conduit plugin) afterwards, through `FoodGatewayClient`.
@@ -109,7 +111,6 @@ extension AppModel {
         }
         // Saying it into the log sheet's box: the app's own speech, on
         // this device, as push-to-talk hears it. Not in the demo.
-        #if os(iOS)
         if model.dictation == nil, !demo {
             let voice = self.voice
             model.dictation = (
@@ -120,7 +121,6 @@ extension AppModel {
                 }
             )
         }
-        #endif
         return model
     }
 
@@ -151,8 +151,23 @@ extension AppModel {
             FoodBridge.shared.logRequested = false
             openFoodLog()
         }
+        #elseif os(macOS)
+        // The Mac keeps a log of its own like the phone's and syncs it with
+        // fuel the same way. It has no reminders and no widgets: the phone
+        // has those.
+        guard !FoodBridge.launchedAsDemo, FoodBridge.shared.app == nil else { return }
+        FoodBridge.shared.app = self
+        FoodBridge.shared.activeObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main
+        ) { _ in
+            Task { @MainActor in FoodBridge.shared.app?.refreshFood() }
+        }
         #endif
     }
+
+    /// Whether File > Log Food can open the sheet now: not over Config or
+    /// another sheet, and not in kiosk mode.
+    public var canLogFood: Bool { foodLog == nil && !showSettings && statusSheet == nil && !kiosk }
 
     /// Shows the log sheet now, from the store on this phone, and syncs
     /// behind it.

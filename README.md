@@ -1550,17 +1550,26 @@ programme and eight weeks of invented sessions, kept in memory.
 `--demo-training=session` (also `summary`, `history`, `exercise`,
 `programme`, `routine`, `exercises`) opens one screen.
 
-## Food log (iPhone)
+## Food log (iPhone and Mac)
 
-The iPhone app has a food log. Like Training it keeps its own store on
+The iPhone app has a food log, and the Mac app has the same. Like Training it keeps its own store on
 the phone (SQLite, in Application Support) and the log sheet reads only
 that, so it opens at once and works with no connection. What you log is
 sent afterwards to your own Conduit server, where the fuel plugin keeps
 it, works out your targets and draws the Nutrition page.
 
-- **Getting to it.** The home page named Nutrition has a **Log** button,
-  and the app's icon on the Home Screen has a **Log food** quick action
-  (touch and hold the icon).
+- **Getting to it.** The home page named Nutrition has a **Log food**
+  button, and the app's icon on the Home Screen has a **Log food** quick
+  action (touch and hold the icon). On the Mac, File > **Log Food…**
+  (Command-L) opens it too.
+- **On the Mac** the Mac keeps a log of its own and syncs it with fuel
+  the same way, each time the app comes to the front. It sends no
+  supplement reminders (the phone does) and has no camera scanner: the
+  barcode icon opens a field for the digits. The keyboard does the rest:
+  type, Up and Down to move through the results, Return to tick one (or
+  to put a written line on the plate), Delete in an empty box to take
+  the plate's last row off, Command-Return to log, Escape to empty the
+  box, then to close.
 - **The sheet** is one screen. At the top, a ring shows the energy left
   today and bars the protein, carbs and fat; what is on the plate shows
   as a lighter part of each, and the ring then reads **Left after**.

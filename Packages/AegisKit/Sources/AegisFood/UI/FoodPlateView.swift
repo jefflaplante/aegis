@@ -145,6 +145,9 @@ struct FoodPlateView: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                // Command-Return from anywhere in the sheet, the search box too.
+                .keyboardShortcut(.return, modifiers: .command)
+                .help("Log the plate (⌘↩)")
             }
             if let savedMeal { FNote("Saved \(savedMeal) to your meals.", color: Palette.text) }
         }

@@ -200,9 +200,9 @@ struct InterfaceView: View {
         // Questions asked before something happens (a list row's action,
         // archive, rename, stop, opening a link), over all of the above.
         .modifier(DecisionHost())
-        #if os(iOS)
-        // The food log sheet (AppModel+Food), from the store on this phone.
+        // The food log sheet (AppModel+Food), from the store on this device.
         .modifier(FoodLogHost(model: model))
+        #if os(iOS)
         // A tap on a Home Screen or Lock Screen widget.
         .onOpenURL { url in
             if model.openWidget(url) { pane = .training }

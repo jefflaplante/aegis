@@ -101,7 +101,13 @@ public final class FoodModel: ObservableObject {
             return FoodModel(store: store, isDemo: true)
         }
         if let url = try? FoodStore.defaultURL(), let store = try? FoodStore(url: url) {
+            // Supplement reminders come from the phone: a Mac reminding
+            // too would say everything twice.
+            #if os(iOS)
             return FoodModel(store: store, schedulesReminders: true)
+            #else
+            return FoodModel(store: store)
+            #endif
         }
         let model = FoodModel(store: (try? FoodStore()) ?? { fatalError("no SQLite") }())
         model.problem = "The food log could not be opened on this phone. What you log now is kept until the app closes."
