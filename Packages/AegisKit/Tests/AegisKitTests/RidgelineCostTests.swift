@@ -2,6 +2,9 @@
 import AegisCore
 import AegisDesign
 import AVFoundation
+#if os(macOS)
+import CoreAudio
+#endif
 import XCTest
 @testable import AegisKit
 
@@ -92,3 +95,33 @@ final class RidgelineStallTests: XCTestCase {
         XCTAssertFalse(listener.stalled(after: 0))
     }
 }
+
+final class RidgelineFailureTests: XCTestCase {
+    /// Only a refusal that lasts stops the hub; the rest are tried again,
+    /// so a busy device or AirPods as the only microphone never turns
+    /// listening off.
+    func testOnlyLastingFailuresStopListening() {
+        XCTAssertTrue(RoomSpectrumListener.isLasting(RoomSpectrumListener.Failure.denied))
+        XCTAssertTrue(RoomSpectrumListener.isLasting(RoomSpectrumListener.Failure.unsupported))
+        for passing: Error in [
+            RoomSpectrumListener.Failure.bluetoothOnly, RoomSpectrumListener.Failure.deviceGone,
+            RoomSpectrumListener.Failure.noInput, NSError(domain: NSOSStatusErrorDomain, code: -10868),
+        ] {
+            XCTAssertFalse(RoomSpectrumListener.isLasting(passing), "\(passing)")
+        }
+    }
+}
+
+#if os(macOS)
+final class RidgelineDeviceInputTests: XCTestCase {
+    /// A device that is not there is not taken for a float input, and a
+    /// capture on it fails to start rather than crashing.
+    func testMissingDeviceDoesNotStart() {
+        let missing = AudioDeviceID(0xDEAD_BEEF)
+        XCTAssertFalse(DeviceInputCapture.inputIsFloat(missing))
+        let capture = DeviceInputCapture(device: missing)
+        XCTAssertThrowsError(try capture.start { _, _, _, _ in })
+        capture.stop()
+    }
+}
+#endif

@@ -17,6 +17,15 @@ import CoreAudio
 final class RoomSpectrumListener: @unchecked Sendable {
     enum Failure: Error { case denied, noInput, deviceGone, unsupported, bluetoothOnly }
 
+    /// Failures that do not pass by themselves: the hub stops asking and
+    /// the views turn listening off. Any other is tried again.
+    static func isLasting(_ error: Error) -> Bool {
+        switch error {
+        case Failure.denied, Failure.unsupported: return true
+        default: return false
+        }
+    }
+
     /// The input value that means the Mac's own sound rather than a device.
     static let systemOutput = "aegis.system-output"
 
@@ -25,7 +34,9 @@ final class RoomSpectrumListener: @unchecked Sendable {
     static let size = 2048
     private static let log2n = vDSP_Length(11)
 
+    #if os(iOS)
     private let engine = AVAudioEngine()
+    #endif
     /// The input to listen to (a Core Audio device UID, Mac only); nil
     /// for the system's default input.
     private let deviceUID: String?
@@ -76,6 +87,8 @@ final class RoomSpectrumListener: @unchecked Sendable {
     #if os(macOS)
     /// The Mac's own sound, when that is what is listened to.
     private var systemTap: AnyObject?
+    /// The input device, read directly (DeviceInputCapture.swift).
+    private var capture: DeviceInputCapture?
     #endif
 
     /// Asks for the microphone if it has not been granted, then listens.
@@ -113,28 +126,36 @@ final class RoomSpectrumListener: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         guard !running else { return }
-        #if os(iOS)
-        // Alongside whatever else plays, and with the voice processing off:
-        // the music as the room has it.
-        let session = AVAudioSession.sharedInstance()
-        try session.setCategory(.playAndRecord, mode: .measurement, options: [.mixWithOthers, .defaultToSpeaker])
-        try session.setActive(true)
-        #endif
-        let input = engine.inputNode
         #if os(macOS)
+        let device: AudioDeviceID
         if let deviceUID {
             // An input picked by name is used as it is, Bluetooth or not.
-            guard let device = AudioInputs.deviceID(uid: deviceUID), AudioInputs.pin(input, to: device) else {
-                throw Failure.deviceGone
-            }
+            guard let picked = AudioInputs.deviceID(uid: deviceUID) else { throw Failure.deviceGone }
+            device = picked
         } else {
             // The default input, unless it is AirPods or another Bluetooth
             // microphone: opening that would drop what plays through them
             // to call quality (AudioInputs+Capture.swift).
-            guard let device = AudioInputs.captureInput() else { throw Failure.bluetoothOnly }
-            guard AudioInputs.pin(input, to: device) else { throw Failure.deviceGone }
+            guard let quiet = AudioInputs.captureInput() else { throw Failure.bluetoothOnly }
+            device = quiet
         }
-        #endif
+        guard AudioInputs.inputChannels(device) > 0 else { throw Failure.noInput }
+        // Only this device is opened: never an engine on the default input.
+        let capture = DeviceInputCapture(device: device)
+        try capture.start { [weak self] channel, count, rate, anything in
+            self?.process(channel, count: count, sampleRate: rate, anything: anything)
+        }
+        self.capture = capture
+        #else
+        // Alongside whatever else plays, with the voice processing off (the
+        // music as the room has it), and with AirPods kept on their music
+        // profile: the microphone is the phone's own and what plays stays
+        // in the AirPods at full quality. Without A2DP allowed, a session
+        // that records moves every app's sound off them.
+        let session = AVAudioSession.sharedInstance()
+        try session.setCategory(.playAndRecord, mode: .measurement, options: [.mixWithOthers, .defaultToSpeaker, .allowBluetoothA2DP])
+        try session.setActive(true)
+        let input = engine.inputNode
         let format = input.outputFormat(forBus: 0)
         guard format.sampleRate > 0, format.channelCount > 0 else { throw Failure.noInput }
         let rate = format.sampleRate
@@ -149,9 +170,11 @@ final class RoomSpectrumListener: @unchecked Sendable {
             input.removeTap(onBus: 0)
             throw error
         }
+        #endif
         running = true
         startedAt = ProcessInfo.processInfo.systemUptime
         signalAt = startedAt
+        blockAt = 0
     }
 
     func stop() {
@@ -163,12 +186,14 @@ final class RoomSpectrumListener: @unchecked Sendable {
         #if os(macOS)
         if #available(macOS 14.2, *), let tap = systemTap as? SystemAudioTap {
             tap.stop()
-            systemTap = nil
-            return
         }
-        #endif
+        systemTap = nil
+        capture?.stop()
+        capture = nil
+        #else
         engine.inputNode.removeTap(onBus: 0)
         engine.stop()
+        #endif
     }
 
     /// What the input is doing.
@@ -197,9 +222,14 @@ final class RoomSpectrumListener: @unchecked Sendable {
     /// changes. It does not come back by itself; start a new listener.
     func stalled(after seconds: TimeInterval = 2, now: TimeInterval = ProcessInfo.processInfo.systemUptime) -> Bool {
         lock.lock()
-        defer { lock.unlock() }
-        guard running else { return false }
-        return now - max(blockAt, startedAt) > seconds
+        let isRunning = running, last = max(blockAt, startedAt)
+        lock.unlock()
+        guard isRunning else { return false }
+        #if os(macOS)
+        // The device's sample rate changed: the bands would be wrong.
+        if capture?.changed == true { return true }
+        #endif
+        return now - last > seconds
     }
 
     /// The mean of the spectra since the last call; nil when none came.
@@ -479,91 +509,152 @@ enum AudioInputs {
 /// tile and the now-playing strip, or the Mac's band) can leave one of them
 /// delivering nothing, so there is only ever one, and one feed of rows
 /// that all of them draw.
+///
+/// One driver owns the input: it alone starts and stops listeners, one
+/// after another, so a new one never opens the device while the last is
+/// still starting or stopping. It keeps the input a moment after the last
+/// view leaves, so a page change (which takes the views down and puts them
+/// back) does not restart it. A start that fails for a passing reason (the
+/// device busy, AirPods the only microphone, an input unplugged) is tried
+/// again with the reason in the caption; only a refusal that lasts (the
+/// microphone denied) stops it and turns listening off.
 @MainActor
 final class RidgelineHub {
     static let shared = RidgelineHub()
 
     let feed = RidgelineFeed()
-    /// Why the input could not start, until it is asked for again.
+    /// Why the input cannot run at all, until a view joins again. The views
+    /// turn listening off when they see it.
     private(set) var problem: String?
+    /// Why the input is not running just now, while it is tried again.
+    private(set) var waiting: String?
 
-    /// The views listening, in the order they joined, and the input each
-    /// asked for. The last to join chooses the input (they share one
-    /// setting, so they agree).
-    private var users: [(id: UUID, input: String)] = []
+    /// How long the input outlives the last view: longer than a page
+    /// change takes to put the views back.
+    static let linger: TimeInterval = 2
+    /// Between tries after a failed start, doubling up to `retryMax`.
+    static let retryMin: TimeInterval = 1
+    static let retryMax: TimeInterval = 8
+
+    /// Every join, in order, and the input it asked for. The last chooses
+    /// the input (they share one setting, so they agree). A join has its
+    /// own token, so a view's old run leaving late never takes out its new
+    /// one.
+    private var users: [(token: UUID, input: String)] = []
     private var meter: RidgelineMeter?
-    private var runningInput: String?
-    private var task: Task<Void, Never>?
+    private var driver: Task<Void, Never>?
+    /// Bumped by every join and leave, so the driver wakes early.
+    private var generation = 0
 
-    func join(_ id: UUID, input: String, meter: RidgelineMeter?) {
-        users.removeAll { $0.id == id }
-        users.append((id, input))
+    /// Joins and returns the token to leave with.
+    func join(input: String, meter: RidgelineMeter?) -> UUID {
+        let token = UUID()
+        users.append((token, input))
         if self.meter == nil { self.meter = meter }
-        reconcile()
-    }
-
-    func leave(_ id: UUID) {
-        users.removeAll { $0.id == id }
-        reconcile()
-    }
-
-    private func reconcile() {
-        let wanted = users.last?.input
-        if wanted == runningInput { return }
-        task?.cancel()
-        task = nil
-        feed.listener?.stop()
-        feed.listen(nil)
-        runningInput = wanted
-        guard let wanted else {
-            meter = nil
-            return
+        if problem != nil { problem = nil }
+        generation += 1
+        if driver == nil {
+            driver = Task { [weak self] in await self?.drive() }
         }
-        problem = nil
-        task = Task { [weak self] in await self?.run(input: wanted) }
+        return token
     }
 
-    /// Runs the input until cancelled. A listener whose input stops
-    /// delivering is replaced: the engine or the system tap can stop under
-    /// it (another app changing the device's format, the default device
-    /// changing), and a stopped one never comes back by itself.
-    private func run(input: String) async {
-        while !Task.isCancelled {
-            guard let listener = RoomSpectrumListener(deviceUID: input, meter: meter) else {
-                problem = "no microphone"
-                return
+    func leave(_ token: UUID) {
+        users.removeAll { $0.token == token }
+        generation += 1
+    }
+
+    /// The input the views want now; nil when none is joined.
+    private var wanted: String? { users.last?.input }
+
+    private func drive() async {
+        var current: RoomSpectrumListener?
+        var currentInput: String?
+        var idleSince: TimeInterval?
+        var retryAt: TimeInterval = 0
+        var retryDelay = Self.retryMin
+        let clock = { ProcessInfo.processInfo.systemUptime }
+
+        func stopCurrent() {
+            current?.stop()
+            if let current, feed.listener === current { feed.listen(nil) }
+            current = nil
+            currentInput = nil
+        }
+
+        while true {
+            let want = wanted
+            let now = clock()
+            if want == nil {
+                if idleSince == nil { idleSince = now }
+                if now - (idleSince ?? now) >= Self.linger { break }
+            } else {
+                idleSince = nil
             }
-            do {
-                try await listener.start()
-            } catch {
-                problem = Self.describe(error, input: input)
-                return
+            // Another input chosen, or this one stopped delivering (an
+            // engine or tap stopped under it, the device's rate changed, the
+            // device unplugged): let it go.
+            if let listener = current, (want != nil && want != currentInput) || listener.stalled() {
+                let wasStalled = want == currentInput
+                stopCurrent()
+                if wasStalled { retryAt = clock() + 0.3 }
             }
-            // Cancelled while starting: a newer run owns the feed.
-            guard !Task.isCancelled, runningInput == input else {
-                listener.stop()
-                return
+            if current == nil, let want, clock() >= retryAt {
+                guard let listener = RoomSpectrumListener(deviceUID: want, meter: meter) else {
+                    problem = "no microphone"
+                    break
+                }
+                do {
+                    try await listener.start()
+                    if wanted == want {
+                        current = listener
+                        currentInput = want
+                        feed.listen(listener)
+                        waiting = nil
+                        retryDelay = Self.retryMin
+                    } else {
+                        // The views changed their minds while it started.
+                        listener.stop()
+                    }
+                } catch let error where RoomSpectrumListener.isLasting(error) {
+                    listener.stop()
+                    problem = Self.describe(error, input: want)
+                    waiting = nil
+                    break
+                } catch {
+                    listener.stop()
+                    waiting = Self.describe(error, input: want)
+                    retryAt = clock() + retryDelay
+                    retryDelay = min(Self.retryMax, retryDelay * 2)
+                }
+                continue
             }
-            feed.listen(listener)
-            while !Task.isCancelled, !listener.stalled() {
-                try? await Task.sleep(nanoseconds: 250_000_000)
+            let seen = generation
+            // A quarter second between looks, cut short by a join or leave.
+            for _ in 0..<5 where generation == seen {
+                try? await Task.sleep(nanoseconds: 50_000_000)
             }
-            listener.stop()
-            if feed.listener === listener { feed.listen(nil) }
-            if Task.isCancelled { return }
-            try? await Task.sleep(nanoseconds: 300_000_000)
+        }
+        stopCurrent()
+        waiting = nil
+        driver = nil
+        meter = nil
+        // Joined again in the moment it took to stop: start over.
+        if !users.isEmpty, problem == nil {
+            driver = Task { [weak self] in await self?.drive() }
         }
     }
 
     private static func describe(_ error: Error, input: String) -> String {
         switch error {
         case RoomSpectrumListener.Failure.denied: return "microphone is off for Aegis"
-        case RoomSpectrumListener.Failure.deviceGone: return "that input is not connected"
+        case RoomSpectrumListener.Failure.deviceGone: return "that input is not connected · waiting for it"
         case RoomSpectrumListener.Failure.unsupported: return "needs macOS 14.2"
-        case RoomSpectrumListener.Failure.bluetoothOnly: return "the only microphone is Bluetooth; pick an input"
+        case RoomSpectrumListener.Failure.bluetoothOnly:
+            return "the only microphone is Bluetooth · waiting for another, or pick an input"
         default:
             return input == RoomSpectrumListener.systemOutput
-                ? "could not hear this Mac" : "the microphone could not start"
+                ? "could not hear this Mac · trying again" : "the microphone could not start · trying again"
         }
     }
 }

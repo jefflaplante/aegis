@@ -17,7 +17,10 @@ import CoreAudio
 // own first) and pins its engine to it, which also keeps it there when
 // the default input changes under it. Listening that runs by itself (wake
 // word, the Ridgeline on the default input) never opens a Bluetooth
-// microphone; push-to-talk uses one only when the Mac has no other.
+// microphone; push-to-talk uses one only when the Mac has no other. The
+// Ridgeline goes further and uses no engine at all: it reads the chosen
+// device through Core Audio directly (DeviceInputCapture.swift), since an
+// engine's input node is made on the default input before it is pinned.
 
 extension AudioInputs {
     /// What the choice needs to know about an input device.

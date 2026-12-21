@@ -37,9 +37,9 @@ struct RidgelineTileView: View {
     @State private var onScreen = false
     /// The rows, shared by every Ridgeline view: one input feeds them all.
     private var feed: RidgelineFeed { RidgelineHub.shared.feed }
-    /// Who this view is to the hub while it listens.
-    @State private var viewID = UUID()
     @State private var problem: String?
+    /// Why the input is not running just now, while the hub tries again.
+    @State private var waiting: String?
     @State private var hearing: RoomSpectrumListener.Hearing = .stopped
     @State private var muted = false
     /// The Mac's own sound refused in Privacy & Security.
@@ -105,7 +105,7 @@ struct RidgelineTileView: View {
             HStack(spacing: 8) {
                 Text(verbatim: caption)
                     .font(Theme.mono(10))
-                    .foregroundStyle(problem == nil ? Theme.dim : Theme.warn)
+                    .foregroundStyle(problem == nil && (waiting == nil || !listen) ? Theme.dim : Theme.warn)
                     .lineLimit(1)
                     .contentShape(Rectangle())
                     .onTapGesture { showStats.toggle() }
@@ -169,6 +169,7 @@ struct RidgelineTileView: View {
         if let dragStart, dragStart >= 0 { return String(format: "amplitude ×%.1f", amplitude) }
         if let problem { return problem }
         if !listen { return "off" }
+        if let waiting, hearing == .stopped { return waiting }
         let state: String
         switch hearing {
         case .sound: state = "listening"
@@ -262,8 +263,8 @@ struct RidgelineTileView: View {
         #if !os(watchOS)
         let hub = RidgelineHub.shared
         guard listening else {
-            hub.leave(viewID)
             hearing = .stopped
+            waiting = nil
             bandShown = false
             soundSince = nil
             // Let the lines settle flat, then stop drawing.
@@ -273,9 +274,12 @@ struct RidgelineTileView: View {
             if !Task.isCancelled { settled = true }
             return
         }
-        hub.join(viewID, input: input, meter: meter)
+        // This run's own token: a run that ends late (a page change cancels
+        // it and starts the next at once) leaves only itself, never the
+        // join of the run after it.
+        let token = hub.join(input: input, meter: meter)
         defer {
-            hub.leave(viewID)
+            hub.leave(token)
             if gated {
                 bandShown = false
                 soundSince = nil
@@ -285,11 +289,14 @@ struct RidgelineTileView: View {
         // The input keeps running when the lines are still, so it can tell
         // when sound comes back.
         while !Task.isCancelled {
+            // Only a refusal that lasts turns listening off; a passing
+            // failure is tried again by the hub and said in the caption.
             if let failed = hub.problem {
                 problem = failed
                 listen = false
                 return
             }
+            if waiting != hub.waiting { waiting = hub.waiting }
             hearing = feed.hearing
             #if os(macOS)
             muted = hearing == .silent && input != RoomSpectrumListener.systemOutput
