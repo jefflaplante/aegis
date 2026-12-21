@@ -174,10 +174,20 @@ struct SessionView: View {
             TBar(fraction: plan.progress, tint: TrainingTint.done, height: 3)
         }
         .padding(.bottom, 6)
-        .background(Palette.void)
+        .padding(.horizontal, Self.barInset)
+        .background(Palette.void.padding(.horizontal, -Self.barBleed))
         .contentShape(Rectangle())
         .zIndex(1)
     }
+
+    /// The header and the bottom bar run to the screen's edges, past the
+    /// pane's margin, and keep their contents in from them.
+    #if os(iOS)
+    static let barBleed: CGFloat = 14
+    #else
+    static let barBleed: CGFloat = 0
+    #endif
+    static let barInset: CGFloat = 12
 
     // MARK: The exercise in hand
 
@@ -466,7 +476,8 @@ struct SessionView: View {
             }
             .padding(.top, 8)
         }
-        .background(Palette.void)
+        .padding(.horizontal, Self.barInset)
+        .background(Palette.void.padding(.horizontal, -Self.barBleed).ignoresSafeArea(edges: .bottom))
         .contentShape(Rectangle())
     }
 
