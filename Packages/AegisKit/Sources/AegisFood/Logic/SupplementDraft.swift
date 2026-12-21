@@ -34,7 +34,9 @@ struct SupplementDraft: Equatable {
     var doseLabel = ""
     var servingLabel = ""
     var servingUnits = "1"
-    var doseUnits = "1"
+    var doseUnits = "1" { didSet { reword() } }
+    /// The last number of units typed in full, which the wording speaks for.
+    private var spoken: Double?
     /// Nutrient keys in the order added, and what is typed for a serving.
     var keys: [String] = []
     var amounts: [String: String] = [:]
@@ -65,6 +67,7 @@ struct SupplementDraft: Equatable {
         servingLabel = s.servingLabel ?? ""
         servingUnits = Self.fine(s.servingUnits)
         doseUnits = Self.fine(s.doseUnits)
+        spoken = s.doseUnits
         take(s.perServing)
         forms = s.forms ?? [:]
         other = s.other ?? []
@@ -161,6 +164,23 @@ struct SupplementDraft: Equatable {
 
     private static func units(_ text: String) -> Double? {
         FoodUI.parse(text).flatMap { $0 > 0 && $0 <= 1000 ? $0 : nil }
+    }
+
+    private static let words = ["capsule", "softgel", "tablet", "scoop", "drop", "lozenge", "packet", "serving"]
+
+    /// "2 capsules" with the units changed to 1 becomes "1 capsule". Wording
+    /// with another figure in it, such as "1 scoop (5 g)", or that did not
+    /// begin with the old number, is the owner's to change.
+    private mutating func reword() {
+        guard let units = Self.units(doseUnits) else { return }
+        defer { spoken = units }
+        let parts = doseLabel.split(separator: " ", maxSplits: 1).map(String.init)
+        guard let old = spoken, old != units, parts.count == 2, Self.units(parts[0]) == old,
+              !parts[1].contains(where: \.isNumber)
+        else { return }
+        var rest = parts[1]
+        if let word = Self.words.first(where: { rest == $0 || rest == $0 + "s" }) { rest = units <= 1 ? word : word + "s" }
+        doseLabel = "\(Self.fine(units)) \(rest)"
     }
 
     /// Why it cannot be saved, or nil.

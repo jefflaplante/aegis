@@ -62,7 +62,7 @@ public struct GlanceLabel: View {
     }
 
     public var body: some View {
-        Text(text.uppercased()).font(GlanceStyle.label(size)).tracking(1.5).foregroundStyle(color).lineLimit(1)
+        Text(text.capitals).font(GlanceStyle.label(size)).tracking(1.5).foregroundStyle(color).lineLimit(1)
     }
 }
 
@@ -140,7 +140,7 @@ public struct GlanceChip: View {
     }
 
     public var body: some View {
-        Text(text.uppercased()).font(GlanceStyle.label(9)).tracking(1).foregroundStyle(tint).lineLimit(1)
+        Text(text.capitals).font(GlanceStyle.label(9)).tracking(1).foregroundStyle(tint).lineLimit(1)
             .padding(.horizontal, 6).padding(.vertical, 4)
             .background(tint.opacity(0.12))
             .overlay(Rectangle().stroke(tint.opacity(0.6), lineWidth: 1))

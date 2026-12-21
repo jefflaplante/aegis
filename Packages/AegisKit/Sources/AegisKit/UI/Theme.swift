@@ -124,7 +124,7 @@ struct HUDLabel: View {
     var size: CGFloat = 10
 
     var body: some View {
-        Text(text.uppercased())
+        Text(text.capitals)
             .font(Theme.label(size))
             .tracking(1.6)
             .foregroundStyle(color)

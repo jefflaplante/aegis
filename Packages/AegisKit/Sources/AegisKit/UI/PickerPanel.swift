@@ -1,3 +1,4 @@
+import AegisDesign
 import SwiftUI
 
 /// The frame of a list laid over the window (saved views, a thread's
@@ -68,7 +69,7 @@ struct PickerRow: View {
                     .accessibilityHidden(true)
             }
             VStack(alignment: .leading, spacing: 3) {
-                Text(title.uppercased())
+                Text(title.capitals)
                     .font(Theme.label(12))
                     .tracking(1.6)
                     .foregroundStyle(enabled ? (tint == Theme.accent ? Theme.text : tint) : Theme.faint)

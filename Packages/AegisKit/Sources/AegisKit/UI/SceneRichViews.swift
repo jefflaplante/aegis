@@ -1,3 +1,4 @@
+import AegisDesign
 import AegisCore
 import SwiftUI
 
@@ -14,7 +15,7 @@ struct ChipTextView: View {
     var body: some View {
         let value = node.string("value") ?? ""
         let tint = node.tone == nil ? Theme.dim : Theme.color(node.tone)
-        Text(value.uppercased())
+        Text(value.capitals)
             .font(Theme.label(9))
             .tracking(1.2)
             .lineLimit(1)
@@ -41,7 +42,7 @@ struct GaugeCenterText: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.5)
             if let label = center.label {
-                Text(label.uppercased())
+                Text(label.capitals)
                     .font(Theme.label(8))
                     .tracking(0.8)
                     .foregroundStyle(Theme.dim)

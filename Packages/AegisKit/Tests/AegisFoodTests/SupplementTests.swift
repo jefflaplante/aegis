@@ -135,6 +135,26 @@ final class SupplementTests: XCTestCase {
         XCTAssertEqual(SupplementDraft(small, today: Fixture.day(5)).supplement.perServing, small.perServing)
     }
 
+    /// The wording follows the units, unless it says more than their number.
+    func testWordingFollowsUnits() {
+        var s = capsules
+        (s.doseLabel, s.doseUnits) = ("2 capsules", 2)
+        var draft = SupplementDraft(s, today: Fixture.day(5))
+        draft.doseUnits = ""
+        XCTAssertEqual(draft.doseLabel, "2 capsules")
+        draft.doseUnits = "1"
+        XCTAssertEqual(draft.doseLabel, "1 capsule")
+        draft.doseUnits = "12"
+        XCTAssertEqual(draft.doseLabel, "12 capsules")
+        draft.doseLabel = "a handful"
+        draft.doseUnits = "3"
+        XCTAssertEqual(draft.doseLabel, "a handful")
+        (s.doseLabel, s.doseUnits) = ("1 scoop (5 g)", 1)
+        draft = SupplementDraft(s, today: Fixture.day(5))
+        draft.doseUnits = "2"
+        XCTAssertEqual(draft.doseLabel, "1 scoop (5 g)")
+    }
+
     func testRescan() throws {
         var draft = SupplementDraft(capsules, today: Fixture.day(5))
         draft.doseUnits = "1"

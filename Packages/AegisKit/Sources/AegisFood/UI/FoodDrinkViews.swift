@@ -118,7 +118,7 @@ struct FoodDrinkBuilder: View {
                     FLabel("Glass", size: 9)
                     HStack(spacing: 4) {
                         ForEach(draft.kind.glasses, id: \.label) { glass in
-                            FChip(text: glass.label.uppercased(), selected: draft.ml == glass.ml) { draft.ml = glass.ml }
+                            FChip(text: glass.label.capitals, selected: draft.ml == glass.ml) { draft.ml = glass.ml }
                         }
                     }
                     FNumberField(label: "Or an amount", value: $draft.ml, unit: "ml").frame(width: 160, alignment: .leading)

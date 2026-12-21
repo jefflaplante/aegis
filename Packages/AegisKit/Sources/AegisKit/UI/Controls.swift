@@ -240,7 +240,7 @@ struct HUDButton: View {
             if let symbol {
                 Image(systemName: symbol).font(.system(size: Theme.scaled(11), weight: .semibold))
             }
-            Text(title.uppercased())
+            Text(title.capitals)
                 .font(Theme.label(11))
                 .tracking(1.8)
         }
@@ -314,11 +314,13 @@ struct HUDSwitch: View {
 struct HUDSegments<Value: Hashable>: View {
     let options: [(value: Value, label: String)]
     @Binding var selection: Value
+    /// Drawn as given: units, where capitals change the meaning.
+    var verbatim = false
 
     var body: some View {
         HStack(spacing: 4) {
             ForEach(Array(options.enumerated()), id: \.offset) { _, option in
-                SegmentCell(label: option.label, selected: option.value == selection) {
+                SegmentCell(label: option.label, selected: option.value == selection, verbatim: verbatim) {
                     selection = option.value
                 }
             }
@@ -328,17 +330,19 @@ struct HUDSegments<Value: Hashable>: View {
     private struct SegmentCell: View {
         let label: String
         let selected: Bool
+        let verbatim: Bool
         let action: () -> Void
         @State private var pressed = false
 
-        init(label: String, selected: Bool, action: @escaping () -> Void) {
+        init(label: String, selected: Bool, verbatim: Bool, action: @escaping () -> Void) {
             self.label = label
             self.selected = selected
+            self.verbatim = verbatim
             self.action = action
         }
 
         var body: some View {
-            Text(label.uppercased())
+            Text(verbatim ? label : label.capitals)
                 .font(Theme.label(10))
                 .tracking(1.4)
                 .foregroundStyle(selected ? Theme.void : Theme.dim)

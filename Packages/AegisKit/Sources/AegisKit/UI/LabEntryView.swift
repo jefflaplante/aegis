@@ -93,7 +93,9 @@ struct LabEntryView: View {
                     problem = "Labs are switched off on the server, in the Sync and privacy tile, so nothing was saved."
                     return
                 }
-                sent = "\(count) \(count == 1 ? "result" : "results") saved. Open Labs on your Health page to see them, or change them there."
+                sent = count == 1
+                    ? "1 result saved. It is in Labs on your Health page, where you can delete it if it is wrong."
+                    : "\(count) results saved. They are in Labs on your Health page, where you can delete one that is wrong."
                 let lab = entry.lab
                 entry = LabEntry(day: going.day)
                 entry.lab = lab
@@ -144,7 +146,7 @@ private struct LabLinePanel: View {
             }
             if let test = line.test {
                 HUDLabel(text: "Unit")
-                HUDSegments(options: test.units.map { (value: $0, label: $0) }, selection: $line.unit)
+                HUDSegments(options: test.units.map { (value: $0, label: $0) }, selection: $line.unit, verbatim: true)
             }
             HUDField(label: "Reference range as printed", placeholder: "30-100", text: $line.range)
             HUDButton(title: "Remove", tint: Theme.dim, action: onRemove)
