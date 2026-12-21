@@ -102,7 +102,7 @@ struct PluginSheetView: View {
                     }
                     .padding(18)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { Measure.set(&contentHeight, to: $0, site: "plugin sheet height") }
                 }
                 // No taller than its content: a short collection leaves no
                 // empty card under it. Until the content is measured it is

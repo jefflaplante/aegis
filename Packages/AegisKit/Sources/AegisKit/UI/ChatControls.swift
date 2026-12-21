@@ -449,7 +449,7 @@ struct ThreadBar: View {
                 chip(thread, at: index, compact: false).fixedSize(horizontal: true, vertical: false)
                 chip(thread, at: index, compact: true).fixedSize(horizontal: true, vertical: false)
             }
-            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { widths[thread.id] = $0 }
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { Measure.set(&widths[thread.id], to: $0, site: "thread chip width", id: thread.id) }
             // The dragged chip follows the finger; the others slide out
             // of its way.
             .offset(x: lifted ? dragOffset : 0)
@@ -491,7 +491,7 @@ struct ThreadBar: View {
                     // the width it is offered whatever the row's, so this
                     // does not feed back into itself.
                     .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
-                        if rowWidth != width { rowWidth = width }
+                        Measure.set(&rowWidth, to: width, site: "thread bar width")
                     }
                 // The + button stays at the far end.
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -793,7 +793,7 @@ private struct ThreadChip: View {
         .onGeometryChange(for: CGPoint.self) { geometry in
             let frame = geometry.frame(in: .named(space))
             return CGPoint(x: frame.midX, y: frame.midY)
-        } action: { middle = $0 }
+        } action: { Measure.set(&middle, to: $0, site: "thread chip middle") }
         .onTapGesture {
             onHold(.tapped(middle))
             onSelect()
