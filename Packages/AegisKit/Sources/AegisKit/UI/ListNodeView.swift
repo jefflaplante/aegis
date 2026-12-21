@@ -229,7 +229,7 @@ struct ListNodeView: View {
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(Array(rows.enumerated()), id: \.element.id) { index, item in
                         row(item, spec: spec, last: index == rows.count - 1, journal: journal, slots: slots, leadSlot: leadSlot)
-                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { heights[item.id] = $0 }
+                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { Measure.set(&heights[item.id], to: $0, site: "list row height", id: item.id) }
                             .transition(.opacity)
                     }
                 }
@@ -285,7 +285,7 @@ struct ListNodeView: View {
               .padding(.top, 8)
           }
         }
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { Measure.set(&width, to: $0, site: "list width") }
         // What the gateway sends is the truth: drop what was done here.
         .onChange(of: node.raw["items"]) { _, _ in
             undoTimer?.cancel()
@@ -1240,7 +1240,7 @@ private struct ListRowView: View {
         }
         .padding(.leading, 8)
         .padding(.vertical, 4)
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { hoverWidth = $0 }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { Measure.set(&hoverWidth, to: $0, site: "list hover bar width") }
     }
     #endif
 }

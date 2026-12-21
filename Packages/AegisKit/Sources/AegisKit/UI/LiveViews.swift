@@ -119,7 +119,7 @@ struct ApprovalCardView: View {
             // scrolls. (A measured height: a flexible frame would take
             // the cap's height for a two-line prompt too.)
             ScrollView {
-                prompt.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { promptHeight = $0 }
+                prompt.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { Measure.set(&promptHeight, to: $0, site: "approval prompt height") }
             }
             .scrollBounceBehavior(.basedOnSize)
             .frame(height: min(max(promptHeight, 16), Self.textHeight))

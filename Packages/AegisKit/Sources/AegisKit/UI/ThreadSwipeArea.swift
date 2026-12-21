@@ -75,7 +75,7 @@ struct ThreadSwipeArea: ViewModifier {
                 .overlay(alignment: travel < 0 ? .trailing : .leading) { heading }
                 .clipped()
                 .contentShape(Rectangle())
-                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { Measure.set(&width, to: $0, site: "thread swipe width") }
                 .onAppear {
                     guard entering != 0 else { return }
                     onEntered()

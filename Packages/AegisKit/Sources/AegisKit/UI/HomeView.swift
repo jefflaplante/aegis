@@ -372,7 +372,7 @@ struct HomeView: View, Equatable {
             .environment(\.homeCompactPageHeight, compact ? pageHeight : nil)
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
-            if abs((pageHeight ?? 0) - height) > 1 { pageHeight = height }
+            Measure.set(&pageHeight, to: height, site: "home page height")
         }
         // A tile's capture line keeps the keyboard up between lines;
         // scrolling the page puts it away.
