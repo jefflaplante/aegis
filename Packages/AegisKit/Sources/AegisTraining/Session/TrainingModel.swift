@@ -35,6 +35,27 @@ public final class TrainingModel: ObservableObject {
     @Published public var problem: String?
     /// Where the sync with the server stands.
     @Published public private(set) var syncStatus = SyncStatus()
+    /// The set logged last, for the toast that offers Undo and effort.
+    /// Nil once it is undone, or the session is over.
+    @Published public private(set) var lastLogged: SetRecord?
+    /// The session just finished, while its summary can still undo it.
+    @Published public private(set) var finished: Finished?
+    /// Demo only: a screen of the session to open on (`--demo-training`).
+    @Published public var demoScreen: String?
+
+    /// A session finished with one tap. For `undoWindow` seconds (or until
+    /// the summary is left) it can be taken back: only then is the workout
+    /// ended and the session sent.
+    public struct Finished: Equatable, Sendable {
+        public var plan: SessionPlan
+        public var at: Date
+        /// The workout is ended and the session sent: Undo is gone.
+        public var committed: Bool
+    }
+
+    /// How long Undo stays on the summary.
+    public static let undoWindow: TimeInterval = 60
+    private var commitTask: Task<Void, Never>?
     /// A sync is going on now.
     @Published public private(set) var isSyncing = false
     /// False: this build or this mode has no server to sync with (the
@@ -107,7 +128,7 @@ public final class TrainingModel: ObservableObject {
     private static func liveSurfaces(notifications: Bool) -> [RestSurface] {
         var surfaces: [RestSurface] = []
         #if os(iOS) && canImport(ActivityKit)
-        surfaces.append(RestActivityController(sessionID: { "" }))
+        surfaces.append(RestActivityController())
         #endif
         #if canImport(UserNotifications) && !os(macOS)
         if notifications { surfaces.append(RestNotifier()) }
@@ -171,6 +192,8 @@ public final class TrainingModel: ObservableObject {
         self.plan = plan
         try? store.saveActivePlan(plan)
         if let plan { workout.show(plan.workoutStatus(in: snapshot)) }
+        let live = plan?.liveState(in: snapshot)
+        for surface in surfaces { surface.sessionChanged(live) }
     }
 
     // MARK: Session
@@ -200,6 +223,26 @@ public final class TrainingModel: ObservableObject {
         keep(plan)
     }
 
+    /// A weight typed on the keypad, for the set in hand.
+    public func setWeight(_ weight: Double) {
+        guard var plan else { return }
+        plan.setWeight(weight)
+        keep(plan)
+    }
+
+    public func setReps(_ reps: Int) {
+        guard var plan else { return }
+        plan.setReps(reps)
+        keep(plan)
+    }
+
+    /// A set's pill was tapped: that set is the one to do.
+    public func select(setID: String) {
+        guard var plan else { return }
+        plan.select(setID: setID)
+        keep(plan)
+    }
+
     public func stepReps(_ steps: Int) {
         guard var plan else { return }
         // A timed set moves five seconds at a time.
@@ -222,6 +265,7 @@ public final class TrainingModel: ObservableObject {
         plan.resume(now: at)
         guard let logged = plan.log(exercise: currentExercise, now: at) else { return }
         attempt("The set") { try store.save(logged.record, now: at) }
+        lastLogged = logged.record
         keep(plan)
         workout.setLogged(id: logged.record.id, at: at)
         announceRest()
@@ -267,6 +311,29 @@ public final class TrainingModel: ObservableObject {
         }
     }
 
+    /// Takes back the set just logged: it is removed, and in hand again
+    /// with its figures.
+    public func undoLastSet() {
+        guard var plan, let last = lastLogged, plan.sessionID == last.sessionID else { return }
+        attempt("The removal") { try store.removeSet(id: last.id, now: now()) }
+        plan.unlog(setID: last.id)
+        lastLogged = nil
+        keep(plan)
+        announceRest()
+    }
+
+    /// The effort of the set just logged, from the toast. Tapping the
+    /// chip that is lit clears it.
+    public func rateLast(_ rpe: Double) {
+        guard var last = lastLogged else { return }
+        last.rpe = last.rpe == rpe ? nil : rpe
+        lastLogged = last
+        update(last)
+    }
+
+    /// The toast was put away.
+    public func dismissLastLogged() { lastLogged = nil }
+
     /// What the watch asked for, done as if tapped here.
     func obey(_ command: WorkoutCommand) {
         guard plan != nil else { return }
@@ -274,6 +341,22 @@ public final class TrainingModel: ObservableObject {
         case .logSet: if plan?.current != nil { logSet() }
         case .pause: pause()
         case .resume: resume()
+        case .finish: finish()
+        case .setLoad(let weight, let reps):
+            guard var plan, plan.current != nil else { return }
+            if currentExercise?.kind != .timed { plan.setWeight(weight) }
+            plan.setReps(reps)
+            keep(plan)
+        }
+    }
+
+    /// A button on the Lock Screen or in the Dynamic Island.
+    public func live(_ action: TrainingLiveControl.Action) {
+        guard plan?.current != nil else { return }
+        switch action {
+        case .logSet: logSet()
+        case .weightDown: stepWeight(-1)
+        case .repsDown: stepReps(-1)
         }
     }
 
@@ -310,6 +393,69 @@ public final class TrainingModel: ObservableObject {
         keep(plan)
     }
 
+    /// An exercise of Up next, done now: the one in hand comes next.
+    public func doNow(_ itemID: String) {
+        guard var plan else { return }
+        plan.doNow(itemID)
+        keep(plan)
+    }
+
+    /// Puts an exercise off to the end (its machine is busy).
+    public func later(_ itemID: String) {
+        guard var plan else { return }
+        plan.later(itemID)
+        keep(plan)
+    }
+
+    /// Exercises typed with their numbers ("dips 3x10, curls 3x12 30"):
+    /// each found among the owner's exercises or the standard movements
+    /// (taken as theirs), else made. `now`: the first in hand, the others
+    /// after it; else all at the end. Answers how many were added.
+    @discardableResult
+    public func addTyped(_ rows: [PlanChange.Row], now doNow: Bool) -> Int {
+        guard var plan else { return 0 }
+        var added = 0
+        var place: SessionPlan.Place = doNow ? .now : .end
+        var lastID: String?
+        for row in rows {
+            let exercise: Exercise
+            if let found = PlanChange.resolve(row.name, in: snapshot, now: now()) {
+                if found.fromCatalog {
+                    save(found.exercise)
+                }
+                exercise = snapshot.exercise(found.exercise.id) ?? found.exercise
+            } else {
+                let made = Exercise(name: row.name.prefix(1).uppercased() + row.name.dropFirst(), updatedAt: TrainingTime.string(now()))
+                save(made)
+                exercise = snapshot.exercise(made.id) ?? made
+            }
+            let id = plan.add(exercise, sets: row.sets, reps: row.reps, weight: row.weight, where: place, in: snapshot)
+            // The ones after the first follow it, in the order typed.
+            if doNow, let lastID, let from = plan.items.firstIndex(where: { $0.id == id }),
+               let anchor = plan.items.firstIndex(where: { $0.id == lastID }) {
+                let item = plan.items.remove(at: from)
+                plan.items.insert(item, at: min(anchor + 1, plan.items.count))
+            }
+            lastID = id
+            if doNow { place = .afterCurrent }
+            added += 1
+        }
+        keep(plan)
+        return added
+    }
+
+    /// The bar an exercise is loaded on (the plate sheet's choice). Kept
+    /// on the exercise, in `bar_weight`, so it travels with it.
+    public func setBar(exerciseID: String, weight: Double, unit: WeightUnit) {
+        guard var exercise = snapshot.exercise(exerciseID) else { return }
+        guard exercise.barWeight != weight || exercise.barUnit != unit else { return }
+        exercise.barWeight = weight
+        exercise.barUnit = unit
+        exercise.updatedAt = TrainingTime.string(now())
+        save(exercise)
+        if let plan { keep(plan) }
+    }
+
     public func skip(_ itemID: String) {
         guard var plan else { return }
         plan.skip(itemID)
@@ -328,14 +474,24 @@ public final class TrainingModel: ObservableObject {
         keep(plan)
     }
 
-    public func swap(_ itemID: String, to exercise: Exercise) {
+    public func swap(_ itemID: String, to exercise: Exercise, weight: Double? = nil) {
         guard var plan else { return }
-        plan.swap(itemID, to: exercise, in: snapshot)
+        plan.swap(itemID, to: exercise, weight: weight, in: snapshot)
         keep(plan)
     }
 
-    /// Ends the session and shows its summary. With nothing logged there
-    /// is nothing to keep: the session is taken back.
+    /// Swaps the exercise in hand for an alternative, today only. A
+    /// standard movement is taken as the owner's first.
+    public func swap(_ itemID: String, to alternative: Alternative) {
+        var exercise = alternative.exercise
+        if alternative.fromCatalog, snapshot.exercise(exercise.id) == nil {
+            save(exercise)
+            exercise = snapshot.exercise(exercise.id) ?? exercise
+        }
+        let weight = alternative.weight.map { Weights.convert($0, from: alternative.unit, to: plan?.items.first { $0.id == itemID }?.sets.first?.unit ?? alternative.unit) }
+        swap(itemID, to: exercise, weight: weight)
+    }
+
     /// Throws the running session away, logged sets and all: nothing is
     /// kept here, sent, or saved to Health.
     public func abandon() {
@@ -349,11 +505,16 @@ public final class TrainingModel: ObservableObject {
         requestSync()
     }
 
+    /// One tap, no question: the session ends and its summary shows, with
+    /// Undo. The workout is ended and the session sent when Undo goes
+    /// (`commitFinish`). With nothing logged nothing is kept.
     public func finish() {
         guard let plan else { return }
         let at = now()
         restWatch?.cancel()
         for surface in surfaces { surface.restEnded() }
+        lastLogged = nil
+        commitFinish()
         if plan.loggedCount == 0 {
             attempt("The session") { try store.discardEmptySession(id: plan.sessionID, now: at) }
             workout.discard()
@@ -368,14 +529,77 @@ public final class TrainingModel: ObservableObject {
             try store.save(session, now: at)
         }
         keep(nil)
+        finished = Finished(plan: plan, at: at, committed: false)
         path = [.summary(sessionID: plan.sessionID)]
+        commitTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(Self.undoWindow * 1_000_000_000))
+            guard !Task.isCancelled else { return }
+            self?.commitFinish()
+        }
+    }
+
+    /// Undo is over: the workout ends (Health) and the session is sent.
+    public func commitFinish() {
+        guard var done = finished, !done.committed else { return }
+        commitTask?.cancel()
+        commitTask = nil
+        done.committed = true
+        finished = done
         requestSync()
+        let sessionID = done.plan.sessionID
+        let at = done.at
         Task { [weak self] in
             // Later: heart rate and the Health workout land here.
             guard let self, let measured = await self.workout.end(at: at) else { return }
-            self.apply(measured, to: plan.sessionID)
+            self.apply(measured, to: sessionID)
             self.requestSync()
         }
+    }
+
+    /// Takes the finish back: the session runs again where it was.
+    public func undoFinish() {
+        guard let done = finished, !done.committed, plan == nil else { return }
+        commitTask?.cancel()
+        commitTask = nil
+        attempt("The session") {
+            guard var session = try store.session(id: done.plan.sessionID) else { return }
+            session.endedAt = nil
+            try store.save(session, now: now())
+        }
+        finished = nil
+        keep(done.plan)
+        path = [.session]
+        announceRest()
+    }
+
+    /// The planned sets that were not logged, logged as planned after
+    /// all ("I did them"). Their time is the finish's.
+    public func logUnloggedAsPlanned() {
+        guard var done = finished else { return }
+        let at = done.at
+        let records: [SetRecord] = done.plan.unloggedSets.compactMap { item, set in
+            guard let index = item.sets.firstIndex(where: { $0.id == set.id }) else { return nil }
+            let timed = snapshot.exercise(item.exerciseID)?.kind == .timed
+            return SetRecord(
+                id: set.id, sessionID: done.plan.sessionID, exerciseID: item.exerciseID, ord: index + 1, kind: set.kind,
+                weight: set.weight, unit: set.unit, reps: timed ? nil : set.reps, seconds: timed ? set.reps : nil,
+                doneAt: TrainingTime.string(at), device: .phone)
+        }
+        guard !records.isEmpty else { return }
+        attempt("The sets") { for record in records { try store.save(record, now: at) } }
+        for i in done.plan.items.indices where !done.plan.items[i].skipped {
+            for j in done.plan.items[i].sets.indices where !done.plan.items[i].sets[j].isLogged {
+                done.plan.items[i].sets[j].loggedAt = at
+            }
+        }
+        finished = done
+        if done.committed { requestSync() }
+    }
+
+    /// The summary is closed: nothing more to undo.
+    public func closeSummary() {
+        commitFinish()
+        if case .summary = route { if path.count > 1 { back() } else { home() } }
     }
 
     private func apply(_ measured: WorkoutMeasurements, to sessionID: String) {

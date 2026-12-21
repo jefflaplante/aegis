@@ -521,6 +521,8 @@ public final class AppModel: ObservableObject {
         #if os(iOS)
         WatchRelay.shared.attach(self)
         PhoneWorkout.shared.prepare()
+        // The Lock Screen's buttons (Log, -5, -1 rep) run in this process.
+        TrainingLiveControl.handler = { [weak self] action in self?.training().live(action) }
         #endif
         // Observers do not run in the initializer: the cached home screen
         // may already bind sparks.

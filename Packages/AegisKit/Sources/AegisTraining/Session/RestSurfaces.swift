@@ -54,15 +54,10 @@ public final class RestNotifier: RestSurface {
 #endif
 
 #if os(iOS) && canImport(ActivityKit)
-/// The rest timer's Live Activity: the end time and what comes next.
-public struct RestActivityAttributes: ActivityAttributes {
-    public struct ContentState: Codable, Hashable {
-        public var startedAt: Date
-        public var endAt: Date
-        public var exercise: String
-        /// "Row, set 2 of 3: 135 lb x 8".
-        public var next: String?
-    }
+/// The running session's Live Activity: the set in hand, and the rest
+/// when one runs. Its state is `LiveSessionState`.
+public struct SessionActivityAttributes: ActivityAttributes {
+    public typealias ContentState = LiveSessionState
 
     /// The session, so one activity can be told from another's leftovers.
     public var sessionID: String
@@ -72,15 +67,14 @@ public struct RestActivityAttributes: ActivityAttributes {
     }
 }
 
-/// Starts, moves and ends the Live Activity. One at a time.
+/// Starts, moves and ends the Live Activity: it is up for as long as a
+/// session runs. One at a time.
 @MainActor
 public final class RestActivityController: RestSurface {
-    private var activity: Activity<RestActivityAttributes>?
-    private let sessionID: () -> String
+    private var activity: Activity<SessionActivityAttributes>?
+    private var shown: LiveSessionState?
 
-    public init(sessionID: @escaping () -> String) {
-        self.sessionID = sessionID
-    }
+    public init() {}
 
     /// The work in hand. Each change waits for the one before it, so
     /// two sets logged close together leave the later one showing.
@@ -94,139 +88,158 @@ public final class RestActivityController: RestSurface {
         }
     }
 
-    public func restStarted(_ timer: RestTimer, exercise: String, next: String?) {
-        guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
-        let state = RestActivityAttributes.ContentState(
-            startedAt: timer.startedAt, endAt: timer.endAt, exercise: exercise, next: next)
-        // Past the end it is stale: the view then says the rest is over.
-        let content = ActivityContent(state: state, staleDate: timer.endAt)
-        let attributes = RestActivityAttributes(sessionID: sessionID())
+    // The rest is part of the session's state: nothing to do on its own.
+    public func restStarted(_ timer: RestTimer, exercise: String, next: String?) {}
+    public func restEnded() {}
+
+    public func sessionChanged(_ state: LiveSessionState?) {
+        guard let state else {
+            shown = nil
+            enqueue { [self] in
+                let ending = activity
+                activity = nil
+                await ending?.end(nil, dismissalPolicy: .immediate)
+                for stray in Activity<SessionActivityAttributes>.activities {
+                    await stray.end(nil, dismissalPolicy: .immediate)
+                }
+            }
+            return
+        }
+        guard state != shown, ActivityAuthorizationInfo().areActivitiesEnabled else { return }
+        shown = state
+        // Stale at the end of the rest: the view then shows the set with Log.
+        let content = ActivityContent(state: state, staleDate: state.restEnd)
         enqueue { [self] in
             if let activity, activity.activityState == .active || activity.activityState == .stale {
                 await activity.update(content)
                 return
             }
             // One left by an earlier launch of the app.
-            for stray in Activity<RestActivityAttributes>.activities {
+            for stray in Activity<SessionActivityAttributes>.activities {
+                if activity == nil, stray.activityState == .active || stray.activityState == .stale {
+                    activity = stray
+                    await stray.update(content)
+                    return
+                }
                 await stray.end(nil, dismissalPolicy: .immediate)
             }
-            activity = try? Activity.request(attributes: attributes, content: content, pushType: nil)
-        }
-    }
-
-    public func restEnded() {
-        enqueue { [self] in
-            let ending = activity
-            activity = nil
-            await ending?.end(nil, dismissalPolicy: .immediate)
-            for stray in Activity<RestActivityAttributes>.activities {
-                await stray.end(nil, dismissalPolicy: .immediate)
-            }
+            activity = try? Activity.request(
+                attributes: SessionActivityAttributes(sessionID: state.routine), content: content, pushType: nil)
         }
     }
 }
 
-/// The Live Activity as the Lock Screen and the Dynamic Island draw it.
-/// The widget extension's bundle lists this and adds nothing.
-public struct RestLiveActivity: Widget {
-    public init() {}
-
-    public var body: some WidgetConfiguration {
-        ActivityConfiguration(for: RestActivityAttributes.self) { context in
-            RestLockScreenView(state: context.state, over: context.isStale)
-                .activityBackgroundTint(Palette.void.opacity(0.85))
-                .activitySystemActionForegroundColor(Palette.accent)
-        } dynamicIsland: { context in
-            DynamicIsland {
-                DynamicIslandExpandedRegion(.leading) {
-                    Text("REST")
-                        .font(.system(size: 11, weight: .medium, design: .monospaced))
-                        .foregroundStyle(Palette.accent)
-                }
-                DynamicIslandExpandedRegion(.trailing) {
-                    RestCountdown(state: context.state, over: context.isStale)
-                        .font(.system(size: 22, weight: .light, design: .rounded))
-                        .foregroundStyle(Palette.text)
-                        .frame(maxWidth: 80, alignment: .trailing)
-                }
-                DynamicIslandExpandedRegion(.bottom) {
-                    VStack(alignment: .leading, spacing: 6) {
-                        RestBar(state: context.state)
-                        Text(context.state.next ?? context.state.exercise)
-                            .font(.system(size: 12))
-                            .foregroundStyle(Palette.dim)
-                            .lineLimit(1)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                }
-            } compactLeading: {
-                Image(systemName: "timer").foregroundStyle(Palette.accent)
-            } compactTrailing: {
-                RestCountdown(state: context.state, over: context.isStale)
-                    .font(.system(size: 13, weight: .medium, design: .monospaced))
-                    .foregroundStyle(Palette.accent)
-                    .frame(maxWidth: 44)
-            } minimal: {
-                Image(systemName: "timer").foregroundStyle(Palette.accent)
-            }
-        }
+/// The pieces the widget extension draws the Live Activity with
+/// (`SessionLiveActivity` in Apps/iOSWidgets). The widget itself is there
+/// because its buttons' App Intents must be compiled into the app and the
+/// extension, which this package cannot do.
+public enum LiveSessionLook {
+    /// A rest is running: before its end, not paused, not yet stale.
+    public static func resting(_ state: LiveSessionState, stale: Bool) -> Bool {
+        guard !stale, !state.paused, let end = state.restEnd else { return false }
+        return end > Date()
     }
 }
 
 /// Counts down by itself: the system redraws the text, not the app.
-struct RestCountdown: View {
-    let state: RestActivityAttributes.ContentState
-    let over: Bool
+public struct RestCountdown: View {
+    let end: Date?
 
-    var body: some View {
-        if over || state.endAt <= Date() {
-            Text("0:00").monospacedDigit()
-        } else {
-            Text(timerInterval: Date()...state.endAt, countsDown: true)
+    public init(end: Date?) { self.end = end }
+
+    public var body: some View {
+        if let end, end > Date() {
+            Text(timerInterval: Date()...end, countsDown: true)
                 .monospacedDigit()
                 .multilineTextAlignment(.trailing)
+        } else {
+            Text("0:00").monospacedDigit()
         }
     }
 }
 
-struct RestBar: View {
-    let state: RestActivityAttributes.ContentState
+public struct RestBar: View {
+    let start: Date
+    let end: Date
 
-    var body: some View {
-        ProgressView(timerInterval: state.startedAt...max(state.endAt, state.startedAt.addingTimeInterval(1)), countsDown: true) {
+    public init(start: Date, end: Date) {
+        self.start = start
+        self.end = end
+    }
+
+    public var body: some View {
+        ProgressView(timerInterval: start...max(end, start.addingTimeInterval(1)), countsDown: true) {
             EmptyView()
         } currentValueLabel: {
             EmptyView()
         }
         .progressViewStyle(.linear)
-        .tint(Palette.accent)
+        .tint(Palette.info)
     }
 }
 
-struct RestLockScreenView: View {
-    let state: RestActivityAttributes.ContentState
-    let over: Bool
+/// The Lock Screen: the exercise and set, the figures, the buttons, and
+/// while resting the countdown. At zero (the activity goes stale) the
+/// countdown gives way and the set waits for Log.
+public struct SessionLockScreenView<Controls: View>: View {
+    let state: LiveSessionState
+    let resting: Bool
+    let controls: () -> Controls
 
-    var body: some View {
+    public init(state: LiveSessionState, resting: Bool, @ViewBuilder controls: @escaping () -> Controls) {
+        self.state = state
+        self.resting = resting
+        self.controls = controls
+    }
+
+    public var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline) {
-                Text(over ? "REST OVER" : "REST")
-                    .font(.system(size: 11, weight: .medium, design: .monospaced))
-                    .tracking(1.6)
-                    .foregroundStyle(over ? Palette.ok : Palette.accent)
-                Spacer()
-                RestCountdown(state: state, over: over)
-                    .font(.system(size: 30, weight: .light, design: .rounded))
+                Text(state.title)
+                    .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(Palette.text)
-                    .frame(maxWidth: 120, alignment: .trailing)
+                    .lineLimit(1)
+                Spacer(minLength: 6)
+                if resting {
+                    Text("REST")
+                        .font(.system(size: 10, weight: .medium, design: .monospaced))
+                        .tracking(1.4)
+                        .foregroundStyle(Palette.info)
+                    RestCountdown(end: state.restEnd)
+                        .font(.system(size: 24, weight: .light, design: .rounded))
+                        .foregroundStyle(Palette.info)
+                        .frame(maxWidth: 90, alignment: .trailing)
+                } else if state.paused {
+                    Text("PAUSED")
+                        .font(.system(size: 10, weight: .medium, design: .monospaced))
+                        .foregroundStyle(Palette.warn)
+                }
             }
-            RestBar(state: state)
-            Text(state.next.map { "Next: \($0)" } ?? state.exercise)
-                .font(.system(size: 13))
-                .foregroundStyle(Palette.dim)
-                .lineLimit(1)
+            if resting, let start = state.restStart, let end = state.restEnd {
+                RestBar(start: start, end: end)
+            }
+            if state.exercise != nil {
+                HStack(alignment: .center, spacing: 10) {
+                    Text(state.load)
+                        .font(.system(size: 28, weight: .light, design: .rounded))
+                        .foregroundStyle(Palette.accent)
+                        .monospacedDigit()
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.6)
+                    Spacer(minLength: 4)
+                }
+                controls()
+            }
+            HStack {
+                Text(state.next.map { "Up next: \($0)" } ?? state.routine)
+                    .lineLimit(1)
+                Spacer(minLength: 4)
+                Text("\(state.logged)/\(state.planned) sets")
+            }
+            .font(.system(size: 11, design: .monospaced))
+            .foregroundStyle(Palette.dim)
         }
-        .padding(16)
+        .padding(14)
     }
 }
 #endif

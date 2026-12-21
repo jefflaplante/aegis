@@ -9,6 +9,16 @@ import WatchKit
 struct WatchLiftingView: View {
     @ObservedObject var workout: WatchWorkout
 
+    /// The Digital Crown's turn since the set in hand came in: each
+    /// detent is one step of weight.
+    @State private var crown: Double = 0
+    /// Weight and reps changed here and not yet seen back from the iPhone.
+    @State private var draftWeight: Double?
+    @State private var draftReps: Int?
+    @State private var pickingReps = false
+    /// Sends the draft once the crown has been still a moment.
+    @State private var sendTask: Task<Void, Never>?
+
     var body: some View {
         // Once a second, so the rest gives way to the next set when it ends.
         TimelineView(.periodic(from: .now, by: 1)) { context in
@@ -22,6 +32,8 @@ struct WatchLiftingView: View {
                     }
                     if status.exercise != nil {
                         logButton
+                    } else if status.logged > 0 {
+                        finishButton
                     }
                     progress(status)
                 } else {
@@ -32,6 +44,91 @@ struct WatchLiftingView: View {
                 }
             }
         }
+        .focusable()
+        .digitalCrownRotation(
+            $crown, from: -400, through: 400, by: 1, sensitivity: .low, isContinuous: false, isHapticFeedbackEnabled: true)
+        .onChange(of: crown) { _, turned in crownTurned(turned) }
+        .onChange(of: workout.status?.setLine) { _, _ in resetDraft() }
+        .onChange(of: workout.status?.exercise) { _, _ in resetDraft() }
+        .sheet(isPresented: $pickingReps) { repsPicker }
+    }
+
+    // MARK: Changing the set in hand
+
+    private func resetDraft() {
+        sendTask?.cancel()
+        draftWeight = nil
+        draftReps = nil
+        crown = 0
+    }
+
+    /// The crown moved the weight: shown at once, sent when it rests.
+    private func crownTurned(_ turned: Double) {
+        guard let status = workout.status, let weight = status.weight, status.exercise != nil else { return }
+        let step = status.step ?? 5
+        let steps = turned.rounded()
+        draftWeight = max(0, weight + steps * step)
+        scheduleSend()
+    }
+
+    private func scheduleSend() {
+        sendTask?.cancel()
+        sendTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 700_000_000)
+            guard !Task.isCancelled else { return }
+            sendDraft()
+        }
+    }
+
+    private func sendDraft() {
+        guard let status = workout.status, status.exercise != nil else { return }
+        let weight = draftWeight ?? status.weight ?? 0
+        let reps = draftReps ?? status.reps ?? 0
+        workout.command(.setLoad(weight: weight, reps: reps))
+    }
+
+    /// The figures of the set in hand, with what was changed here.
+    private func figures(_ status: WorkoutStatus) -> (weight: String?, reps: Int?) {
+        let weight = (draftWeight ?? status.weight).map { value -> String in
+            let text = value == value.rounded() ? String(format: "%.0f", value) : String(format: "%g", value)
+            return value > 0 ? "\(text) \(status.unit ?? "")" : "BW"
+        }
+        return (weight, draftReps ?? status.reps)
+    }
+
+    private var repsPicker: some View {
+        let reps = draftReps ?? workout.status?.reps ?? 0
+        return VStack(spacing: 8) {
+            Text("REPS").font(.system(size: 11, weight: .medium, design: .monospaced)).foregroundStyle(Palette.dim)
+            HStack(spacing: 10) {
+                Button { draftReps = max(0, reps - 1) } label: { Image(systemName: "minus") }
+                    .accessibilityLabel("One fewer")
+                Text("\(reps)")
+                    .font(.system(size: 40, weight: .semibold, design: .rounded))
+                    .monospacedDigit()
+                    .frame(minWidth: 56)
+                Button { draftReps = reps + 1 } label: { Image(systemName: "plus") }
+                    .accessibilityLabel("One more")
+            }
+            Button("Done") {
+                pickingReps = false
+                sendDraft()
+            }
+            .tint(Palette.accent)
+        }
+    }
+
+    /// Every set done: finish here, the way the iPhone's Finish does.
+    private var finishButton: some View {
+        Button {
+            workout.command(.finish)
+        } label: {
+            Label("Finish", systemImage: "flag.checkered")
+                .font(.system(size: 15, weight: .semibold))
+                .frame(maxWidth: .infinity)
+        }
+        .tint(Palette.ok)
+        .padding(.top, 2)
     }
 
     private func topRow(now: Date) -> some View {
@@ -104,17 +201,35 @@ struct WatchLiftingView: View {
                     .foregroundStyle(Palette.text)
                     .lineLimit(2)
                     .minimumScaleFactor(0.7)
-                HStack(alignment: .firstTextBaseline) {
-                    Text("SET \(status.set) OF \(status.sets)")
-                        .font(.system(size: 11, weight: .medium, design: .monospaced))
-                        .tracking(1)
-                        .foregroundStyle(Palette.dim)
-                    Spacer(minLength: 4)
-                    if let load = status.load {
-                        Text(load)
-                            .font(.system(size: 17, weight: .semibold, design: .monospaced))
-                            .foregroundStyle(Palette.accent)
+                Text((status.setLine ?? "set \(status.set) of \(status.sets)").uppercased())
+                    .font(.system(size: 11, weight: .medium, design: .monospaced))
+                    .tracking(1)
+                    .foregroundStyle(Palette.dim)
+                let shown = figures(status)
+                if status.reps != nil {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        if let weight = shown.weight {
+                            Text(weight)
+                                .font(.system(size: 19, weight: .semibold, design: .monospaced))
+                                .foregroundStyle(draftWeight == nil ? Palette.accent : Palette.warn)
+                                .accessibilityLabel("Weight \(weight). Turn the Digital Crown to change it.")
+                        }
+                        Text("×").foregroundStyle(Palette.dim)
+                        // A tap changes the reps.
+                        Button { pickingReps = true } label: {
+                            Text("\(shown.reps ?? 0)")
+                                .font(.system(size: 19, weight: .semibold, design: .monospaced))
+                                .foregroundStyle(draftReps == nil ? Palette.accent : Palette.warn)
+                                .underline()
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("\(shown.reps ?? 0) reps")
+                        .accessibilityHint("Changes the reps")
                     }
+                } else if let load = status.load {
+                    Text(load)
+                        .font(.system(size: 17, weight: .semibold, design: .monospaced))
+                        .foregroundStyle(Palette.accent)
                 }
                 if let next = status.next {
                     Text("Then \(next)")
@@ -124,9 +239,9 @@ struct WatchLiftingView: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .accessibilityElement(children: .combine)
+            .accessibilityElement(children: .contain)
         } else {
-            Text("All sets done. Finish on the iPhone.")
+            Text("All sets done.")
                 .font(.system(size: 14))
                 .foregroundStyle(Palette.ok)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -138,6 +253,11 @@ struct WatchLiftingView: View {
     /// A double tap of finger and thumb presses it too.
     private var logButton: some View {
         Button {
+            // A change the crown made goes first, so the set is logged as shown.
+            if draftWeight != nil || draftReps != nil {
+                sendTask?.cancel()
+                sendDraft()
+            }
             workout.command(.logSet)
         } label: {
             Label("Log set", systemImage: "checkmark")

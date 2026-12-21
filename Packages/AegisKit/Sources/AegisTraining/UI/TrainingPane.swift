@@ -60,6 +60,7 @@ struct TScreen<Content: View>: View {
 
 struct TrainingHomeView: View {
     @ObservedObject var model: TrainingModel
+    @State private var pickRoutine = false
 
     var body: some View {
         TScreen {
@@ -98,7 +99,7 @@ struct TrainingHomeView: View {
     // MARK: Next session
 
     private var next: some View {
-        TPanel(title: model.next?.why == .pin ? "Today's session" : "Next session", icon: TrainingIcon.session, trailing: lastDone) {
+        TPanel(title: model.next?.why == .pin ? "Today's routine" : "Next routine", icon: TrainingIcon.session, trailing: lastDone) {
             if let upcoming = model.next {
                 let routine = upcoming.routine
                 Text(routine.name).font(TrainingStyle.heading(20)).foregroundStyle(Palette.text)
@@ -114,8 +115,11 @@ struct TrainingHomeView: View {
                     .accessibilityLabel("Fixed to \(Schedule.dayName(Schedule.weekday(of: model.clock)))s\(upcoming.doneToday ? ", done today" : "")")
                 }
                 NextFacts(routine: routine, snapshot: model.snapshot)
+                // What each set will start at: the same prefill Start makes,
+                // raised where every rep was got last time.
+                let preview = SessionPlan.start(routine: routine, sessionID: "preview", in: model.snapshot, now: model.clock)
                 VStack(alignment: .leading, spacing: 6) {
-                    ForEach(Array(routine.items.enumerated()), id: \.offset) { _, item in
+                    ForEach(Array(preview.items.enumerated()), id: \.offset) { _, item in
                         HStack(spacing: 8) {
                             // Items of a superset share a bar.
                             Rectangle()
@@ -124,20 +128,64 @@ struct TrainingHomeView: View {
                             Text(model.snapshot.exerciseName(item.exerciseID))
                                 .font(TrainingStyle.body(13)).foregroundStyle(Palette.text).lineLimit(1)
                             Spacer(minLength: 8)
-                            Text(item.summary).font(TrainingStyle.mono(12)).foregroundStyle(TrainingTint.load.opacity(0.85))
+                            Text(Self.planned(item)).font(TrainingStyle.mono(12)).foregroundStyle(TrainingTint.load.opacity(0.9))
+                                .lineLimit(1)
+                            if let raise = item.raised { RaisedBadge(raise: raise) }
                         }
                         .accessibilityElement(children: .combine)
                     }
                 }
+                if preview.items.contains(where: { $0.raised != nil }) {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Image(systemName: "arrow.up.circle.fill").font(TrainingStyle.icon(10)).accessibilityHidden(true)
+                        Text(Progression.explainer).font(TrainingStyle.mono(11)).fixedSize(horizontal: false, vertical: true)
+                    }
+                    .foregroundStyle(TrainingTint.raised)
+                }
                 TButton("Start", prominent: true, big: true, icon: "play.fill") { model.start(routine) }
                     .padding(.top, 4)
             } else {
-                Text("No routine in the rotation yet. Build one in Programme, or start without a routine and add exercises as you go.")
+                Text("No routine in the rotation yet. Build one in Programme, or just lift and add exercises as you go.")
                     .font(TrainingStyle.body(12)).foregroundStyle(Palette.dim)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            TButton("Start without a routine", tint: Palette.dim, wide: true) { model.start(nil) }
+            HStack(spacing: 8) {
+                TButton("Just lift", tint: Palette.dim, wide: true, icon: TrainingIcon.exercise) { model.start(nil) }
+                    .accessibilityHint("Starts a session without a routine")
+                if model.snapshot.routines.contains(where: { !$0.archived && $0.id != model.next?.routine.id }) {
+                    TButton("Another routine", tint: Palette.dim, wide: true, icon: TrainingIcon.programme) { pickRoutine = true }
+                }
+            }
         }
+        .sheet(isPresented: $pickRoutine) {
+            SheetFrame(title: "Another routine", onClose: { pickRoutine = false }) {
+                ScrollView {
+                    VStack(spacing: 0) {
+                        let routines = model.snapshot.routines.filter { !$0.archived }
+                        ForEach(Array(routines.enumerated()), id: \.element.id) { index, routine in
+                            if index > 0 { TRule() }
+                            TRow(
+                                title: routine.name, detail: "\(routine.items.count) exercises",
+                                icon: TrainingIcon.session
+                            ) {
+                                pickRoutine = false
+                                model.start(routine)
+                            }
+                        }
+                    }
+                }
+            }
+            .preferredColorScheme(.dark)
+        }
+    }
+
+    /// "3 × 5 · 180": the work sets and the weight they start at.
+    static func planned(_ item: PlanItem) -> String {
+        let work = item.sets.filter { $0.kind != .warmup }
+        guard let first = work.first ?? item.sets.first else { return "-" }
+        let count = work.isEmpty ? item.sets.count : work.count
+        let reps = Set(work.map(\.reps)).count <= 1 ? "\(first.reps)" : work.map { "\($0.reps)" }.joined(separator: "/")
+        return first.weight > 0 ? "\(count) × \(reps) · \(Fmt.number(first.weight))" : "\(count) × \(reps)"
     }
 
     private var lastDone: String? {

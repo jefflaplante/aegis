@@ -65,6 +65,9 @@ enum TrainingTint {
     static let effort = Palette.pink
     /// The assistant's hand: a change it or the server made to the programme.
     static let assistant = Palette.violet
+    /// A prefill raised over last time's (every rep was got). Always with
+    /// an up arrow.
+    static let raised = Palette.violet
     /// The owner's own: an exercise of theirs, a revision they wrote. The
     /// colour of load, which is theirs too.
     static let yours = Palette.accent
