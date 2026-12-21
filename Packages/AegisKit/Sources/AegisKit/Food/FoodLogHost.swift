@@ -12,8 +12,8 @@ struct FoodLogHost: ViewModifier {
     func body(content: Content) -> some View {
         content.sheet(item: $model.foodLog) { request in
             FoodLogSheet(
-                model: model.food(), start: request.start.flatMap(FoodLogTab.init(rawValue:)) ?? .copy,
-                route: request.route.flatMap(FoodDemoRoute.init(rawValue:)))
+                model: model.food(), start: request.start.flatMap(FoodLogTab.init(rawValue:)),
+                route: request.route.flatMap(FoodDemoRoute.init(rawValue:)), demo: request.demo.flatMap(FoodLogDemo.init(rawValue:)))
         }
     }
 }

@@ -272,8 +272,10 @@ struct InterfaceView: View {
                     model.openDemoTraining(screen: flag.split(separator: "=").dropFirst().first.map(String.init))
                 }
                 // --demo-food: the food log sheet on invented days (iPhone);
-                // --demo-food=search (or copy, meals, scan, quick) opens a
-                // tab, --demo-food=goal (or mealBuilder, supplements,
+                // --demo-food=picked (or units, typing, line, scan, logged,
+                // more) opens it in that state; --demo-food=copy (or meals,
+                // search, scan, quick) where that tab used to be;
+                // --demo-food=goal (or mealBuilder, supplements,
                 // supplementEditor, reminders, day, drinkBuilder,
                 // foodSettings) one of its screens.
                 if let flag = arguments.first(where: { $0.hasPrefix("--demo-food") }) {

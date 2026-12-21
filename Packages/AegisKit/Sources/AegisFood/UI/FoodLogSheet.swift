@@ -1,20 +1,12 @@
 import AegisDesign
 import SwiftUI
 
-/// The ways to put something on the plate. Copy is first: most days
-/// repeat an earlier one.
+/// Where the log sheet can open: the old tabs' names, kept so a link or
+/// a flag that names one still lands where it meant. Search is the box,
+/// Scan its barcode button, Meals a set of tiles; Copy and Quick are
+/// screens the sheet reaches.
 public enum FoodLogTab: String, CaseIterable, Sendable {
     case copy, meals, search, scan, quick
-
-    var symbol: String {
-        switch self {
-        case .copy: return "doc.on.doc"
-        case .meals: return "fork.knife"
-        case .search: return "magnifyingglass"
-        case .scan: return "barcode.viewfinder"
-        case .quick: return "bolt"
-        }
-    }
 }
 
 /// A screen to open on top of the log sheet at once (screenshots).
@@ -30,7 +22,11 @@ enum FoodRoute: Hashable {
     case day(String)
     /// The earlier days, to open one and amend it.
     case days
+    /// Copy yesterday, last week or another day.
+    case copyDays
     case copyDay(String)
+    /// A name and its figures, the coffee orders and the drink builder.
+    case quick
     case mealBuilder(String?)
     /// `plate` puts the saved food on the plate.
     case foodEditor(id: String?, barcode: String?, name: String?, plate: Bool)
@@ -52,21 +48,23 @@ enum FoodRoute: Hashable {
     case scanFood
 }
 
-/// The log sheet: what is due and where today stands, then Copy, Meals,
-/// Search, Scan and Quick, with the plate pinned under them.
+/// The log sheet: where the day stands, one box to search, scan, say or
+/// write the plate in, the usual foods as tiles, and the plate pinned
+/// under them. The rest it reaches is under More.
 public struct FoodLogSheet: View {
     @ObservedObject var model: FoodModel
     @Environment(\.dismiss) private var dismiss
     @State private var path: [FoodRoute]
-    @State private var tab: FoodLogTab
+    @State private var query: String
+    @State private var scanning: Bool
+    @State private var set: FoodPickSet
     @State private var quickText = ""
-    /// Scan saves to the owner's foods and leaves the plate alone. Kept
-    /// here so it lasts as long as the sheet, whichever tab is in view.
-    @State private var libraryOnly = false
+    @FocusState private var searchFocused: Bool
+    /// The box takes the keyboard when the sheet opens.
+    private let focusOnOpen: Bool
 
-    public init(model: FoodModel, start: FoodLogTab = .copy, route: FoodDemoRoute? = nil) {
+    public init(model: FoodModel, start: FoodLogTab? = nil, route: FoodDemoRoute? = nil, demo: FoodLogDemo? = nil) {
         self.model = model
-        _tab = State(initialValue: start)
         var first: [FoodRoute] = []
         switch route {
         case .goal: first = [.goal]
@@ -85,30 +83,26 @@ public struct FoodLogSheet: View {
         case .target: first = [.goal, .target]
         case nil: break
         }
+        switch start {
+        case .copy: first.insert(.copyDays, at: 0)
+        case .quick: first.insert(.quick, at: 0)
+        default: break
+        }
+        var query = ""
+        var set = start == .meals ? FoodPickSet.meals : .recent
+        if let demo, model.isDemo { Self.prepare(demo, model: model, query: &query, set: &set) }
         _path = State(initialValue: first)
+        _query = State(initialValue: query)
+        _scanning = State(initialValue: start == .scan || demo == .scan)
+        _set = State(initialValue: set)
+        focusOnOpen = route == nil && demo == nil && (start == nil || start == .search)
     }
 
     public var body: some View {
         NavigationStack(path: $path) {
-            FScreen(model: model, title: model.amending ? "Amend \(FoodUI.day(model.targetDay))" : "Log food", root: true) {
-                // Logging comes first: it is what the sheet is opened for.
-                // The check-in, the supplements due and the day follow.
-                if model.amending { FoodAmendingBanner(model: model) { path = [.day(model.targetDay)] } }
-                FSegments(
-                    options: FoodLogTab.allCases.map { (value: $0, label: $0.rawValue) }, selection: $tab,
-                    symbols: Dictionary(uniqueKeysWithValues: FoodLogTab.allCases.map { ($0, $0.symbol) }))
-                switch tab {
-                case .copy: FoodCopyTab(model: model)
-                case .meals: FoodMealsTab(model: model)
-                case .search: FoodSearchTab(model: model, tab: $tab, quickText: $quickText)
-                case .scan: FoodScanTab(model: model, libraryOnly: $libraryOnly)
-                case .quick: FoodQuickTab(model: model, text: $quickText)
-                }
-                if let checkin = model.snapshot.checkin { FoodCheckinCard(model: model, checkin: checkin) }
-                FoodDueCard(model: model)
-                FoodTodayCard(model: model)
-                FoodMoreCard(model: model)
-            }
+            FoodLogMain(
+                model: model, path: $path, query: $query, scanning: $scanning, set: $set, quickText: $quickText, focus: $searchFocused
+            )
             .safeAreaInset(edge: .bottom, spacing: 0) { FoodPlateView(model: model) }
             .navigationDestination(for: FoodRoute.self) { route in
                 switch route {
@@ -121,7 +115,13 @@ public struct FoodLogSheet: View {
                         path = []
                     }
                 case .days: FoodDaysView(model: model)
+                case .copyDays:
+                    FScreen(model: model, title: "Copy a day") { FoodCopyTab(model: model) }
+                        .safeAreaInset(edge: .bottom, spacing: 0) { FoodPlateView(model: model) }
                 case .copyDay(let day): FoodCopyDayView(model: model, day: day)
+                case .quick:
+                    FScreen(model: model, title: "Quick figures") { FoodQuickTab(model: model, text: $quickText) }
+                        .safeAreaInset(edge: .bottom, spacing: 0) { FoodPlateView(model: model) }
                 case .mealBuilder(let id): FoodMealBuilder(model: model, mealID: id)
                 case .foodEditor(let id, let barcode, let name, let plate):
                     // One of the owner's drinks opens as a drink, not as
@@ -148,9 +148,56 @@ public struct FoodLogSheet: View {
         }
         .tint(Palette.accent)
         .preferredColorScheme(.dark)
+        .task {
+            guard focusOnOpen else { return }
+            // After the sheet has come up, or the keyboard fights it.
+            try? await Task.sleep(nanoseconds: 450_000_000)
+            searchFocused = true
+        }
         .onDisappear {
             model.forgetRemoved()
+            model.forgetLogged()
             model.addTo(nil)
+        }
+    }
+
+    /// The demo models already put in their state. SwiftUI makes the sheet
+    /// again whenever its host draws, and the plate is set (and the logged
+    /// state logs) once, not each time.
+    @MainActor private static var prepared: Set<ObjectIdentifier> = []
+
+    /// Puts the demo in one of the states the screenshots show. Invented
+    /// foods only: the demo store's.
+    static func prepare(_ demo: FoodLogDemo, model: FoodModel, query: inout String, set: inout FoodPickSet) {
+        switch demo {
+        case .typing: query = "yog"
+        case .line: query = "2 eggs, 1 slice bread, half a banana, latte"
+        case .more: set = .meals
+        default: break
+        }
+        guard prepared.insert(ObjectIdentifier(model)).inserted else { return }
+        let s = model.snapshot
+        let hour = model.hourNow
+        func item(_ n: Int, _ quantity: Double, unit: String? = nil) -> PlateItem? {
+            guard var pick = FoodPicks.pick(FoodDemo.id(1, n), in: s, hour: hour)?.item else { return nil }
+            if let unit { pick = FoodUnits.switchUnit(pick, to: unit) }
+            return FoodUnits.set(pick, quantity: quantity, foods: s.foods)
+        }
+        model.plate = []
+        switch demo {
+        case .picked, .logged:
+            model.plate = [item(8, 2), item(9, 1), item(16, 1, unit: "cup")].compactMap { $0 }
+            if demo == .logged { model.logPlate() }
+        case .units:
+            model.plate = [item(8, 3), item(2, 1), item(1, 0.5, unit: "cup"), item(3, 15, unit: "g")].compactMap { $0 }
+            if let first = s.meals.first { model.plate.append(Plate.plateItem(first, servings: 1, foods: s.foods)) }
+        case .typing:
+            model.plate = [item(1, 0.5, unit: "cup")].compactMap { $0 }
+            model.search(query)
+        case .scan:
+            model.plate = [item(16, 1, unit: "cup")].compactMap { $0 }
+        case .line, .more:
+            break
         }
     }
 }
@@ -259,70 +306,6 @@ struct FoodDueLines: View {
     }
 }
 
-struct FoodDueCard: View {
-    @ObservedObject var model: FoodModel
-
-    var body: some View {
-        let lines = model.dueNow
-        FPanel(title: "Supplements", trailing: lines.isEmpty ? nil : "due now", symbol: "pills", tint: Palette.violet) {
-            if !lines.isEmpty {
-                FoodDueLines(model: model, lines: lines)
-                FRule()
-            }
-            NavigationLink(value: FoodRoute.supplements) {
-                FRow(
-                    title: "Supplements", detail: FoodUI.count(model.snapshot.supplements.count, "supplement", "supplements"),
-                    symbol: "pills", tint: Palette.violet)
-            }
-            .buttonStyle(.plain)
-        }
-    }
-}
-
-/// Where today stands. Past a target reads exactly like short of it. On
-/// a day with alcohol there is a line of its figures, with no bar, and
-/// the carbohydrate and fat targets are the ones fuel shows with room made
-/// for it.
-struct FoodTodayCard: View {
-    @ObservedObject var model: FoodModel
-
-    var body: some View {
-        let totals = model.todayTotals
-        let n = totals.totals
-        let target = model.todayTarget
-        let alcohol = model.todayDrinks
-        let room = model.todayRoom
-        FPanel(title: "Today", trailing: target.map { $0.training ? "training day" : "rest day" }, symbol: "flame") {
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text(FoodFormat.whole(n.kcal)).font(FoodStyle.display(30)).foregroundStyle(FMacroTint.kcal).monospacedDigit()
-                Text(target.map { "of \(FoodFormat.whole($0.kcal)) kcal" } ?? "kcal").font(FoodStyle.mono(12)).foregroundStyle(Palette.dim)
-                Spacer(minLength: 8)
-                if let target {
-                    Text(Against.words(n.kcal, target.kcal, unit: "kcal")).font(FoodStyle.mono(12)).foregroundStyle(Palette.text)
-                }
-            }
-            if let target, target.kcal > 0 { FBar(fraction: n.kcal / target.kcal) }
-            FoodMacroBar(label: "Protein", have: n.protein, goal: target?.proteinG, tint: FMacroTint.protein)
-            FoodMacroBar(label: "Carbs", have: n.carbs, goal: room?.carbsG ?? target?.carbsG, tint: FMacroTint.carbs)
-            FoodMacroBar(label: "Fat", have: n.fat, goal: room?.fatG ?? target?.fatG, tint: FMacroTint.fat)
-            if alcohol.alcoholG > 0 {
-                FoodAlcoholLine(alcohol: alcohol, stdDrinkG: model.snapshot.settings.standardDrinkG, room: room)
-            }
-            FoodFloorNote(share: totals.microShare, of: "today's")
-            FRule()
-            NavigationLink(value: FoodRoute.day(model.today)) {
-                FRow(title: "Today's entries", detail: "Change an amount or a time, remove, log again", value: "\(totals.entries)", symbol: "list.bullet")
-            }
-            .buttonStyle(.plain)
-            FRule()
-            NavigationLink(value: FoodRoute.days) {
-                FRow(title: "Earlier days", detail: "Open a day to change, remove or add to it", symbol: "calendar")
-            }
-            .buttonStyle(.plain)
-        }
-    }
-}
-
 /// What the sheet adds to while an earlier day is being amended: the
 /// plate, a copy and Coffee all go onto it until Back to today.
 struct FoodAmendingBanner: View {
@@ -357,39 +340,6 @@ struct FoodDaysView: View {
     }
 }
 
-/// The rest of what the sheet reaches: the goal, the library, the body
-/// readings and the settings.
-struct FoodMoreCard: View {
-    @ObservedObject var model: FoodModel
-
-    var body: some View {
-        let foods = model.snapshot.foods.values.filter { !($0.archived ?? false) }.count
-        FPanel(title: "More", symbol: "square.grid.2x2") {
-            NavigationLink(value: FoodRoute.goal) {
-                FRow(
-                    title: "Goal", detail: model.snapshot.phase.map { $0.kind.capitalized } ?? "No phase set", symbol: "target",
-                    tint: Palette.ok)
-            }
-            .buttonStyle(.plain)
-            FRule()
-            NavigationLink(value: FoodRoute.foods) {
-                FRow(title: "Your foods", detail: "\(FoodUI.count(foods, "food", "foods")) to change or archive", symbol: "leaf", tint: Palette.ok)
-            }
-            .buttonStyle(.plain)
-            FRule()
-            NavigationLink(value: FoodRoute.body) {
-                FRow(title: "Weight and waist", detail: "Type a reading in, or take one back", symbol: "scalemass", tint: Palette.blue)
-            }
-            .buttonStyle(.plain)
-            FRule()
-            NavigationLink(value: FoodRoute.settings) {
-                FRow(title: "Settings", detail: "Drinks, when a day ends, the assistant", symbol: "gearshape", tint: Palette.dim)
-            }
-            .buttonStyle(.plain)
-        }
-    }
-}
-
 /// A day's alcohol as figures: grams, standard drinks, energy, and what
 /// it took from the carbohydrate and fat targets when room was made. No
 /// bar: there is nothing to fill.
@@ -410,32 +360,6 @@ struct FoodAlcoholLine: View {
             if let took = FoodUI.took(room) { FNote(took, color: Palette.faint) }
         }
         .accessibilityElement(children: .combine)
-    }
-}
-
-struct FoodMacroBar: View {
-    let label: String
-    let have: Double
-    let goal: Double?
-    var tint: Color = Palette.accent
-
-    var body: some View {
-        VStack(spacing: 4) {
-            HStack(spacing: 6) {
-                Rectangle().fill(tint).frame(width: 6, height: 6)
-                FLabel(label, color: tint, size: 9)
-                Spacer()
-                Text(words).font(FoodStyle.mono(11)).foregroundStyle(Palette.dim).lineLimit(1).minimumScaleFactor(0.75)
-            }
-            if let goal, goal > 0 { FBar(fraction: have / goal, tint: tint) }
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(label), \(words)")
-    }
-
-    private var words: String {
-        guard let goal, goal > 0 else { return "\(FoodFormat.whole(have)) g" }
-        return "\(FoodFormat.whole(have)) of \(FoodFormat.whole(goal)) g, \(Against.words(have, goal, unit: "g"))"
     }
 }
 

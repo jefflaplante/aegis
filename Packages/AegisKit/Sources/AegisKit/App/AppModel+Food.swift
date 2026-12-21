@@ -18,6 +18,8 @@ struct FoodLogRequest: Identifiable, Equatable {
     var start: String?
     /// A screen to open instead (the demo's `--demo-food=goal`).
     var route: String?
+    /// A state of the sheet to open in (the demo's `--demo-food=picked`).
+    var demo: String? = nil
 }
 
 /// The one food model over the store on disk, shared by the app model, the
@@ -78,6 +80,8 @@ final class FoodBridge {
 
 extension AppModel {
     static let foodTabs = ["copy", "meals", "search", "scan", "quick"]
+    /// The states of the sheet the demo opens in: `FoodLogDemo`.
+    static let foodStates = ["picked", "units", "typing", "line", "scan", "logged", "more"]
     static let foodRoutes = ["goal", "mealBuilder", "supplements", "supplementEditor", "reminders", "day", "drinkBuilder", "foodSettings", "foods", "body", "target", "bottleEditor", "days", "amend"]
 
     private var foodIsDemo: Bool { demoMode || FoodBridge.launchedAsDemo }
@@ -103,6 +107,20 @@ extension AppModel {
                 isOn: { FoodHealthLink.shared.enabled }, set: { FoodHealthLink.shared.setEnabled($0, demo: demo) }
             )
         }
+        // Saying it into the log sheet's box: the app's own speech, on
+        // this device, as push-to-talk hears it. Not in the demo.
+        #if os(iOS)
+        if model.dictation == nil, !demo {
+            let voice = self.voice
+            model.dictation = (
+                start: { try await voice.startListening(mode: .onDevice) },
+                stop: {
+                    if case .text(let said) = await voice.stopListening() { return said }
+                    return nil
+                }
+            )
+        }
+        #endif
         return model
     }
 
@@ -189,6 +207,7 @@ extension AppModel {
         relayInbox.remove("demo-relay")
         foodLog = FoodLogRequest(
             start: value.flatMap { Self.foodTabs.contains($0) ? $0 : nil },
-            route: value.flatMap { Self.foodRoutes.contains($0) ? $0 : nil })
+            route: value.flatMap { Self.foodRoutes.contains($0) ? $0 : nil },
+            demo: value.flatMap { Self.foodStates.contains($0) ? $0 : nil })
     }
 }

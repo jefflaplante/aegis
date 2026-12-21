@@ -49,6 +49,15 @@ public final class FoodModel: ObservableObject {
     /// the plate is logged onto it and a copy goes onto it. Nil is today.
     /// Forgotten when the sheet closes.
     @Published public private(set) var logDay: String?
+    /// The foods and meals starred on this phone, for the Starred tiles.
+    /// A choice of this phone's, like `copyIncludesDrinks`.
+    @Published public private(set) var starred: [String] = []
+    /// What the last Log put in the log, so it can be taken back. Forgotten
+    /// when something else is logged or the sheet closes.
+    @Published public private(set) var lastLogged: [Entry] = []
+    /// Speech to text for the search box, when the app has it: start
+    /// listening, then stop and get what was said.
+    public var dictation: (start: @MainActor () async throws -> Void, stop: @MainActor () async -> String?)?
     /// The app's "write to Apple Health" switch, when the app has one:
     /// the food screens cannot reach it themselves.
     public var healthSwitch: (isOn: @MainActor () -> Bool, set: @MainActor (Bool) -> Void)?
@@ -70,6 +79,7 @@ public final class FoodModel: ObservableObject {
         reminders = ReminderSettings.load(store)
         handReadings = HandReading.load(store)
         copyIncludesDrinks = (try? store.text(Self.copyDrinksKey)) == "on"
+        starred = Self.decodeStarred((try? store.text(Self.starredKey)) ?? nil)
         reload()
         observer = NotificationCenter.default.addObserver(forName: .foodStoreChanged, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in
@@ -265,10 +275,110 @@ public final class FoodModel: ObservableObject {
         }
     }
 
+    /// Whether a food or meal is on the plate.
+    public func onPlate(_ id: String) -> Bool { plate.contains { $0.sourceID == id } }
+
+    /// A tile or a found food tapped: onto the plate at its amount, or
+    /// off it when it is already there.
+    public func toggle(_ pick: FoodPick) {
+        if onPlate(pick.id) {
+            plate.removeAll { $0.sourceID == pick.id }
+        } else {
+            plate.append(pick.item)
+        }
+    }
+
+    /// A search hit tapped: as a tile, at its usual amount. A reference
+    /// food becomes the owner's the first time it is used.
+    public func toggle(_ hit: Hit) {
+        if onPlate(hit.id) || hit.food.map({ onPlate($0.id) }) == true {
+            plate.removeAll { $0.sourceID == hit.id || $0.sourceID == hit.food?.id }
+            return
+        }
+        if let pick = FoodPicks.pick(hit.food?.id ?? hit.id, in: snapshot, hour: hourNow) {
+            plate.append(pick.item)
+        } else {
+            add(hit)
+        }
+    }
+
+    /// The hour of the clock now, for what is usually eaten at it.
+    public var hourNow: Int { FoodTime.calendar().component(.hour, from: now()) }
+
+    public func isStarred(_ id: String) -> Bool { starred.contains(id) }
+
+    public func toggleStar(_ id: String) {
+        if let index = starred.firstIndex(of: id) { starred.remove(at: index) } else { starred.append(id) }
+        let text = (try? JSONEncoder().encode(starred)).flatMap { String(data: $0, encoding: .utf8) }
+        write { try store.setText(Self.starredKey, text) }
+    }
+
+    static let starredKey = "starred_picks"
+
+    static func decodeStarred(_ text: String?) -> [String] {
+        guard let data = text?.data(using: .utf8), let ids = try? JSONDecoder().decode([String].self, from: data) else { return [] }
+        return ids
+    }
+
+    /// The plate's foods and meals as a meal of the owner's, one serving
+    /// of what is on it now. A quick line has no food and is left out;
+    /// a meal on the plate goes in as its ingredients. Nil when nothing
+    /// is left to save.
+    @discardableResult
+    public func savePlateAsMeal(named name: String) -> Meal? {
+        let title = name.trimmingCharacters(in: .whitespaces)
+        var grams: [String: Double] = [:]
+        var order: [String] = []
+        for item in plate {
+            switch item.what {
+            case .food(let food, let g):
+                if snapshot.foods[food.id] == nil { write { try store.save(food, now: now()) } }
+                if grams[food.id] == nil { order.append(food.id) }
+                grams[food.id, default: 0] += g
+            case .meal(_, _, let parts):
+                for part in parts {
+                    if grams[part.foodID] == nil { order.append(part.foodID) }
+                    grams[part.foodID, default: 0] += part.grams
+                }
+            case .quick: continue
+            }
+        }
+        guard !title.isEmpty, !order.isEmpty else { return nil }
+        let meal = Meal(name: title, items: order.map { MealItem(foodID: $0, grams: FoodMath.round2(grams[$0] ?? 0)) })
+        save(meal)
+        return meal
+    }
+
+    /// Takes back what the last Log put in the log.
+    public func undoLog() {
+        let entries = lastLogged
+        lastLogged = []
+        guard !entries.isEmpty else { return }
+        // The plate comes back as it was, to fix and log again.
+        if plate.isEmpty { plate = loggedPlate }
+        loggedPlate = []
+        write {
+            for entry in entries { try store.removeEntry(id: entry.id, now: now()) }
+        }
+        if let health { Task { for entry in entries { await health.remove(id: entry.id) } } }
+        syncSoon()
+    }
+
+    /// Forgets the last Log: there is nothing to undo.
+    public func forgetLogged() {
+        lastLogged = []
+        loggedPlate = []
+    }
+
+    /// The plate the last Log took, for Undo to put back.
+    private var loggedPlate: [PlateItem] = []
+
     /// Logs the plate now and clears it.
     public func logPlate(at: Date? = nil) {
         guard !plate.isEmpty else { return }
         let entries = Plate.entries(plate, at: at ?? plateMoment, dayEnd: dayEnd)
+        lastLogged = entries
+        loggedPlate = plate
         // A food made for this plate (the drink builder's) becomes one
         // of the owner's the first time it is logged.
         for item in plate {

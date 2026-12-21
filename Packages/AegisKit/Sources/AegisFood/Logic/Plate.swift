@@ -12,10 +12,24 @@ public struct PlateItem: Equatable, Identifiable, Sendable {
 
     public var id: String
     public var what: What
+    /// The unit a food line is counted in on the plate (`FoodUnit.name`):
+    /// nil is its first. The amount itself is always in grams.
+    public var unit: String?
 
-    public init(id: String = FoodID.new(), _ what: What) {
+    public init(id: String = FoodID.new(), _ what: What, unit: String? = nil) {
         self.id = id
         self.what = what
+        self.unit = unit
+    }
+
+    /// The food or meal this line is of: the same id as a search hit or
+    /// a pick, so a second tap takes it off. Nil for a quick line.
+    public var sourceID: String? {
+        switch what {
+        case .food(let food, _): return food.id
+        case .meal(let meal, _, _): return meal.id
+        case .quick: return nil
+        }
     }
 
     public var name: String {

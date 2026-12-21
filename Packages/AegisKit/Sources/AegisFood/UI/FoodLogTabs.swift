@@ -1,8 +1,9 @@
 import AegisDesign
 import SwiftUI
 
-// The five ways onto the plate. Copy and Meals read only the store on
-// this phone, so they work with no gateway.
+// The screens the log sheet reaches for copying a day, scanning into the
+// owner's foods and typing figures by hand. Copy reads only the store on
+// this phone, so it works with no gateway.
 
 private func copied(_ n: Int, from what: String) -> String {
     n > 0
@@ -251,134 +252,10 @@ struct FoodCopyDayView: View {
     }
 }
 
-struct FoodMealsTab: View {
-    @ObservedObject var model: FoodModel
-
-    var body: some View {
-        let meals = model.snapshot.meals
-        let foods = model.snapshot.foods
-        FPanel(title: "Your meals", trailing: "per serving", symbol: "fork.knife") {
-            if meals.isEmpty { FNote("No meals yet. A meal is a set of foods you eat together.") }
-            FRows(data: meals) { meal in
-                let n = Plate.nutrients(of: meal, foods: foods)
-                let uses = model.uses(of: meal)
-                HStack(spacing: 8) {
-                    Button {
-                        model.add(Plate.plateItem(meal, foods: foods))
-                    } label: {
-                        FRow(
-                            title: meal.name,
-                            detail: uses == 0 ? "not logged lately" : "logged \(FoodUI.count(uses, "time", "times")) lately",
-                            value: FoodFormat.whole(n.kcal), chevron: false, symbol: "fork.knife", figures: FoodUI.macroFigures(n),
-                            valueTint: FMacroTint.kcal)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityHint("Adds one serving to the plate")
-                    NavigationLink(value: FoodRoute.mealBuilder(meal.id)) {
-                        Image(systemName: "pencil").font(.system(size: FoodStyle.scaled(13), weight: .semibold))
-                            .foregroundStyle(Palette.accent).frame(width: 40, height: 40)
-                            .overlay(FChamfer(cut: 6).strokeBorder(Palette.accent.opacity(0.4), lineWidth: 1))
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Edit \(meal.name)")
-                }
-            }
-            NavigationLink(value: FoodRoute.mealBuilder(nil)) { FAddLabel("Build a meal") }
-                .buttonStyle(.plain)
-            FNote("\"Lately\" is the two months of log this phone holds.", color: Palette.faint)
-        }
-    }
-}
-
-/// What kind a hit is and what the owner's diet leaves out of it, in words.
-private func hitDetail(_ hit: Hit) -> String {
-    var parts: [String] = []
-    switch hit.kind {
-    case "meal": parts.append("Meal")
-    case "ref": parts.append("Reference food")
-    default: parts.append("Your food")
-    }
-    if let brand = hit.food?.brand, !brand.isEmpty { parts.append(brand) }
-    if let n = hit.nutrients {
-        let amount = hit.grams.map { "\(FoodUI.plain($0)) g" } ?? hit.servings.map { FoodUI.count(Int($0.rounded()), "serving", "servings") }
-        parts.append([amount, FoodUI.kcal(n)].compactMap { $0 }.joined(separator: ", "))
-    }
-    return parts.joined(separator: "  ")
-}
-
-private func hitSymbol(_ hit: Hit) -> String {
-    switch hit.kind {
-    case "meal": return "fork.knife"
-    case "ref": return "books.vertical"
-    default: return hit.food?.drink != nil ? "wineglass" : "leaf"
-    }
-}
-
-private func hitTint(_ hit: Hit) -> Color {
-    switch hit.kind {
-    case "meal": return Palette.accent
-    case "ref": return Palette.dim
-    default: return Palette.ok
-    }
-}
-
+/// What the owner's diet leaves out of a found product, in words.
 private func conflictWords(_ hit: Hit) -> String? {
     guard let conflicts = hit.conflicts, !conflicts.isEmpty else { return nil }
     return "Contains " + conflicts.joined(separator: ", ")
-}
-
-struct FoodSearchTab: View {
-    @ObservedObject var model: FoodModel
-    @Binding var tab: FoodLogTab
-    @Binding var quickText: String
-    @State private var query = ""
-
-    var body: some View {
-        let asked = query.trimmingCharacters(in: .whitespaces)
-        FPanel(title: "Search", symbol: "magnifyingglass") {
-            HStack(alignment: .bottom, spacing: 8) {
-                FField(label: "", placeholder: "Food or meal", text: $query)
-                if model.searching { FLabel("Searching", size: 9).frame(height: 36) }
-            }
-            .onChange(of: query) { _, new in model.search(new) }
-            FRows(data: model.hits) { hit in
-                Button { model.add(hit) } label: {
-                    VStack(alignment: .leading, spacing: 2) {
-                        HStack(spacing: 6) {
-                            FRow(
-                                title: hit.name, detail: hitDetail(hit), chevron: false, symbol: hitSymbol(hit), tint: hitTint(hit),
-                                figures: hit.nutrients.map(FoodUI.macroFigures))
-                            if hit.kind != "ref" { FBadge(hit.kind == "meal" ? "Meal" : "Yours", tint: hitTint(hit)) }
-                        }
-                        if let words = conflictWords(hit) {
-                            Text(words).font(FoodStyle.body(12)).foregroundStyle(Palette.warn).padding(.bottom, 6)
-                        }
-                    }
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-            }
-            if asked.isEmpty {
-                FNote("Your meals and foods are searched on this phone; reference foods come from the gateway when it can be reached.")
-            } else if model.hits.isEmpty, !model.searching {
-                FNote("Nothing found for \"\(asked)\".")
-                HStack(spacing: 8) {
-                    FButton("Quick entry", wide: true) {
-                        quickText = asked + " "
-                        tab = .quick
-                    }
-                    NavigationLink(value: FoodRoute.foodEditor(id: nil, barcode: nil, name: asked, plate: true)) {
-                        FAddLabel("New food")
-                    }
-                    .buttonStyle(.plain)
-                }
-                NavigationLink(value: FoodRoute.bottleEditor(id: nil, barcode: nil, name: asked, logs: true)) {
-                    FAddLabel("New drink", symbol: "wineglass", tint: FMacroTint.alcohol)
-                }
-                .buttonStyle(.plain)
-            }
-        }
-    }
 }
 
 struct FoodScanTab: View {
