@@ -98,6 +98,17 @@ public struct SessionPlan: Codable, Equatable, Sendable {
                 id: TrainingID.make(), kind: target.kind, target: routineItem == nil ? "" : target.repsText,
                 weight: fill.weight, unit: fill.unit, reps: reps)
         }
+        // A set with no reps to go on (no target, not done before) starts
+        // from the set before it, else from last time's work sets.
+        if exercise.kind != .timed {
+            let lastReps = last.first { $0.kind == .work && ($0.reps ?? 0) > 0 }?.reps
+                ?? last.first { ($0.reps ?? 0) > 0 }?.reps
+            for index in sets.indices where sets[index].reps == 0 {
+                let before = sets[..<index].last { $0.reps > 0 }?.reps
+                // Nothing at all: ten, as for an exercise added today.
+                sets[index].reps = before ?? lastReps ?? 10
+            }
+        }
         // Every rep got last time: a step more weight, or a rep more.
         var raised: Raise?
         if routineItem != nil, let raise = Progression.raise(targets: targets, exercise: exercise, last: last) {
@@ -347,6 +358,13 @@ public struct SessionPlan: Codable, Equatable, Sendable {
             restBeforeS: lastLoggedAt.map { max(0, Int(now.timeIntervalSince($0).rounded())) })
         lastLoggedAt = now
         currentSetID = nil
+        // The sets still to do that had nothing to start from start from
+        // this one.
+        for index in item.sets.indices where !item.sets[index].isLogged && item.sets[index].kind == set.kind {
+            if item.sets[index].reps == 0 { item.sets[index].reps = set.reps }
+            if item.sets[index].weight == 0, set.weight > 0 { item.sets[index].weight = set.weight }
+        }
+        items[current.item] = item
 
         // In a superset, a set of each exercise in turn; the rest comes
         // when the round is over.
