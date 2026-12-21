@@ -97,6 +97,8 @@ targets:
     scheme: {}
     sources:
       - Apps/iOS
+      # The Live Activity's App Intents: the app runs them.
+      - Apps/Shared
     dependencies:
       - package: AegisKit
         product: AegisKit
@@ -181,6 +183,8 @@ targets:
     platform: iOS
     sources:
       - Apps/iOSWidgets
+      # The Live Activity's App Intents: the extension draws their buttons.
+      - Apps/Shared
     dependencies:
       - package: AegisKit
         product: AegisTraining
