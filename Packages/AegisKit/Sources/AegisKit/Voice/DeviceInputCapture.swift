@@ -23,7 +23,7 @@ final class DeviceInputCapture {
 
     /// One channel's samples, the frame count, the sample rate, and
     /// whether any channel held anything but exact zeros.
-    typealias Block = (UnsafePointer<Float>, Int, Double, Bool) -> Void
+    typealias Block = @Sendable (UnsafePointer<Float>, Int, Double, Bool) -> Void
 
     private let device: AudioDeviceID
     private var procID: AudioDeviceIOProcID?
@@ -128,6 +128,17 @@ final class DeviceInputCapture {
             vDSP_vsmul(best, vDSP_Stride(bestStride), &one, out.baseAddress!, 1, vDSP_Length(frames))
             onBlock(out.baseAddress!, frames, rate, anything)
         }
+    }
+
+    /// The device's sample rate, nil when it does not say.
+    static func nominalRate(_ device: AudioDeviceID) -> Double? {
+        var address = AudioObjectPropertyAddress(
+            mSelector: kAudioDevicePropertyNominalSampleRate, mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain)
+        var rate = Float64(0)
+        var size = UInt32(MemoryLayout<Float64>.size)
+        guard AudioObjectGetPropertyData(device, &address, 0, nil, &size, &rate) == noErr, rate > 0 else { return nil }
+        return Double(rate)
     }
 
     /// Whether every input stream of the device gives 32-bit float samples,

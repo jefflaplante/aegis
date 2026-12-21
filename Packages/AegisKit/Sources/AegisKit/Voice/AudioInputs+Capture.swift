@@ -14,13 +14,13 @@ import CoreAudio
 // soon as they connect, so "the default input" was the AirPods.
 //
 // So Aegis captures from a microphone that is not Bluetooth (the Mac's
-// own first) and pins its engine to it, which also keeps it there when
-// the default input changes under it. Listening that runs by itself (wake
-// word, the Ridgeline on the default input) never opens a Bluetooth
-// microphone; push-to-talk uses one only when the Mac has no other. The
-// Ridgeline goes further and uses no engine at all: it reads the chosen
-// device through Core Audio directly (DeviceInputCapture.swift), since an
-// engine's input node is made on the default input before it is pinned.
+// own first), and reads it through Core Audio directly
+// (DeviceInputCapture.swift), never through AVAudioEngine: an engine's
+// input node is made on the default input before it can be pointed
+// anywhere else, and making it is enough to move AirPods to their call
+// profile. Listening that runs by itself (the wake word, the Ridgeline on
+// the default input) never opens a Bluetooth microphone; push-to-talk
+// uses one only when the Mac has no other.
 
 extension AudioInputs {
     /// What the choice needs to know about an input device.
@@ -70,16 +70,6 @@ extension AudioInputs {
     /// Whether the system's default input is a Bluetooth microphone.
     static func defaultIsBluetooth() -> Bool {
         defaultInput().map { isBluetooth(transport($0)) } ?? false
-    }
-
-    /// Binds an engine's input to one device. Call before reading the
-    /// input's format or installing a tap.
-    static func pin(_ input: AVAudioInputNode, to device: AudioDeviceID) -> Bool {
-        guard let unit = input.audioUnit else { return false }
-        var device = device
-        return AudioUnitSetProperty(
-            unit, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0,
-            &device, UInt32(MemoryLayout<AudioDeviceID>.size)) == noErr
     }
 
     static func transport(_ device: AudioDeviceID) -> UInt32 {

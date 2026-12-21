@@ -1,5 +1,8 @@
 import AVFoundation
 import AegisCore
+#if os(macOS)
+import CoreAudio
+#endif
 import Foundation
 import Speech
 
@@ -48,36 +51,34 @@ public final class VoiceController: NSObject, ObservableObject {
     /// Input energy while listening, 0...1. Drives the core animation.
     @Published public internal(set) var level: Double = 0
 
+    #if os(macOS)
+    /// The microphone being read, while push-to-talk or the wake word
+    /// listens (VoiceController+Mic.swift).
+    var micCapture: DeviceInputCapture?
+    /// The device `openMic` chose, for `startMic`.
+    var micDevice: AudioDeviceID = 0
+    #else
     /// Replaced before every capture (see `freshInput`).
     var engine = AVAudioEngine()
+    #endif
+    /// The format of the buffers `startMic` delivers.
+    var micFormat: AVAudioFormat?
 
+    #if !os(macOS)
     /// A new engine, its input node and the format to tap it with.
     ///
     /// An engine remembers the input format it first saw. When the
-    /// microphone changes afterwards (lid closed, display asleep, headphones
-    /// connected or removed), tapping with the remembered format raises an
-    /// Objective-C exception, which Swift cannot catch and which ends the
-    /// app. A new engine reads the hardware as it is now. The checks below
-    /// cover the other two causes of that exception: no usable input, and a
-    /// tap that is already installed.
-    ///
-    /// On the Mac the engine is pinned to a microphone that is not
-    /// Bluetooth (AudioInputs+Capture.swift): opening AirPods' microphone
-    /// drops whatever plays through them to call quality. `passive`
-    /// listening (the wake word) then never opens a Bluetooth microphone;
-    /// push-to-talk uses one only when the Mac has no other.
-    func freshInput(passive: Bool = false) throws -> (AVAudioInputNode, AVAudioFormat) {
+    /// microphone changes afterwards (headphones connected or removed),
+    /// tapping with the remembered format raises an Objective-C exception,
+    /// which Swift cannot catch and which ends the app. A new engine reads
+    /// the hardware as it is now. The checks below cover the other two
+    /// causes of that exception: no usable input, and a tap that is already
+    /// installed. (The Mac uses no engine: VoiceController+Mic.swift.)
+    func freshInput() throws -> (AVAudioInputNode, AVAudioFormat) {
         if engine.isRunning { engine.stop() }
         engine.inputNode.removeTap(onBus: 0)
-        #if os(macOS)
-        let device = AudioInputs.captureInput()
-        if device == nil, passive, AudioInputs.defaultIsBluetooth() { throw VoiceError.bluetoothMicOnly }
-        #endif
         engine = AVAudioEngine()
         let input = engine.inputNode
-        #if os(macOS)
-        if let device, !AudioInputs.pin(input, to: device) { throw VoiceError.noMicrophone }
-        #endif
         let format = input.outputFormat(forBus: 0)
         let hardware = input.inputFormat(forBus: 0)
         guard format.sampleRate > 0, format.channelCount > 0,
@@ -88,6 +89,7 @@ public final class VoiceController: NSObject, ObservableObject {
         input.removeTap(onBus: 0)
         return (input, format)
     }
+    #endif
     var recognitionRequest: SFSpeechAudioBufferRecognitionRequest?
     var recognitionTask: SFSpeechRecognitionTask?
     private var gotFinalResult = false
@@ -191,7 +193,7 @@ public final class VoiceController: NSObject, ObservableObject {
         try audioSession.setActive(true, options: .notifyOthersOnDeactivation)
         #endif
 
-        let (input, format) = try freshInput()
+        let format = try openMic()
 
         listenMode = mode
         partialTranscript = ""
@@ -236,17 +238,14 @@ public final class VoiceController: NSObject, ObservableObject {
 
         let request = recognitionRequest
         let file = recordingFile
-        input.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, _ in
-            request?.append(buffer)
-            if let file { try? file.write(from: buffer) }
-            let energy = VoiceController.energy(of: buffer)
-            Task { @MainActor [weak self] in self?.level = energy }
-        }
-        engine.prepare()
         do {
-            try engine.start()
+            try startMic { [weak self] buffer in
+                request?.append(buffer)
+                if let file { try? file.write(from: buffer) }
+                let energy = VoiceController.energy(of: buffer)
+                Task { @MainActor [weak self] in self?.level = energy }
+            }
         } catch {
-            input.removeTap(onBus: 0)
             cleanupListening()
             throw error
         }
@@ -264,8 +263,7 @@ public final class VoiceController: NSObject, ObservableObject {
         }
         lastListenWasWake = false
         guard isListening else { return nil }
-        engine.inputNode.removeTap(onBus: 0)
-        engine.stop()
+        stopMic()
         isListening = false
         level = 0
 
@@ -295,8 +293,7 @@ public final class VoiceController: NSObject, ObservableObject {
             return
         }
         guard isListening else { return }
-        engine.inputNode.removeTap(onBus: 0)
-        engine.stop()
+        stopMic()
         isListening = false
         level = 0
         let url = recordingURL

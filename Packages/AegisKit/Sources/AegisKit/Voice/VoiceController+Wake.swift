@@ -82,7 +82,8 @@ extension VoiceController {
                 } else if heard.isEmpty, total > Self.wakeLeadIn {
                     finishWakeCapture(deliver: false)
                 }
-            } else if now.timeIntervalSince(wakeSessionStart) > Self.wakeSessionLength {
+            } else if now.timeIntervalSince(wakeSessionStart) > Self.wakeSessionLength || micChanged {
+                // Recycled, or the microphone's rate changed under it.
                 stopWakeSession()
             }
             return
@@ -115,12 +116,16 @@ extension VoiceController {
         guard recognizer.supportsOnDeviceRecognition else { throw VoiceError.onDeviceUnavailable }
 
         #if os(iOS)
+        // The phone's own microphone, with AirPods kept on their music
+        // profile: listening that runs all the time must not drop what
+        // plays through them to call quality. (Push-to-talk, which someone
+        // asked for, may use their microphone.)
         let audioSession = AVAudioSession.sharedInstance()
-        try audioSession.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .handsFreeBluetooth])
+        try audioSession.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetoothA2DP])
         try audioSession.setActive(true, options: .notifyOthersOnDeactivation)
         #endif
 
-        let (input, format) = try freshInput(passive: true)
+        _ = try openMic(passive: true)
 
         let request = SFSpeechAudioBufferRecognitionRequest()
         request.shouldReportPartialResults = true
@@ -140,20 +145,17 @@ extension VoiceController {
             }
         }
 
-        input.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, _ in
-            request.append(buffer)
-            let energy = VoiceController.energy(of: buffer)
-            Task { @MainActor [weak self] in
-                // The meter only moves once a request is being spoken.
-                guard let self, self.wakeCapturing else { return }
-                self.level = energy
-            }
-        }
-        engine.prepare()
         do {
-            try engine.start()
+            try startMic { [weak self] buffer in
+                request.append(buffer)
+                let energy = VoiceController.energy(of: buffer)
+                Task { @MainActor [weak self] in
+                    // The meter only moves once a request is being spoken.
+                    guard let self, self.wakeCapturing else { return }
+                    self.level = energy
+                }
+            }
         } catch {
-            input.removeTap(onBus: 0)
             cleanupListening()
             throw error
         }
@@ -210,8 +212,7 @@ extension VoiceController {
 
     func stopWakeSession() {
         if wakeRunning {
-            engine.inputNode.removeTap(onBus: 0)
-            engine.stop()
+            stopMic()
             recognitionRequest?.endAudio()
             cleanupListening()
         }
