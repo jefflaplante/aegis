@@ -161,16 +161,16 @@ final class MembersTests: XCTestCase {
         XCTAssertEqual(
             member(GatewayFeatures()).capabilities(),
             [Capability.surfaceV1, Capability.surfaceHealthV1, Capability.sessionInfoV1, Capability.threadsV1, Capability.surfaceFlapV1, Capability.surfaceMediaV1,
-             Capability.surfaceRichV1, Capability.surfaceLayoutV1])
+             Capability.surfaceRichV1, Capability.surfaceLayoutV1, Capability.surfaceCompactV1])
         XCTAssertEqual(
             member(GatewayFeatures(homeScreen: true, entities: true, sharedSpace: true, relay: true)).capabilities(),
             [Capability.surfaceV1, Capability.surfaceHomeV1, Capability.surfaceHealthV1, Capability.sessionInfoV1, Capability.entities,
              Capability.sharedV1, Capability.threadsV1, Capability.surfaceFlapV1, Capability.surfaceMediaV1,
-             Capability.surfaceRichV1, Capability.surfaceLayoutV1])
+             Capability.surfaceRichV1, Capability.surfaceLayoutV1, Capability.surfaceCompactV1])
         XCTAssertEqual(
             member(GatewayFeatures(relay: true)).capabilities(),
             [Capability.surfaceV1, Capability.surfaceHealthV1, Capability.sessionInfoV1, Capability.sharedV1, Capability.threadsV1, Capability.surfaceFlapV1, Capability.surfaceMediaV1,
-             Capability.surfaceRichV1, Capability.surfaceLayoutV1],
+             Capability.surfaceRichV1, Capability.surfaceLayoutV1, Capability.surfaceCompactV1],
             "relay notices come with shared.v1")
     }
 

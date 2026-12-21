@@ -32,9 +32,11 @@ struct ListLeadColumn: View {
 /// is.
 struct ListThumbnail: View {
     let thumb: ListThumb
+    /// Smaller with `image_size: "s"` (`surface.compact.v1`).
+    var points: Double = ListThumb.side
 
     var body: some View {
-        let side = Theme.scaled(CGFloat(ListThumb.side))
+        let side = Theme.scaled(CGFloat(points))
         SceneImageView(node: thumb.node, thumbnail: true)
             .frame(width: side, height: side)
             .clipShape(RoundedRectangle(cornerRadius: 4))

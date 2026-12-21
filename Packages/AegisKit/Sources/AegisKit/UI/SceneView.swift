@@ -134,7 +134,7 @@ struct SceneNodeView: View, Equatable {
     /// Nodes that are small by nature and keep their own size in a row.
     static func hugs(_ node: SceneNode) -> Bool {
         (node.type == "icon" || node.type == "badge" || isPill(node) || MediaAction.isRound(node)
-            || ChipText.isChip(node))
+            || ChipText.isChip(node) || CompactScene.isLink(node))
             && node.number("grow") == nil && node.number("width") == nil
     }
 
@@ -263,7 +263,18 @@ struct SceneNodeView: View, Equatable {
         let align = node.string("align") ?? "start"
         switch node.string("axis") ?? "v" {
         case "h":
-            if !node.children.isEmpty, node.children.allSatisfy({ SceneNodeView.isPill($0) }) {
+            if CompactScene.wraps(node), !node.children.isEmpty {
+                // `wrap` (`surface.compact.v1`): each child its own width,
+                // the rest onto the next line.
+                FlowLayout(spacing: gap) {
+                    ForEach(node.children) { child in
+                        SceneNodeView(node: child).equatable().fixedSize(horizontal: true, vertical: false)
+                    }
+                }
+                // `align` on a row is across it: each line's children
+                // sit in its middle already. The lines start at the left.
+                .frame(maxWidth: .infinity, alignment: .leading)
+            } else if !node.children.isEmpty, node.children.allSatisfy({ SceneNodeView.isPill($0) }) {
                 // A strip of device pills: they keep their size and wrap
                 // onto another line when the row is full.
                 FlowLayout(spacing: gap) { children }
@@ -282,7 +293,7 @@ struct SceneNodeView: View, Equatable {
                     .frame(maxWidth: .infinity, alignment: side == "start" ? .leading : (side == "end" ? .trailing : .center))
             } else if node.children.contains(where: { $0.number("grow") != nil }) {
                 // The agent weighted the children: share the width as asked.
-                WeightedRowLayout(spacing: gap, weights: node.children.map { $0.number("grow") ?? 0 }) {
+                WeightedRowLayout(spacing: gap, weights: node.children.map { $0.number("grow") ?? 0 }, centered: align == "center") {
                     children
                 }
             } else {
@@ -398,6 +409,9 @@ struct SceneNodeView: View, Equatable {
             .font(.system(size: Theme.scaled(points), weight: weight, design: design))
             .italic(italic)
             .foregroundStyle(color)
+            // `lines` (`surface.compact.v1`): cut with an ellipsis.
+            .lineLimit(CompactScene.lines(node))
+            .truncationMode(.tail)
             .multilineTextAlignment(lines)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: alignment)
@@ -1113,7 +1127,17 @@ private struct ActionView: View {
 
     var body: some View {
         let label = node.string("label") ?? "Run"
-        if let picture = CoverButton.picture(node) {
+        if CompactScene.isLink(node) {
+            // A line of text that is a button (`surface.compact.v1`).
+            link(label)
+                .decision(question)
+                .sheet(item: $formAsk) { ActionFormSheet(ask: $0) }
+        } else if let picture = CoverButton.picture(node), CompactScene.isSmall(node) {
+            // Only the picture: a small cover among many.
+            smallCover(label, picture)
+                .decision(question)
+                .sheet(item: $formAsk) { ActionFormSheet(ask: $0) }
+        } else if let picture = CoverButton.picture(node) {
             cover(label, picture)
                 .decision(question)
                 .sheet(item: $formAsk) { ActionFormSheet(ask: $0) }
@@ -1126,10 +1150,18 @@ private struct ActionView: View {
             // each other the moment they are pressed, not when the speaker
             // has answered: the press is seen at once.
             let flipped = busy ? MediaAction.flippedToggle(node) : nil
+            let small = CompactScene.isSmall(node)
+            let fill = small ? CompactScene.fill(node) : nil
             RoundIconButton(
                 symbol: flipped ?? symbol, label: armed ? "Confirm: \(node.string("confirm") ?? label)" : label,
-                tint: armed ? Theme.warn : Theme.mark(node.tone), on: armed || MediaAction.isOn(node),
-                enabled: usable, action: press)
+                tint: armed ? Theme.warn : Theme.mark(node.tone),
+                // A small one says a state: `on` is its ring, `fill` its fill.
+                on: armed || (small ? fill == .solid : MediaAction.isOn(node)),
+                enabled: usable,
+                side: small ? CGFloat(CompactScene.smallRoundSide) : RoundIconButton.side,
+                ringed: small && MediaAction.isOn(node) && fill != .solid,
+                dim: fill == .dim,
+                action: press)
                 .opacity(busy && flipped == nil ? 0.55 : 1)
                 .animation(.easeInOut(duration: 0.15), value: busy)
                 .decision(question)
@@ -1183,6 +1215,32 @@ private struct ActionView: View {
         .accessibilityAddTraits(.isButton)
     }
 
+    /// `style: "link"`: the label as one line of text in the accent, or
+    /// dim with `tone: "muted"`. Underlined under the pointer.
+    private func link(_ label: String) -> some View {
+        let said = armed ? "Confirm: \(node.string("confirm") ?? label)" : label
+        let color = armed ? Theme.warn : (node.tone == .muted ? Theme.dim : Theme.mark(node.tone))
+        return Button(action: press) {
+            LinkLabel(text: said, color: color)
+        }
+        .buttonStyle(.plain)
+        .disabled(!usable)
+        .opacity(busy ? 0.55 : (usable ? 1 : 0.6))
+        .animation(.easeInOut(duration: 0.15), value: busy)
+        .help(said)
+        .accessibilityLabel(said)
+        .accessibilityAddTraits(.isButton)
+    }
+
+    /// A small picture button (`size: "s"`): the picture alone, square and
+    /// as wide as its cell, with its `badge` on the corner. The label is
+    /// the pointer's help and, on a phone, what a long press shows.
+    private func smallCover(_ label: String, _ picture: ListThumb) -> some View {
+        SmallCoverButton(
+            label: armed ? "Confirm: \(node.string("confirm") ?? label)" : label, picture: picture,
+            badge: CompactScene.badge(node), armed: armed, busy: busy, enabled: usable, action: press)
+    }
+
     private func square(_ label: String) -> some View {
         var on = false
         if case .bool(let value)? = node.raw["on"] { on = value }
@@ -1207,5 +1265,88 @@ private struct ActionView: View {
         .animation(.easeInOut(duration: 0.15), value: on)
         .accessibilityLabel("\(label), \(on ? "marked" : "not marked")")
         .accessibilityAddTraits(on ? .isSelected : [])
+    }
+}
+
+/// A link's text: one line, cut at the end, underlined under the pointer.
+private struct LinkLabel: View {
+    let text: String
+    let color: Color
+
+    @State private var hovering = false
+
+    var body: some View {
+        Text(verbatim: text)
+            .font(.system(size: Theme.scaled(12), weight: .medium))
+            .foregroundStyle(color)
+            .underline(hovering, color: color)
+            .lineLimit(1)
+            .truncationMode(.tail)
+            .padding(.vertical, Theme.scaled(3))
+            .contentShape(Rectangle())
+            .onHover { hovering = $0 }
+    }
+}
+
+/// A small cover: the picture alone, with a badge on its corner. A long
+/// press on a phone shows its label.
+private struct SmallCoverButton: View {
+    let label: String
+    let picture: ListThumb
+    let badge: String?
+    let armed: Bool
+    let busy: Bool
+    let enabled: Bool
+    let action: () -> Void
+
+    @State private var pressed = false
+    @State private var hovering = false
+    @State private var helping = false
+
+    var body: some View {
+        Color.clear
+            .aspectRatio(1, contentMode: .fit)
+            .overlay {
+                GeometryReader { proxy in
+                    SceneImageView(node: picture.node(side: Double(proxy.size.width)), thumbnail: true)
+                }
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 4))
+            .overlay(alignment: .topLeading) {
+                if let badge {
+                    Text(verbatim: badge)
+                        .font(.system(size: Theme.scaled(8), weight: .bold, design: .monospaced))
+                        .foregroundStyle(Theme.void)
+                        .padding(.horizontal, 3)
+                        .padding(.vertical, 1)
+                        .background(RoundedRectangle(cornerRadius: 2).fill(Theme.accent))
+                        .padding(3)
+                        .accessibilityHidden(true)
+                }
+            }
+            .overlay(
+                RoundedRectangle(cornerRadius: 4)
+                    .strokeBorder(armed ? Theme.warn : (hovering ? Theme.accent : Theme.line.opacity(0.8)),
+                                  lineWidth: armed || hovering ? 1.5 : 1))
+            .scaleEffect(pressed ? 0.96 : 1)
+            .opacity(busy ? 0.55 : (enabled ? 1 : 0.6))
+            .animation(.easeInOut(duration: 0.15), value: busy)
+            .animation(.easeOut(duration: 0.12), value: hovering)
+            .onHover { hovering = enabled && $0 }
+            .modifier(PressAction(pressed: $pressed, enabled: enabled, onLongPress: helpOnPress, action: action))
+            .help(label)
+            .popover(isPresented: $helping) { HelpBubble(text: label) }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(badge.map { "\(label), \($0.lowercased())" } ?? label)
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { if enabled { action() } }
+    }
+
+    private var helpOnPress: (() -> Void)? {
+        #if os(iOS)
+        { helping = true }
+        #else
+        nil
+        #endif
     }
 }

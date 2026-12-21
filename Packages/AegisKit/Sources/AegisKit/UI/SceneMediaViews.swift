@@ -154,6 +154,10 @@ struct PlayheadBar: View {
 /// A round button that shows only a symbol: play, pause, next. Outlined,
 /// and filled when `on` (the main button of its row). The label is what
 /// assistive technology reads and what the pointer shows.
+///
+/// A small one (`surface.compact.v1`, `side` 28) says a state: `ringed`
+/// draws a heavier ring in its tint, `dim` a faint fill, `on` a full one.
+/// On a phone a long press shows its label, as the pointer does on a Mac.
 struct RoundIconButton: View {
     /// The button's width and height, in points at standard text size.
     static let side: CGFloat = 52
@@ -163,35 +167,76 @@ struct RoundIconButton: View {
     var tint: Color = Theme.accent
     var on = false
     var enabled = true
+    var side: CGFloat = Self.side
+    var ringed = false
+    var dim = false
     let action: () -> Void
 
     @State private var pressed = false
     @State private var hovering = false
+    /// A long press on a phone shows the label.
+    @State private var helping = false
+
+    private var small: Bool { side < Self.side }
 
     var body: some View {
         let lit = pressed || hovering
-        let side = max(Theme.minTarget, Theme.scaled(Self.side))
+        let drawn = Theme.scaled(side)
+        // A small button keeps its look but not a target too small to hit.
+        let target = small ? max(drawn, min(Theme.minTarget, Theme.scaled(36))) : max(Theme.minTarget, drawn)
         Image(systemName: symbol)
-            .font(.system(size: Theme.scaled(19), weight: .semibold))
-            .foregroundStyle(on ? Theme.void : tint.opacity(enabled ? 1 : 0.35))
+            .font(.system(size: Theme.scaled(small ? 12 : 19), weight: .semibold))
+            .foregroundStyle(on ? Theme.void : tint.opacity(enabled ? (ringed || dim || !small ? 1 : 0.7) : 0.35))
             .brightness(pressed && !on ? 0.25 : 0)
-            .frame(width: side, height: side)
+            .frame(width: small ? drawn : target, height: small ? drawn : target)
             .background(
                 Circle()
-                    .fill(on ? tint.opacity(enabled ? 1 : 0.45) : tint.opacity(pressed ? 0.5 : (lit ? 0.18 : 0.06)))
+                    .fill(on ? tint.opacity(enabled ? 1 : 0.45)
+                        : tint.opacity(pressed ? 0.5 : (dim ? 0.28 : (lit ? 0.18 : 0.06))))
                     .brightness(pressed && on ? 0.18 : 0))
-            .overlay(Circle().strokeBorder(tint.opacity(enabled ? (lit ? 1 : 0.55) : 0.2), lineWidth: pressed ? 1.5 : 1))
-            .shadow(color: tint.opacity(enabled ? (pressed ? 0.85 : (lit || on ? 0.4 : 0)) : 0), radius: pressed ? 14 : 7)
+            .overlay(Circle().strokeBorder(
+                tint.opacity(enabled ? (ringed || lit ? 1 : 0.55) : 0.2),
+                lineWidth: ringed ? 2 : (pressed ? 1.5 : 1)))
+            .shadow(color: tint.opacity(enabled ? (pressed ? 0.85 : (lit || on ? 0.4 : 0)) : 0), radius: pressed ? 14 : (small ? 4 : 7))
+            .frame(width: target, height: target)
             .contentShape(Circle())
             .scaleEffect(pressed ? 0.95 : 1)
             .animation(.pressGlow(pressed), value: pressed)
             .animation(.easeOut(duration: 0.15), value: hovering)
             .onHover { hovering = enabled && $0 }
-            .modifier(PressAction(pressed: $pressed, enabled: enabled, action: action))
+            .modifier(PressAction(pressed: $pressed, enabled: enabled, onLongPress: helpOnPress, action: action))
             .help(label)
+            .popover(isPresented: $helping) { HelpBubble(text: label) }
             .accessibilityElement()
             .accessibilityLabel(label)
-            .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
+            .accessibilityAddTraits(on || ringed ? [.isButton, .isSelected] : .isButton)
             .accessibilityAction { if enabled { action() } }
+    }
+
+    /// Only a small button explains itself on a long press: the big ones
+    /// say what they are by their symbol.
+    private var helpOnPress: (() -> Void)? {
+        #if os(iOS)
+        small ? { helping = true } : nil
+        #else
+        nil
+        #endif
+    }
+}
+
+/// A button's label shown on a long press, where there is no pointer to
+/// hover with.
+struct HelpBubble: View {
+    let text: String
+
+    var body: some View {
+        Text(verbatim: text)
+            .font(.system(size: Theme.scaled(13)))
+            .foregroundStyle(Theme.text)
+            .multilineTextAlignment(.leading)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: 280, alignment: .leading)
+            .padding(12)
+            .presentationCompactAdaptation(.popover)
     }
 }

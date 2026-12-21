@@ -136,6 +136,9 @@ struct FillRowsLayout: Layout {
 struct WeightedRowLayout: Layout {
     var spacing: CGFloat
     var weights: [Double]
+    /// `align: "center"`: each child in the middle of the row's height,
+    /// not at its top.
+    var centered = false
 
     private func widths(total: CGFloat, subviews: Subviews) -> [CGFloat] {
         var weights = self.weights
@@ -165,9 +168,16 @@ struct WeightedRowLayout: Layout {
         let widths = widths(total: SpanGridLayout.usable(bounds.width), subviews: subviews)
         var x = bounds.minX
         for (index, width) in widths.enumerated() {
+            var y = bounds.minY
+            var height: CGFloat? = bounds.height
+            if centered {
+                let own = subviews[index].sizeThatFits(ProposedViewSize(width: width, height: nil)).height
+                y += max(0, (bounds.height - own) / 2)
+                height = own
+            }
             subviews[index].place(
-                at: CGPoint(x: x, y: bounds.minY), anchor: .topLeading,
-                proposal: ProposedViewSize(width: width, height: bounds.height))
+                at: CGPoint(x: x, y: y), anchor: .topLeading,
+                proposal: ProposedViewSize(width: width, height: height))
             x += width + spacing
         }
     }

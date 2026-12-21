@@ -493,6 +493,7 @@ struct ListNodeView: View {
             journal: journal,
             slots: slots,
             leadSlot: leadSlot,
+            thumbSide: CompactScene.thumbSide(node),
             bullet: pendingIcon(item, spec: spec) ?? item.icon,
             tapAction: enabled ? spec.tapAction(for: item) : nil,
             stops: stops,
@@ -890,6 +891,8 @@ private struct ListRowView: View {
     /// The longest `lead` of the list: the width every row keeps for its
     /// own. Nil when no row has one.
     var leadSlot: String?
+    /// The side of the row's thumbnail.
+    var thumbSide: Double = ListThumb.side
     /// The icon drawn as the row's bullet.
     var bullet: String?
     /// The action a tap on the bullet runs.
@@ -1068,7 +1071,7 @@ private struct ListRowView: View {
                     .padding(.trailing, 10)
             }
             if let thumb = item.image {
-                ListThumbnail(thumb: thumb).padding(.trailing, 10)
+                ListThumbnail(thumb: thumb, points: thumbSide).padding(.trailing, 10)
             }
             VStack(alignment: .leading, spacing: 3) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {

@@ -46,11 +46,15 @@ public enum SceneLayoutMath {
     }
 
     /// Columns the agent asked for: an explicit count, or as many
-    /// `minCell`-wide columns as fit.
+    /// `minCell`-wide columns as fit. With both, the count is the most and
+    /// `minCell` the narrowest a column gets (six small covers across, fewer
+    /// on a narrow tile).
     public static func requestedColumns(wanted: Int?, minCell: Double?, width: Double, spacing: Double) -> Int {
         let width = usable(width)
         if let minCell, minCell > 0 {
-            return max(1, min(12, Int((width + spacing) / (minCell + spacing))))
+            let fit = max(1, min(12, Int((width + spacing) / (minCell + spacing))))
+            if let wanted, wanted > 0 { return min(fit, wanted) }
+            return fit
         }
         return max(1, min(12, wanted ?? 2))
     }
