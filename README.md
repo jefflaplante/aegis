@@ -1541,6 +1541,15 @@ with no connection, and nothing in it asks the assistant anything.
 Config > Training has the units (lb or kg) for new exercises and the
 default rest. Weights stay in the unit they were entered in.
 
+On an iPhone, **Heart rate from** picks who measures a session. Watch (the
+default) opens Aegis on the paired watch, and if no watch answers in ten
+seconds the iPhone runs the workout itself. AirPods (iPhone) skips the
+watch: the iPhone runs the workout from the start. From iOS 26 the
+iPhone's workout is a live workout session, so AirPods with a heart rate
+sensor (AirPods Pro 3, for one) measure heart rate while they are in;
+Health's latest reading fills in when they measure nothing. Each beat is
+counted once in the session's and each set's figures.
+
 Sets and programme changes are queued on the phone for a server that this
 version does not yet talk to. Heart rate, the Health workout and the Watch
 are not part of it yet.
