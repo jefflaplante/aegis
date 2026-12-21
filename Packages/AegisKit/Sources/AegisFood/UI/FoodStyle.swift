@@ -697,6 +697,20 @@ struct FRows<Data: RandomAccessCollection, Row: View>: View where Data.Element: 
 
 /// A screen of the food log: its title, the last problem as a line that
 /// can be put away, and the panels under it.
+/// Closes the whole log sheet. Done on the first screen uses it: inside
+/// the sheet's NavigationStack, `dismiss` on the Mac pops nothing and
+/// leaves the sheet up, where on the iPhone it closes the sheet.
+private struct FoodCloseKey: EnvironmentKey {
+    static let defaultValue: (@MainActor () -> Void)? = nil
+}
+
+extension EnvironmentValues {
+    var foodClose: (@MainActor () -> Void)? {
+        get { self[FoodCloseKey.self] }
+        set { self[FoodCloseKey.self] = newValue }
+    }
+}
+
 struct FScreen<Content: View>: View {
     @ObservedObject var model: FoodModel
     let title: String
@@ -704,6 +718,7 @@ struct FScreen<Content: View>: View {
     var root = false
     @ViewBuilder var content: () -> Content
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.foodClose) private var close
 
     var body: some View {
         VStack(spacing: 0) {
@@ -758,7 +773,7 @@ struct FScreen<Content: View>: View {
             FLabel(title, color: Palette.text, size: 12)
             Spacer(minLength: 8)
             if root {
-                FButton("Done") { dismiss() }.frame(minWidth: 64, alignment: .trailing)
+                FButton("Done") { if let close { close() } else { dismiss() } }.frame(minWidth: 64, alignment: .trailing)
                     .keyboardShortcut(.cancelAction)
             } else {
                 Color.clear.frame(width: 64, height: 1)

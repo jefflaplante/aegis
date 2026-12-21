@@ -62,9 +62,21 @@ public struct FoodLogSheet: View {
     @FocusState private var searchFocused: Bool
     /// The box takes the keyboard when the sheet opens.
     private let focusOnOpen: Bool
+    /// What closes the sheet, from whoever presented it (the Mac needs it:
+    /// see `foodClose`); nil uses the sheet's own dismiss.
+    private let onClose: (@MainActor () -> Void)?
 
-    public init(model: FoodModel, start: FoodLogTab? = nil, route: FoodDemoRoute? = nil, demo: FoodLogDemo? = nil) {
+    /// Done, or Escape, on the first screen.
+    private func close() {
+        if let onClose { onClose() } else { dismiss() }
+    }
+
+    public init(
+        model: FoodModel, start: FoodLogTab? = nil, route: FoodDemoRoute? = nil, demo: FoodLogDemo? = nil,
+        onClose: (@MainActor () -> Void)? = nil
+    ) {
         self.model = model
+        self.onClose = onClose
         var first: [FoodRoute] = []
         switch route {
         case .goal: first = [.goal]
@@ -146,6 +158,7 @@ public struct FoodLogSheet: View {
                 }
             }
         }
+        .environment(\.foodClose, close)
         .tint(Palette.accent)
         .preferredColorScheme(.dark)
         .task {
