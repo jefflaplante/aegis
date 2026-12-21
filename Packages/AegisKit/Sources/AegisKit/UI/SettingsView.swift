@@ -191,6 +191,17 @@ struct SettingsView: View {
                         }
                     }
 
+                    HUDPanel(title: "Lab results") {
+                        Text("Type in a report from your doctor or a lab. It is kept by the Health plugin on your Conduit server, not on this device.")
+                            .font(Theme.body(11)).foregroundStyle(Theme.dim)
+                            .fixedSize(horizontal: false, vertical: true)
+                        HUDButton(title: "Add lab results", tint: Theme.dim) {
+                            model.showSettings = false
+                            model.showLabEntry = true
+                        }
+                        .accessibilityHint("Closes Config without saving and opens the form")
+                    }
+
                     HUDPanel(title: "Kiosk") {
                         HUDSwitch(title: "Wall display: full screen, no controls", isOn: $draft.kiosk)
                         Text("Hides the window frame, buttons and the message box and keeps the screen awake, for a display with no keyboard or mouse. Turn the wake phrase on to talk to it. To get back here, hold the avatar for two seconds.")

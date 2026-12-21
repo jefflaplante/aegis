@@ -16,6 +16,11 @@ public extension Dictionary where Key == String, Value == Double {
 
     func scaled(_ factor: Double) -> Nutrients { mapValues { FoodMath.round2($0 * factor) } }
 
+    /// As `scaled`, to a ten-thousandth: a supplement's figures can be
+    /// small in their unit (EPA in grams, boron in milligrams), and fuel
+    /// keeps them so.
+    func finely(_ factor: Double = 1) -> Nutrients { mapValues { FoodMath.round4($0 * factor) } }
+
     func adding(_ other: Nutrients) -> Nutrients {
         merging(other) { FoodMath.round2($0 + $1) }
     }
@@ -30,6 +35,10 @@ public struct NutrientInfo: Equatable, Sendable {
     public let label: String
     public let unit: String
     public let micro: Bool
+    /// The key this one is a part of, for a figure kept only because an
+    /// upper limit counts that part (folic acid of folate, retinol of
+    /// vitamin A) or two are shown as one (EPA and DHA).
+    public var partOf: String?
 
     public static let all: [NutrientInfo] = [
         .init(key: "kcal", label: "Energy", unit: "kcal", micro: false),
@@ -73,6 +82,14 @@ public struct NutrientInfo: Equatable, Sendable {
         .init(key: "vitamin_b12", label: "Vitamin B12", unit: "ug", micro: true),
         .init(key: "biotin", label: "Biotin", unit: "ug", micro: true),
         .init(key: "pantothenic_acid", label: "Pantothenic acid", unit: "mg", micro: true),
+        .init(key: "choline", label: "Choline", unit: "mg", micro: true),
+        .init(key: "boron", label: "Boron", unit: "mg", micro: true),
+        .init(key: "ala", label: "Omega-3 ALA", unit: "g", micro: true),
+        .init(key: "epa", label: "EPA", unit: "g", micro: true, partOf: "omega3"),
+        .init(key: "dha", label: "DHA", unit: "g", micro: true, partOf: "omega3"),
+        .init(key: "epa_dha", label: "EPA + DHA, not split", unit: "g", micro: true, partOf: "omega3"),
+        .init(key: "folic_acid", label: "Folic acid", unit: "ug", micro: false, partOf: "folate"),
+        .init(key: "retinol", label: "Retinol", unit: "ug", micro: false, partOf: "vitamin_a"),
     ]
 
     public static let micros: Set<String> = Set(all.filter(\.micro).map(\.key))
@@ -321,42 +338,6 @@ public struct Schedule: Codable, Equatable, Sendable {
     public init(slots: [String], days: String = "all") {
         self.slots = slots
         self.days = days
-    }
-}
-
-public struct Supplement: Codable, Equatable, Identifiable, Sendable {
-    public var id: String
-    public var name: String
-    public var brand: String?
-    public var doseLabel: String
-    public var perDose: Nutrients
-    public var schedule: Schedule
-    public var barcode: String?
-    public var confirmed: Bool
-    public var archived: Bool?
-    public var updatedAt: String
-
-    enum CodingKeys: String, CodingKey {
-        case id, name, brand, schedule, barcode, confirmed, archived
-        case doseLabel = "dose_label"
-        case perDose = "per_dose"
-        case updatedAt = "updated_at"
-    }
-
-    public init(
-        id: String = FoodID.new(), name: String, brand: String? = nil, doseLabel: String = "", perDose: Nutrients = [:],
-        schedule: Schedule, barcode: String? = nil, confirmed: Bool = true, archived: Bool? = nil, updatedAt: String = ""
-    ) {
-        self.id = id
-        self.name = name
-        self.brand = brand
-        self.doseLabel = doseLabel
-        self.perDose = perDose
-        self.schedule = schedule
-        self.barcode = barcode
-        self.confirmed = confirmed
-        self.archived = archived
-        self.updatedAt = updatedAt
     }
 }
 
@@ -839,6 +820,7 @@ public enum FoodTime {
 
 public enum FoodMath {
     public static func round2(_ v: Double) -> Double { (v * 100).rounded() / 100 }
+    public static func round4(_ v: Double) -> Double { (v * 10_000).rounded() / 10_000 }
     public static let kgPerLb = 0.45359237
     public static let cmPerIn = 2.54
     /// Energy in a kilogram of body weight change, as fuel counts it.

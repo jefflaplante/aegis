@@ -135,13 +135,18 @@ final class RecordsTests: XCTestCase {
                  "per_dose":{"vitamin_d":50},"schedule":{"slots":["morning","bed"],"days":"mon,wed,fri"},
                  "barcode":"0000000000024","confirmed":true,"archived":true,"updated_at":"2026-03-02T18:00:00+00:00"}
                 """,
-            keys: ["id", "name", "brand", "dose_label", "per_dose", "schedule", "barcode", "confirmed", "archived", "updated_at"],
+            keys: [
+                "id", "name", "brand", "dose_label", "serving_units", "dose_units", "per_serving", "per_dose", "schedule", "barcode", "confirmed",
+                "archived", "updated_at",
+            ],
             minimal: """
                 {"type":"supplement","id":"f0000000-0000-4000-8000-030000000003","name":"Acme creatine","dose_label":"",
                  "per_dose":{},"schedule":{"slots":["midday"],"days":"training"},"confirmed":false,
                  "updated_at":"2026-03-02T18:00:00+00:00"}
                 """,
-            minimalKeys: ["id", "name", "dose_label", "per_dose", "schedule", "confirmed", "updated_at"])
+            minimalKeys: [
+                "id", "name", "dose_label", "serving_units", "dose_units", "per_serving", "per_dose", "schedule", "confirmed", "updated_at",
+            ])
         XCTAssertEqual(supplement.doseLabel, "1 softgel")
         XCTAssertEqual(supplement.perDose, ["vitamin_d": 50])
         XCTAssertEqual(supplement.schedule, Schedule(slots: ["morning", "bed"], days: "mon,wed,fri"))

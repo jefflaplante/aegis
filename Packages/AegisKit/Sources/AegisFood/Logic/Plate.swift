@@ -189,7 +189,7 @@ public struct DayTotals: Equatable, Sendable {
         let live = entries.filter { $0.day == day && !$0.isDeleted }
         var all = live.map(\.nutrients)
         for dose in doses where dose.day == day && !dose.isDeleted {
-            if let supplement = supplements[dose.supplementID] { all.append(supplement.perDose.scaled(dose.count)) }
+            if let supplement = supplements[dose.supplementID] { all.append(supplement.perDose(on: day).finely(dose.count)) }
         }
         let food = live.reduce(0) { $0 + $1.nutrients.kcal }
         let micro = live.filter { $0.nutrients.hasMicros }.reduce(0) { $0 + $1.nutrients.kcal }

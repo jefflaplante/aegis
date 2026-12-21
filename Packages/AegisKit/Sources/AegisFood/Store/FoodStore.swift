@@ -31,6 +31,8 @@ public struct FoodSnapshot: Equatable, Sendable {
     public var foods: [String: Food] = [:]
     public var meals: [Meal] = []
     public var supplements: [Supplement] = []
+    /// Off the schedule. What was taken of them stays counted.
+    public var archivedSupplements: [Supplement] = []
     public var entries: [Entry] = []
     public var doses: [Dose] = []
     public var days: [String: DayMark] = [:]
@@ -51,8 +53,9 @@ public struct FoodSnapshot: Equatable, Sendable {
         entries.filter { $0.day == day && !$0.isDeleted }.sorted { $0.at < $1.at }
     }
 
+    /// Every supplement, the archived ones too: a dose names either.
     public var supplementsByID: [String: Supplement] {
-        Dictionary(supplements.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        Dictionary((supplements + archivedSupplements).map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
     }
 
     public func totals(on day: String) -> DayTotals {
@@ -155,8 +158,9 @@ public final class FoodStore: @unchecked Sendable {
             let foods: [Food] = try Self.all(.food, db)
             s.foods = Dictionary(foods.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
             s.meals = (try Self.all(.meal, db) as [Meal]).filter { !($0.archived ?? false) }.sorted { $0.name < $1.name }
-            s.supplements = (try Self.all(.supplement, db) as [Supplement]).filter { !($0.archived ?? false) }
-                .sorted { $0.name < $1.name }
+            let supplements = (try Self.all(.supplement, db) as [Supplement]).sorted { $0.name < $1.name }
+            s.supplements = supplements.filter { !$0.isArchived }
+            s.archivedSupplements = supplements.filter(\.isArchived)
             s.entries = try Self.all(.entry, db)
             s.doses = try Self.all(.dose, db)
             let marks: [DayMark] = try Self.all(.day, db)
@@ -245,12 +249,43 @@ public final class FoodStore: @unchecked Sendable {
         }
     }
 
-    public func save(_ supplement: Supplement, now: Date = Date()) throws {
+    /// Saves a supplement, revised as fuel will revise it. `today` is the
+    /// day of the log a change counts from when it names none.
+    public func save(_ supplement: Supplement, now: Date = Date(), today: String? = nil) throws {
         var supplement = supplement
         supplement.updatedAt = FoodTime.stamp(now)
+        let today = today ?? FoodTime.day(now)
         try db.write { db in
+            let had: Supplement? = try Self.one(.supplement, supplement.id, db)
+            // Several edits before a sync go as one record. The day an
+            // earlier one was to count from is not lost to a later one
+            // that only renames.
+            let waiting = try Self.isWaiting(.supplement, supplement.id, db)
+            if waiting, let had, supplement.appliesFrom == nil, let given = had.appliesFrom {
+                supplement.appliesFrom = supplement.sameAmounts(as: had) ? given : today
+            }
+            supplement = supplement.revised(from: had, today: today)
             try Self.put(.supplement, supplement.id, "", supplement, db)
             try Self.queue(.supplement, supplement.id, nil, now, db)
+        }
+    }
+
+    /// Takes the change proposed for a supplement, or drops it, here: fuel
+    /// hears the owner's answer as an action, and its own copy of the
+    /// record follows.
+    func decide(_ id: String, accept: Bool, now: Date, today: String) throws {
+        try db.write { db in
+            guard let had: Supplement = try Self.one(.supplement, id, db) else { return }
+            var s = had
+            if accept, let proposal = had.proposed, var next = proposal.now {
+                next.appliesFrom = proposal.appliesFrom
+                next.updatedAt = FoodTime.stamp(now)
+                s = next.revised(from: had, today: today)
+                s.appliesFrom = nil
+            }
+            if accept { s.confirmed = true }
+            s.proposed = nil
+            try Self.put(.supplement, id, "", s, db)
         }
     }
 
@@ -373,13 +408,17 @@ public final class FoodStore: @unchecked Sendable {
     }
 
     /// Takes records fuel sent. One that has a change waiting here to be
-    /// sent is left alone: the phone's change goes first.
-    public func apply(pulled: [(type: RecordType, id: String, day: String, json: String)]) throws {
+    /// sent is left alone: the phone's change goes first. A supplement
+    /// just `sent` comes back as fuel revised it, and is taken unless it
+    /// changed here again meanwhile.
+    public func apply(pulled: [(type: RecordType, id: String, day: String, json: String)], sent: [OutboxEntry] = []) throws {
+        let answered = Dictionary(
+            sent.filter { $0.type == .supplement }.map { ($0.recordID, $0.queuedAt) }, uniquingKeysWith: { _, b in b })
         try db.write { db in
             for record in pulled {
-                let waiting = try Bool.fetchOne(
-                    db, sql: "SELECT 1 FROM outbox WHERE type = ? AND record_id = ?", arguments: [record.type.rawValue, record.id])
-                if waiting == true { continue }
+                let queued = try String.fetchOne(
+                    db, sql: "SELECT queued_at FROM outbox WHERE type = ? AND record_id = ?", arguments: [record.type.rawValue, record.id])
+                if let queued, record.type != .supplement || answered[record.id] != queued { continue }
                 try db.execute(
                     sql: "INSERT OR REPLACE INTO records (type, id, day, json) VALUES (?, ?, ?, ?)",
                     arguments: [record.type.rawValue, record.id, record.day, record.json])
@@ -401,6 +440,10 @@ public final class FoodStore: @unchecked Sendable {
     }
 
     // MARK: Rows
+
+    private static func isWaiting(_ type: RecordType, _ id: String, _ db: Database) throws -> Bool {
+        try Bool.fetchOne(db, sql: "SELECT 1 FROM outbox WHERE type = ? AND record_id = ?", arguments: [type.rawValue, id]) ?? false
+    }
 
     static let encoder: JSONEncoder = {
         let e = JSONEncoder()

@@ -155,6 +155,10 @@ struct InterfaceView: View {
                 HealthSyncView(model: model, health: .shared)
                     .id(RootView.buildIdentity(model))
             }
+            if model.showLabEntry, !model.showSettings {
+                LabEntryView(model: model)
+                    .id(RootView.buildIdentity(model))
+            }
         }
         #if os(macOS)
         // Tab shows or hides the canvas. Not while Config is open, where
@@ -259,6 +263,8 @@ struct InterfaceView: View {
                 if arguments.contains("--demo-household") { model.toggleHousehold() }
                 // --demo-health: Config > Health sync open (iPhone).
                 if arguments.contains("--demo-health"), HealthSync.shared.available { model.showHealthSync = true }
+                // --demo-labs: Config > Lab results open.
+                if arguments.contains("--demo-labs") { model.showLabEntry = true }
                 if arguments.contains("--demo-activity") {
                     // A narrow layout opens Activity when the switch
                     // changes; where it was already on, open it here.

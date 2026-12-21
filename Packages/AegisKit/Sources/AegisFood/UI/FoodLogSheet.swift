@@ -19,7 +19,7 @@ public enum FoodLogTab: String, CaseIterable, Sendable {
 
 /// A screen to open on top of the log sheet at once (screenshots).
 public enum FoodDemoRoute: String, Sendable {
-    case goal, mealBuilder, supplements, supplementEditor, reminders, day, drinkBuilder, foodSettings, foods, body, target, bottleEditor
+    case goal, mealBuilder, supplements, supplementEditor, supplementScan, supplementPhoto, supplementChange, reminders, day, drinkBuilder, foodSettings, foods, body, target, bottleEditor
     /// The earlier days to amend, and the sheet adding to yesterday.
     case days, amend
 }
@@ -39,6 +39,9 @@ enum FoodRoute: Hashable {
     case bottleEditor(id: String?, barcode: String?, name: String?, logs: Bool)
     case supplements
     case supplementEditor(String?)
+    /// A new supplement, begun from its barcode, a photo of its label or
+    /// nothing.
+    case supplementNew(SupplementWay)
     case reminders
     case drinkBuilder
     case settings
@@ -72,6 +75,10 @@ public struct FoodLogSheet: View {
         case .goal: first = [.goal]
         case .mealBuilder: first = [.mealBuilder(model.snapshot.meals.first?.id)]
         case .supplements: first = [.supplements]
+        case .supplementScan: first = [.supplements, .supplementNew(.scan)]
+        case .supplementPhoto: first = [.supplements, .supplementNew(.photo)]
+        case .supplementChange:
+            first = [.supplements, .supplementEditor(model.snapshot.supplements.first { $0.proposed != nil }?.id)]
         case .supplementEditor: first = [.supplements, .supplementEditor(model.snapshot.supplements.first?.id)]
         case .reminders: first = [.supplements, .reminders]
         case .day: first = [.day(model.today)]
@@ -135,6 +142,7 @@ public struct FoodLogSheet: View {
                     FoodBottleEditor(model: model, foodID: id, barcode: barcode, name: name, logs: logs)
                 case .supplements: FoodSupplementsView(model: model)
                 case .supplementEditor(let id): FoodSupplementEditor(model: model, supplementID: id)
+                case .supplementNew(let way): FoodSupplementEditor(model: model, supplementID: nil, way: way)
                 case .reminders:
                     FScreen(model: model, title: "Reminders") { FoodRemindersPanel(model: model) }
                 case .drinkBuilder: FoodDrinkBuilder(model: model)

@@ -137,7 +137,7 @@ targets:
         # switch is what asks, with the update description.
         NSHealthShareUsageDescription: Aegis reads the health categories you switch on, and your heart rate during a Training session, and sends them to your own Conduit server for your Health page, your food log and your training log. Your server's assistant may pass them to the AI service you set it up with. Aegis writes to Health only if you switch on Food and supplements, or when you finish a Training session.
         NSHealthUpdateUsageDescription: Aegis writes the food, drinks and supplements you log to Health when you switch that on, and saves each Training session as a strength workout.
-        NSCameraUsageDescription: Aegis uses the camera to scan a barcode when you log food.
+        NSCameraUsageDescription: Aegis uses the camera to scan barcodes and supplement labels for your food log.
         # The Home Screen quick action that opens the food log sheet
         # (FoodShortcut in AegisKit).
         UIApplicationShortcutItems:

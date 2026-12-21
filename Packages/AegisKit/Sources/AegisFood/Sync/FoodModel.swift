@@ -22,6 +22,10 @@ public final class FoodModel: ObservableObject {
     /// True for the demo: an invented store in memory.
     public let isDemo: Bool
     public var gateway: FoodGateway?
+    /// Hands a photo to the owner's assistant with a request, in the
+    /// conversation, and what the assistant is called. The app fills it
+    /// in; nil where a photo cannot be sent.
+    public var askAssistant: (name: @MainActor () -> String, send: @MainActor (_ photo: Data, _ request: String) -> Void)?
     public var health: FoodHealth?
     /// Whether reminders are scheduled with the system. Off in the demo
     /// and in tests.
@@ -53,7 +57,7 @@ public final class FoodModel: ObservableObject {
     /// the food screens cannot reach it themselves.
     public var healthSwitch: (isOn: @MainActor () -> Bool, set: @MainActor (Bool) -> Void)?
 
-    private let now: () -> Date
+    let now: () -> Date
     private var searchTask: Task<Void, Never>?
     private var observer: NSObjectProtocol?
 
@@ -501,7 +505,7 @@ public final class FoodModel: ObservableObject {
 
     public func save(_ supplement: Supplement) {
         let first = snapshot.supplements.isEmpty
-        write { try store.save(supplement, now: now()) }
+        write { try store.save(supplement, now: now(), today: today) }
         syncSoon()
         Task {
             // The first supplement is when reminders start to mean
@@ -542,8 +546,8 @@ public final class FoodModel: ObservableObject {
         let byID = snapshot.supplementsByID
         if let health {
             for dose in doses {
-                guard let n = byID[dose.supplementID]?.perDose, !n.isEmpty, let at = FoodTime.date(stamp: dose.at) else { continue }
-                Task { await health.write(id: dose.id, at: at, nutrients: n.scaled(dose.count), drinks: nil) }
+                guard let n = byID[dose.supplementID]?.perDose(on: dose.day), !n.isEmpty, let at = FoodTime.date(stamp: dose.at) else { continue }
+                Task { await health.write(id: dose.id, at: at, nutrients: n.finely(dose.count), drinks: nil) }
             }
         }
         syncSoon()
@@ -828,7 +832,7 @@ public final class FoodModel: ObservableObject {
 
     // MARK: Sync
 
-    private var syncer: FoodSync? { gateway.map { FoodSync(store: store, gateway: $0) } }
+    var syncer: FoodSync? { gateway.map { FoodSync(store: store, gateway: $0) } }
     private var syncPending = false
 
     /// Syncs shortly, so several changes in a row make one request.
@@ -860,7 +864,7 @@ public final class FoodModel: ObservableObject {
 
     // MARK: Helpers
 
-    private func write(_ work: () throws -> Void) {
+    func write(_ work: () throws -> Void) {
         do {
             try work()
             reload()

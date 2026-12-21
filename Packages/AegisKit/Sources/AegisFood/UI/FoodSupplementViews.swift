@@ -18,17 +18,38 @@ struct FoodSupplementsView: View {
             FPanel(title: "Your supplements", trailing: "\(model.snapshot.supplements.count)", symbol: "pills", tint: Palette.violet) {
                 FRows(data: model.snapshot.supplements) { s in
                     NavigationLink(value: FoodRoute.supplementEditor(s.id)) {
-                        FRow(title: s.name, detail: Self.detail(s), symbol: "pills", tint: Palette.violet)
+                        FRow(title: s.name, detail: Self.detail(s), value: Self.state(s), symbol: "pills", tint: Palette.violet)
                     }
                     .buttonStyle(.plain)
                 }
-                NavigationLink(value: FoodRoute.supplementEditor(nil)) {
-                    FAddLabel("New supplement", tint: Palette.violet)
+                FLabel("Add", size: 9)
+                HStack(spacing: 8) {
+                    ForEach(SupplementWay.allCases, id: \.self) { way in
+                        NavigationLink(value: FoodRoute.supplementNew(way)) {
+                            FAddLabel(way.title, symbol: way.symbol, tint: Palette.violet)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Add a supplement: \(way.title)")
+                    }
                 }
-                .buttonStyle(.plain)
+            }
+            if !model.snapshot.archivedSupplements.isEmpty {
+                FPanel(title: "Archived", trailing: "\(model.snapshot.archivedSupplements.count)", symbol: "archivebox", tint: Palette.dim) {
+                    FRows(data: model.snapshot.archivedSupplements) { s in
+                        NavigationLink(value: FoodRoute.supplementEditor(s.id)) {
+                            FRow(title: s.name, detail: s.brand ?? s.doseLabel, symbol: "pills", tint: Palette.dim)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
             }
             FoodRemindersPanel(model: model)
         }
+    }
+
+    /// What the owner still has to look at.
+    static func state(_ s: Supplement) -> String? {
+        s.proposed != nil ? "Change to check" : s.confirmed ? nil : "Not checked"
     }
 
     static func detail(_ s: Supplement) -> String {
@@ -81,163 +102,5 @@ struct FoodRemindersPanel: View {
         edit(&time)
         all.slots[slot] = time
         model.setReminders(all)
-    }
-}
-
-/// A supplement: what it is, when it is due, and what a dose carries.
-struct FoodSupplementEditor: View {
-    @ObservedObject var model: FoodModel
-    @Environment(\.dismiss) private var dismiss
-    private let original: Supplement?
-
-    @State private var name: String
-    @State private var brand: String
-    @State private var doseLabel: String
-    @State private var slots: Set<String>
-    @State private var days: String
-    @State private var weekdays: Set<String>
-    /// What a dose carries: nutrient keys in the order added, and what is typed.
-    @State private var keys: [String]
-    @State private var adding = false
-    @State private var asking = false
-    @State private var amounts: [String: String]
-
-    private static let week = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
-
-    init(model: FoodModel, supplementID: String?) {
-        self.model = model
-        let s = supplementID.flatMap { model.snapshot.supplementsByID[$0] }
-        original = s
-        _name = State(initialValue: s?.name ?? "")
-        _brand = State(initialValue: s?.brand ?? "")
-        _doseLabel = State(initialValue: s?.doseLabel ?? "")
-        _slots = State(initialValue: Set(s?.schedule.slots ?? ["morning"]))
-        let stored = (s?.schedule.days ?? "all").lowercased()
-        let chosen = Set(stored.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }).intersection(Self.week)
-        _days = State(initialValue: ["all", "training", "rest"].contains(stored) ? stored : chosen.isEmpty ? "all" : "weekdays")
-        _weekdays = State(initialValue: chosen)
-        let per = s?.perDose ?? [:]
-        _keys = State(initialValue: NutrientInfo.all.map(\.key).filter { per[$0] != nil })
-        _amounts = State(initialValue: per.mapValues(FoodUI.plain))
-    }
-
-    private var canSave: Bool {
-        !name.trimmingCharacters(in: .whitespaces).isEmpty && !slots.isEmpty && (days != "weekdays" || !weekdays.isEmpty)
-    }
-
-    var body: some View {
-        FScreen(model: model, title: original == nil ? "New supplement" : "Supplement") {
-            FPanel(title: "Supplement", symbol: "pills", tint: Palette.violet) {
-                FField(label: "Name", placeholder: "Acme vitamin D3", text: $name)
-                FField(label: "Brand", placeholder: "Acme", text: $brand)
-                FField(label: "Dose", placeholder: "1 softgel", text: $doseLabel)
-            }
-            FPanel(title: "When", symbol: "clock", tint: Palette.blue) {
-                FLabel("Slots", size: 9)
-                HStack(spacing: 4) {
-                    ForEach(Slot.all, id: \.self) { slot in
-                        FChip(text: Slot.label(slot).uppercased(), selected: slots.contains(slot)) { toggle(&slots, slot) }
-                    }
-                }
-                FLabel("Days", size: 9)
-                FSegments(
-                    options: [(value: "all", label: "Every day"), (value: "training", label: "Training"), (value: "rest", label: "Rest"),
-                              (value: "weekdays", label: "Chosen")],
-                    selection: $days)
-                if days == "weekdays" {
-                    HStack(spacing: 4) {
-                        ForEach(Self.week, id: \.self) { day in
-                            FChip(text: day.uppercased(), selected: weekdays.contains(day)) { toggle(&weekdays, day) }
-                        }
-                    }
-                }
-            }
-            FPanel(title: "A dose carries", symbol: "list.bullet", tint: Palette.ok) {
-                if keys.isEmpty { FNote("Nothing yet. Add what the label lists, or leave it empty.") }
-                ForEach(keys, id: \.self) { key in
-                    let info = NutrientInfo.info(key)
-                    HStack(spacing: 8) {
-                        Text(info?.label ?? key).font(FoodStyle.body(13)).foregroundStyle(Palette.dim)
-                        Spacer(minLength: 8)
-                        FField(label: "", text: Binding(get: { amounts[key] ?? "" }, set: { amounts[key] = $0 }), keyboard: .decimal)
-                            .frame(width: 96)
-                            .accessibilityLabel(info?.label ?? key)
-                        Text(FoodUI.unit(info?.unit ?? "")).font(FoodStyle.mono(10)).foregroundStyle(Palette.dim)
-                            .frame(width: 30, alignment: .leading)
-                        FIconButton(symbol: "minus", label: "Remove \(info?.label ?? key)", size: 32) {
-                            keys.removeAll { $0 == key }
-                            amounts[key] = nil
-                        }
-                    }
-                }
-                Button { adding.toggle() } label: {
-                    FLabel(adding ? "Close the list" : "Add a nutrient", color: Palette.accent, size: 11)
-                        .frame(maxWidth: .infinity, minHeight: FoodStyle.minTarget)
-                        .overlay(FChamfer(cut: 7).strokeBorder(Palette.accent.opacity(0.5), lineWidth: 1))
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                if adding {
-                    // The app's own list where the system's menu would be.
-                    VStack(spacing: 0) {
-                        ForEach(NutrientInfo.all.filter { !keys.contains($0.key) && $0.key != Alcohol.key }, id: \.key) { info in
-                            Button {
-                                keys.append(info.key)
-                                adding = false
-                            } label: {
-                                HStack {
-                                    Text(info.label).font(FoodStyle.body(13)).foregroundStyle(Palette.text)
-                                    Spacer(minLength: 8)
-                                    Text(FoodUI.unit(info.unit)).font(FoodStyle.mono(10)).foregroundStyle(Palette.dim)
-                                }
-                                .frame(minHeight: 36)
-                                .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                            FRule()
-                        }
-                    }
-                    .padding(.horizontal, 10)
-                    .overlay(FChamfer(cut: 7).strokeBorder(Palette.line, lineWidth: 1))
-                }
-            }
-            FButton("Save", prominent: true, wide: true) { save() }.disabled(!canSave)
-            if original != nil {
-                if asking {
-                    FConfirm(
-                        question: "Archive \(original?.name ?? "this supplement")? Doses already recorded stay; it is no longer due.",
-                        action: "Archive", onCancel: { asking = false },
-                        onConfirm: {
-                            if let original { model.archive(original) }
-                            dismiss()
-                        })
-                } else {
-                    FButton("Archive", tint: Palette.crit, wide: true) { asking = true }
-                }
-            }
-        }
-    }
-
-    private func toggle(_ set: inout Set<String>, _ value: String) {
-        if set.contains(value) { set.remove(value) } else { set.insert(value) }
-    }
-
-    private func save() {
-        var per: Nutrients = [:]
-        for key in keys {
-            if let v = FoodUI.parse(amounts[key] ?? ""), v > 0 { per[key] = v }
-        }
-        let schedule = Schedule(
-            slots: Slot.all.filter(slots.contains),
-            days: days == "weekdays" ? Self.week.filter(weekdays.contains).joined(separator: ",") : days)
-        var s = original ?? Supplement(name: "", schedule: schedule)
-        s.name = name.trimmingCharacters(in: .whitespaces)
-        let brandText = brand.trimmingCharacters(in: .whitespaces)
-        s.brand = brandText.isEmpty ? nil : brandText
-        s.doseLabel = doseLabel.trimmingCharacters(in: .whitespaces)
-        s.perDose = per
-        s.schedule = schedule
-        model.save(s)
-        dismiss()
     }
 }

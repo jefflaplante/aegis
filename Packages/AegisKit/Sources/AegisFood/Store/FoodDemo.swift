@@ -83,8 +83,21 @@ public enum FoodDemo {
                    schedule: Schedule(slots: ["morning"])),
         Supplement(id: id(3, 2), name: "Acme creatine", doseLabel: "1 scoop (5 g)", schedule: Schedule(slots: ["midday"], days: "training")),
         Supplement(id: id(3, 3), name: "Acme magnesium glycinate", doseLabel: "2 capsules", perDose: ["magnesium": 200],
-                   schedule: Schedule(slots: ["bed"])),
+                   schedule: Schedule(slots: ["bed"]), servingLabel: "2 capsules", servingUnits: 2, doseUnits: 2,
+                   perServing: ["magnesium": 200], forms: ["magnesium": "magnesium glycinate"], source: "dsld"),
     ]
+
+    /// What the assistant would change: a new bottle with more in it.
+    static func proposal(_ now: Date, zone: TimeZone) -> SupplementProposal {
+        var next = supplements[3]
+        next.servingLabel = "3 capsules"
+        next.doseLabel = "3 capsules"
+        next.servingUnits = 3
+        next.doseUnits = 3
+        next.perServing = ["magnesium": 300]
+        next.settle()
+        return SupplementProposal(by: "agent", at: FoodTime.stamp(now, zone: zone), now: next)
+    }
 
     /// Fills an empty store: foods, meals, supplements, three weeks of
     /// log ending at `now` (today stops after lunch), some evenings with
@@ -97,7 +110,11 @@ public enum FoodDemo {
         let foodsByID = Dictionary(foods.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         for food in foods + drinks { try store.save(food, now: now) }
         for meal in meals { try store.save(meal, now: now) }
-        for supplement in supplements { try store.save(supplement, now: now) }
+        for (i, supplement) in supplements.enumerated() {
+            var s = supplement
+            if i == 3 { s.proposed = proposal(now, zone: zone) }
+            try store.save(s, now: now, today: today)
+        }
         var settings = FoodSettings()
         settings.checkinWeekday = FoodTime.weekday(today, zone: zone)
         settings.proteinGPerKg = 1.8

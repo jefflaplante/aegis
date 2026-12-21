@@ -7,7 +7,7 @@ import XCTest
 final class ImportsTests: XCTestCase {
     private static let allowed: Set<String> = [
         "Foundation", "SwiftUI", "Combine", "Charts", "UserNotifications", "UIKit", "AppKit", "VisionKit", "AVFoundation", "WidgetKit", "os",
-        "OSLog",
+        "OSLog", "Vision", "PhotosUI", "ImageIO", "CoreGraphics",
         "AegisCore", "AegisDesign", "GRDB",
     ]
 

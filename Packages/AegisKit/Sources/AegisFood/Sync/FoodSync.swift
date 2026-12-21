@@ -55,6 +55,7 @@ public struct FoodSync: Sendable {
             object["type"] = entry.type.rawValue
             if entry.type == .meal { object["base_rev"] = entry.baseRev ?? 0 }
             if entry.type == .day { object["id"] = entry.recordID }
+            if entry.type == .supplement { for key in Supplement.readOnlyKeys { object[key] = nil } }
             records.append(object)
         }
         var body: [String: Any] = [
@@ -139,7 +140,7 @@ public struct FoodSync: Sendable {
                     pulled.append((type, id, [.entry, .dose, .day].contains(type) ? day : "", String(decoding: json, as: UTF8.self)))
                 }
             }
-            try store.apply(pulled: pulled)
+            try store.apply(pulled: pulled, sent: waiting)
             let refused = answer.refused ?? []
             outcome.refused += refused.map { "\($0.id): \($0.reason)" }
             outcome.refused += (answer.actions ?? []).filter { !$0.ok }.map { $0.error ?? "A change was not taken." }

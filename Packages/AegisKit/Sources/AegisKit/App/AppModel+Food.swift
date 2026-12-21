@@ -78,7 +78,7 @@ final class FoodBridge {
 
 extension AppModel {
     static let foodTabs = ["copy", "meals", "search", "scan", "quick"]
-    static let foodRoutes = ["goal", "mealBuilder", "supplements", "supplementEditor", "reminders", "day", "drinkBuilder", "foodSettings", "foods", "body", "target", "bottleEditor", "days", "amend"]
+    static let foodRoutes = ["goal", "mealBuilder", "supplements", "supplementEditor", "supplementScan", "supplementPhoto", "supplementChange", "reminders", "day", "drinkBuilder", "foodSettings", "foods", "body", "target", "bottleEditor", "days", "amend"]
 
     private var foodIsDemo: Bool { demoMode || FoodBridge.launchedAsDemo }
 
@@ -103,7 +103,24 @@ extension AppModel {
                 isOn: { FoodHealthLink.shared.enabled }, set: { FoodHealthLink.shared.setEnabled($0, demo: demo) }
             )
         }
+        // Only where this gateway takes pictures in the conversation.
+        if !attachmentsOffered {
+            model.askAssistant = nil
+        } else if model.askAssistant == nil {
+            model.askAssistant = (
+                name: { [weak self] in self?.assistantName ?? "the assistant" },
+                send: { [weak self] photo, request in self?.askFromFood(photo: photo, request) }
+            )
+        }
         return model
+    }
+
+    /// Closes the food sheet and leaves the photo with its request in the
+    /// message box, where the owner sends it.
+    private func askFromFood(photo: Data, _ request: String) {
+        foodLog = nil
+        attach(data: photo, name: "supplement label")
+        restoreToComposer(request, attachments: [])
     }
 
     /// Once, when the app starts: the reminder's "Taken" button and the

@@ -344,10 +344,13 @@ public final class AppModel: ObservableObject {
         didSet {
             if showSettings, showDiagnostics { showDiagnostics = false }
             if showSettings, showHealthSync { showHealthSync = false }
+            if showSettings, showLabEntry { showLabEntry = false }
         }
     }
     /// Config > Health sync (HealthSyncView), on an iPhone.
     @Published public var showHealthSync = false
+    /// Config > Lab results: the form for a report typed in by hand.
+    @Published public var showLabEntry = false
     /// The app's own measurements (DiagnosticsView), opened from Config.
     @Published public var showDiagnostics = false
     /// The connection details opened from a status badge, if any.

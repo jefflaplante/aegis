@@ -59,7 +59,7 @@ public enum Caffeine {
         }
         let supplements = snapshot.supplementsByID
         for dose in snapshot.doses where !dose.isDeleted {
-            guard let per = supplements[dose.supplementID]?.perDose[key], per * dose.count > 0,
+            guard let per = supplements[dose.supplementID]?.perDose(on: dose.day)[key], per * dose.count > 0,
                 let at = FoodTime.date(stamp: dose.at), at >= from
             else { continue }
             out.append(CaffeineDose(at: at, day: dose.day, mg: per * dose.count))
