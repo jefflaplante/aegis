@@ -149,7 +149,7 @@ private struct ChatPillRings: View {
                     let age = elapsed - begun
                     let opacity = ChatPillCue.ringOpacity(age: age)
                     guard opacity > 0.005 else { continue }
-                    let radius = 8 + ChatPillCue.ringReach(age: age) * (ChatEdgePill.ringDiameter / 2 - 8)
+                    let radius: CGFloat = 8 + CGFloat(ChatPillCue.ringReach(age: age)) * (ChatEdgePill.ringDiameter / 2 - 8)
                     let ring = Path(ellipseIn: CGRect(
                         x: centre.x - radius, y: centre.y - radius, width: radius * 2, height: radius * 2))
                     var glow = context
