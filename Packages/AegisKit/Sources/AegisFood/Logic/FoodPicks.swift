@@ -65,10 +65,12 @@ public enum FoodPicks {
         let entry = usage?.lastNear ?? usage?.last
         let grams = entry?.grams.flatMap { $0 > 0 ? $0 : nil } ?? food.serving.first?.grams ?? 100
         var item = PlateItem(.food(food, grams: grams))
-        // Shown in the first unit it is a whole number of, if near one.
+        // Shown in the first unit it is a whole number (or a half) of, if
+        // near one: half a banana last time is "½ banana", not "60 g".
         if let unit = FoodUnits.units(of: food).first(where: { u in
             let q = grams / u.grams
-            return u.name != "g" && abs((q / u.step).rounded() * u.step - q) < 0.02
+            let step = min(u.step, 0.5)
+            return u.name != "g" && q >= step - 0.02 && abs((q / step).rounded() * step - q) < 0.02
         }) {
             item.unit = unit.name
         } else {

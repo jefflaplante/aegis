@@ -166,6 +166,14 @@ final class LineReaderTests: XCTestCase {
 }
 
 final class FoodPicksTests: XCTestCase {
+    func testHalfOfACountedFoodIsShownAsAHalf() {
+        let pick = FoodPicks.pick(food: Converged.banana, usage: nil)
+        XCTAssertEqual(pick.amount, "1 banana")
+        var half = FoodPicks.Usage()
+        half.last = Converged.ate(Converged.banana, grams: 59, day: 1, hour: 8)
+        XCTAssertEqual(FoodPicks.pick(food: Converged.banana, usage: half).amount, "½ banana")
+    }
+
     func testRecentIsWhatIsUsuallyEatenAtThisHour() {
         var entries: [Entry] = []
         for day in 2...4 { entries.append(Converged.ate(Converged.egg, grams: 100, day: day, hour: 8)) }
