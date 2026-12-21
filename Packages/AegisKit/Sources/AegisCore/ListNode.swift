@@ -166,6 +166,8 @@ public struct ListItem: Identifiable, Equatable, Sendable {
     /// A small square picture before the title (`surface.rich.v1`,
     /// RichScene.swift); nil for a row without one.
     public var image: ListThumb?
+    /// A thin bar under the row's text (`surface.bars.v1`).
+    public var bar: ListBar?
     /// A few characters in a column of their own before the title and the
     /// picture: a time.
     public var lead: String?
@@ -318,6 +320,7 @@ public struct ListSpec: Equatable, Sendable {
                 opensSheet: raw["sheet"]?.objectValue != nil, inputText: text("input_text"),
                 mono: raw["title_style"]?.stringValue == "mono")
             item.readRich(raw)
+            item.bar = ListBar(raw["bar"])
             return item
         }
         empty = node.string("empty")

@@ -106,8 +106,15 @@ struct ChartView: View {
         let labels = rich.axis ? node.strings("x_labels") : []
         let ranged = rich.ranged
         let reference = ChartHealth.reference(node)
+        // Bars on top of each other, and a second line drawn as a warning
+        // (`surface.bars.v1`, AegisCore/BarsScene.swift).
+        let stacked = BarsScene.stacked(node)
+        let pieces = stacked ? BarsScene.stack(all.map(\.values)) : []
+        let limit = BarsScene.limit(node)
         let range = ChartHealth.scale(
-            bands: ranged ? all.map(\.band) : [], lines: ranged ? [] : all.map(\.values), reference: reference)
+            bands: ranged ? all.map(\.band) : [],
+            lines: (ranged ? [] : stacked ? [BarsScene.totals(all.map(\.values))] : all.map(\.values)) + (limit.map { [[$0.value]] } ?? []),
+            reference: reference)
         // Bars read from zero; lines read from their own range.
         let low = rich.hasBars ? min(0, range.low) : range.low
         let high = range.high
@@ -155,12 +162,13 @@ struct ChartView: View {
                     // The reference line, over the marks whichever way they
                     // were drawn: dashed, edge to edge.
                     defer {
-                        if let reference, high > low {
-                            let y = rect.maxY - CGFloat((reference.value - low) / (high - low)) * rect.height
+                        for (line, color) in [(reference, Theme.text.opacity(0.7)), (limit, Theme.warn)] {
+                            guard let line, high > low else { continue }
+                            let y = rect.maxY - CGFloat((line.value - low) / (high - low)) * rect.height
                             var rule = Path()
                             rule.move(to: CGPoint(x: rect.minX, y: y))
                             rule.addLine(to: CGPoint(x: rect.maxX, y: y))
-                            context.stroke(rule, with: .color(Theme.text.opacity(0.7)), style: StrokeStyle(lineWidth: 1, dash: [5, 4]))
+                            context.stroke(rule, with: .color(color), style: StrokeStyle(lineWidth: 1, dash: [5, 4]))
                         }
                     }
 
@@ -199,12 +207,13 @@ struct ChartView: View {
                         let groupWidth = rect.width / CGFloat(slots)
                         let zeroY = y(0)
                         for (seriesIndex, item) in all.enumerated() where rich.marks[seriesIndex] == .bar {
-                            let (place, count) = rich.barPlace(seriesIndex)
+                            let (place, count) = stacked ? (0, 1) : rich.barPlace(seriesIndex)
                             let barWidth = max(1, (groupWidth * 0.7) / CGFloat(count))
                             for (index, value) in item.values.enumerated() {
                                 let left = rect.minX + CGFloat(index) * groupWidth + groupWidth * 0.15 + CGFloat(place) * barWidth
-                                let top = y(value)
-                                let bar = CGRect(x: left, y: min(top, zeroY), width: max(1, barWidth - 1), height: abs(zeroY - top))
+                                let top = stacked ? y(pieces[seriesIndex][index].to) : y(value)
+                                let foot = stacked ? y(pieces[seriesIndex][index].from) : zeroY
+                                let bar = CGRect(x: left, y: min(top, foot), width: max(1, barWidth - 1), height: abs(foot - top))
                                 let strength = rich.highlight == nil ? 0.85 : rich.strength(index)
                                 context.fill(Path(bar), with: .color(item.tint.opacity(strength)))
                             }
@@ -258,10 +267,20 @@ struct ChartView: View {
                 // Without its axis a chart is a small one, in a row of a tile.
                 .frame(minHeight: rich.axis ? 120 : 56, idealHeight: rich.axis ? 160 : 84, maxHeight: 220)
             }
-            if let label = reference?.label {
-                HStack(spacing: 5) {
-                    Rectangle().fill(Theme.text.opacity(0.55)).frame(width: 10, height: 1)
-                    HUDLabel(text: label, size: 9)
+            if reference?.label != nil || limit?.label != nil {
+                HStack(spacing: 14) {
+                    if let label = reference?.label {
+                        HStack(spacing: 5) {
+                            Rectangle().fill(Theme.text.opacity(0.55)).frame(width: 10, height: 1)
+                            HUDLabel(text: label, size: 9)
+                        }
+                    }
+                    if let label = limit?.label {
+                        HStack(spacing: 5) {
+                            Rectangle().fill(Theme.warn).frame(width: 10, height: 1)
+                            HUDLabel(text: label, size: 9)
+                        }
+                    }
                 }
                 .padding(.leading, gutter)
             }
@@ -279,7 +298,8 @@ struct ChartView: View {
         .accessibilityLabel(node.string("title") ?? "Chart")
         .accessibilityValue(
             "\(all.count) series, from \(sceneNumber(low)) to \(sceneNumber(high))"
-                + (reference.map { ". \($0.label ?? "Reference") at \(sceneNumber($0.value))" } ?? ""))
+                + (reference.map { ". \($0.label ?? "Reference") at \(sceneNumber($0.value))" } ?? "")
+                + (limit.map { ". \($0.label ?? "Limit") at \(sceneNumber($0.value))" } ?? ""))
     }
 
     /// Keeps at most seven evenly spaced axis labels.
@@ -404,5 +424,36 @@ struct PathNodeView: View {
             }
         }
         return path
+    }
+}
+
+/// The thin bar under a list row's text: its parts one after the other on
+/// a quiet track, and ticks across it. Spoken with its row.
+struct ListBarView: View {
+    let bar: ListBar
+
+    var body: some View {
+        Canvas { context, size in
+            let track = CGRect(x: 0, y: 2, width: size.width, height: size.height - 4)
+            context.fill(Path(roundedRect: track, cornerRadius: track.height / 2), with: .color(Theme.line.opacity(0.7)))
+            context.drawLayer { layer in
+                layer.clip(to: Path(roundedRect: track, cornerRadius: track.height / 2))
+                var x: CGFloat = 0
+                for part in bar.parts {
+                    let width = CGFloat(part.value) * size.width
+                    layer.fill(Path(CGRect(x: x, y: track.minY, width: width, height: track.height)), with: .color(Theme.mark(part.tone)))
+                    x += width
+                }
+            }
+            for mark in bar.marks {
+                // Kept inside the bar at its two ends.
+                let x = min(size.width - 1.5, max(0, CGFloat(mark.at) * size.width - 0.75))
+                context.fill(
+                    Path(CGRect(x: x, y: 0, width: 1.5, height: size.height)),
+                    with: .color(mark.tone == nil ? Theme.text : Theme.mark(mark.tone)))
+            }
+        }
+        .frame(height: 9)
+        .accessibilityHidden(true)
     }
 }

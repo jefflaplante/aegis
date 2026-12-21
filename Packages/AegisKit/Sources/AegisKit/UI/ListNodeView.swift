@@ -1032,6 +1032,7 @@ private struct ListRowView: View {
         if let pending { parts.append("\(pending), pending") }
         if let done { parts.append(done) }
         if let preview = item.preview { parts.append(preview) }
+        if let bar = item.bar?.label { parts.append(bar) }
         return parts.joined(separator: ", ")
     }
 
@@ -1134,6 +1135,7 @@ private struct ListRowView: View {
                         .multilineTextAlignment(.leading)
                         .fixedSize(horizontal: false, vertical: true)
                 }
+                if let bar = item.bar { ListBarView(bar: bar).padding(.top, 2) }
             }
             // The words step back, still readable, while the bullet is
             // out on its track.
