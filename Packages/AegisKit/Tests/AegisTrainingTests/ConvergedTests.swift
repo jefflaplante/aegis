@@ -247,6 +247,29 @@ final class SessionChangeTests: XCTestCase {
         XCTAssertEqual(model.snapshot.routine("r1")?.items[0].sets.compactMap(\.weight), [], "the routine is left alone")
     }
 
+    func testSetsWithoutRepsStartFromTheSetBefore() throws {
+        let store = try TrainingStore()
+        let bare = Routine(id: "r9", name: "Bare", rev: 1, items: [
+            // No reps named: only last time to go on.
+            RoutineItem(exerciseID: Fixture.squat.id, sets: [SetTarget(kind: .work), SetTarget(kind: .work), SetTarget(kind: .work)]),
+            // Never done and no reps named.
+            RoutineItem(exerciseID: Fixture.press.id, sets: [SetTarget(kind: .work), SetTarget(kind: .work)]),
+        ])
+        try store.load(
+            exercises: [Fixture.squat, Fixture.press], routines: [bare], schedule: Schedule(rotation: ["r9"], rev: 1),
+            sessions: [Fixture.session("old", routine: "r9", day: 2)],
+            sets: [Fixture.set("o1", session: "old", day: 2, ord: 1, weight: 175, reps: 6)])
+        let clock = self.clock
+        let model = TrainingModel(store: store, surfaces: [], now: { clock.now })
+        model.start(model.nextRoutine)
+        let plan = try XCTUnwrap(model.plan)
+        XCTAssertEqual(plan.items[0].sets.map(\.reps), [6, 6, 6])
+        XCTAssertEqual(plan.items[0].sets.map(\.weight), [175, 175, 175])
+        XCTAssertEqual(plan.items[1].sets.map(\.reps), [10, 10])
+        XCTAssertFalse(plan.items.flatMap(\.sets).contains { $0.reps == 0 })
+
+    }
+
     func testChangingTheWeightCarriesToTheSetsAfter() throws {
         let model = try model()
         model.start(model.nextRoutine)
