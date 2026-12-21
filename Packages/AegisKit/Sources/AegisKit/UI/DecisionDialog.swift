@@ -1,3 +1,4 @@
+import AegisDesign
 import SwiftUI
 
 // A question that has to be answered before something happens ("Move this
@@ -342,7 +343,7 @@ struct HUDTileButton: View {
                         .font(.system(size: Theme.scaled(12), weight: .semibold))
                         .accessibilityHidden(true)
                 }
-                Text(title.uppercased())
+                Text(title.capitals)
                     .font(Theme.label(11))
                     .tracking(1.4)
                     .lineLimit(1)

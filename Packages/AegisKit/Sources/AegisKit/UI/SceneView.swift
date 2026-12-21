@@ -1,3 +1,4 @@
+import AegisDesign
 import AegisCore
 import SwiftUI
 
@@ -405,7 +406,7 @@ struct SceneNodeView: View, Equatable {
         default: (alignment, lines) = (.leading, .leading)
         }
 
-        return Text(style == "label" ? value.uppercased() : value)
+        return Text(style == "label" ? value.capitals : value)
             .font(.system(size: Theme.scaled(points), weight: weight, design: design))
             .italic(italic)
             .foregroundStyle(color)
@@ -675,7 +676,7 @@ private struct BadgeView: View {
     var body: some View {
         let tint = Theme.mark(node.tone)
         let solid = node.string("style") != "outline"
-        Text((node.string("label") ?? "").uppercased())
+        Text((node.string("label") ?? "").capitals)
             .font(Theme.label(9))
             .tracking(1.2)
             .lineLimit(1)

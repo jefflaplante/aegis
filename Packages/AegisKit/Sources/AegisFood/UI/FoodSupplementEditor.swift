@@ -8,7 +8,7 @@ enum SupplementWay: String, CaseIterable, Hashable, Sendable {
     var title: String {
         switch self {
         case .scan: return "Scan"
-        case .photo: return "Label photo"
+        case .photo: return "Photo"
         case .type: return "Type"
         }
     }
@@ -238,7 +238,7 @@ struct FoodSupplementEditor: View {
             FLabel("Slots", size: 9)
             HStack(spacing: 4) {
                 ForEach(Slot.all, id: \.self) { slot in
-                    FChip(text: Slot.label(slot).uppercased(), selected: draft.slots.contains(slot)) { toggle(&draft.slots, slot) }
+                    FChip(text: Slot.label(slot).capitals, selected: draft.slots.contains(slot)) { toggle(&draft.slots, slot) }
                 }
             }
             FLabel("Days", size: 9)
@@ -249,7 +249,7 @@ struct FoodSupplementEditor: View {
             if draft.days == "weekdays" {
                 HStack(spacing: 4) {
                     ForEach(SupplementDraft.week, id: \.self) { day in
-                        FChip(text: day.uppercased(), selected: draft.weekdays.contains(day)) { toggle(&draft.weekdays, day) }
+                        FChip(text: day.capitals, selected: draft.weekdays.contains(day)) { toggle(&draft.weekdays, day) }
                     }
                 }
             }
@@ -356,11 +356,12 @@ struct FoodLabelReview: View {
 
     var body: some View {
         let rows = label.rows ?? []
-        let open = rows.filter { $0.review != nil }
+        let marked = rows.filter { $0.review != nil }
+        let open = marked.filter { !answered($0) }
         FPanel(title: "Compare with the label", trailing: open.isEmpty ? nil : "\(open.count) to check", symbol: "text.viewfinder", tint: Palette.violet) {
             FNote("Read from \(SupplementSource.label(label.source) ?? "the label")\(label.sourceDate.map { ", \(FoodUI.day($0))" } ?? ""). Nothing is saved yet.", color: Palette.text)
             if label.offMarket ?? false { FNote("The database says this label is no longer sold. Compare it with your bottle.", color: Palette.warn) }
-            ForEach(Array(open.enumerated()), id: \.offset) { _, row in line(row) }
+            ForEach(Array(marked.enumerated()), id: \.offset) { _, row in line(row) }
             ForEach(draft.questions, id: \.key) { question in
                 FLabel("\(NutrientInfo.info(question.key)?.label ?? question.key): form?", size: 9)
                 HStack(spacing: 6) {
@@ -387,10 +388,18 @@ struct FoodLabelReview: View {
         }
     }
 
+    /// Whether the owner has said what the row's label left out.
+    private func answered(_ row: LabelRead) -> Bool {
+        row.key.map { draft.answered[$0] != nil } ?? false
+    }
+
     private func line(_ row: LabelRead) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                if row.review != nil {
+                if row.review != nil, answered(row) {
+                    Image(systemName: "checkmark").font(FoodStyle.mono(11)).foregroundStyle(Palette.ok)
+                        .accessibilityLabel("Answered")
+                } else if row.review != nil {
                     Image(systemName: "exclamationmark.triangle").font(FoodStyle.mono(11)).foregroundStyle(Palette.warn)
                         .accessibilityLabel("Check")
                 }
@@ -404,6 +413,9 @@ struct FoodLabelReview: View {
     }
 
     private func kept(_ row: LabelRead) -> String {
+        if answered(row), let key = row.key, let amount = draft.amounts[key] {
+            return "\(amount) \(FoodUI.unit(NutrientInfo.info(key)?.unit ?? ""))"
+        }
         guard let key = row.key, let amount = row.amount, amount > 0 else { return row.key == nil ? "not counted" : "no figure" }
         return "\(SupplementDraft.fine(amount)) \(FoodUI.unit(row.unit ?? NutrientInfo.info(key)?.unit ?? ""))"
     }

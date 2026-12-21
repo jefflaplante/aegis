@@ -18,7 +18,7 @@ struct BarChip: View {
     var body: some View {
         let lit = pressed || hovering || active
         HStack(spacing: 5) {
-            Text(title.uppercased())
+            Text(title.capitals)
                 .font(Theme.label(10))
                 .tracking(1.2)
                 .foregroundStyle(active ? Theme.void : tint)

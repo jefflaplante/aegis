@@ -52,7 +52,7 @@ struct FoodBottleEditor: View {
                 FSegments(options: groups.map { (value: $0, label: BottleKind.groupLabel($0)) }, selection: $group)
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: FoodStyle.scaled(96)), spacing: 4)], alignment: .leading, spacing: 4) {
                     ForEach(kinds.filter { $0.group == group }) { kind in
-                        FChip(text: kind.name.uppercased(), selected: draft.kind?.id == kind.id, tint: FMacroTint.alcohol) {
+                        FChip(text: kind.name.capitals, selected: draft.kind?.id == kind.id, tint: FMacroTint.alcohol) {
                             draft.choose(kind)
                             carbs = ""
                         }

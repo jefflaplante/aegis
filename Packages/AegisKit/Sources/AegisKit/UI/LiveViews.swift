@@ -1,3 +1,4 @@
+import AegisDesign
 import AegisCore
 import SwiftUI
 
@@ -168,7 +169,7 @@ private struct CardButton: View {
 
     var body: some View {
         Button(action: action) {
-            Text(title.uppercased())
+            Text(title.capitals)
                 .font(Theme.label(11))
                 .tracking(1.8)
                 .foregroundStyle(prominent ? Theme.void : tint)

@@ -1,3 +1,4 @@
+import AegisDesign
 import AegisCore
 import SwiftUI
 
@@ -1135,7 +1136,6 @@ private struct ListRowView: View {
                         .multilineTextAlignment(.leading)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                if let bar = item.bar { ListBarView(bar: bar).padding(.top, 2) }
             }
             // The words step back, still readable, while the bullet is
             // out on its track.
@@ -1156,6 +1156,8 @@ private struct ListRowView: View {
                 }
             }
         }
+        // As wide as the row in every row, so that bars can be compared.
+        if let bar = item.bar { ListBarView(bar: bar).padding(.leading, journal ? 0 : Self.gutter).padding(.top, -Theme.scaled(3)) }
       }
         .padding(.vertical, journal ? 7 : 9)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -1164,7 +1166,7 @@ private struct ListRowView: View {
     }
 
     private func chip(_ text: String, tint: Color) -> some View {
-        Text(text.uppercased())
+        Text(text.capitals)
             .font(Theme.label(9))
             .tracking(1.1)
             .lineLimit(1)

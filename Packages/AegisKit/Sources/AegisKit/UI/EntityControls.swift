@@ -1,3 +1,4 @@
+import AegisDesign
 import AegisCore
 import SwiftUI
 
@@ -58,7 +59,7 @@ struct EntityChip: View {
 
     var body: some View {
         let lit = pressed || hovering || selected
-        Text(title.uppercased())
+        Text(title.capitals)
             .font(Theme.label(compact ? 8 : 9))
             .tracking(compact ? 1 : 1.2)
             .lineLimit(1)

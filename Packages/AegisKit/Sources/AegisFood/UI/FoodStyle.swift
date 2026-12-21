@@ -211,7 +211,7 @@ struct FLabel: View {
     }
 
     var body: some View {
-        Text(text.uppercased()).font(FoodStyle.label(size)).tracking(1.6).foregroundStyle(color).lineLimit(1)
+        Text(text.capitals).font(FoodStyle.label(size)).tracking(1.6).foregroundStyle(color).lineLimit(1)
     }
 }
 
@@ -302,7 +302,7 @@ struct FButton: View {
 
     var body: some View {
         Button(action: action) {
-            Text(title.uppercased())
+            Text(title.capitals)
                 .font(FoodStyle.label(11)).tracking(1.6).lineLimit(1).minimumScaleFactor(0.7)
                 .padding(.horizontal, 12).padding(.vertical, 9)
                 .frame(maxWidth: wide ? .infinity : nil, minHeight: FoodStyle.minTarget)
@@ -380,7 +380,7 @@ struct FSegments<Value: Hashable>: View {
         HStack(spacing: 4) {
             ForEach(Array(options.enumerated()), id: \.offset) { _, option in
                 FChip(
-                    text: option.label.uppercased(), selected: option.value == selection, symbol: symbols[option.value],
+                    text: option.label.capitals, selected: option.value == selection, symbol: symbols[option.value],
                     tint: tints[option.value] ?? Palette.accent
                 ) { selection = option.value }
             }
@@ -580,7 +580,7 @@ struct FBadge: View {
     }
 
     var body: some View {
-        Text(text.uppercased()).font(FoodStyle.label(8)).tracking(1.2).lineLimit(1)
+        Text(text.capitals).font(FoodStyle.label(8)).tracking(1.2).lineLimit(1)
             .foregroundStyle(tint)
             .padding(.horizontal, 6).padding(.vertical, 3)
             .background(FChamfer(cut: 3).fill(tint.opacity(0.10)))

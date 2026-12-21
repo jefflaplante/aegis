@@ -1,3 +1,4 @@
+import AegisDesign
 import AegisCore
 import SwiftUI
 
@@ -41,7 +42,7 @@ struct ActionFormSheet: View {
                 VStack(alignment: .leading, spacing: 16) {
                     ForEach(ask.form.fields) { field in
                         VStack(alignment: .leading, spacing: 6) {
-                            Text(verbatim: field.label.uppercased())
+                            Text(verbatim: field.label.capitals)
                                 .font(Theme.mono(10))
                                 .foregroundStyle(Theme.dim)
                             control(field)
