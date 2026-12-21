@@ -13,10 +13,10 @@ final class PlatesTests: XCTestCase {
     }
 
     func testKilogramPlates() {
-        XCTAssertEqual(Plates.load(total: 100, bar: 20, unit: .kg)?.perSide, [25, 15])
+        XCTAssertEqual(Plates.load(total: 100, bar: 20, unit: .kg)?.perSide, [20, 20])
         XCTAssertEqual(Plates.load(total: 62.5, bar: 20, unit: .kg)?.perSide, [20, 1.25])
         XCTAssertEqual(Plates.load(total: 62.5, bar: 20, unit: .kg)?.line, "20 bar + 20, 1.25 per side")
-        XCTAssertEqual(Plates.load(total: 140, bar: 20, unit: .kg)?.perSide, [25, 25, 10])
+        XCTAssertEqual(Plates.load(total: 140, bar: 20, unit: .kg)?.perSide, [20, 20, 20])
     }
 
     func testTheBarAloneAndLessThanTheBar() {

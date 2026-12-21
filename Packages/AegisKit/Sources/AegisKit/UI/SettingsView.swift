@@ -291,6 +291,10 @@ struct SettingsView: View {
 /// the training store and applied at once: not part of what Save stores.
 struct TrainingSettingsPanel: View {
     @ObservedObject var training: TrainingModel
+    #if os(iOS)
+    /// Kept on this iPhone (HeartRateSource), read when a session starts.
+    @AppStorage(HeartRateSource.defaultsKey) private var heartSource = HeartRateSource.watch.rawValue
+    #endif
 
     var body: some View {
         HUDPanel(title: "Training") {
@@ -316,6 +320,17 @@ struct TrainingSettingsPanel: View {
             Text("New exercises start in these units; a set already logged keeps the unit it was entered in. The rest applies where neither the routine nor the exercise names one. Both apply at once and are not part of what Save stores.")
                 .font(Theme.body(11)).foregroundStyle(Theme.dim)
                 .fixedSize(horizontal: false, vertical: true)
+            #if os(iOS)
+            HUDLabel(text: "Heart rate from")
+            HUDSegments(
+                options: HeartRateSource.allCases.map { (value: $0, label: $0.label) },
+                selection: Binding(
+                    get: { HeartRateSource(rawValue: heartSource) ?? .watch },
+                    set: { heartSource = $0.rawValue }))
+            Text(heartSourceLine)
+                .font(Theme.body(11)).foregroundStyle(Theme.dim)
+                .fixedSize(horizontal: false, vertical: true)
+            #endif
             if training.canSync {
                 HUDSwitch(
                     title: "Sync with the reps plugin on your gateway",
@@ -355,6 +370,17 @@ struct TrainingSettingsPanel: View {
         if let problem = status.problem { parts.append(problem) }
         return parts.joined(separator: " ")
     }
+
+    #if os(iOS)
+    private var heartSourceLine: String {
+        switch HeartRateSource(rawValue: heartSource) ?? .watch {
+        case .watch:
+            return "A session opens Aegis on your watch, which measures heart rate. With no watch answering in ten seconds, this iPhone runs the workout and AirPods with a heart rate sensor measure it."
+        case .phone:
+            return "This iPhone runs the workout from the start and the watch is not asked: AirPods with a heart rate sensor measure it while they are in. Needs iOS 26."
+        }
+    }
+    #endif
 
     private func setRest(_ seconds: Int) {
         var settings = training.settings

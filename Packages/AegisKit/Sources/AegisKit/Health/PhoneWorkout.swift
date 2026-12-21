@@ -10,9 +10,13 @@ import HealthKit
 /// strength workout and mirrors it here: heart rate comes in every few
 /// seconds, Pause and Resume reach the watch, and at Finish the watch
 /// saves the workout to Health with its heart rate and energy. With no
-/// watch (none paired, the app not on it, or no answer in ten seconds)
-/// this iPhone saves the workout itself at Finish, and heart rate is the
-/// latest Health has.
+/// watch (none paired, the app not on it, or no answer in ten seconds),
+/// or with Config > Training set to take heart rate from AirPods, this
+/// iPhone runs the workout itself. From iOS 26 that is a live workout
+/// session, which AirPods with a heart rate sensor measure while it runs;
+/// before iOS 26, and alongside it in case the live workout measures
+/// nothing, heart rate is the latest Health has. At Finish this iPhone
+/// saves the workout.
 ///
 /// Either way the session's heart rate, over it and over each set, is
 /// worked out here from the beats measured while it ran.
@@ -30,7 +34,7 @@ public final class PhoneWorkout: NSObject, WorkoutSession {
 
     private var sessionID: String?
     private var startedAt: Date?
-    private var beats: [(at: Date, bpm: Double)] = []
+    private var readings = HeartReadings()
     private var sets: [(id: String, at: Date)] = []
     private var pausedAt: Date?
     /// Where the session stands, for the watch: sent when it changes and
@@ -42,8 +46,12 @@ public final class PhoneWorkout: NSObject, WorkoutSession {
     /// What the watch said its workout came to, once it has.
     private var watchResult: WorkoutResult?
     private var waiting: CheckedContinuation<WorkoutResult?, Never>?
-    /// This iPhone's own record, when no watch runs the workout.
+    /// This iPhone's own record, when no watch runs the workout. From
+    /// iOS 26 it is the live builder of `phoneSession`.
     private var builder: HKWorkoutBuilder?
+    /// This iPhone's own live workout (iOS 26 and later), which keeps
+    /// AirPods measuring heart rate.
+    private var phoneSession: HKWorkoutSession?
     private var heartQuery: HKAnchoredObjectQuery?
 
     /// How long the watch has to start its workout before this iPhone
@@ -91,10 +99,12 @@ public final class PhoneWorkout: NSObject, WorkoutSession {
     public func pause(at: Date) {
         pausedAt = at
         mirrored?.pause()
+        phoneSession?.pause()
     }
 
     public func resume(at: Date) {
-        if let builder, let since = pausedAt, at > since {
+        // A live workout session records its own pause and resume.
+        if phoneSession == nil, let builder, let since = pausedAt, at > since {
             let events = [
                 HKWorkoutEvent(type: .pause, dateInterval: DateInterval(start: since, duration: 0), metadata: nil),
                 HKWorkoutEvent(type: .resume, dateInterval: DateInterval(start: at, duration: 0), metadata: nil),
@@ -103,12 +113,13 @@ public final class PhoneWorkout: NSObject, WorkoutSession {
         }
         pausedAt = nil
         mirrored?.resume()
+        phoneSession?.resume()
     }
 
     public func end(at: Date) async -> WorkoutMeasurements? {
         guard let startedAt else { return nil }
         if let since = pausedAt { resume(at: max(since, at)) }
-        var measured = WorkoutMeasurements.heart(beats, start: startedAt, end: at, sets: sets)
+        var measured = WorkoutMeasurements.heart(readings.beats, start: startedAt, end: at, sets: sets)
         if let mirrored {
             send(.end(at: at, discard: false), to: mirrored)
             let result = watchResult == nil ? await waitForWatch() : watchResult
@@ -119,6 +130,8 @@ public final class PhoneWorkout: NSObject, WorkoutSession {
             measured.hkWorkoutUUID = watchResult.uuid
             measured.energyKcal = watchResult.energyKcal
         } else if let builder {
+            phoneSession?.end()
+            phoneSession = nil
             do {
                 try await builder.endCollection(at: at)
                 measured.hkWorkoutUUID = try await builder.finishWorkout()?.uuid.uuidString
@@ -153,6 +166,8 @@ public final class PhoneWorkout: NSObject, WorkoutSession {
 
     public func discard() {
         if let mirrored { send(.end(at: Date(), discard: true), to: mirrored) }
+        phoneSession?.end()
+        phoneSession = nil
         builder?.discardWorkout()
         reset()
         status = nil
@@ -162,10 +177,12 @@ public final class PhoneWorkout: NSObject, WorkoutSession {
 
     private func start(sessionID: String, at: Date) async {
         guard await authorize(), self.sessionID == sessionID, mirrored == nil else { return }
-        let launched = await withCheckedContinuation { continuation in
-            health.startWatchApp(with: Self.configuration) { launched, _ in continuation.resume(returning: launched) }
+        if HeartRateSource.saved().asksWatch {
+            let launched = await withCheckedContinuation { continuation in
+                health.startWatchApp(with: Self.configuration) { launched, _ in continuation.resume(returning: launched) }
+            }
+            if launched { try? await Task.sleep(for: Self.watchWait) }
         }
-        if launched { try? await Task.sleep(for: Self.watchWait) }
         guard self.sessionID == sessionID, mirrored == nil, watchResult == nil else { return }
         await startHere(at: at)
     }
@@ -180,9 +197,15 @@ public final class PhoneWorkout: NSObject, WorkoutSession {
         }
     }
 
-    /// No watch: this iPhone records the workout, and shows the heart rate
-    /// Health has.
+    /// No watch: this iPhone records the workout. From iOS 26 it runs a
+    /// live workout session, so AirPods measure heart rate; Health's
+    /// latest is followed as well, in case the live workout measures
+    /// nothing (no AirPods in, or ones without the sensor).
     private func startHere(at: Date) async {
+        if #available(iOS 26.0, *), await startLive(at: at) {
+            if phoneSession != nil { followHealthHeartRate(since: at) }
+            return
+        }
         let builder = HKWorkoutBuilder(healthStore: health, configuration: Self.configuration, device: .local())
         do {
             try await builder.beginCollection(at: at)
@@ -191,6 +214,45 @@ public final class PhoneWorkout: NSObject, WorkoutSession {
         }
         self.builder = builder
         followHealthHeartRate(since: at)
+    }
+
+    /// A workout session on this iPhone with a live builder. False: it
+    /// could not start, and the plain record is kept instead.
+    @available(iOS 26.0, *)
+    private func startLive(at: Date) async -> Bool {
+        let session: HKWorkoutSession
+        do {
+            session = try HKWorkoutSession(healthStore: health, configuration: Self.configuration)
+        } catch {
+            return false
+        }
+        let builder = session.associatedWorkoutBuilder()
+        builder.dataSource = HKLiveWorkoutDataSource(healthStore: health, workoutConfiguration: Self.configuration)
+        builder.delegate = self
+        session.delegate = self
+        session.startActivity(with: at)
+        do {
+            try await builder.beginCollection(at: at)
+        } catch {
+            session.end()
+            return false
+        }
+        // The session may have ended, or a watch taken over, meanwhile.
+        guard sessionID != nil, mirrored == nil, self.builder == nil else {
+            session.end()
+            builder.discardWorkout()
+            return true
+        }
+        phoneSession = session
+        self.builder = builder
+        if pausedAt != nil { session.pause() }
+        return true
+    }
+
+    /// What the live builder measured.
+    fileprivate func heardLive(_ read: (at: Date, bpm: Double), from builder: ObjectIdentifier) {
+        guard let current = self.builder, ObjectIdentifier(current) == builder else { return }
+        heard([read], fromHealth: false)
     }
 
     private func followHealthHeartRate(since: Date) {
@@ -217,6 +279,8 @@ public final class PhoneWorkout: NSObject, WorkoutSession {
         session.delegate = self
         watchResult = nil
         // The watch measures now: this iPhone's own record is not needed.
+        phoneSession?.end()
+        phoneSession = nil
         builder?.discardWorkout()
         builder = nil
         if let heartQuery { health.stop(heartQuery) }
@@ -251,8 +315,9 @@ public final class PhoneWorkout: NSObject, WorkoutSession {
 
     private func heard(_ read: [(at: Date, bpm: Double)], fromHealth: Bool) {
         guard sessionID != nil, !read.isEmpty else { return }
-        beats.append(contentsOf: read)
-        guard let latest = beats.max(by: { $0.at < $1.at }) else { return }
+        // The live workout's beats also reach Health: each is kept once.
+        readings.add(read, live: !fromHealth)
+        guard let latest = readings.latest else { return }
         heartRate = Date().timeIntervalSince(latest.at) < Self.stale ? latest.bpm.rounded() : nil
     }
 
@@ -281,12 +346,16 @@ public final class PhoneWorkout: NSObject, WorkoutSession {
         finishWaiting(nil)
         if let heartQuery { health.stop(heartQuery) }
         heartQuery = nil
+        // Ended already at Finish or Discard; a session replaced mid-way
+        // is ended here so it does not run on.
+        if let phoneSession, phoneSession.state != .ended { phoneSession.end() }
+        phoneSession = nil
         builder = nil
         mirrored = nil
         watchResult = nil
         sessionID = nil
         startedAt = nil
-        beats = []
+        readings = HeartReadings()
         sets = []
         pausedAt = nil
         heartRate = nil
@@ -309,6 +378,24 @@ extension PhoneWorkout: HKWorkoutSessionDelegate {
     }
 
     public nonisolated func workoutSession(_ workoutSession: HKWorkoutSession, didDisconnectFromRemoteDeviceWithError error: Error?) {}
+}
+
+@available(iOS 26.0, *)
+extension PhoneWorkout: HKLiveWorkoutBuilderDelegate {
+    public nonisolated func workoutBuilder(_ workoutBuilder: HKLiveWorkoutBuilder, didCollectDataOf collectedTypes: Set<HKSampleType>) {
+        let type = HKQuantityType(.heartRate)
+        guard collectedTypes.contains(type), let statistics = workoutBuilder.statistics(for: type),
+            let quantity = statistics.mostRecentQuantity()
+        else { return }
+        let read = (
+            at: statistics.mostRecentQuantityDateInterval()?.end ?? Date(),
+            bpm: quantity.doubleValue(for: HKUnit.count().unitDivided(by: .minute()))
+        )
+        let builder = ObjectIdentifier(workoutBuilder)
+        Task { @MainActor in PhoneWorkout.shared.heardLive(read, from: builder) }
+    }
+
+    public nonisolated func workoutBuilderDidCollectEvent(_ workoutBuilder: HKLiveWorkoutBuilder) {}
 }
 
 /// Carries a session HealthKit hands over on its own queue to the main actor.

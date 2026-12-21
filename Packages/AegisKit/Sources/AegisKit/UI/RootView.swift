@@ -204,9 +204,9 @@ struct InterfaceView: View {
         // Questions asked before something happens (a list row's action,
         // archive, rename, stop, opening a link), over all of the above.
         .modifier(DecisionHost())
-        #if os(iOS)
-        // The food log sheet (AppModel+Food), from the store on this phone.
+        // The food log sheet (AppModel+Food), from the store on this device.
         .modifier(FoodLogHost(model: model))
+        #if os(iOS)
         // A tap on a Home Screen or Lock Screen widget.
         .onOpenURL { url in
             if model.openWidget(url) { pane = .training }
@@ -278,8 +278,10 @@ struct InterfaceView: View {
                     model.openDemoTraining(screen: flag.split(separator: "=").dropFirst().first.map(String.init))
                 }
                 // --demo-food: the food log sheet on invented days (iPhone);
-                // --demo-food=search (or copy, meals, scan, quick) opens a
-                // tab, --demo-food=goal (or mealBuilder, supplements,
+                // --demo-food=picked (or units, typing, line, scan, logged,
+                // more) opens it in that state; --demo-food=copy (or meals,
+                // search, scan, quick) where that tab used to be;
+                // --demo-food=goal (or mealBuilder, supplements,
                 // supplementEditor, reminders, day, drinkBuilder,
                 // foodSettings) one of its screens.
                 if let flag = arguments.first(where: { $0.hasPrefix("--demo-food") }) {

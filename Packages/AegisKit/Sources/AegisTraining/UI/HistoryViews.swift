@@ -39,6 +39,14 @@ struct SummaryView: View {
             TScreenHeader(title: "Summary", backLabel: "Training", onBack: close)
             if let figures = SessionFigures(sessionID, in: model.snapshot, now: model.clock) {
                 TScreen {
+                    if let done = model.finished, done.plan.sessionID == sessionID, !done.committed {
+                        HStack(spacing: 8) {
+                            TFigure(symbol: TrainingIcon.done, text: "Session finished", tint: TrainingTint.done, size: 13)
+                            Spacer()
+                            TButton("Undo", tint: TrainingTint.caution, icon: "arrow.uturn.backward") { model.undoFinish() }
+                                .accessibilityLabel("Undo finish: reopen the session")
+                        }
+                    }
                     TPanel(
                         title: model.snapshot.routine(figures.session.routineID)?.name ?? "Open session", icon: TrainingIcon.done,
                         trailing: Fmt.day(figures.session.started), tint: TrainingTint.done
@@ -63,6 +71,10 @@ struct SummaryView: View {
                                 }
                             }
                         }
+                    }
+
+                    if let done = model.finished, done.plan.sessionID == sessionID {
+                        FinishedPlanPanels(model: model, plan: done.plan)
                     }
 
                     TPanel(title: "Exercises", icon: TrainingIcon.exercise, trailing: "\(figures.groups.count)") {
@@ -95,6 +107,9 @@ struct SummaryView: View {
                     loaded = true
                     note = figures.session.note
                 }
+                // Leaving the summary ends Undo: the workout is saved and
+                // the session sent.
+                .onDisappear { model.commitFinish() }
             } else {
                 Text("This session is no longer here.").font(TrainingStyle.body(13)).foregroundStyle(Palette.dim)
             }
@@ -102,7 +117,61 @@ struct SummaryView: View {
     }
 
     private func close() {
+        model.commitFinish()
         if model.path.count > 1 { model.back() } else { model.home() }
+    }
+}
+
+/// On the summary of a session just finished: the planned sets that were
+/// not logged (with "I did them"), the exercises skipped, and the next
+/// routine with its raised weights.
+struct FinishedPlanPanels: View {
+    @ObservedObject var model: TrainingModel
+    let plan: SessionPlan
+
+    var body: some View {
+        let unlogged = plan.unloggedSets
+        if !unlogged.isEmpty {
+            TPanel(title: "Not logged", icon: TrainingIcon.caution, trailing: "\(unlogged.count)", tint: TrainingTint.caution) {
+                let names = unlogged.map { model.snapshot.exerciseName($0.item.exerciseID) }
+                    .reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }
+                Text("\(unlogged.count) planned \(unlogged.count == 1 ? "set" : "sets") not logged: \(names.joined(separator: ", ")). They stay off the record.")
+                    .font(TrainingStyle.body(13)).foregroundStyle(Palette.text)
+                    .fixedSize(horizontal: false, vertical: true)
+                TButton("I did them: log as planned", tint: TrainingTint.load, wide: true, icon: TrainingIcon.done) {
+                    model.logUnloggedAsPlanned()
+                }
+            }
+        }
+        let skipped = plan.skippedItems
+        if !skipped.isEmpty {
+            TPanel(title: "Skipped today", icon: "forward.end", trailing: "\(skipped.count)", tint: Palette.dim) {
+                ForEach(Array(skipped.enumerated()), id: \.element.id) { _, item in
+                    TFigure(symbol: "forward.end", text: model.snapshot.exerciseName(item.exerciseID), tint: Palette.dim, size: 13)
+                }
+            }
+        }
+        if let next = model.next {
+            let preview = SessionPlan.start(routine: next.routine, sessionID: "preview", in: model.snapshot, now: model.clock)
+            let raised = preview.items.filter { $0.raised != nil }
+            TPanel(title: "Next \(next.routine.name), already set", icon: "arrow.up.circle", tint: TrainingTint.raised) {
+                if raised.isEmpty {
+                    Text("Same weights as last time.").font(TrainingStyle.body(12)).foregroundStyle(Palette.dim)
+                } else {
+                    ForEach(Array(raised.enumerated()), id: \.element.id) { _, item in
+                        HStack(spacing: 8) {
+                            Text(model.snapshot.exerciseName(item.exerciseID)).font(TrainingStyle.body(13)).foregroundStyle(Palette.text)
+                                .lineLimit(1)
+                            Spacer(minLength: 6)
+                            Text(LoadWords.planned(item)).font(TrainingStyle.mono(12)).foregroundStyle(Palette.text)
+                            if let raise = item.raised { RaisedBadge(raise: raise) }
+                        }
+                        .accessibilityElement(children: .combine)
+                    }
+                    Text(Progression.explainer).font(TrainingStyle.mono(10)).foregroundStyle(Palette.faint)
+                }
+            }
+        }
     }
 }
 

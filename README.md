@@ -1541,6 +1541,15 @@ with no connection, and nothing in it asks the assistant anything.
 Config > Training has the units (lb or kg) for new exercises and the
 default rest. Weights stay in the unit they were entered in.
 
+On an iPhone, **Heart rate from** picks who measures a session. Watch (the
+default) opens Aegis on the paired watch, and if no watch answers in ten
+seconds the iPhone runs the workout itself. AirPods (iPhone) skips the
+watch: the iPhone runs the workout from the start. From iOS 26 the
+iPhone's workout is a live workout session, so AirPods with a heart rate
+sensor (AirPods Pro 3, for one) measure heart rate while they are in;
+Health's latest reading fills in when they measure nothing. Each beat is
+counted once in the session's and each set's figures.
+
 Sets and programme changes are queued on the phone for a server that this
 version does not yet talk to. Heart rate, the Health workout and the Watch
 are not part of it yet.
@@ -1550,22 +1559,55 @@ programme and eight weeks of invented sessions, kept in memory.
 `--demo-training=session` (also `summary`, `history`, `exercise`,
 `programme`, `routine`, `exercises`) opens one screen.
 
-## Food log (iPhone)
+## Food log (iPhone and Mac)
 
-The iPhone app has a food log. Like Training it keeps its own store on
+The iPhone app has a food log, and the Mac app has the same. Like Training it keeps its own store on
 the phone (SQLite, in Application Support) and the log sheet reads only
 that, so it opens at once and works with no connection. What you log is
 sent afterwards to your own Conduit server, where the fuel plugin keeps
 it, works out your targets and draws the Nutrition page.
 
-- **Getting to it.** The home page named Nutrition has a **Log** button,
-  and the app's icon on the Home Screen has a **Log food** quick action
-  (touch and hold the icon).
-- **The sheet** has five tabs: **Copy** (a day you logged before),
-  **Meals**, **Search** (your own meals and foods at once, fuel's
-  reference foods when the gateway answers), **Scan** (a barcode) and
-  **Quick** (figures typed in). Supplements due now are at the top.
-- **An earlier day.** The Today card has **Earlier days**: a calendar
+- **Getting to it.** The home page named Nutrition has a **Log food**
+  button, and the app's icon on the Home Screen has a **Log food** quick
+  action (touch and hold the icon). On the Mac, File > **Log Food…**
+  (Command-L) opens it too.
+- **On the Mac** the Mac keeps a log of its own and syncs it with fuel
+  the same way, each time the app comes to the front. It sends no
+  supplement reminders (the phone does) and has no camera scanner: the
+  barcode icon opens a field for the digits. The keyboard does the rest:
+  type, Up and Down to move through the results, Return to tick one (or
+  to put a written line on the plate), Delete in an empty box to take
+  the plate's last row off, Command-Return to log, Escape to empty the
+  box, then to close.
+- **The sheet** is one screen. At the top, a ring shows the energy left
+  today and bars the protein, carbs and fat; what is on the plate shows
+  as a lighter part of each, and the ring then reads **Left after**.
+  Under it is one box, ready to type in when the sheet opens:
+  - **Type** a name and your own meals and foods come first (fuel's
+    reference foods follow when the gateway answers); tap one to tick it
+    onto the plate, tap again to take it off.
+  - **Write the plate** in one line, with commas or starting with an
+    amount: "2 eggs, 1 slice bread, half a banana, latte". The phone
+    reads it into your own foods (nothing is sent anywhere to read it),
+    shows a **?** for a part it doesn't know (tap it to search), and
+    **Add N lines to the plate** puts the rest on.
+  - **The barcode icon** in the box turns the area below into the
+    scanner; tap it again for search. The **mic** writes into the box.
+  - With the box empty, **Recent**, **Meals** and **Starred** show tiles
+    with the usual amount, energy and protein. Recent ranks what you
+    usually eat at this hour. Tap several; touch and hold a tile to star
+    it (stars are kept on this phone).
+  - **The plate** is pinned at the bottom: each item with a stepper in
+    its own unit (eggs, slices, cups, servings, in quarters and halves
+    where that makes sense) or grams, and switching unit keeps the
+    amount. It totals energy, protein, carbs and fat, has **Eaten at**,
+    **Save as a meal**, and **Log all N**. After a Log, **Undo** takes the
+    entries back out and puts the plate back.
+  - **More** at the bottom has Copy a day, Quick figures, Coffee and
+    drinks, Today's entries, Earlier days, Supplements, Goal, Your foods,
+    Build a meal, Weight and waist and Settings. The weekly check-in and
+    supplements due now sit above it.
+- **An earlier day.** More has **Earlier days**: a calendar
   of the days the phone holds (the last 60), each with its energy. Any
   of them opens, empty ones too, with its entries to change (amount,
   time, name), remove or log again today, and arrows to the day before
@@ -1586,10 +1628,10 @@ it, works out your targets and draws the Nutrition page.
   weight becomes a volume through the density of ethanol and water at
   that strength), and the drink becomes one of your foods the first time
   you log it. Copying a day or a meal's hours leaves drinks out unless
-  you switch on **Include drinks**. On a day with alcohol the Today card
-  has an Alcohol line, and its carbs and fat targets are the ones fuel
+  you switch on **Include drinks**. On a day with alcohol the sheet has
+  an Alcohol line under the bars, and its carbs and fat targets are the ones fuel
   shows with room made for it.
-- **Settings** (on the Today card): the grams in a standard drink,
+- **Settings** (under More): the grams in a standard drink,
   whether room is made, when a day ends, and whether the assistant reads
   drinks or may bring them up. Food, supplements and drinks logged
   earlier on the clock than the day's end (04:00 unless you change it)
@@ -1635,8 +1677,10 @@ it, works out your targets and draws the Nutrition page.
 
 **Demo:** `--demo --demo-food` opens the sheet on invented pescatarian
 days ("Acme" foods and supplements), kept in memory: no gateway, no
-Health, no notification prompt. `--demo-food=search` (also `copy`,
-`meals`, `scan`, `quick`) opens a tab; `--demo-food=goal` (also
+Health, no notification prompt. `--demo-food=picked` (also `units`,
+`typing`, `line`, `scan`, `logged`, `more`) opens the sheet in one of
+those states; `copy` and `quick` open those screens, `search`, `meals`
+and `scan` the sheet as the old tabs did; `--demo-food=goal` (also
 `mealBuilder`, `supplements`, `supplementEditor`, `reminders`, `day`,
 `drinkBuilder`, `foodSettings`) opens one screen.
 

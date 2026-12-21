@@ -47,7 +47,11 @@ struct AegisMacApp: App {
                 Button("Paste Image") { model.pasteImages(unlessText: false) }
                     .keyboardShortcut("v", modifiers: [.command, .shift])
             }
-            CommandGroup(after: .newItem) { ThreadCommands(model: model) }
+            CommandGroup(after: .newItem) {
+                ThreadCommands(model: model)
+                Divider()
+                FoodCommands(model: model)
+            }
             CommandGroup(after: .toolbar) { ViewCommands(model: model) }
         }
     }
@@ -73,6 +77,18 @@ private struct ThreadCommands: View {
             Button("Thread \(number)") { model.selectThread(number: number) }
                 .keyboardShortcut(KeyEquivalent(Character("\(number)")), modifiers: .command)
         }
+    }
+}
+
+/// File menu: the food log sheet, as the Nutrition page's Log button
+/// opens it.
+private struct FoodCommands: View {
+    @ObservedObject var model: AppModel
+
+    var body: some View {
+        Button("Log Food\u{2026}") { model.openFoodLog() }
+            .keyboardShortcut("l", modifiers: .command)
+            .disabled(!model.canLogFood)
     }
 }
 

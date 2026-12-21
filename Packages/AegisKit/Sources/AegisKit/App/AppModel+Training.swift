@@ -59,6 +59,29 @@ extension AppModel {
         case "session":
             training.start(training.nextRoutine)
             for _ in 0..<3 { training.logSet() }
+        case "card":
+            // The first set in hand, nothing logged: the raised line shows.
+            training.start(training.nextRoutine)
+        case "keypad", "keypad-reps", "plates", "change", "change-typed", "change-search":
+            training.start(training.nextRoutine)
+            training.logSet()
+            training.skipRest()
+            training.dismissLastLogged()
+            training.demoScreen = screen
+        case "rest-full":
+            training.start(training.nextRoutine)
+            for _ in 0..<2 { training.logSet() }
+            training.demoScreen = screen
+        case "done-rest":
+            // The last set of the first exercise logged: the rest leads to
+            // the next exercise.
+            training.start(training.nextRoutine)
+            while let plan = training.plan, let current = plan.current, current.item == 0 { training.logSet() }
+        case "finished":
+            training.start(training.nextRoutine)
+            for _ in 0..<6 { training.logSet() }
+            if let plan = training.plan, plan.items.count > 3 { training.skip(plan.items[3].id) }
+            training.finish()
         case "summary":
             if let last = training.snapshot.finished.first {
                 training.open(.summary(sessionID: last.id))

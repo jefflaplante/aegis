@@ -28,11 +28,46 @@ public enum WorkoutMessage: Codable, Equatable, Sendable {
 }
 
 /// What the watch can ask of the session on the iPhone.
-public enum WorkoutCommand: String, Codable, Equatable, Sendable {
+public enum WorkoutCommand: Codable, Equatable, Sendable {
     /// Log the set in hand as it stands and move on.
     case logSet
     case pause
     case resume
+    /// Finish the session, as the header's Finish does.
+    case finish
+    /// The set in hand takes this weight and these reps (the Digital
+    /// Crown, the reps picker).
+    case setLoad(weight: Double, reps: Int)
+
+    // The plain ones go as a word, as they always have, so a watch and an
+    // iPhone a version apart still understand each other on those.
+    private enum Word: String, Codable { case logSet, pause, resume, finish }
+    private struct Load: Codable { var setLoad: LoadFigures }
+    private struct LoadFigures: Codable { var weight: Double; var reps: Int }
+
+    public init(from decoder: Decoder) throws {
+        if let word = try? decoder.singleValueContainer().decode(Word.self) {
+            switch word {
+            case .logSet: self = .logSet
+            case .pause: self = .pause
+            case .resume: self = .resume
+            case .finish: self = .finish
+            }
+            return
+        }
+        let load = try Load(from: decoder)
+        self = .setLoad(weight: load.setLoad.weight, reps: load.setLoad.reps)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        switch self {
+        case .logSet: try Word.logSet.encode(to: encoder)
+        case .pause: try Word.pause.encode(to: encoder)
+        case .resume: try Word.resume.encode(to: encoder)
+        case .finish: try Word.finish.encode(to: encoder)
+        case .setLoad(let weight, let reps): try Load(setLoad: LoadFigures(weight: weight, reps: reps)).encode(to: encoder)
+        }
+    }
 }
 
 /// What the watch's workout came to.
@@ -69,11 +104,26 @@ public struct WorkoutStatus: Codable, Equatable, Sendable {
     public var pausedElapsed: TimeInterval?
     /// When the rest ends. Nil: not resting.
     public var restEnds: Date?
+    /// The set in hand in figures, for the Digital Crown: its weight,
+    /// reps, unit ("lb", "kg") and what one step of weight is. Nil from
+    /// an iPhone that does not send them.
+    public var weight: Double?
+    public var reps: Int?
+    public var unit: String?
+    public var step: Double?
+    /// "set 3 of 3" or "warm-up".
+    public var setLine: String?
 
     public init(
         routine: String, exercise: String?, set: Int, sets: Int, load: String?, next: String?, logged: Int, planned: Int,
-        clockStart: Date, pausedElapsed: TimeInterval?, restEnds: Date?
+        clockStart: Date, pausedElapsed: TimeInterval?, restEnds: Date?, weight: Double? = nil, reps: Int? = nil,
+        unit: String? = nil, step: Double? = nil, setLine: String? = nil
     ) {
+        self.weight = weight
+        self.reps = reps
+        self.unit = unit
+        self.step = step
+        self.setLine = setLine
         self.routine = routine
         self.exercise = exercise
         self.set = set

@@ -4,9 +4,11 @@ import Foundation
 import UserNotifications
 #if os(iOS)
 import UIKit
+#elseif os(macOS)
+import AppKit
 #endif
 
-// The food log (AegisFood) on the iPhone. Like Training it has a store of
+// The food log (AegisFood) on the iPhone and the Mac. Like Training it has a store of
 // its own on this device and the log sheet reads only that: it opens at
 // once, with or without the gateway. What was logged goes to fuel (the
 // Conduit plugin) afterwards, through `FoodGatewayClient`.
@@ -18,6 +20,8 @@ struct FoodLogRequest: Identifiable, Equatable {
     var start: String?
     /// A screen to open instead (the demo's `--demo-food=goal`).
     var route: String?
+    /// A state of the sheet to open in (the demo's `--demo-food=picked`).
+    var demo: String? = nil
 }
 
 /// The one food model over the store on disk, shared by the app model, the
@@ -78,6 +82,8 @@ final class FoodBridge {
 
 extension AppModel {
     static let foodTabs = ["copy", "meals", "search", "scan", "quick"]
+    /// The states of the sheet the demo opens in: `FoodLogDemo`.
+    static let foodStates = ["picked", "units", "typing", "line", "scan", "logged", "more"]
     static let foodRoutes = ["goal", "mealBuilder", "supplements", "supplementEditor", "supplementScan", "supplementPhoto", "supplementChange", "reminders", "day", "drinkBuilder", "foodSettings", "foods", "body", "target", "bottleEditor", "days", "amend"]
 
     private var foodIsDemo: Bool { demoMode || FoodBridge.launchedAsDemo }
@@ -110,6 +116,18 @@ extension AppModel {
             model.askAssistant = (
                 name: { [weak self] in self?.assistantName ?? "the assistant" },
                 send: { [weak self] photo, request in self?.askFromFood(photo: photo, request) }
+            )
+        }
+        // Saying it into the log sheet's box: the app's own speech, on
+        // this device, as push-to-talk hears it. Not in the demo.
+        if model.dictation == nil, !demo {
+            let voice = self.voice
+            model.dictation = (
+                start: { try await voice.startListening(mode: .onDevice) },
+                stop: {
+                    if case .text(let said) = await voice.stopListening() { return said }
+                    return nil
+                }
             )
         }
         return model
@@ -150,8 +168,23 @@ extension AppModel {
             FoodBridge.shared.logRequested = false
             openFoodLog()
         }
+        #elseif os(macOS)
+        // The Mac keeps a log of its own like the phone's and syncs it with
+        // fuel the same way. It has no reminders and no widgets: the phone
+        // has those.
+        guard !FoodBridge.launchedAsDemo, FoodBridge.shared.app == nil else { return }
+        FoodBridge.shared.app = self
+        FoodBridge.shared.activeObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main
+        ) { _ in
+            Task { @MainActor in FoodBridge.shared.app?.refreshFood() }
+        }
         #endif
     }
+
+    /// Whether File > Log Food can open the sheet now: not over Config or
+    /// another sheet, and not in kiosk mode.
+    public var canLogFood: Bool { foodLog == nil && !showSettings && statusSheet == nil && !kiosk }
 
     /// Shows the log sheet now, from the store on this phone, and syncs
     /// behind it.
@@ -206,6 +239,7 @@ extension AppModel {
         relayInbox.remove("demo-relay")
         foodLog = FoodLogRequest(
             start: value.flatMap { Self.foodTabs.contains($0) ? $0 : nil },
-            route: value.flatMap { Self.foodRoutes.contains($0) ? $0 : nil })
+            route: value.flatMap { Self.foodRoutes.contains($0) ? $0 : nil },
+            demo: value.flatMap { Self.foodStates.contains($0) ? $0 : nil })
     }
 }
