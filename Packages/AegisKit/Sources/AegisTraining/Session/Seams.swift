@@ -98,4 +98,81 @@ public protocol RestSurface: AnyObject {
     func restStarted(_ timer: RestTimer, exercise: String, next: String?)
     /// Skipped, replaced or run out with the app in front.
     func restEnded()
+    /// The session changed (see the extension).
+    func sessionChanged(_ state: LiveSessionState?)
+}
+
+/// The set in hand, for the Lock Screen and the Dynamic Island: what to
+/// lift, and the rest when one runs. The Live Activity is drawn from this
+/// alone.
+public struct LiveSessionState: Codable, Hashable, Sendable {
+    public var routine: String
+    /// Nil: every set is done.
+    public var exercise: String?
+    /// "set 3 of 3", "warm-up".
+    public var setLine: String
+    public var weight: Double
+    public var unit: WeightUnit
+    /// Reps, or seconds for a timed exercise.
+    public var reps: Int
+    public var timed: Bool
+    /// What −5 takes off, in `unit`.
+    public var step: Double
+    public var restStart: Date?
+    public var restEnd: Date?
+    /// "Barbell Row · 140 × 8", the exercise after this one.
+    public var next: String?
+    public var logged: Int
+    public var planned: Int
+    public var paused: Bool
+
+    public init(
+        routine: String, exercise: String?, setLine: String, weight: Double, unit: WeightUnit, reps: Int, timed: Bool,
+        step: Double, restStart: Date?, restEnd: Date?, next: String?, logged: Int, planned: Int, paused: Bool
+    ) {
+        self.routine = routine
+        self.exercise = exercise
+        self.setLine = setLine
+        self.weight = weight
+        self.unit = unit
+        self.reps = reps
+        self.timed = timed
+        self.step = step
+        self.restStart = restStart
+        self.restEnd = restEnd
+        self.next = next
+        self.logged = logged
+        self.planned = planned
+        self.paused = paused
+    }
+
+    /// "180 lb × 5", "× 12", "0:45".
+    public var load: String {
+        if timed { return Fmt.clock(reps) }
+        return weight > 0 ? "\(Fmt.weight(weight, unit)) × \(reps)" : "× \(reps)"
+    }
+
+    /// "Bench Press · set 3 of 3".
+    public var title: String { exercise.map { "\($0) · \(setLine)" } ?? "All sets done" }
+}
+
+extension RestSurface {
+    /// The session changed: the set in hand, a rest begun or over. Nil:
+    /// no session any more. Only the Live Activity draws it.
+    public func sessionChanged(_ state: LiveSessionState?) {}
+}
+
+/// What the Lock Screen's buttons ask of the running session. The app
+/// sets `handler` as it starts; the intents call it in the app's process.
+@MainActor
+public enum TrainingLiveControl {
+    public enum Action: String, Sendable {
+        case logSet, weightDown, repsDown
+    }
+
+    public static var handler: ((Action) -> Void)?
+
+    public static func perform(_ action: Action) {
+        handler?(action)
+    }
 }

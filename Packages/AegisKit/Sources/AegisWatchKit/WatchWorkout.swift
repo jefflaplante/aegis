@@ -47,6 +47,8 @@ public final class WatchWorkout: NSObject, ObservableObject {
         case .logSet: WKInterfaceDevice.current().play(.success)
         case .pause: WKInterfaceDevice.current().play(.stop)
         case .resume: WKInterfaceDevice.current().play(.start)
+        case .finish: WKInterfaceDevice.current().play(.success)
+        case .setLoad: WKInterfaceDevice.current().play(.click)
         }
         return true
     }
