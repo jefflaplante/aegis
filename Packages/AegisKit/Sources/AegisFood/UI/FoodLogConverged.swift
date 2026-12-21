@@ -62,7 +62,7 @@ struct FoodMacroHeader: View {
             VStack(spacing: 2) {
                 Text(FoodFormat.whole(figure)).font(FoodStyle.display(26)).foregroundStyle(Palette.text).monospacedDigit()
                     .lineLimit(1).minimumScaleFactor(0.6)
-                FLabel(words.uppercased(), color: Palette.dim, size: 8)
+                FLabel(words.capitals, color: Palette.dim, size: 8)
             }
             .padding(.horizontal, 10)
         }
@@ -78,7 +78,7 @@ struct FoodMacroHeader: View {
         let have = eaten + plate
         return VStack(spacing: 5) {
             HStack(alignment: .firstTextBaseline) {
-                Text(label.uppercased()).font(FoodStyle.label(12)).foregroundStyle(tint)
+                Text(label.capitals).font(FoodStyle.label(12)).foregroundStyle(tint)
                 Spacer(minLength: 6)
                 Text(goal.map { "\(FoodFormat.whole(have)) of \(FoodFormat.whole($0)) g" } ?? "\(FoodFormat.whole(have)) g")
                     .font(FoodStyle.mono(12)).foregroundStyle(Palette.dim).lineLimit(1).minimumScaleFactor(0.7)
