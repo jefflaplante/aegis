@@ -1,0 +1,42 @@
+#!/bin/bash
+# Fails unless a built app has the embedded tailnet: TailscaleKit inside the
+# app and linked by it. Package.swift leaves the tailnet out without an error
+# when Vendor/TailscaleKit.xcframework is not exactly where it looks, and
+# such an app cannot reach a gateway on a tailnet.
+#
+#   scripts/check-tailnet.sh path/to/Aegis.app
+set -euo pipefail
+
+app="${1:?usage: check-tailnet.sh path/to/Aegis.app}"
+if [ -d "$app/Contents" ]; then
+    binary="$app/Contents/MacOS/Aegis"
+    framework="$app/Contents/Frameworks/TailscaleKit.framework"
+else
+    binary="$app/Aegis"
+    framework="$app/Frameworks/TailscaleKit.framework"
+fi
+
+problem=""
+if [ ! -f "$binary" ]; then
+    problem="there is no program at $binary"
+elif [ ! -e "$framework/TailscaleKit" ]; then
+    problem="TailscaleKit.framework is not inside it"
+else
+    # Read whole first: with pipefail, grep -q closing the pipe early
+    # would count as a failure.
+    linked="$(otool -L "$binary")"
+    case "$linked" in
+        *TailscaleKit.framework*) ;;
+        *) problem="its program does not link TailscaleKit" ;;
+    esac
+fi
+
+if [ -n "$problem" ]; then
+    echo "error: $app was built without the embedded tailnet: $problem." >&2
+    echo "       Do not install it. The framework must be at" >&2
+    echo "       Packages/AegisKit/Vendor/TailscaleKit.xcframework, not loose in Vendor/." >&2
+    echo "       'make clean tailnet-ios' builds it there again; then build the app again." >&2
+    echo "       (TAILNET=0 builds without the tailnet on purpose.)" >&2
+    exit 1
+fi
+echo "The embedded tailnet is in $app"

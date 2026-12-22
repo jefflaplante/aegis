@@ -65,6 +65,8 @@ NOTARY_PROFILE ?= aegis-notary
 # first when it is missing.
 # TAILNET=0 builds the Mac app without it (universal, macOS 14) and does
 # not build iPhone slices for the phone app.
+# With TAILNET=1 a build fails when the finished app has no tailnet in it
+# (scripts/check-tailnet.sh).
 TAILNET ?= 1
 
 ifeq ($(TAILNET),1)
@@ -221,6 +223,7 @@ ios-build: $(IOS_BUILD_DEPS) ios-spec ## Build the iPhone app with the tailnet (
 		-destination 'generic/platform=iOS' -derivedDataPath $(IOS_DERIVED) -allowProvisioningUpdates \
 		MARKETING_VERSION="$(VERSION)" CURRENT_PROJECT_VERSION="$(BUILD_NUMBER)" \
 		-quiet
+	@if [ "$(TAILNET)" = 1 ]; then ./scripts/check-tailnet.sh "$(IOS_APP)"; fi
 	@echo "Built $(IOS_APP) ($(VERSION), build $(BUILD_NUMBER))"
 
 ios-install: ios-build ## Build, then install on every connected iPhone and iPad (DEVICE="name or id[,...]")
@@ -254,6 +257,7 @@ build: $(BUILD_DEPS) project ## Build the Mac app in Release
 		-derivedDataPath $(DERIVED) $(ARCH_ARGS) ONLY_ACTIVE_ARCH=NO \
 		MARKETING_VERSION="$(VERSION)" CURRENT_PROJECT_VERSION="$(BUILD_NUMBER)" \
 		-quiet
+	@if [ "$(TAILNET)" = 1 ]; then ./scripts/check-tailnet.sh "$(APP)"; fi
 	@xattr -dr com.apple.quarantine "$(APP)" 2>/dev/null || true
 	@$(MAKE) --no-print-directory sign
 	@codesign --verify --deep --strict "$(APP)" || echo "warning: codesign could not verify the app; it may still run (a local identity is not a trusted one)"

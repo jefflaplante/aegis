@@ -2073,7 +2073,7 @@ from your certificates on every build (`make signing-status` shows which).
 
 | Command | What it does |
 |---|---|
-| `make` / `make build` | Builds the Mac app in Release into `build/` with the embedded tailnet, signs it, clears the download flag. |
+| `make` / `make build` | Builds the Mac app in Release into `build/` with the embedded tailnet, signs it, clears the download flag. Fails when the tailnet did not end up in the app, as does `make ios-build`. |
 | `make help` | Lists the targets. |
 | `make run` | `build`, then opens the app from `build/`. |
 | `make install` | `build`, then copies the app to `/Applications`, or `~/Applications` when this account may not write there. An installed copy is moved aside and replaced, never written over. Refuses while Aegis is running. |
