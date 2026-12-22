@@ -199,4 +199,74 @@ final class HomePageWheelModelTests: XCTestCase {
         XCTAssertEqual(HomePageWheelDemo.parse(["--demo-wheel=-2.5"]), .turned(-2.5))
         XCTAssertEqual(HomePageWheelDemo.parse(["--demo-wheel=tap"]), .tapped)
     }
+
+    // MARK: The Mac's trackpad, mouse wheel and keys
+
+    func testTwoFingersOverThePillTurnTheWheelAndLiftingOpensThePage() {
+        let wheel = makeWheel()
+        XCTAssertTrue(wheel.scrollBegan(current: 3, count: 9))
+        XCTAssertEqual(wheel.mode, .turning)
+        XCTAssertTrue(wheel.pressed)
+        wheel.scrolled(-11)
+        XCTAssertEqual(wheel.rotation, 3.25, accuracy: 1e-9)
+        wheel.scrolled(-100)
+        XCTAssertEqual(wheel.selected, 5)
+        XCTAssertEqual(ticks, 1)
+        XCTAssertEqual(wheel.scrollEnded(), .picked(5))
+        XCTAssertFalse(wheel.pressed)
+        XCTAssertEqual(wheel.mode, .closed)
+    }
+
+    func testScrollingAWheelOpenForAClickTurnsItAndOpensNothing() {
+        let wheel = makeWheel()
+        wheel.open(current: 2, count: 9)
+        XCTAssertTrue(wheel.scrollBegan(current: 2, count: 9))
+        XCTAssertEqual(wheel.mode, .tapping)
+        wheel.scrolled(-90)
+        XCTAssertEqual(wheel.selected, 4)
+        XCTAssertEqual(wheel.scrollEnded(), .tapped)
+        XCTAssertEqual(wheel.mode, .tapping)
+        XCTAssertEqual(wheel.rotation, 4, "comes to rest on a page")
+        XCTAssertEqual(wheel.pickSelected(), 4)
+        XCTAssertEqual(wheel.mode, .closed)
+    }
+
+    func testAScrollDoesNotTakeAWheelHeldByAClick() {
+        let wheel = makeWheel()
+        wheel.touchDown(current: 3, count: 9)
+        wheel.held()
+        XCTAssertFalse(wheel.scrollBegan(current: 0, count: 9))
+        XCTAssertEqual(wheel.selected, 3)
+    }
+
+    func testATakenScrollOpensNothing() {
+        let wheel = makeWheel()
+        wheel.scrollBegan(current: 3, count: 9)
+        wheel.scrolled(-100)
+        wheel.touchCancelled()
+        XCTAssertEqual(wheel.mode, .closed)
+        XCTAssertFalse(wheel.pressed)
+    }
+
+    func testOnePageHasNoWheelToScroll() {
+        let wheel = makeWheel()
+        XCTAssertFalse(wheel.scrollBegan(current: 0, count: 1))
+        wheel.step(1, current: 0, count: 1)
+        XCTAssertEqual(wheel.mode, .closed)
+    }
+
+    func testAStepOpensTheWheelForAClickAndStopsAtTheEnds() {
+        let wheel = makeWheel()
+        wheel.step(1, current: 7, count: 9)
+        XCTAssertEqual(wheel.mode, .tapping)
+        XCTAssertEqual(wheel.selected, 8)
+        XCTAssertEqual(ticks, 1)
+        wheel.step(1, current: 7, count: 9)
+        XCTAssertEqual(wheel.selected, 8, "no further than the last page")
+        XCTAssertEqual(ticks, 1)
+        wheel.step(-1, current: 7, count: 9)
+        XCTAssertEqual(wheel.selected, 7)
+        XCTAssertEqual(wheel.pickSelected(), 7)
+        XCTAssertNil(wheel.pickSelected(), "closed: Return opens nothing")
+    }
 }

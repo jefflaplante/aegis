@@ -168,6 +168,17 @@ enum Haptics {
         UISelectionFeedbackGenerator().selectionChanged()
         #endif
     }
+
+    /// A page coming to the page wheel's slot. On a Mac it is felt through
+    /// a Force Touch trackpad while two fingers turn the wheel.
+    @MainActor
+    static func wheelTick() {
+        #if os(iOS)
+        tick()
+        #elseif os(macOS)
+        NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+        #endif
+    }
 }
 
 /// A small square button that shows only a symbol: the corner controls.

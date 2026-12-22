@@ -1,8 +1,9 @@
 import AegisCore
 import SwiftUI
 
-/// The page wheel's state on a phone (see `HomePageWheel` in AegisCore):
-/// closed, being turned under a finger held on the pill, or open for a tap.
+/// The page wheel's state (see `HomePageWheel` in AegisCore): closed,
+/// being turned under a finger held on the pill (or two fingers scrolling
+/// over it on a Mac), or open for a tap or a click.
 ///
 /// The home screen holds one and does not watch it: the pill, the wheel and
 /// the title above the tiles do, so turning the wheel draws those again and
@@ -38,7 +39,7 @@ final class HomePageWheelModel: ObservableObject {
     var settleSeconds = 0.12
     var reduceMotion = false
     /// Felt each time another page comes to the slot.
-    var tick: @MainActor () -> Void = { Haptics.tick() }
+    var tick: @MainActor () -> Void = { Haptics.wheelTick() }
 
     private(set) var count = 0
     private var start = 0
@@ -159,6 +160,77 @@ final class HomePageWheelModel: ObservableObject {
         hold?.cancel()
         pressed = false
         mode = .closed
+    }
+
+    // MARK: Scrolling (the Mac)
+
+    /// Two fingers on the trackpad began to move up or down over the pill:
+    /// the wheel is out and turns with them, as under a held finger, and
+    /// lifting them opens the page in the slot (`scrollEnded`). Over a wheel
+    /// already open for a click they turn it and nothing opens. Returns
+    /// false when the wheel is being turned some other way (a held click).
+    @discardableResult
+    func scrollBegan(current: Int, count: Int) -> Bool {
+        guard count > 1, mode != .turning else { return false }
+        closing?.cancel()
+        hold?.cancel()
+        if mode == .tapping {
+            start = selected
+            return true
+        }
+        self.count = count
+        rotation = Double(min(max(current, 0), count - 1))
+        start = selected
+        pressed = true
+        mode = .turning
+        return true
+    }
+
+    /// The fingers have moved this far since the scroll began (down, or
+    /// the content's way down with natural scrolling: positive). Turns the
+    /// wheel as a drag of as many points would.
+    func scrolled(_ points: Double) {
+        guard mode != .closed else { return }
+        turn(to: HomePageWheel.rotation(start: start, drag: points, count: count))
+    }
+
+    /// The fingers lifted. A wheel brought out by the scroll opens the page
+    /// in the slot; one open for a click comes to rest on a page.
+    func scrollEnded() -> Release {
+        switch mode {
+        case .turning:
+            pressed = false
+            let page = selected
+            settle(on: page)
+            return .picked(page)
+        case .tapping:
+            scrubEnded()
+            return .tapped
+        case .closed:
+            return .tapped
+        }
+    }
+
+    /// One page round, for a click of a mouse's wheel or an arrow key: a
+    /// closed wheel opens for a click first. Nothing opens until a page is
+    /// clicked or Return is pressed (`pickSelected`).
+    func step(_ by: Int, current: Int, count: Int) {
+        guard by != 0 else { return }
+        if mode == .closed { open(current: current, count: count) }
+        guard mode == .tapping else { return }
+        let before = selected
+        let next = Double(min(max(before + by, 0), self.count - 1))
+        withAnimation(reduceMotion ? nil : .snappy(duration: 0.18)) { rotation = next }
+        if selected != before { tick() }
+    }
+
+    /// Return on a wheel open for a click: the page in the slot, which the
+    /// wheel settles on as for a click on it.
+    func pickSelected() -> Int? {
+        guard mode == .tapping else { return nil }
+        let page = selected
+        settle(on: page)
+        return page
     }
 
     // MARK: Showing it without a touch

@@ -40,7 +40,7 @@ struct HomeView: View, Equatable {
     /// step with the model's page in view both ways: a swipe sets the
     /// model's, the strip and the keys set the model's and this follows.
     @State private var scrolledPage: String?
-    /// The page wheel of a phone (see `HomePageWheelOverlay`). Held here and
+    /// The page wheel (see `HomePageWheelOverlay`). Held here and
     /// watched by the pill, the wheel and the title, not by this view.
     @State private var wheel = HomePageWheelModel()
     /// Counts the pages opened from the wheel: each has its tiles come in.
@@ -75,20 +75,12 @@ struct HomeView: View, Equatable {
                     memberNote(MemberHome.emptyText(assistant: model.assistantName))
                     Spacer(minLength: 0)
                 } else if board.count > 1 {
-                    if usesWheel {
-                        // A phone: the page in view is the title, the rest
-                        // are on the wheel at the right edge.
-                        HomePageTitle(pages: board, current: model.homePageInView.id, wheel: wheel)
-                            .anchorPreference(key: HomePageWheelFramesKey.self, value: .bounds) {
-                                HomePageWheelFrames(title: $0)
-                            }
-                    } else {
-                        HomePageStrip(
-                            pages: board, current: model.homePageInView.id,
-                            select: { id in model.showHomePage(id) },
-                            resettable: model.homePagesPlacedByHand,
-                            reset: { id in model.resetHomePage(id) })
-                    }
+                    // The page in view is the title, the rest are on the
+                    // wheel at the right edge.
+                    HomePageTitle(pages: board, current: model.homePageInView.id, wheel: wheel)
+                        .anchorPreference(key: HomePageWheelFramesKey.self, value: .bounds) {
+                            HomePageWheelFrames(title: $0)
+                        }
                     pager(board, now: now)
                         .modifier(HomePageArrival(count: wheelArrivals, reduceMotion: reduceMotion))
                         .anchorPreference(key: HomePageWheelFramesKey.self, value: .bounds) {
@@ -102,11 +94,12 @@ struct HomeView: View, Equatable {
                 }
             }
             .overlayPreferenceValue(HomePageWheelFramesKey.self) { frames in
-                if usesWheel, board.count > 1, let tiles = frames.tiles {
+                if board.count > 1, let tiles = frames.tiles {
                     GeometryReader { geo in
                         HomePageWheelOverlay(
                             pages: board, current: model.homePageInView.id, wheel: wheel,
                             title: frames.title.map { geo[$0] }, tiles: geo[tiles],
+                            toScreenEdge: wheelToScreenEdge,
                             demo: model.demoMode ? HomePageWheelDemo.parse(ProcessInfo.processInfo.arguments) : nil
                         ) { id in
                             openFromWheel(id)
@@ -119,8 +112,16 @@ struct HomeView: View, Equatable {
         .environment(\.sceneMaxColumns, 2)
     }
 
-    /// Whether the pages are a title and a wheel (a phone) or the strip.
-    private var usesWheel: Bool { HomePageWheelOverlay.applies(compact: widthClass == .compact) }
+    /// Whether the home screen reaches across the screen, with a margin
+    /// (a phone, a narrow iPad): the wheel then comes from the screen's
+    /// edge. Otherwise it is the tiles' column's (a wide iPad, a Mac).
+    private var wheelToScreenEdge: Bool {
+        #if os(iOS)
+        PhoneLayout.applies || widthClass == .compact
+        #else
+        false
+        #endif
+    }
 
     /// The wheel let go on a page. The pager is put on it at once: turning
     /// there would run through every page between. The tiles come in

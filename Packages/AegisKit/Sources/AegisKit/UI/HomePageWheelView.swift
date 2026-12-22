@@ -3,14 +3,21 @@ import SwiftUI
 #if canImport(UIKit)
 import UIKit
 #endif
+#if os(macOS)
+import AppKit
+#endif
 
-// The home pages on a phone. There is no room for the strip of every page,
-// so the page in view is the title above the tiles and the rest are a wheel
-// that comes out of a pill at the right edge:
+// The home pages. The page in view is the title above the tiles and the
+// rest are a wheel that comes out of a pill at the right edge of the tiles
+// (of the screen on a phone):
 //
 // - touch and hold the pill, drag up or down to turn the wheel, let go on
 //   the page wanted;
-// - or tap the pill and tap a page (VoiceOver's way).
+// - or tap the pill and tap a page (VoiceOver's way);
+// - on a Mac, also: two fingers up or down over the pill turn the wheel and
+//   lifting them opens the page; a mouse's wheel over the pill opens it
+//   for a click, as do the arrow keys once it is out; Return opens the page
+//   in the slot and Escape puts the wheel away.
 //
 // The arithmetic is `HomePageWheel` in AegisCore, the state
 // `HomePageWheelModel`.
@@ -81,6 +88,11 @@ struct HomePageWheelOverlay: View {
     /// The title's place and the tiles', in this view's space.
     let title: CGRect?
     let tiles: CGRect
+    /// The tiles reach to the screen's edge, with a margin (a phone, a
+    /// narrow iPad): the wheel and the dark behind it go out to the screen's
+    /// edge. Otherwise (a wide iPad, a Mac) they are the tiles' column's,
+    /// cut at its edges, and the pill is at the column's right edge.
+    var toScreenEdge = true
     var demo: HomePageWheelDemo?
     /// Open the page with this id.
     let pick: (String) -> Void
@@ -93,15 +105,10 @@ struct HomePageWheelOverlay: View {
     /// A drag across the open wheel is turning it.
     @State private var scrubbing = false
 
-    /// The wheel is a phone's: a compact width on iOS. The Mac and a
-    /// full-width iPad keep the strip.
-    static func applies(compact: Bool) -> Bool {
-        #if os(iOS)
-        compact
-        #else
-        false
-        #endif
-    }
+    #if os(macOS)
+    /// The pointer is over the pill.
+    @State private var hovering = false
+    #endif
 
     private var currentIndex: Int { pages.firstIndex { $0.id == current } ?? 0 }
     private var open: Bool { wheel.isOpen }
@@ -111,7 +118,7 @@ struct HomePageWheelOverlay: View {
             // The home screen sits in the middle of the window with the
             // same margin on both sides: the one on the left is how far
             // the screen's right edge is past this view's.
-            let gap = min(max(geo.frame(in: .global).minX, 0), 40)
+            let gap = toScreenEdge ? min(max(geo.frame(in: .global).minX, 0), 40) : 0
             let edge = geo.size.width + gap
             let centre = CGPoint(x: edge + HomePageWheel.centreOutset, y: tiles.midY)
             let pillCentre = CGPoint(x: edge - Self.pillInset, y: centre.y)
@@ -128,7 +135,13 @@ struct HomePageWheelOverlay: View {
                 #endif
             }
             .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
+            #if os(macOS)
+            .background(macInput(edge: edge, y: centre.y))
+            #endif
         }
+        // In a column the wheel is cut at the column's edges, so it stays
+        // off the panes beside it.
+        .modifier(HomePageWheelColumnClip(on: !toScreenEdge))
         .onAppear {
             wheel.reduceMotion = reduceMotion
             switch demo {
@@ -233,7 +246,7 @@ struct HomePageWheelOverlay: View {
                 .foregroundStyle(Theme.text)
                 .lineLimit(1)
                 .minimumScaleFactor(0.5)
-            Text(verbatim: wheel.mode == .tapping ? "TAP A PAGE" : "RELEASE TO OPEN")
+            Text(verbatim: wheel.mode == .tapping ? Self.tapHint : "RELEASE TO OPEN")
                 .font(Theme.mono(9))
                 .tracking(1.6)
                 .foregroundStyle(Theme.dim)
@@ -313,7 +326,11 @@ struct HomePageWheelOverlay: View {
     // MARK: The pill
 
     private func pill(edge: CGFloat, y: CGFloat) -> some View {
+        #if os(macOS)
+        let lit = wheel.pressed || open || hovering
+        #else
         let lit = wheel.pressed || open
+        #endif
         return Capsule()
             .fill(lit ? Theme.accent : Theme.dim)
             .overlay(Capsule().strokeBorder(Theme.void.opacity(0.6), lineWidth: 0.5))
@@ -327,6 +344,10 @@ struct HomePageWheelOverlay: View {
             #else
             .contentShape(Rectangle())
             .gesture(press)
+            #endif
+            #if os(macOS)
+            .onHover { hovering = $0 }
+            .help("Pages: click, hold and drag, or scroll with two fingers")
             #endif
             .position(x: edge - 16, y: y)
             .animation(reduceMotion ? nil : .spring(response: 0.25, dampingFraction: 0.7), value: lit)
@@ -381,6 +402,39 @@ struct HomePageWheelOverlay: View {
     }
     #endif
 
+    #if os(macOS)
+    /// Two-finger scrolls over the pill, a mouse's wheel, and keys while
+    /// the wheel is out.
+    private func macInput(edge: CGFloat, y: CGFloat) -> some View {
+        HomePageWheelMacInput(
+            enabled: windowInView,
+            isOpen: open,
+            pill: CGRect(x: edge - Self.pillAreaWidth, y: y - Self.touchHeight / 2,
+                         width: Self.pillAreaWidth, height: Self.touchHeight),
+            began: { wheel.scrollBegan(current: currentIndex, count: pages.count) },
+            moved: { wheel.scrolled($0) },
+            ended: { cancelled in
+                if cancelled {
+                    wheel.touchCancelled()
+                } else if case .picked(let index) = wheel.scrollEnded(), pages.indices.contains(index) {
+                    pick(pages[index].id)
+                }
+            },
+            step: { wheel.step($0, current: currentIndex, count: pages.count) },
+            confirm: {
+                if let index = wheel.pickSelected(), pages.indices.contains(index) { pick(pages[index].id) }
+            },
+            dismiss: { wheel.close() })
+            .accessibilityHidden(true)
+    }
+
+    /// The pill's area for the pointer, from the column's edge.
+    static let pillAreaWidth: CGFloat = 32
+    static let tapHint = "CLICK A PAGE OR PRESS RETURN"
+    #else
+    static let tapHint = "TAP A PAGE"
+    #endif
+
     /// The pill's touch area, from the screen's edge.
     static let touchWidth: CGFloat = 60
     static let touchHeight: CGFloat = 140
@@ -414,6 +468,16 @@ struct HomePageWheelOverlay: View {
             return .spring(response: 0.36, dampingFraction: 0.72).delay(0.02 * Double(min(stagger, 6)))
         }
         return .easeIn(duration: 0.16).delay(0.012 * Double(min(max(furthest - stagger, 0), 6)))
+    }
+}
+
+/// Cuts the wheel at its column's edges (a wide iPad, a Mac); on a phone
+/// it reaches past them to the screen's.
+private struct HomePageWheelColumnClip: ViewModifier {
+    let on: Bool
+
+    func body(content: Content) -> some View {
+        if on { content.clipped() } else { content }
     }
 }
 
@@ -668,3 +732,177 @@ struct SplitFlapOutline: Shape {
         return path
     }
 }
+
+#if os(macOS)
+/// The page wheel's pointer and keys on a Mac. It lies behind the wheel
+/// over the whole home screen and takes no clicks; it watches the window's
+/// events instead:
+///
+/// - two fingers that begin over the pill and move up or down more than
+///   sideways turn the wheel (sideways stays a page swipe); lifting them is
+///   letting go: their glide is dropped;
+/// - a mouse's wheel over the pill (or anywhere over a wheel already out)
+///   turns it a page a click, opened for a click;
+/// - with the wheel out, the up and down arrows turn it a page, Return
+///   opens the page in the slot and Escape puts it away.
+struct HomePageWheelMacInput: NSViewRepresentable {
+    var enabled: Bool
+    var isOpen: Bool
+    /// The pill's area, in this view's space (top-left origin).
+    var pill: CGRect
+    /// Two fingers began to turn the wheel. False: they are not its.
+    var began: () -> Bool
+    /// Points the fingers have moved since, down positive (the content's
+    /// way, so natural scrolling is followed).
+    var moved: (Double) -> Void
+    /// The fingers lifted (false) or the scroll was taken away (true).
+    var ended: (Bool) -> Void
+    /// One page round: 1 later, -1 earlier.
+    var step: (Int) -> Void
+    var confirm: () -> Void
+    var dismiss: () -> Void
+
+    func makeNSView(context: Context) -> HomePageWheelMacInputView {
+        let view = HomePageWheelMacInputView()
+        view.input = self
+        return view
+    }
+
+    func updateNSView(_ view: HomePageWheelMacInputView, context: Context) {
+        view.input = self
+    }
+
+    static func dismantleNSView(_ view: HomePageWheelMacInputView, coordinator: ()) {
+        view.remove()
+    }
+}
+
+/// See `HomePageWheelMacInput`.
+final class HomePageWheelMacInputView: NSView {
+    var input: HomePageWheelMacInput?
+
+    /// Travel before a scroll over the pill is judged up-and-down or
+    /// sideways.
+    static let decideAfter: CGFloat = 5
+
+    private var scrollMonitor: Any?
+    private var keyMonitor: Any?
+    /// The scroll under way began over the pill (or the open wheel).
+    private var candidate = false
+    private var decided = false
+    /// The scroll under way is the wheel's.
+    private var claimed = false
+    private var early = CGSize.zero
+    private var total: CGFloat = 0
+    /// The glide after the fingers lift from a scroll that was the wheel's.
+    private var swallowGlide = false
+
+    override var isFlipped: Bool { true }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    override var acceptsFirstResponder: Bool { false }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window == nil { remove() } else { install() }
+    }
+
+    private func install() {
+        guard scrollMonitor == nil else { return }
+        scrollMonitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
+            let taken = MainActor.assumeIsolated { self?.scroll(event) ?? false }
+            return taken ? nil : event
+        }
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            let taken = MainActor.assumeIsolated { self?.key(event) ?? false }
+            return taken ? nil : event
+        }
+    }
+
+    func remove() {
+        if let scrollMonitor { NSEvent.removeMonitor(scrollMonitor) }
+        if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
+        scrollMonitor = nil
+        keyMonitor = nil
+        if claimed { input?.ended(true) }
+        claimed = false
+        candidate = false
+    }
+
+    /// Whether the home screen is in front, in this window.
+    private func live(_ event: NSEvent) -> Bool {
+        guard let input, input.enabled, let window, event.window === window,
+              !isHiddenOrHasHiddenAncestor, window.attachedSheet == nil
+        else { return false }
+        return true
+    }
+
+    /// Where the pointer is for the wheel: over the pill, or anywhere over
+    /// a wheel that is out.
+    private func over(_ event: NSEvent) -> Bool {
+        guard let input else { return false }
+        let point = convert(event.locationInWindow, from: nil)
+        return input.isOpen ? bounds.contains(point) : input.pill.contains(point)
+    }
+
+    private func scroll(_ event: NSEvent) -> Bool {
+        // The glide after the fingers lift.
+        if !event.momentumPhase.isEmpty { return swallowGlide }
+        guard let input else { return false }
+        let dx = event.scrollingDeltaX, dy = event.scrollingDeltaY
+
+        // A wheel that clicks has no phases: a page a click.
+        if event.phase.isEmpty {
+            guard live(event), over(event), dy != 0 else { return false }
+            // The content's way: up (negative) brings later pages.
+            input.step(dy < 0 ? 1 : -1)
+            return true
+        }
+
+        if event.phase.contains(.mayBegin) || event.phase.contains(.began) {
+            if claimed { input.ended(true) }
+            claimed = false
+            decided = false
+            early = .zero
+            total = 0
+            swallowGlide = false
+            candidate = live(event) && over(event)
+        }
+        if !claimed {
+            guard candidate, !decided, dx != 0 || dy != 0 else { return false }
+            early.width += dx
+            early.height += dy
+            guard abs(early.width) + abs(early.height) >= Self.decideAfter else { return false }
+            decided = true
+            // Sideways is the pager's swipe; up and down is the wheel's.
+            guard abs(early.height) > abs(early.width), input.began() else { return false }
+            claimed = true
+            total = early.height
+            input.moved(Double(total))
+            return true
+        }
+        if event.phase.contains(.ended) || event.phase.contains(.cancelled) {
+            claimed = false
+            swallowGlide = true
+            input.ended(event.phase.contains(.cancelled))
+            return true
+        }
+        total += dy
+        input.moved(Double(total))
+        return true
+    }
+
+    private func key(_ event: NSEvent) -> Bool {
+        guard let input, input.isOpen, live(event) else { return false }
+        let modifiers = event.modifierFlags.intersection([.command, .option, .control, .shift])
+        guard modifiers.isEmpty else { return false }
+        switch event.keyCode {
+        case 126: input.step(-1)  // up arrow
+        case 125: input.step(1)  // down arrow
+        case 36, 76: input.confirm()  // return, enter
+        case 53: input.dismiss()  // escape
+        default: return false
+        }
+        return true
+    }
+}
+#endif

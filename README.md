@@ -162,19 +162,19 @@ Removing a page moves its tiles to the first page. A tile on no page, and
 each built-in tile until it is moved, is on the first page.
 
 - **Moving between pages:** swipe sideways (touch, or two fingers on a
-  trackpad), click or tap a page in the strip above the tiles (its number
-  and name, the page in view marked), or use Option-Command-1 to 9 and
+  trackpad), turn the page wheel at the right edge of the tiles (below),
+  or use Option-Command-1 to 9 and
   Option-Command-Left and Right on the Mac or with a hardware keyboard
   (plain Command-1 to 9 still select threads). The digit keys reach the
-  first nine pages; a page past the ninth is reached from the strip, the
+  first nine pages; a page past the ninth is reached from the wheel, the
   Mac's View menu (which lists every page), a swipe or the arrow keys. The
   clock and date stay put;
-  only the tiles move, and each page scrolls up and down by itself. On a
-  narrow screen the strip shows numbers and the name of the page in view.
-- **On an iPhone** (and an iPad window narrow enough to be laid out like
-  one) there is no strip. The page in view is the title above the tiles
-  (its number and name), and the other pages are on a wheel that comes out
-  of the thin pill at the right edge of the screen:
+  only the tiles move, and each page scrolls up and down by itself.
+- **The page wheel** (iPhone, iPad and Mac): the page in view is the title
+  above the tiles (its number and name), and the other pages are on a
+  wheel that comes out of the thin pill at the right edge of the tiles (of
+  the screen on an iPhone or a narrow iPad window; on a wide iPad and the
+  Mac the wheel stays inside the home screen's column):
   - **Touch and hold the pill**, then drag up or down without leaving the
     edge. The pages fan out on a wheel; the one level with the pill, in the
     bracket, is the one that opens when you let go, and its name is shown
@@ -199,6 +199,15 @@ each built-in tile until it is moved, is on the first page.
     hardware keyboard. Opening a page from the wheel goes straight to it
     rather than passing through the pages between. With Reduce Motion the
     wheel fades in and out in place.
+  - **On the Mac:** with the pointer over the pill, scroll up or down with
+    two fingers: the wheel comes out and turns with them (felt on a Force
+    Touch trackpad as each page comes to the bracket), and lifting them
+    opens the page in the bracket. Scrolling sideways there is still a page
+    swipe. A mouse's wheel over the pill opens the wheel and turns it a page
+    a click; click a page or press Return to open it. Click the pill to
+    open it for a click, or click, hold and drag as on a touch screen. With
+    the wheel out, Up and Down turn it, Return opens the page in the
+    bracket and Escape puts it away.
 - **Moving a tile:** right-click a tile on the Mac, or press and hold its
   title on a touch screen, and choose **Move to page**. The tile goes to the
   end of that page at once and goes back if the gateway does not confirm
@@ -2355,7 +2364,7 @@ and iPad. The `--demo` launch argument does the same from the start. Add `--demo
 `--demo-canvas` to open the canvas window, or `--demo-chat` for the
 conversation on a narrow layout. The demo home screen has eight pages
 (Home, House, Desk, Styles, Journal, Health, Board, Music); `--demo-page=2` opens on the
-second, `--demo-wheel` shows an iPhone's page wheel part way through a turn
+second, `--demo-wheel` shows the page wheel part way through a turn
 (`--demo-wheel=tap` as a tap on the pill opens it), and `--demo-health` opens Config > Health sync on an iPhone. Moving a tile to
 another page works in the demo without a gateway. The demo also lists
 three saved canvas views (capacity, on-call, service-alpha) under Views and
