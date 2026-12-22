@@ -96,7 +96,8 @@ public enum FoodWidgetKind {
     public static let caffeine = "dev.aegis.widget.caffeine"
     public static let macros = "dev.aegis.widget.macros"
     public static let water = "dev.aegis.widget.water"
-    public static let all = [caffeine, macros, water]
+    public static let drinks = "dev.aegis.widget.drinks"
+    public static let all = [caffeine, macros, water, drinks]
 
     /// Caffeine decays all the time: an entry every half hour for twelve
     /// hours, then the timeline is made again.
@@ -226,6 +227,85 @@ public struct MacrosWidget: Widget {
         .configurationDisplayName("Today's food")
         .description("Energy left today, and protein, carbohydrate and fat against your targets.")
         .supportedFamilies([.systemSmall, .systemMedium, .accessoryRectangular])
+    }
+}
+// MARK: Caffeine and water
+
+public struct DrinksGlanceEntry: TimelineEntry {
+    public let date: Date
+    /// The app's file with the coffees and glasses tapped since counted in.
+    let glance: FoodGlance?
+    /// The latest coffee tapped, while it can be taken back.
+    public let coffeeUndo: CoffeeTap?
+    /// The latest glass tapped, while it can be taken back.
+    public let waterUndo: WaterTap?
+    /// Whether the caffeine half has anything to draw and so a button.
+    public var hasCaffeine: Bool { glance != nil }
+    public var caffeine: CaffeineState? { glance?.caffeine(at: date) }
+    public var water: WaterState? { glance?.water(at: date) }
+    /// One glass, as the water half's button logs it.
+    public var glassMl: Double { glance?.water?.settings.glassMl ?? WaterSettings().glassMl }
+    public var metric: Bool { glance?.water?.settings.metric ?? false }
+}
+
+/// Reads the app's file with the coffees and glasses tapped since, for
+/// the widget that shows both.
+public struct DrinksGlanceProvider: TimelineProvider {
+    public init() {}
+
+    public func placeholder(in context: Context) -> DrinksGlanceEntry {
+        DrinksGlanceEntry(date: Date(), glance: .sample(at: Date()), coffeeUndo: nil, waterUndo: nil)
+    }
+
+    public func getSnapshot(in context: Context, completion: @escaping (DrinksGlanceEntry) -> Void) {
+        let now = Date()
+        let coffee = CoffeeTaps.stored()
+        let water = WaterTaps.stored()
+        let glance = DrinksGlance.glance(FoodGlance.stored(), coffee: coffee, water: water)
+            ?? (context.isPreview ? .sample(at: now) : nil)
+        completion(DrinksGlanceEntry(
+            date: now, glance: glance, coffeeUndo: coffee.undoable(at: now), waterUndo: water.undoable(at: now)))
+    }
+
+    public func getTimeline(in context: Context, completion: @escaping (Timeline<DrinksGlanceEntry>) -> Void) {
+        let now = Date()
+        let coffee = CoffeeTaps.stored()
+        let water = WaterTaps.stored()
+        let glance = DrinksGlance.glance(FoodGlance.stored(), coffee: coffee, water: water)
+        let dates = DrinksGlance.moments(now: now, glance: glance, coffee: coffee, water: water)
+        completion(Timeline(
+            entries: dates.map {
+                DrinksGlanceEntry(date: $0, glance: glance, coffeeUndo: coffee.undoable(at: $0), waterUndo: water.undoable(at: $0))
+            },
+            policy: .atEnd))
+    }
+}
+
+/// Caffeine on the left and water on the right, each drawn as its own
+/// small widget is, with a hairline between. The widget is in the
+/// extension, for its intents; `coffee` and `water` are each half's
+/// button. A half with nothing to show yet says so on its own.
+public struct DrinksEntryView<Coffee: View, Water: View>: View {
+    private let entry: DrinksGlanceEntry
+    private let coffee: Coffee
+    private let water: Water
+
+    public init(entry: DrinksGlanceEntry, @ViewBuilder coffee: () -> Coffee, @ViewBuilder water: () -> Water) {
+        self.entry = entry
+        self.coffee = coffee()
+        self.water = water()
+    }
+
+    public var body: some View {
+        HStack(spacing: 14) {
+            CaffeineGlanceView(state: entry.caffeine, family: .small, action: AnyView(coffee))
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            Rectangle().fill(Palette.line).frame(width: 1)
+            WaterGlanceView(state: entry.water, family: .small, action: AnyView(water))
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .widgetURL(GlanceStore.url("food"))
+        .containerBackground(for: .widget) { GlanceStyle.background }
     }
 }
 #endif

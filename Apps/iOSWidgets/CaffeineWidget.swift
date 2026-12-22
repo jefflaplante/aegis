@@ -44,21 +44,29 @@ struct CaffeineWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: FoodWidgetKind.caffeine, provider: FoodGlanceProvider.caffeine) { entry in
             CaffeineEntryView(entry: entry) {
-                if !entry.hasFigures {
-                    EmptyView()
-                } else if entry.undo != nil {
-                    Button(intent: UndoStandardCoffeeIntent()) { GlanceChip("Undo", tint: Palette.warn) }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Undo the coffee just logged")
-                } else {
-                    Button(intent: LogStandardCoffeeIntent()) { GlanceChip("+ Latte") }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Log \(Coffee.standard.name)")
-                }
+                if entry.hasFigures { CoffeeButton(undo: entry.undo != nil) }
             }
         }
         .configurationDisplayName("Caffeine")
         .description("Today's caffeine against 400 mg, an estimate of what is still in your system, and when it falls under 50 mg.")
         .supportedFamilies([.systemSmall, .accessoryCircular, .accessoryRectangular])
+    }
+}
+
+/// The caffeine widgets' corner button: the standard coffee, or for two
+/// minutes after one is tapped, Undo.
+struct CoffeeButton: View {
+    let undo: Bool
+
+    var body: some View {
+        if undo {
+            Button(intent: UndoStandardCoffeeIntent()) { GlanceChip("Undo", tint: Palette.warn) }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Undo the coffee just logged")
+        } else {
+            Button(intent: LogStandardCoffeeIntent()) { GlanceChip("+ Latte") }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Log \(Coffee.standard.name)")
+        }
     }
 }
