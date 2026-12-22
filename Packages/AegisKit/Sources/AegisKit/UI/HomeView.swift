@@ -51,6 +51,7 @@ struct HomeView: View, Equatable {
     private var pinned: [SurfaceWidget] { HomeBoard.pinned(widgets: model.surface.widgets) }
 
     var body: some View {
+        let _ = HangTrail.shared.drawn("HomeView")
         // The clock is this device's own: the view is built again at the
         // top of every minute, with or without a gateway, so the time
         // changes exactly when the minute does. Tile ages are recomputed on
@@ -723,6 +724,7 @@ struct HomeTileView: View, Equatable {
     }
 
     var body: some View {
+        let _ = HangTrail.shared.drawn("HomeTileView")
         let _ = Perf.count(.viewBodies, label: .tile)
         let tile = inputs.tile
         let folded = inputs.folded
@@ -899,6 +901,7 @@ struct HomeTileScene: View {
     let itemStates: [ListRowKey: ListItemState]
 
     var body: some View {
+        let _ = HangTrail.shared.drawn("HomeTileScene")
         if let root = SceneNode(widget.root) {
             let id = widget.id
             SceneNodeView(node: root)

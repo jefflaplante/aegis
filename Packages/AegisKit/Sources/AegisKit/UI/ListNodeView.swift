@@ -195,6 +195,7 @@ struct ListNodeView: View {
     }
 
     var body: some View {
+        let _ = HangTrail.shared.drawn("ListNodeView")
         let spec = ListSpec(node)
         let rows = visible(spec)
         let journal = spec.isJournal
@@ -951,6 +952,7 @@ private struct ListRowView: View {
     }
 
     var body: some View {
+        let _ = HangTrail.shared.drawn("ListRowView")
         content
             #if os(macOS)
             // The row fades out before the buttons under the pointer, so

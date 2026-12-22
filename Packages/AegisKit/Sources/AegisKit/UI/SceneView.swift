@@ -156,6 +156,7 @@ struct SceneNodeView: View, Equatable {
     static func == (lhs: SceneNodeView, rhs: SceneNodeView) -> Bool { lhs.node == rhs.node }
 
     var body: some View {
+        let _ = HangTrail.shared.drawn("SceneNodeView")
         // The subtree walk runs only for a node that has an address.
         if node.type == "link" || (node.string("href") != nil
             && (node.contains(type: EntityNodeSpec.nodeType) || node.contains(type: CameraNodeSpec.nodeType))) {

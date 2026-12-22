@@ -110,6 +110,7 @@ struct InterfaceView: View {
     }
 
     var body: some View {
+        let _ = HangTrail.shared.drawn("InterfaceView")
         let _ = Perf.count(.viewBodies, label: .interface)
         ZStack {
             // Fonts are sized when a view is built, so a new text size

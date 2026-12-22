@@ -167,6 +167,10 @@ final class HangWatchdog: @unchecked Sendable {
         text += "Threads read: \(threads.count)\n"
         let trail = HangTrail.shared.lines(now: now)
         if !trail.isEmpty { text += "\nBefore it (seconds before this report, newest last)\n" + trail.joined(separator: "\n") + "\n" }
+        let drawn = HangTrail.shared.drawnLines(now: now)
+        if !drawn.isEmpty {
+            text += "\nViews drawn, each of the last \(HangTrail.drawnKept) seconds (oldest first)\n" + drawn.joined(separator: "\n") + "\n"
+        }
         for thread in threads {
             let title = thread.isMain ? "main thread" : (thread.name.isEmpty ? "thread" : "thread \(thread.name)")
             text += "\n\(title)\n"
@@ -182,6 +186,8 @@ final class HangWatchdog: @unchecked Sendable {
         var text = "\nStill silent after \(Int(silent.rounded())) seconds."
         if let megabytes = footprint() { text += " Memory: \(megabytes) MB" }
         text += "\n"
+        let drawn = HangTrail.shared.drawnLines()
+        if !drawn.isEmpty { text += "\nViews drawn, each of the last \(HangTrail.drawnKept) seconds (oldest first)\n" + drawn.joined(separator: "\n") + "\n" }
         guard let thread = stacks(main: main).first(where: \.isMain) else { return text }
         text += "\nmain thread, again\n"
         for (index, frame) in thread.frames.enumerated() { text += line(index, frame) + "\n" }
@@ -275,7 +281,48 @@ final class HangTrail: @unchecked Sendable {
     }
 
     func clear() {
-        lock.withLock { notes = [] }
+        lock.withLock {
+            notes = []
+            drawnSeconds = []
+        }
+    }
+
+    // MARK: Views drawn
+
+    /// Seconds of drawing kept: a count per view for each.
+    static let drawnKept = 6
+    private var drawnSeconds: [(second: Int, counts: [String: Int])] = []
+
+    /// A view's body was asked for. Counted per second, by kind of view:
+    /// a freeze that lays the window out again and again shows here as the
+    /// views drawn thousands of times, which the stacks (SwiftUI's own
+    /// frames) do not name.
+    func drawn(_ view: StaticString, now: Date = Date()) {
+        let second = Int(now.timeIntervalSinceReferenceDate)
+        let name = "\(view)"
+        lock.withLock {
+            if drawnSeconds.last?.second != second {
+                drawnSeconds.append((second, [:]))
+                if drawnSeconds.count > Self.drawnKept { drawnSeconds.removeFirst(drawnSeconds.count - Self.drawnKept) }
+            }
+            drawnSeconds[drawnSeconds.count - 1].counts[name, default: 0] += 1
+        }
+    }
+
+    /// One line per view: how often it was drawn in each of the last
+    /// seconds (the oldest first), the most drawn first.
+    func drawnLines(now: Date = Date()) -> [String] {
+        let current = Int(now.timeIntervalSinceReferenceDate)
+        return lock.withLock {
+            let seconds = (current - Self.drawnKept + 1...current).map { second in
+                drawnSeconds.first { $0.second == second }?.counts ?? [:]
+            }
+            let names = Set(seconds.flatMap(\.keys))
+            return names
+                .map { name in (name, seconds.map { $0[name] ?? 0 }) }
+                .sorted { ($0.1.reduce(0, +), $1.0) > ($1.1.reduce(0, +), $0.0) }
+                .map { name, counts in counts.map { String(format: "%6d", $0) }.joined() + "  " + name }
+        }
     }
 }
 

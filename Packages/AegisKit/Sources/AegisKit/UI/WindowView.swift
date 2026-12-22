@@ -39,6 +39,7 @@ public struct RootView: View {
     }
 
     public var body: some View {
+        let _ = HangTrail.shared.drawn("RootView")
         ZStack {
             Backdrop()
             AvatarLayer(model: model, voice: model.voice, slot: slot)

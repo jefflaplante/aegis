@@ -23,6 +23,7 @@ struct LiveStrip: View {
     }
 
     var body: some View {
+        let _ = HangTrail.shared.drawn("LiveStrip")
         let shown = model.approvalCards(expanded: expanded)
         let interrupt = model.offersInterrupt(draft)
         if model.mirroredOn != nil || interrupt || !shown.cards.isEmpty {
@@ -89,6 +90,7 @@ struct ApprovalCardView: View {
     }
 
     var body: some View {
+        let _ = HangTrail.shared.drawn("ApprovalCardView")
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
                 HUDLabel(text: "Approval \(card.code)", color: card.isOpen ? Theme.warn : Theme.dim, size: 9)

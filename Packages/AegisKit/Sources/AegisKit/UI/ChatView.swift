@@ -164,6 +164,7 @@ struct ChatView: View {
     }
 
     var body: some View {
+        let _ = HangTrail.shared.drawn("ChatView")
         let _ = Perf.count(.viewBodies, label: .chat)
         VStack(spacing: 10) {
             if !readOnly {
@@ -372,6 +373,7 @@ private struct TranscriptRows: View {
     let hideKeyboard: () -> Void
 
     var body: some View {
+        let _ = HangTrail.shared.drawn("TranscriptRows")
         ScrollViewReader { proxy in
             ScrollView(.vertical, showsIndicators: false) {
                 // Lazy: only the rows near what is in view are built and
@@ -472,6 +474,7 @@ private struct TranscriptRow: View, Equatable {
     }
 
     var body: some View {
+        let _ = HangTrail.shared.drawn("TranscriptRow")
         LiveRow(item: item, live: live, model: model)
     }
 }
@@ -484,6 +487,7 @@ private struct LiveRow: View {
     let model: AppModel
 
     var body: some View {
+        let _ = HangTrail.shared.drawn("LiveRow")
         ChatRow(item: live.shown(item)) { model.loadFullMessage($0) }.equatable()
     }
 }
@@ -760,6 +764,7 @@ struct ChatRow: View, Equatable {
     }
 
     var body: some View {
+        let _ = HangTrail.shared.drawn("ChatRow")
         switch item.role {
         case .user:
             HStack {

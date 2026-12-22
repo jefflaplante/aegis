@@ -11,6 +11,7 @@ struct RingsView: View {
     let node: SceneNode
 
     var body: some View {
+        let _ = HangTrail.shared.drawn("RingsView")
         let spec = RingsSpec(node)
         Group {
             if spec.small {
@@ -119,6 +120,7 @@ struct SpansView: View {
     let node: SceneNode
 
     var body: some View {
+        let _ = HangTrail.shared.drawn("SpansView")
         let spec = SpansSpec(node)
         let laneHeight = Theme.scaled(16)
         let labelWidth = Theme.scaled(52)

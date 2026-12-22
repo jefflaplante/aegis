@@ -14,6 +14,7 @@ struct MarkdownView: View {
     var trailing: String = ""
 
     var body: some View {
+        let _ = HangTrail.shared.drawn("MarkdownView")
         let parsing = Perf.begin(.markdownBlocks)
         let blocks = Markdown.blocks(text)
         let _ = Perf.end(parsing, size: text.utf8.count, count: blocks.count)

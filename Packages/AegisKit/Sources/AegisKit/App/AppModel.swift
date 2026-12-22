@@ -302,9 +302,21 @@ public final class AppModel: ObservableObject {
     /// Phase 3 (AppModel+ThreadsLive, AppModel+LiveState): its state,
     /// approval cards, and a stop of another device's turn being confirmed.
     var liveState = LiveClient()
-    @Published public internal(set) var approvals = ApprovalCards() {
-        didSet { threadListCache = nil } // a waiting approval marks its thread
+    /// Said to every view that watches the model only when the cards
+    /// really change. The one-second tick prunes them while a resolved
+    /// card lingers (20 s), and a `@Published` property says it changed
+    /// on every write: the whole window was drawn again each second after
+    /// every approval, which is when the Mac froze (0.31.0, 565).
+    public internal(set) var approvals: ApprovalCards {
+        get { approvalStore }
+        set {
+            guard newValue != approvalStore else { return }
+            objectWillChange.send()
+            approvalStore = newValue
+            threadListCache = nil // a waiting approval marks its thread
+        }
     }
+    private var approvalStore = ApprovalCards()
     @Published public internal(set) var stopConfirmation: StopConfirmation?
     /// Memos (AppModel+ThreadMemos), behind the archived threads.
     @Published public internal(set) var memoList = MemoList()

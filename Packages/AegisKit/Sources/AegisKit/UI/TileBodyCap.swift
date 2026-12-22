@@ -41,6 +41,7 @@ struct CappedTileBody<Content: View>: View {
     }
 
     var body: some View {
+        let _ = HangTrail.shared.drawn("CappedTileBody")
         let cap = cap
         if maxHeight != nil || mostlyList || tall {
             TileCapLayout(cap: cap) {

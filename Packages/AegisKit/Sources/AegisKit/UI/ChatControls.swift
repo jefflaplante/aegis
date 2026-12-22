@@ -80,6 +80,7 @@ struct SessionBar: View {
     private enum Detail { case full, numbers, none }
 
     var body: some View {
+        let _ = HangTrail.shared.drawn("SessionBar")
         // A narrow column or large text: keep the controls, shed the meter
         // (first its bar, then its numbers).
         ViewThatFits(in: .horizontal) {
@@ -470,6 +471,7 @@ struct ThreadBar: View {
     }
 
     var body: some View {
+        let _ = HangTrail.shared.drawn("ThreadBar")
         HStack(spacing: 6) {
             ScrollViewReader { proxy in
                 // Titles on every chip while they fit. When they do not,
@@ -687,6 +689,7 @@ private struct ThreadChip: View {
     }
 
     var body: some View {
+        let _ = HangTrail.shared.drawn("ThreadChip")
         // In steps: one long chain is too much for the type checker.
         let closeName = synced ? "Archive" : "Close"
         let keepName = thread.keep ? "Let it expire" : "Keep forever"
