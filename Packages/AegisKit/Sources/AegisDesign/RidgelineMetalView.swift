@@ -502,6 +502,19 @@ final class RidgelineRenderer: @unchecked Sendable {
         if let meter { meter.frame(cpuMs: RidgelineMeter.threadCPUMs() - started) }
     }
 
+    /// Where the depth and the samples are kept. Neither outlives the pass
+    /// that draws them (cleared, then resolved or dropped), so on Apple's
+    /// own graphics they need no memory: at four samples they were most of
+    /// what a band of Ridgeline held, drawn or not.
+    private var passOnly: MTLStorageMode {
+        #if targetEnvironment(simulator)
+        // The simulator's Metal is not sure to have such textures.
+        return .private
+        #else
+        return device.supportsFamily(.apple2) ? .memoryless : .private
+        #endif
+    }
+
     /// A pass that draws multisampled and resolves into `texture`.
     private func pass(for texture: MTLTexture) -> MTLRenderPassDescriptor? {
         let size = CGSize(width: texture.width, height: texture.height)
@@ -509,13 +522,13 @@ final class RidgelineRenderer: @unchecked Sendable {
             let depth = MTLTextureDescriptor.texture2DDescriptor(
                 pixelFormat: .depth32Float, width: texture.width, height: texture.height, mipmapped: false)
             depth.usage = [.renderTarget]
-            depth.storageMode = .private
+            depth.storageMode = passOnly
             var colour: MTLTexture?
             if sampleCount > 1 {
                 let c = MTLTextureDescriptor.texture2DDescriptor(
                     pixelFormat: .bgra8Unorm, width: texture.width, height: texture.height, mipmapped: false)
                 c.usage = [.renderTarget]
-                c.storageMode = .private
+                c.storageMode = passOnly
                 c.textureType = .type2DMultisample
                 c.sampleCount = sampleCount
                 colour = device.makeTexture(descriptor: c)
@@ -642,7 +655,7 @@ final class RidgelineRenderer: @unchecked Sendable {
         let colour = MTLTextureDescriptor.texture2DDescriptor(
             pixelFormat: .bgra8Unorm, width: width, height: height, mipmapped: false)
         colour.usage = [.renderTarget]
-        colour.storageMode = .private
+        colour.storageMode = passOnly
         colour.textureType = sampleCount > 1 ? .type2DMultisample : .type2D
         colour.sampleCount = sampleCount
         let resolved = MTLTextureDescriptor.texture2DDescriptor(
@@ -652,7 +665,7 @@ final class RidgelineRenderer: @unchecked Sendable {
         let depth = MTLTextureDescriptor.texture2DDescriptor(
             pixelFormat: .depth32Float, width: width, height: height, mipmapped: false)
         depth.usage = [.renderTarget]
-        depth.storageMode = .private
+        depth.storageMode = passOnly
         depth.textureType = colour.textureType
         depth.sampleCount = sampleCount
         guard let target = device.makeTexture(descriptor: colour),

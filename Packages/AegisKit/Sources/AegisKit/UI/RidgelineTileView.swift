@@ -288,6 +288,9 @@ struct RidgelineTileView: View {
         // What the caption says, and whether there is anything to draw.
         // The input keeps running when the lines are still, so it can tell
         // when sound comes back.
+        #if os(macOS)
+        var silenceAsked: Date?
+        #endif
         while !Task.isCancelled {
             // Only a refusal that lasts turns listening off; a passing
             // failure is tried again by the hub and said in the caption.
@@ -299,11 +302,16 @@ struct RidgelineTileView: View {
             if waiting != hub.waiting { waiting = hub.waiting }
             hearing = feed.hearing
             #if os(macOS)
-            muted = hearing == .silent && input != RoomSpectrumListener.systemOutput
-                && AudioInputs.muted(uid: input.isEmpty ? nil : input) == true
-            if #available(macOS 14.2, *) {
-                captureDenied = hearing == .silent && input == RoomSpectrumListener.systemOutput
-                    && SystemAudioTap.othersPlaying()
+            if hearing != .silent {
+                if muted { muted = false }
+                if captureDenied { captureDenied = false }
+                silenceAsked = nil
+            } else if silenceAsked.map({ Date().timeIntervalSince($0) > 2 }) ?? true {
+                silenceAsked = Date()
+                let why = await Self.whySilent(input: input)
+                guard !Task.isCancelled else { return }
+                if muted != why.muted { muted = why.muted }
+                if captureDenied != why.denied { captureDenied = why.denied }
             }
             #endif
             let still = feed.settled
@@ -314,6 +322,23 @@ struct RidgelineTileView: View {
         }
         #endif
     }
+
+    #if os(macOS)
+    /// Why an input gives nothing but zeros: it is muted, or the Mac's
+    /// sound is refused to this app while others play. Not asked on the
+    /// main thread: each answer is several calls to Core Audio's own
+    /// process, and the window waited for all of them, ten times a second,
+    /// whenever nothing was playing.
+    private nonisolated static func whySilent(input: String) async -> (muted: Bool, denied: Bool) {
+        await Task.detached(priority: .utility) {
+            guard input == RoomSpectrumListener.systemOutput else {
+                return (AudioInputs.muted(uid: input.isEmpty ? nil : input) == true, false)
+            }
+            guard #available(macOS 14.2, *) else { return (false, false) }
+            return (false, SystemAudioTap.othersPlaying())
+        }.value
+    }
+    #endif
 
     /// A meter that also feeds the app's metrics (Diagnostics, and the
     /// ridgeline_* lines of its export).

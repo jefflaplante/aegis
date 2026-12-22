@@ -108,24 +108,44 @@ final class RoomSpectrumListener: @unchecked Sendable {
     #if os(macOS)
     private func beginSystem() throws {
         guard #available(macOS 14.2, *) else { throw Failure.unsupported }
-        lock.lock()
-        defer { lock.unlock() }
-        guard !running else { return }
+        guard claimStart() else { return }
+        var started = false
+        defer { if !started { abandonStart() } }
         let tap = SystemAudioTap()
         try tap.start { [weak self] data, channels, frames, rate in
             self?.take(interleaved: data, channels: channels, frames: frames, sampleRate: rate)
         }
         systemTap = tap
-        running = true
-        startedAt = ProcessInfo.processInfo.systemUptime
-        signalAt = startedAt
+        started = true
     }
     #endif
 
-    private func begin() throws {
+    /// Marks the listener running, before its device is started. The lock
+    /// is not held while the device starts: the first block of sound takes
+    /// it, and a device whose start (or the stop after a failed one) waits
+    /// for that block would wait for ever. False when it already runs.
+    private func claimStart() -> Bool {
         lock.lock()
         defer { lock.unlock() }
-        guard !running else { return }
+        guard !running else { return false }
+        running = true
+        startedAt = ProcessInfo.processInfo.systemUptime
+        signalAt = startedAt
+        blockAt = 0
+        return true
+    }
+
+    /// The device did not start.
+    private func abandonStart() {
+        lock.lock()
+        running = false
+        lock.unlock()
+    }
+
+    private func begin() throws {
+        guard claimStart() else { return }
+        var started = false
+        defer { if !started { abandonStart() } }
         #if os(macOS)
         let device: AudioDeviceID
         if let deviceUID {
@@ -171,10 +191,7 @@ final class RoomSpectrumListener: @unchecked Sendable {
             throw error
         }
         #endif
-        running = true
-        startedAt = ProcessInfo.processInfo.systemUptime
-        signalAt = startedAt
-        blockAt = 0
+        started = true
     }
 
     func stop() {
