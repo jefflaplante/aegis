@@ -154,6 +154,7 @@ public final class FoodModel: ObservableObject {
         let moment = at ?? now()
         let first = FoodTime.logDay(moment, dayEnd: dayEnd)
         var glance = FoodGlance(dayEnd: dayEnd, doses: Caffeine.doses(in: snapshot, now: moment))
+        glance.water = waterGlance
         for n in 0..<FoodGlance.days {
             let day = FoodTime.addDays(first, n)
             if let target = target(on: day) {
@@ -676,9 +677,12 @@ public final class FoodModel: ObservableObject {
         Task { await rescheduleReminders() }
     }
 
+    /// Brings the supplement and water reminders pending with the system
+    /// in line with the log.
     public func rescheduleReminders() async {
         guard schedulesReminders else { return }
         await SupplementReminders.reschedule(ReminderPlan.schedule(from: now(), snapshot: snapshot, settings: reminders))
+        await WaterNudges.reschedule(waterPlan, settings: waterSettings)
     }
 
     // MARK: Goals (the owner's decisions; fuel applies them)
@@ -838,7 +842,7 @@ public final class FoodModel: ObservableObject {
         syncSoon()
     }
 
-    private func set(_ key: String, _ value: Any, _ edit: (inout FoodSettings) -> Void) {
+    func set(_ key: String, _ value: Any, _ edit: (inout FoodSettings) -> Void) {
         var s = snapshot.settings
         edit(&s)
         write {

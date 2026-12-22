@@ -141,16 +141,17 @@ extension AppModel {
         restoreToComposer(request, attachments: [])
     }
 
-    /// Once, when the app starts: the reminder's "Taken" button and the
-    /// delegate that hears it, which must both be in place before a
-    /// notification's action starts the app. Nothing here asks permission.
+    /// Once, when the app starts: the reminders' buttons ("Taken", and
+    /// the water reminder's two) and the delegate that hears them, which
+    /// must be in place before a notification's action starts the app.
+    /// Nothing here asks permission.
     func startFood() {
         #if os(iOS)
         // One app model has the food log: the first (the app's own).
         guard FoodBridge.shared.app == nil else { return }
         FoodBridge.shared.app = self
         UNUserNotificationCenter.current().delegate = SystemNotifier.shared
-        SupplementReminders.register()
+        SupplementReminders.register(also: [WaterNudges.category(FoodBridge.shared.model.waterSettings)])
         // Not among `lifecycleObservers`: those are added once the window
         // is up, and only when there are none.
         FoodBridge.shared.activeObserver = NotificationCenter.default.addObserver(
@@ -213,7 +214,7 @@ extension AppModel {
     func openWidget(_ url: URL) -> Bool {
         switch GlanceStore.name(in: url) {
         case "training": return true
-        case "caffeine", "food": openFoodLog()
+        case "caffeine", "food", "water": openFoodLog()
         default: break
         }
         return false

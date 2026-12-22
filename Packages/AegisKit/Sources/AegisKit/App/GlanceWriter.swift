@@ -49,13 +49,21 @@ final class GlanceWriter {
     /// Coffees tapped on the caffeine widget since the last time are
     /// logged first, each at the time of its tap, and are then the
     /// log's, not the widget's.
+    /// Glasses of water tapped on the water widget or the Log water
+    /// control are taken the same way.
     func write(food model: FoodModel) {
         let taps = CoffeeTaps.stored()
         if !taps.taps.isEmpty {
             model.take(taps.taps)
             GlanceStore.write(CoffeeTaps(), name: CoffeeTaps.file)
         }
-        guard GlanceStore.write(model.glance(), name: FoodGlance.file) || !taps.taps.isEmpty else { return }
+        let glasses = WaterTaps.stored()
+        if !glasses.taps.isEmpty {
+            model.take(glasses.taps)
+            GlanceStore.write(WaterTaps(), name: WaterTaps.file)
+        }
+        let took = !taps.taps.isEmpty || !glasses.taps.isEmpty
+        guard GlanceStore.write(model.glance(), name: FoodGlance.file) || took else { return }
         for kind in FoodWidgetKind.all { WidgetCenter.shared.reloadTimelines(ofKind: kind) }
     }
 

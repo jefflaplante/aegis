@@ -125,6 +125,7 @@ public enum FoodDemo {
         settings.agentMentionDrinks = false
         var entries: [Entry] = []
         var doses: [Dose] = []
+        var waters: [Water] = []
         for back in stride(from: 20, through: 0, by: -1) {
             let day = FoodTime.addDays(today, -back, zone: zone)
             guard let midnight = FoodTime.date(day: day, zone: zone) else { continue }
@@ -180,6 +181,15 @@ public enum FoodDemo {
                     doses.append(Dose(id: id(7, index * 10 + n), supplementID: s.id, day: day, slot: slot, at: FoodTime.stamp(at, zone: zone)))
                 }
             }
+            // Water: a glass or a bottle every couple of hours, fewer on
+            // some days.
+            let glasses: [(ml: Double, hour: Int, minute: Int)] = [
+                (473, 7, 45), (355, 10, 0), (473, 12, 50), (500, 15, 10), (473, 17, 30), (355, 20, 15),
+            ]
+            for (n, g) in glasses.enumerated() where n < 4 + index % 3 {
+                guard let at = calendar.date(bySettingHour: g.hour, minute: g.minute, second: 0, of: midnight), at <= now else { continue }
+                waters.append(Water(id: id(11, index * 10 + n), day: day, at: FoodTime.stamp(at, zone: zone), ml: g.ml))
+            }
             if back > 0 { try store.save(DayMark(day: day, complete: true, completedBy: "auto"), now: now) }
         }
         // One thing the assistant logged, waiting to be confirmed.
@@ -190,6 +200,7 @@ public enum FoodDemo {
         }
         try store.save(entries, now: now)
         try store.save(doses, now: now)
+        try store.save(waters, now: now)
 
         var was = Target(avgKcal: 2350, proteinG: 140, fatG: 65)
         was.trainingKcal = 2500

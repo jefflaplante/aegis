@@ -23,6 +23,8 @@ public struct FoodSyncOutcome: Equatable, Sendable {
     public var pulled = 0
     /// Records or decisions fuel did not take, each with its reason.
     public var refused: [String] = []
+    /// Records kept queued because this fuel does not know their kind yet.
+    public var held = 0
 }
 
 /// Sends what is waiting and takes what changed elsewhere.
@@ -137,16 +139,23 @@ public struct FoodSync: Sendable {
                     let day = object["day"] as? String ?? ""
                     guard let id = (object["id"] as? String) ?? (type == .day ? day : nil) else { continue }
                     let json = try JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])
-                    pulled.append((type, id, [.entry, .dose, .day].contains(type) ? day : "", String(decoding: json, as: UTF8.self)))
+                    pulled.append((type, id, [.entry, .dose, .water, .day].contains(type) ? day : "", String(decoding: json, as: UTF8.self)))
                 }
             }
             try store.apply(pulled: pulled, sent: waiting)
-            let refused = answer.refused ?? []
+            // A fuel from before a kind of record refuses it as unknown.
+            // Such records stay queued, to go once fuel is updated; the
+            // owner has nothing to fix.
+            let held = Self.held(answer.refused ?? [], waiting: waiting)
+            let refused = (answer.refused ?? []).filter { !held.contains($0.id) }
             outcome.refused += refused.map { "\($0.id): \($0.reason)" }
             outcome.refused += (answer.actions ?? []).filter { !$0.ok }.map { $0.error ?? "A change was not taken." }
+            outcome.held += held.count
             // A refused record may differ from fuel's copy: ask for
             // everything again next time, so fuel's copy comes back.
-            try store.settle(sent: waiting, actions: actions.map(\.id), seq: refused.isEmpty ? answer.seq : 0, at: now)
+            try store.settle(
+                sent: waiting.filter { !held.contains($0.recordID) }, actions: actions.map(\.id), seq: refused.isEmpty ? answer.seq : 0,
+                at: now)
             try store.setState(
                 settings: answer.settings, target: answer.targets, phase: answer.phase, checkin: answer.checkin,
                 expenditure: answer.expenditure, room: answer.dayRoom)
@@ -154,11 +163,19 @@ public struct FoodSync: Sendable {
             outcome.pulled += pulled.count
             first = false
             let left = try store.outbox().count
-            let more = (answer.more ?? false) || (left > 0 && waiting.count == Self.batch)
+            let more = (answer.more ?? false) || (left > held.count && waiting.count == Self.batch && held.count < waiting.count)
             if !more { break }
         }
         try store.prune(today: FoodTime.day(now, zone: zone))
         return outcome
+    }
+
+    /// The ids of the records sent that fuel refused only for not
+    /// knowing their kind: water, which a fuel older than it does not.
+    static func held(_ refused: [Answer.Refused], waiting: [OutboxEntry]) -> Set<String> {
+        let newer: Set<RecordType> = [.water]
+        let ids = Set(waiting.filter { newer.contains($0.type) }.map(\.recordID))
+        return Set(refused.filter { ids.contains($0.id) && $0.reason.hasPrefix("unknown record type") }.map(\.id))
     }
 
     // MARK: Lookups

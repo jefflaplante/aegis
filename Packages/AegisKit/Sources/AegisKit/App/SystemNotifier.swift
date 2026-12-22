@@ -44,13 +44,22 @@ final class SystemNotifier: NSObject, UNUserNotificationCenterDelegate, @uncheck
         completionHandler([.banner, .list, .sound])
     }
 
-    // "Taken" on a supplement reminder records the doses, also when the
-    // tap is what started the app; they are sent when it can be.
+    // "Taken" on a supplement reminder records the doses, and a water
+    // reminder's button the water, also when the tap is what started the
+    // app; they are sent when it can be.
     func userNotificationCenter(
         _ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
         withCompletionHandler completionHandler: @escaping () -> Void
     ) {
-        if response.actionIdentifier == ReminderPlan.takenAction {
+        if let water = WaterNudges.handle(action: response.actionIdentifier) {
+            // "+8 oz" or "+16 oz" on a water reminder: logged on disk at
+            // once, then the model takes it (Apple Health, the next
+            // reminders) and sends it on.
+            Task { @MainActor in
+                FoodBridge.shared.model.took(water)
+                FoodBridge.shared.app?.refreshFood()
+            }
+        } else if response.actionIdentifier == ReminderPlan.takenAction {
             SupplementReminders.handle(
                 action: response.actionIdentifier, userInfo: response.notification.request.content.userInfo,
                 delivered: response.notification.date)

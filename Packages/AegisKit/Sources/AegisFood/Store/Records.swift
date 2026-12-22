@@ -376,6 +376,34 @@ public struct Dose: Codable, Equatable, Identifiable, Sendable {
     public var isDeleted: Bool { deleted ?? false }
 }
 
+/// One drink of plain water, by volume. Kept apart from the food log:
+/// it carries no energy, and a day with only water is not a logged day of
+/// food. Synced both ways; a removal stays removed.
+public struct Water: Codable, Equatable, Identifiable, Sendable {
+    public var id: String
+    /// The day of the log it counts toward, as for an entry.
+    public var day: String
+    public var at: String
+    /// Above 0, at most 2000.
+    public var ml: Double
+    /// device (this phone, its widgets and reminders), tile, agent or cli.
+    public var source: String
+    public var deleted: Bool?
+
+    public init(id: String = FoodID.new(), day: String, at: String, ml: Double, source: String = "device", deleted: Bool? = nil) {
+        self.id = id
+        self.day = day
+        self.at = at
+        self.ml = ml
+        self.source = source
+        self.deleted = deleted
+    }
+
+    public var isDeleted: Bool { deleted ?? false }
+    /// The most one record holds, as fuel takes it.
+    public static let maxMl = 2000.0
+}
+
 /// A body weight reading, sent on to fuel.
 public struct WeightReading: Codable, Equatable, Sendable {
     public var id: String
@@ -530,9 +558,25 @@ public struct FoodSettings: Codable, Equatable, Sendable {
     /// is watching may.
     public var agentRead: Bool?
     public var unattended: Bool?
+    /// Water: the day's goal and one glass, in ml, and the phone's
+    /// reminders to drink (on, between two times of day "HH:MM", at most
+    /// once every so many minutes). Absent until fuel sends them; the
+    /// `water` accessor gives fuel's defaults then.
+    public var waterGoalMl: Double?
+    public var waterGlassMl: Double?
+    public var waterNudge: Bool?
+    public var waterNudgeFrom: String?
+    public var waterNudgeTo: String?
+    public var waterNudgeEveryMin: Int?
 
     enum CodingKeys: String, CodingKey {
         case units, diet, tz, sex, activity, unattended
+        case waterGoalMl = "water_goal_ml"
+        case waterGlassMl = "water_glass_ml"
+        case waterNudge = "water_nudge"
+        case waterNudgeFrom = "water_nudge_from"
+        case waterNudgeTo = "water_nudge_to"
+        case waterNudgeEveryMin = "water_nudge_every_min"
         case agentLog = "agent_log"
         case agentRead = "agent_read"
         case stdDrinkG = "std_drink_g"
@@ -581,6 +625,21 @@ public struct FoodSettings: Codable, Equatable, Sendable {
     /// Whether the assistant reads drinks, as fuel last said. Off until
     /// this phone has synced.
     public var agentReadsDrinks: Bool { agentReadDrinks ?? false }
+
+    /// The water settings, with fuel's defaults for any not sent.
+    public var water: WaterSettings {
+        let d = WaterSettings()
+        let from = waterNudgeFrom.flatMap(WaterSettings.clock) ?? d.fromMinutes
+        let to = waterNudgeTo.flatMap(WaterSettings.clock) ?? d.toMinutes
+        let window = to > from
+        return WaterSettings(
+            goalMl: waterGoalMl.flatMap { $0 > 0 ? $0 : nil } ?? d.goalMl,
+            glassMl: waterGlassMl.flatMap { $0 > 0 ? $0 : nil } ?? d.glassMl,
+            nudge: waterNudge ?? d.nudge,
+            fromMinutes: window ? from : d.fromMinutes, toMinutes: window ? to : d.toMinutes,
+            everyMinutes: waterNudgeEveryMin.flatMap { $0 > 0 ? $0 : nil } ?? d.everyMinutes,
+            metric: units == "metric", dayEnd: dayEndMinutes)
+    }
 }
 
 /// A day's carbohydrate and fat targets as shown once room is made for

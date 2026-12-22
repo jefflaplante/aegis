@@ -256,3 +256,107 @@ public struct MacrosGlanceView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
+
+/// Today's water against the goal, and where it stands against the day's
+/// pace.
+public struct WaterGlanceView: View {
+    private let state: WaterState?
+    private let family: GlanceFamily
+    private let action: AnyView?
+
+    /// `action` is the Home Screen widget's button (the widget
+    /// extension's, which logs a glass or takes it back). The Lock Screen
+    /// sizes take none: there the widget is the button.
+    public init(state: WaterState?, family: GlanceFamily, action: AnyView? = nil) {
+        self.state = state
+        self.family = family
+        self.action = action
+    }
+
+    public static let tint = Palette.blue
+
+    public var body: some View {
+        if let state {
+            Group {
+                switch family {
+                case .circular: circular(state)
+                case .rectangular: rectangular(state)
+                case .small, .medium: small(state)
+                }
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Water")
+            .accessibilityValue(Self.spoken(state))
+            .overlay(alignment: .topTrailing) { if !family.isLockScreen, let action { action } }
+        } else {
+            GlanceEmpty("Water", symbol: "drop.fill", family: family)
+        }
+    }
+
+    static func spoken(_ state: WaterState) -> String {
+        var words = WaterFormat.spoken(state.ml, goal: state.goalMl, metric: state.metric) + " today"
+        words += state.met ? ", the goal is met" : ", " + pace(state).lowercased()
+        return words
+    }
+
+    /// "20 oz behind pace", "On pace" or "Goal met".
+    static func pace(_ state: WaterState) -> String {
+        if state.met { return "Goal met" }
+        let behind = state.behindMl
+        return behind >= state.glassMl / 4 ? "\(WaterFormat.amount(behind, metric: state.metric)) behind pace" : "On pace"
+    }
+
+    private func small(_ state: WaterState) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            GlanceLabel("Water", color: Self.tint)
+            HStack(spacing: 10) {
+                ZStack {
+                    Circle().stroke(Palette.line, lineWidth: 7)
+                    Circle().trim(from: 0, to: min(1, max(0, state.share)))
+                        .stroke(state.met ? Palette.ok : Self.tint, style: StrokeStyle(lineWidth: 7, lineCap: .butt))
+                        .rotationEffect(.degrees(-90))
+                    Image(systemName: "drop.fill").font(.system(size: 16)).foregroundStyle(state.met ? Palette.ok : Self.tint)
+                }
+                .frame(width: 54, height: 54)
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(WaterFormat.figure(state.ml, metric: state.metric)).font(GlanceStyle.display(30)).foregroundStyle(Palette.text)
+                        .minimumScaleFactor(0.6).lineLimit(1)
+                    Text("of \(WaterFormat.amount(state.goalMl, metric: state.metric))").font(GlanceStyle.mono(10))
+                        .foregroundStyle(Palette.dim).lineLimit(1).minimumScaleFactor(0.8)
+                }
+            }
+            Spacer(minLength: 0)
+            Text(Self.pace(state)).font(GlanceStyle.mono(10))
+                .foregroundStyle(state.met ? Palette.ok : state.behindMl >= state.glassMl / 4 ? Palette.warn : Palette.dim)
+                .lineLimit(1).minimumScaleFactor(0.8)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    private func circular(_ state: WaterState) -> some View {
+        Gauge(value: min(state.ml, state.goalMl), in: 0...max(state.goalMl, 1)) {
+            Image(systemName: "drop.fill")
+        } currentValueLabel: {
+            Text(WaterFormat.figure(state.ml, metric: state.metric))
+        }
+        .gaugeStyle(.accessoryCircular)
+    }
+
+    private func rectangular(_ state: WaterState) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 4) {
+                Label(WaterFormat.progress(state.ml, goal: state.goalMl, metric: state.metric), systemImage: "drop.fill")
+                    .font(.headline).lineLimit(1).minimumScaleFactor(0.7)
+                Spacer(minLength: 2)
+            }
+            Gauge(value: min(state.ml, max(state.goalMl, 1)), in: 0...max(state.goalMl, 1)) { EmptyView() }
+                .gaugeStyle(.accessoryLinearCapacity)
+            HStack(spacing: 4) {
+                Text(Self.pace(state)).font(.caption).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
+                Spacer(minLength: 2)
+                Text(WaterFormat.add(state.glassMl, metric: state.metric)).font(.caption.weight(.semibold)).lineLimit(1)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}

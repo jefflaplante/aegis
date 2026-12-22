@@ -198,10 +198,11 @@ struct FoodSettingsView: View {
                     isOn: Binding(get: { model.copyIncludesDrinks }, set: { model.setCopyIncludesDrinks($0) }))
                 FNote("Off, a copy leaves drinks out unless \"Include drinks\" is switched on for that copy. A choice of this phone's. Drinks are tracked whenever one is logged; there is nothing to switch on.", color: Palette.faint)
             }
+            FoodWaterSettings(model: model)
             if let health = model.healthSwitch {
                 FPanel(title: "Apple Health", symbol: "heart", tint: Palette.pink) {
                     FSwitch(title: "Write what is logged to Apple Health", isOn: Binding(get: { health.isOn() }, set: { health.set($0) }))
-                    FNote("Energy, the macros, caffeine and the vitamins and minerals of each entry; a drink's alcohol too. Weight, height, sex and birth year are only read.", color: Palette.faint)
+                    FNote("Energy, the macros, caffeine and the vitamins and minerals of each entry; a drink's alcohol too; water as dietary water. Weight, height, sex and birth year are only read.", color: Palette.faint)
                 }
             }
             FPanel(title: "Standard drink", symbol: "drop", tint: FMacroTint.alcohol) {

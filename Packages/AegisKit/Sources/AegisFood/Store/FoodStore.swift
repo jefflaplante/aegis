@@ -4,6 +4,8 @@ import GRDB
 /// The kinds of record the store keeps and syncs.
 public enum RecordType: String, CaseIterable, Sendable {
     case food, meal, supplement, entry, dose, day
+    /// Plain water, by volume. Synced both ways like an entry.
+    case water
     /// Sent to fuel and not kept once it has them.
     case weight, waist
     case intakeExt = "intake_ext"
@@ -35,6 +37,8 @@ public struct FoodSnapshot: Equatable, Sendable {
     public var archivedSupplements: [Supplement] = []
     public var entries: [Entry] = []
     public var doses: [Dose] = []
+    /// Removed ones included, as entries are.
+    public var waters: [Water] = []
     public var days: [String: DayMark] = [:]
     public var settings = FoodSettings()
     public var target: Target?
@@ -65,7 +69,16 @@ public struct FoodSnapshot: Equatable, Sendable {
     /// A day's alcohol.
     public func drinks(on day: String) -> Drinks.Day { Drinks.day(day, entries: entries) }
 
-    /// Days that have entries, newest first.
+    /// A day's water, oldest first, removed ones left out.
+    public func waters(on day: String) -> [Water] {
+        waters.filter { $0.day == day && !$0.isDeleted }.sorted { ($0.at, $0.id) < ($1.at, $1.id) }
+    }
+
+    /// A day's water in ml.
+    public func water(on day: String) -> Double { waters(on: day).reduce(0) { $0 + $1.ml } }
+
+    /// Days that have entries, newest first. Water alone does not make a
+    /// day logged.
     public var loggedDays: [String] { Array(Set(entries.filter { !$0.isDeleted }.map(\.day))).sorted(by: >) }
 }
 
@@ -163,6 +176,7 @@ public final class FoodStore: @unchecked Sendable {
             s.archivedSupplements = supplements.filter(\.isArchived)
             s.entries = try Self.all(.entry, db)
             s.doses = try Self.all(.dose, db)
+            s.waters = try Self.all(.water, db)
             let marks: [DayMark] = try Self.all(.day, db)
             s.days = Dictionary(marks.map { ($0.day, $0) }, uniquingKeysWith: { a, _ in a })
             s.settings = try Self.value(FoodSettings.self, "settings", db) ?? FoodSettings()
@@ -320,6 +334,18 @@ public final class FoodStore: @unchecked Sendable {
         }
     }
 
+    /// Saves water records: a new one, or one marked removed.
+    public func save(_ waters: [Water], now: Date = Date()) throws {
+        try db.write { db in
+            for water in waters {
+                try Self.put(.water, water.id, water.day, water, db)
+                try Self.queue(.water, water.id, nil, now, db)
+            }
+        }
+    }
+
+    public func water(id: String) throws -> Water? { try db.read { try Self.one(.water, id, $0) } }
+
     public func save(_ mark: DayMark, now: Date = Date()) throws {
         try db.write { db in
             try Self.put(.day, mark.day, mark.day, mark, db)
@@ -426,14 +452,14 @@ public final class FoodStore: @unchecked Sendable {
         }
     }
 
-    /// Drops entries, doses and day marks older than the phone keeps,
+    /// Drops entries, doses, water and day marks older than the phone keeps,
     /// except any still waiting to be sent.
     public func prune(today: String) throws {
         let cutoff = FoodTime.addDays(today, -Self.keepDays)
         try db.write { db in
             try db.execute(
                 sql: """
-                    DELETE FROM records WHERE type IN ('entry', 'dose', 'day') AND day < ?
+                    DELETE FROM records WHERE type IN ('entry', 'dose', 'water', 'day') AND day < ?
                     AND NOT EXISTS (SELECT 1 FROM outbox o WHERE o.type = records.type AND o.record_id = records.id)
                     """, arguments: [cutoff])
         }

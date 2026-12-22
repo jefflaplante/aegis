@@ -98,7 +98,7 @@ final class FakeFuel: FoodGateway, @unchecked Sendable {
     private var took: [[String: Any]] = []
 
     /// The record types this fuel takes.
-    var known: Set<String> = ["food", "meal", "supplement", "entry", "dose", "day", "weight", "waist", "intake_ext"]
+    var known: Set<String> = ["food", "meal", "supplement", "entry", "dose", "day", "weight", "waist", "intake_ext", "water"]
     /// True: the gateway cannot be reached.
     var offline = false
     /// Runs while a request is in flight, before fuel answers.

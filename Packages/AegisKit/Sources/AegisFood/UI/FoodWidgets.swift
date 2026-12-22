@@ -31,6 +31,16 @@ extension CoffeeTaps {
     }
 }
 
+extension WaterTaps {
+    public static func stored() -> WaterTaps { GlanceStore.read(WaterTaps.self, name: file) ?? WaterTaps() }
+
+    /// Writes the taps and has the food widgets drawn again.
+    public func store() {
+        GlanceStore.write(self, name: Self.file)
+        for kind in FoodWidgetKind.all { WidgetCenter.shared.reloadTimelines(ofKind: kind) }
+    }
+}
+
 extension FoodGlance {
     /// Invented figures for the widget gallery and the moment before the
     /// first real entry.
@@ -43,10 +53,11 @@ extension FoodGlance {
         ]
         glance.targets[day] = MacroFigures(kcal: 2400, protein: 140, carbs: 300, fat: 70)
         glance.logged[day] = MacroFigures(kcal: 1180, protein: 74, carbs: 138, fat: 36)
+        glance.water = WaterGlance(byDay: [day: 1420], lastAt: now.addingTimeInterval(-3600))
         return glance
     }
 
-    static func stored() -> FoodGlance? { GlanceStore.read(FoodGlance.self, name: file) }
+    public static func stored() -> FoodGlance? { GlanceStore.read(FoodGlance.self, name: file) }
 }
 
 /// Reads the app's file. What differs between the two widgets is when
@@ -84,7 +95,8 @@ public struct FoodGlanceProvider: TimelineProvider {
 public enum FoodWidgetKind {
     public static let caffeine = "dev.aegis.widget.caffeine"
     public static let macros = "dev.aegis.widget.macros"
-    public static let all = [caffeine, macros]
+    public static let water = "dev.aegis.widget.water"
+    public static let all = [caffeine, macros, water]
 
     /// Caffeine decays all the time: an entry every half hour for twelve
     /// hours, then the timeline is made again.
@@ -129,6 +141,68 @@ private struct MacrosEntryView: View {
     var body: some View {
         MacrosGlanceView(state: entry.glance?.macros(at: entry.date), family: GlanceFamily(family))
             .widgetURL(GlanceStore.url("food"))
+            .containerBackground(for: .widget) { GlanceStyle.background }
+    }
+}
+
+// MARK: Water
+
+public struct WaterGlanceEntry: TimelineEntry {
+    public let date: Date
+    /// The app's file with the glasses tapped since counted in.
+    public let glance: FoodGlance?
+    /// The latest glass tapped, while it can be taken back.
+    public let undo: WaterTap?
+    public var state: WaterState? { glance?.water(at: date) }
+    /// One glass, as the button logs it.
+    public var glassMl: Double { glance?.water?.settings.glassMl ?? WaterSettings().glassMl }
+    public var metric: Bool { glance?.water?.settings.metric ?? false }
+}
+
+/// Reads the app's file with the glasses tapped since. The pace moves
+/// with the clock: an entry every half hour.
+public struct WaterGlanceProvider: TimelineProvider {
+    public init() {}
+
+    public func placeholder(in context: Context) -> WaterGlanceEntry {
+        WaterGlanceEntry(date: Date(), glance: .sample(at: Date()), undo: nil)
+    }
+
+    public func getSnapshot(in context: Context, completion: @escaping (WaterGlanceEntry) -> Void) {
+        let now = Date()
+        let taps = WaterTaps.stored()
+        let stored = FoodGlance.stored().flatMap { $0.water == nil ? nil : $0 }
+        let glance = stored?.adding(glasses: taps.taps) ?? (context.isPreview ? .sample(at: now) : nil)
+        completion(WaterGlanceEntry(date: now, glance: glance, undo: taps.undoable(at: now)))
+    }
+
+    public func getTimeline(in context: Context, completion: @escaping (Timeline<WaterGlanceEntry>) -> Void) {
+        let now = Date()
+        let taps = WaterTaps.stored()
+        let glance = FoodGlance.stored().flatMap { $0.water == nil ? nil : $0 }?.adding(glasses: taps.taps)
+        var dates = [now] + (1...24).map { now.addingTimeInterval(Double($0) * 1800) }
+        if let end = taps.undoEnds(after: now) { dates.append(end) }
+        if let end = glance?.dayEnds(after: now) { dates.append(end.addingTimeInterval(1)) }
+        completion(Timeline(
+            entries: dates.sorted().map { WaterGlanceEntry(date: $0, glance: glance, undo: taps.undoable(at: $0)) }, policy: .atEnd))
+    }
+}
+
+/// What the water widget draws for an entry. The widget is in the
+/// extension, for its intents; `action` is the Home Screen button.
+public struct WaterEntryView<Action: View>: View {
+    @Environment(\.widgetFamily) private var family
+    private let entry: WaterGlanceEntry
+    private let action: Action
+
+    public init(entry: WaterGlanceEntry, @ViewBuilder action: () -> Action) {
+        self.entry = entry
+        self.action = action()
+    }
+
+    public var body: some View {
+        WaterGlanceView(state: entry.state, family: GlanceFamily(family), action: AnyView(action))
+            .widgetURL(GlanceStore.url("water"))
             .containerBackground(for: .widget) { GlanceStyle.background }
     }
 }

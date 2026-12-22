@@ -692,7 +692,7 @@ struct FoodMoreList: View {
                 FRule()
                 link(.body, "Weight and waist", "Type a reading in, or take one back", "scalemass", tint: Palette.blue)
                 FRule()
-                link(.settings, "Settings", "Drinks, when a day ends, the assistant", "gearshape", tint: Palette.dim)
+                link(.settings, "Settings", "Water, drinks, when a day ends, the assistant", "gearshape", tint: Palette.dim)
             }
         }
     }
@@ -729,6 +729,7 @@ struct FoodLogMain: View {
             if !model.amending, model.todayDrinks.alcoholG > 0 {
                 FoodAlcoholLine(alcohol: model.todayDrinks, stdDrinkG: model.snapshot.settings.standardDrinkG, room: model.todayRoom)
             }
+            if !model.amending { FoodWaterRow(model: model) }
             FoodSearchBox(
                 text: $query, scanning: $scanning, focus: focus, listening: model.dictation == nil ? nil : listening, onMic: mic,
                 onSubmit: { submit(isLine: isLine, parts: parts) },

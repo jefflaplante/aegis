@@ -122,6 +122,8 @@ public struct FoodGlance: Codable, Equatable, Sendable {
     public var targets: [String: MacroFigures]
     /// By day of the log. A day with nothing logged is not here.
     public var logged: [String: MacroFigures]
+    /// Water by day, and its settings. Nil in a file from before water.
+    public var water: WaterGlance?
 
     public init(dayEnd: Int, doses: [CaffeineDose] = [], targets: [String: MacroFigures] = [:], logged: [String: MacroFigures] = [:]) {
         self.dayEnd = dayEnd

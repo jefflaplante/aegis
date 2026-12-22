@@ -194,13 +194,17 @@ public enum ReminderPlan {
 /// The system side of the reminders. The app's notification delegate
 /// hands "Taken" to `handle`.
 public enum SupplementReminders {
-    /// Registers the "Taken" action. Other categories the app has are kept.
-    public static func register() {
+    /// Registers the "Taken" action, and `also` (the water reminder's) in
+    /// the same change, so neither is lost to the other. Other categories
+    /// the app has are kept.
+    public static func register(also: [UNNotificationCategory] = []) {
         let center = UNUserNotificationCenter.current()
         let taken = UNNotificationAction(identifier: ReminderPlan.takenAction, title: "Taken", options: [])
         let category = UNNotificationCategory(identifier: ReminderPlan.category, actions: [taken], intentIdentifiers: [])
+        let ours = Set([category] + also)
+        let ids = Set(ours.map(\.identifier))
         center.getNotificationCategories { existing in
-            center.setNotificationCategories(existing.filter { $0.identifier != ReminderPlan.category }.union([category]))
+            center.setNotificationCategories(existing.filter { !ids.contains($0.identifier) }.union(ours))
         }
     }
 
