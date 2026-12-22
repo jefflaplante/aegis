@@ -36,6 +36,9 @@ if [ -n "$problem" ]; then
     echo "       Do not install it. The framework must be at" >&2
     echo "       Packages/AegisKit/Vendor/TailscaleKit.xcframework, not loose in Vendor/." >&2
     echo "       'make clean tailnet-ios' builds it there again; then build the app again." >&2
+    echo "       If it is there already, SwiftPM's manifest cache still holds a reading" >&2
+    echo "       of Package.swift from when it was not (its key ignores the framework):" >&2
+    echo "       rm -rf ~/Library/Caches/org.swift.swiftpm/manifests, then build again." >&2
     echo "       (TAILNET=0 builds without the tailnet on purpose.)" >&2
     exit 1
 fi
