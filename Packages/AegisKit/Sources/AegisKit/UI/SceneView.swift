@@ -275,6 +275,8 @@ struct SceneNodeView: View, Equatable {
                 // `align` on a row is across it: each line's children
                 // sit in its middle already. The lines start at the left.
                 .frame(maxWidth: .infinity, alignment: .leading)
+            } else if !node.children.isEmpty, node.children.allSatisfy({ ChipText.isChip($0) && SceneNodeView.hugs($0) }) {
+                chips(gap: gap)
             } else if !node.children.isEmpty, node.children.allSatisfy({ SceneNodeView.isPill($0) }) {
                 // A strip of device pills: they keep their size and wrap
                 // onto another line when the row is full.
@@ -348,7 +350,25 @@ struct SceneNodeView: View, Equatable {
         }
     }
 
+    /// A row of chips and nothing else: each keeps its own width, and one
+    /// that does not fit goes onto the next line.
+    private func chips(gap: CGFloat) -> some View {
+        FlowLayout(spacing: gap) { children }
+            .environment(\.chipMayShrink, true)
+    }
+
+    @ViewBuilder
     private var grid: some View {
+        if !node.children.isEmpty, node.children.allSatisfy({ ChipText.isChip($0) }) {
+            // Columns of one width would put a long chip over the next one.
+            chips(gap: CGFloat(node.number("gap") ?? 10))
+                .frame(maxWidth: .infinity, alignment: .leading)
+        } else {
+            cells
+        }
+    }
+
+    private var cells: some View {
         let gap = CGFloat(node.number("gap") ?? 10)
         // Columns of compact readings need a clear gutter, or one reading's
         // value runs into the next one's name. The rows keep the agent's gap.
