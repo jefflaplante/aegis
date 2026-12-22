@@ -189,20 +189,28 @@ public struct WaterGlanceProvider: TimelineProvider {
 }
 
 /// What the water widget draws for an entry. The widget is in the
-/// extension, for its intents; `action` is the Home Screen button.
+/// extension, for its intents; `action` is the Home Screen button, and
+/// `button` wraps the whole Lock Screen widget in the button that logs a
+/// glass. The URL and the background stay on the outside: inside a
+/// button's label they take the tap from it.
 public struct WaterEntryView<Action: View>: View {
     @Environment(\.widgetFamily) private var family
     private let entry: WaterGlanceEntry
     private let action: Action
+    private let button: ((AnyView) -> AnyView)?
 
-    public init(entry: WaterGlanceEntry, @ViewBuilder action: () -> Action) {
+    public init(entry: WaterGlanceEntry, button: ((AnyView) -> AnyView)? = nil, @ViewBuilder action: () -> Action) {
         self.entry = entry
+        self.button = button
         self.action = action()
     }
 
     public var body: some View {
-        WaterGlanceView(state: entry.state, family: GlanceFamily(family), action: AnyView(action))
-            .widgetURL(GlanceStore.url("water"))
+        let glance = GlanceFamily(family)
+        let view = AnyView(WaterGlanceView(state: entry.state, family: glance, action: AnyView(action)))
+        let tappable = glance.isLockScreen && entry.state != nil ? button : nil
+        (tappable?(view) ?? view)
+            .widgetURL(tappable == nil ? GlanceStore.url("water") : nil)
             .containerBackground(for: .widget) { GlanceStyle.background }
     }
 }

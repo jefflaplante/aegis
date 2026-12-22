@@ -72,13 +72,11 @@ struct WaterWidgetView: View {
         let glass = WaterFormat.add(entry.glassMl, metric: entry.metric)
         switch family {
         case .accessoryCircular, .accessoryRectangular:
-            if entry.state == nil {
-                WaterEntryView(entry: entry) { EmptyView() }
-            } else {
-                Button(intent: LogWaterGlassIntent()) { WaterEntryView(entry: entry) { EmptyView() } }
+            WaterEntryView(entry: entry, button: { view in
+                AnyView(Button(intent: LogWaterGlassIntent()) { view }
                     .buttonStyle(.plain)
-                    .accessibilityHint("Logs \(glass) of water")
-            }
+                    .accessibilityHint("Logs \(glass) of water"))
+            }) { EmptyView() }
         default:
             WaterEntryView(entry: entry) {
                 if entry.state == nil {
