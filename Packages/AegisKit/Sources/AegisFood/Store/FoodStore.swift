@@ -160,6 +160,13 @@ public final class FoodStore: @unchecked Sendable {
                 );
                 """)
         }
+        // A build before water skipped fuel's water records but still
+        // moved its seq past them: start the pull again from nothing, so
+        // water logged before this build (by Jules, or another device)
+        // comes down on the first sync.
+        migrator.registerMigration("2 pull again for water") { db in
+            try db.execute(sql: "DELETE FROM kv WHERE key = 'seq'")
+        }
         return migrator
     }
 
