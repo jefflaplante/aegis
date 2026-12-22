@@ -557,24 +557,12 @@ struct InterfaceView: View {
     /// conversation), the name and the date, the state in a line that
     /// opens the gateway details, and the corner icons.
     private var phoneHeader: some View {
-        HStack(spacing: 10) {
+        PhoneHeaderRow(
+            name: model.assistantName, badges: phoneBadges, presence: presenceLine, presenceColor: phase.tint,
+            open: model.kiosk ? nil : { model.statusSheet = $0 }
+        ) {
             phoneAvatar
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 6) {
-                    HUDLabel(text: model.assistantName, color: Theme.text, size: 13)
-                        .layoutPriority(1)
-                    HUDLabel(text: "\u{00B7}", color: Theme.ghost, size: 13)
-                    Ticking(every: 60) { now in
-                        HUDLabel(
-                            text: now.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())
-                                .replacingOccurrences(of: ",", with: ""),
-                            color: Theme.dim, size: 9)
-                            .fixedSize()
-                    }
-                }
-                phoneStatusLine
-            }
-            Spacer(minLength: 4)
+        } icons: {
             if !model.kiosk {
                 HStack(spacing: 0) {
                     PhoneHeaderIcon(symbol: "dumbbell.fill", label: "Training", lit: pane == .training) {
@@ -628,70 +616,22 @@ struct InterfaceView: View {
             .accessibilityAction { if !model.kiosk { toggleChat() } }
     }
 
-    /// The status badges of the other layouts (Online, Tailnet, who is
-    /// signed in), each opening its own details, then what the avatar is
-    /// doing in words when there is room: the words go first, never cut
-    /// short. The pills and the pill at the left edge carry the phase too.
-    private var phoneStatusLine: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 8) {
-                phoneStatusPills
-                HUDLabel(text: presenceLine, color: phase.tint, size: 10)
-                    .fixedSize()
-                    .animation(.easeInOut(duration: 0.3), value: phase)
-            }
-            HStack(spacing: 8) { phoneStatusPills }
-        }
-    }
-
-    /// `statusPillItems`, the size of a pill to see and of a finger to
-    /// touch: the hit area reaches 8 points past the pill above and below,
-    /// so the header is no taller for it.
-    @ViewBuilder
-    private var phoneStatusPills: some View {
+    /// The status badges of the other layouts: who is signed in, Online
+    /// and Tailnet, each of these two opening its own details.
+    private var phoneBadges: [PhoneBadge] {
+        var badges: [PhoneBadge] = []
         if let who = model.memberAccess.signedInAs {
-            StatusPill(label: who, color: Theme.info, minHeight: Theme.pillTarget).fixedSize()
+            badges.append(PhoneBadge(id: "member", label: who, color: Theme.info))
         }
-        switch model.connection {
-        case .online:
-            phoneBadge(StatusPill(label: "Online", color: Theme.ok, minHeight: Theme.pillTarget), opens: .gateway)
-        case .connecting:
-            phoneBadge(
-                StatusPill(label: "Connecting", color: Theme.info, pulsing: true, minHeight: Theme.pillTarget),
-                opens: .gateway)
-        case .retrying(let reason):
-            phoneBadge(
-                StatusPill(label: reason, color: Theme.warn, pulsing: true, minHeight: Theme.pillTarget),
-                opens: .gateway)
-        case .failed(let reason):
-            phoneBadge(StatusPill(label: reason, color: Theme.crit, minHeight: Theme.pillTarget), opens: .gateway)
-        case .idle:
-            phoneBadge(StatusPill(label: "Standby", color: Theme.dim, minHeight: Theme.pillTarget), opens: .gateway)
-        }
+        badges.append(.gateway(model.connection))
         if case .running = model.tailnet {
-            phoneBadge(StatusPill(label: "Tailnet", color: Theme.accent, minHeight: Theme.pillTarget), opens: .tailnet)
+            badges.append(PhoneBadge(id: "tailnet", label: "Tailnet", color: Theme.accent, opens: .tailnet))
         } else if case .needsLogin = model.tailnet {
-            phoneBadge(
-                StatusPill(label: "Tailnet needs approval", color: Theme.warn, pulsing: true, minHeight: Theme.pillTarget),
-                opens: .tailnet)
+            badges.append(PhoneBadge(
+                id: "tailnet", label: "Tailnet needs approval", short: "Approve tailnet", color: Theme.warn,
+                pulsing: true, opens: .tailnet))
         }
-    }
-
-    @ViewBuilder
-    private func phoneBadge(_ pill: StatusPill, opens sheet: StatusSheet) -> some View {
-        if model.kiosk {
-            pill.fixedSize()
-        } else {
-            let hint = sheet == .gateway ? "Show gateway details" : "Show tailnet details"
-            Button { model.statusSheet = sheet } label: {
-                pill.fixedSize()
-                    .padding(.vertical, 8)
-                    .contentShape(Rectangle())
-                    .padding(.vertical, -8)
-            }
-            .buttonStyle(.plain)
-            .accessibilityHint(hint)
-        }
+        return badges
     }
 
     /// The home screen covered by the conversation, at rest.

@@ -1,0 +1,101 @@
+#if os(macOS)
+import AppKit
+import SwiftUI
+import XCTest
+@testable import AegisCore
+@testable import AegisKit
+
+/// The phone's header fits the screen whatever its badges say: wider, it
+/// pushes the page and the gear off the right edge.
+@MainActor
+final class PhoneHeaderTests: XCTestCase {
+    /// The page's margin on a phone, each side.
+    private static let margin: CGFloat = 14
+    /// An iPhone SE with Display Zoom and an iPad's narrowest window, an
+    /// iPhone SE, a 17, a Pro Max, and a wider iPad window.
+    private static let screens: [CGFloat] = [320, 375, 402, 440, 507]
+
+    private static let states: [ConnectionState] = [
+        .online, .connecting, .idle,
+        .retrying(reason: "Gateway is not answering."),
+        .retrying(reason: "Network is offline."),
+        .failed(reason: "The gateway rejected the token."),
+        .failed(reason: "The gateway refused this device (403). Check the token's role and the tailnet allow-list."),
+        .failed(reason: "Refusing to send the token over plain HTTP outside the tailnet. Use https, or turn the tailnet on."),
+    ]
+
+    private static let others: [[PhoneBadge]] = [
+        [],
+        [PhoneBadge(id: "tailnet", label: "Tailnet", color: Theme.accent, opens: .tailnet)],
+        [PhoneBadge(id: "member", label: "Bartholomew-Alexander", color: Theme.info),
+         PhoneBadge(id: "tailnet", label: "Tailnet needs approval", short: "Approve tailnet", color: Theme.warn,
+                    pulsing: true, opens: .tailnet)],
+    ]
+
+    private final class Found { var row = CGRect.zero; var icons = CGRect.zero }
+
+    private func layOut(_ badges: [PhoneBadge], name: String, screen: CGFloat) -> Found {
+        let found = Found()
+        func report(_ keep: @escaping (CGRect) -> Void) -> some View {
+            GeometryReader { proxy in
+                let _ = keep(proxy.frame(in: .global))
+                Color.clear
+            }
+        }
+        let row = PhoneHeaderRow(
+            name: name, badges: badges, presence: "Ready", presenceColor: Theme.accent, open: { _ in }
+        ) {
+            Color.clear.frame(width: 48, height: 48)
+        } icons: {
+            HStack(spacing: 0) {
+                PhoneHeaderIcon(symbol: "dumbbell.fill", label: "Training") {}
+                PhoneHeaderIcon(symbol: "bolt.fill", label: "Activity") {}
+                PhoneHeaderIcon(symbol: "gearshape.fill", label: "Config") {}
+            }
+            .background(report { found.icons = $0 })
+            .padding(.trailing, -8)
+        }
+        .background(report { found.row = $0 })
+        .padding(.horizontal, Self.margin)
+        .frame(width: screen, height: 300, alignment: .topLeading)
+        let host = NSHostingView(rootView: row)
+        host.frame = CGRect(x: 0, y: 0, width: screen, height: 300)
+        host.layoutSubtreeIfNeeded()
+        return found
+    }
+
+    func testTheHeaderAndItsGearStayOnTheScreen() {
+        let was = Theme.textScale
+        defer { Theme.textScale = was }
+        for scale in [TextScale.standard, TextScale.steps.last!] {
+            Theme.textScale = scale
+            for screen in Self.screens {
+                for state in Self.states {
+                    for other in Self.others {
+                        let badges = other.filter { $0.id == "member" } + [.gateway(state)] + other.filter { $0.id != "member" }
+                        for name in ["Aegis", "Household Assistant"] {
+                            let found = layOut(badges, name: name, screen: screen)
+                            let at = "\(badges.map(\.label)), \(name), \(Int(screen)) pt at \(scale)"
+                            XCTAssertGreaterThan(found.row.width, 0, at)
+                            XCTAssertLessThanOrEqual(found.row.width, screen - 2 * Self.margin + 0.5, at)
+                            XCTAssertEqual(found.icons.width, 132, accuracy: 0.5, at)
+                            XCTAssertLessThanOrEqual(found.icons.maxX, screen - Self.margin + 8.5, at)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// Shortened, a badge still has the whole message for VoiceOver.
+    func testAReasonIsKeptWholeBesideItsShortWord() {
+        let reason = "Gateway is not answering."
+        let retrying = PhoneBadge.gateway(.retrying(reason: reason))
+        XCTAssertEqual(retrying.label, reason)
+        XCTAssertEqual(retrying.short, "Offline")
+        let failed = PhoneBadge.gateway(.failed(reason: reason))
+        XCTAssertEqual(failed.label, reason)
+        XCTAssertEqual(failed.short, "Not connected")
+    }
+}
+#endif
