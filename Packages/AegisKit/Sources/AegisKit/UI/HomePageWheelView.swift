@@ -7,9 +7,10 @@ import UIKit
 import AppKit
 #endif
 
-// The home pages. The page in view is the title above the tiles and the
-// rest are a wheel that comes out of a pill at the right edge of the tiles
-// (of the screen on a phone):
+// The home pages. The page in view is the title above the tiles (on a Mac
+// the strip of every page is there instead) and the pages are on a wheel
+// that comes out of a pill at the right edge of the tiles (of the screen on
+// a phone):
 //
 // - touch and hold the pill, drag up or down to turn the wheel, let go on
 //   the page wanted;
@@ -415,7 +416,7 @@ struct HomePageWheelOverlay: View {
             moved: { wheel.scrolled($0) },
             ended: { cancelled in
                 if cancelled {
-                    wheel.touchCancelled()
+                    wheel.scrollCancelled()
                 } else if case .picked(let index) = wheel.scrollEnded(), pages.indices.contains(index) {
                     pick(pages[index].id)
                 }

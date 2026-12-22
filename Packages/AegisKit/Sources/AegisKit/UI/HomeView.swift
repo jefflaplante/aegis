@@ -75,12 +75,22 @@ struct HomeView: View, Equatable {
                     memberNote(MemberHome.emptyText(assistant: model.assistantName))
                     Spacer(minLength: 0)
                 } else if board.count > 1 {
+                    #if os(macOS)
+                    // The Mac has the room for every page in the strip, and
+                    // the wheel at the right edge as well.
+                    HomePageStrip(
+                        pages: board, current: model.homePageInView.id,
+                        select: { id in model.showHomePage(id) },
+                        resettable: model.homePagesPlacedByHand,
+                        reset: { id in model.resetHomePage(id) })
+                    #else
                     // The page in view is the title, the rest are on the
                     // wheel at the right edge.
                     HomePageTitle(pages: board, current: model.homePageInView.id, wheel: wheel)
                         .anchorPreference(key: HomePageWheelFramesKey.self, value: .bounds) {
                             HomePageWheelFrames(title: $0)
                         }
+                    #endif
                     pager(board, now: now)
                         .modifier(HomePageArrival(count: wheelArrivals, reduceMotion: reduceMotion))
                         .anchorPreference(key: HomePageWheelFramesKey.self, value: .bounds) {

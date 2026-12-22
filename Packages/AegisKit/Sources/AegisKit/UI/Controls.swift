@@ -176,7 +176,7 @@ enum Haptics {
         #if os(iOS)
         tick()
         #elseif os(macOS)
-        NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+        NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now)
         #endif
     }
 }

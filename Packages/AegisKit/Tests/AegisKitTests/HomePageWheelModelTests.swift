@@ -217,18 +217,26 @@ final class HomePageWheelModelTests: XCTestCase {
         XCTAssertEqual(wheel.mode, .closed)
     }
 
-    func testScrollingAWheelOpenForAClickTurnsItAndOpensNothing() {
+    func testLiftingAfterScrollingAWheelOpenForAClickOpensThePage() {
         let wheel = makeWheel()
         wheel.open(current: 2, count: 9)
         XCTAssertTrue(wheel.scrollBegan(current: 2, count: 9))
         XCTAssertEqual(wheel.mode, .tapping)
         wheel.scrolled(-90)
         XCTAssertEqual(wheel.selected, 4)
-        XCTAssertEqual(wheel.scrollEnded(), .tapped)
-        XCTAssertEqual(wheel.mode, .tapping)
+        XCTAssertEqual(wheel.scrollEnded(), .picked(4), "no click needed")
         XCTAssertEqual(wheel.rotation, 4, "comes to rest on a page")
-        XCTAssertEqual(wheel.pickSelected(), 4)
         XCTAssertEqual(wheel.mode, .closed)
+    }
+
+    func testATakenScrollLeavesAWheelOpenForAClickOnAPage() {
+        let wheel = makeWheel()
+        wheel.open(current: 2, count: 9)
+        wheel.scrollBegan(current: 2, count: 9)
+        wheel.scrolled(-90)
+        wheel.scrollCancelled()
+        XCTAssertEqual(wheel.mode, .tapping)
+        XCTAssertEqual(wheel.rotation, 4)
     }
 
     func testAScrollDoesNotTakeAWheelHeldByAClick() {
