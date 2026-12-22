@@ -201,8 +201,9 @@ each built-in tile until it is moved, is on the first page.
     rather than passing through the pages between. With Reduce Motion the
     wheel fades in and out in place.
   - **On the Mac:** with the pointer over the pill, scroll up or down with
-    two fingers: the wheel comes out and turns with them (felt on a Force
-    Touch trackpad as each page comes to the bracket), and lifting them
+    two fingers: the wheel comes out and turns with them (with a faint tick
+    on a Force Touch trackpad as each page comes to the bracket, unless
+    Quiet Click is on in System Settings > Trackpad), and lifting them
     opens the page in the bracket, also when the wheel was opened with a
     click. Scrolling sideways there is still a page
     swipe. A mouse's wheel over the pill opens the wheel and turns it a page

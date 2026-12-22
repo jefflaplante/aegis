@@ -170,13 +170,20 @@ enum Haptics {
     }
 
     /// A page coming to the page wheel's slot. On a Mac it is felt through
-    /// a Force Touch trackpad while two fingers turn the wheel.
+    /// a Force Touch trackpad while two fingers turn the wheel, and only
+    /// with Quiet Click off in System Settings. The system has no strength
+    /// to ask for and one tick is hardly felt: two this close together feel
+    /// like a stronger one (picked by feel among single, double and triple
+    /// ticks of each pattern).
     @MainActor
     static func wheelTick() {
         #if os(iOS)
         tick()
         #elseif os(macOS)
-        NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now)
+        NSHapticFeedbackManager.defaultPerformer.perform(.generic, performanceTime: .now)
+        DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(15)) {
+            NSHapticFeedbackManager.defaultPerformer.perform(.generic, performanceTime: .now)
+        }
         #endif
     }
 }
