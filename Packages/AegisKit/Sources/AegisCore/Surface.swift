@@ -259,6 +259,30 @@ public struct SurfaceState: Equatable, Sendable {
 
     public var isEmpty: Bool { canvas?.root == nil && widgets.isEmpty }
 
+    /// Where everything is, without what it says: the tiles, their order,
+    /// sizes and pages, and whether there is a canvas. Two surfaces with the
+    /// same one differ only in the content of what is already there.
+    public struct Arrangement: Equatable, Sendable {
+        fileprivate let widgets: [SurfaceWidget]
+        fileprivate let pages: [HomePage]?
+        fileprivate let hasCanvas: Bool
+    }
+
+    public var arrangement: Arrangement {
+        Arrangement(
+            widgets: widgets.map { widget in
+                var place = widget
+                place.title = nil
+                place.detail = nil
+                place.refresh = nil
+                place.updatedAt = nil
+                // A tile without content of its own is drawn by the app.
+                place.root = widget.root == .null ? .null : .bool(true)
+                return place
+            },
+            pages: pages, hasCanvas: canvas?.root != nil)
+    }
+
     /// Home scope: keeps a sheet the gateway answered with, as its
     /// `widget.put` would. The revision is the gateway's and stays.
     public mutating func hold(sheet widget: SurfaceWidget, itemStates states: [ListItemState]?) {

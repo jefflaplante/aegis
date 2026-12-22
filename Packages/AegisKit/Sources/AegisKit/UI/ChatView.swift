@@ -328,6 +328,8 @@ struct ChatView: View {
 private struct NewestRow: Equatable {
     var id: ChatItem.ID?
     var length: Int?
+    /// Rows, for earlier messages put in above the same newest one.
+    var count: Int
 }
 
 private struct TranscriptColumn: View, Equatable {
@@ -444,7 +446,16 @@ private struct TranscriptRows: View {
             // followed by `LiveFollower`. Its length is watched, not its
             // text: comparing the whole reply each time it is drawn costs
             // more the longer it gets.
-            .onChange(of: NewestRow(id: transcript.items.last?.id, length: transcript.items.last?.text.utf8.count)) {
+            //
+            // One jump for one change, and not an animated one. A new row
+            // asked for two, the second over a fifth of a second: the lazy
+            // rows were placed for every frame of it while the reply's own
+            // text asked for the end as well, and each gave the others
+            // another place to aim at.
+            .onChange(of: NewestRow(
+                id: transcript.items.last?.id, length: transcript.items.last?.text.utf8.count,
+                count: transcript.items.count)
+            ) {
                 proxy.scrollTo("end", anchor: .bottom)
             }
             .onChange(of: voice.partialTranscript) {
@@ -455,7 +466,6 @@ private struct TranscriptRows: View {
             }
             .onChange(of: transcript.items.count, initial: true) { _, count in
                 transcript.rowsShown = count
-                withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo("end", anchor: .bottom) }
             }
         }
     }

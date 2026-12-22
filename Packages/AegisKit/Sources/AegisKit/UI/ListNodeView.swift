@@ -287,6 +287,7 @@ struct ListNodeView: View {
           }
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { Measure.set(&width, to: $0, site: "list width") }
+        .keepsHomePage(local != ListLocalState() || !logged.isEmpty)
         // What the gateway sends is the truth: drop what was done here.
         .onChange(of: node.raw["items"]) { _, _ in
             undoTimer?.cancel()

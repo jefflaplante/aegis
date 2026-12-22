@@ -205,12 +205,14 @@ struct HUDPanel<Content: View>: View {
                 .fill(Theme.deep.opacity(0.72))
         )
         .overlay(
-            ChamferedRect(cut: 12)
-                .strokeBorder(
-                    LinearGradient(
-                        colors: [tint.opacity(0.55), Theme.line, Theme.line, tint.opacity(0.35)],
-                        startPoint: .topLeading, endPoint: .bottomTrailing),
-                    lineWidth: 1)
+            // A gradient cut to the outline, not an outline painted with a
+            // gradient: that one is a picture the size of the panel, twice,
+            // and the tiles of a wide window held half a gigabyte of them.
+            LinearGradient(
+                colors: [tint.opacity(0.55), Theme.line, Theme.line, tint.opacity(0.35)],
+                startPoint: .topLeading, endPoint: .bottomTrailing)
+                .mask(ChamferedRect(cut: 12).strokeBorder(Color.black, lineWidth: 1))
+                .allowsHitTesting(false)
         )
         #if os(macOS)
         .modifier(PanelMenuModifier(menu: menu))

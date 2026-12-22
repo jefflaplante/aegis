@@ -818,8 +818,11 @@ struct InterfaceView: View {
                 .contentShape(Rectangle())
                 .onLongPressGesture(minimumDuration: 1.5) { leaveKioskForConfig() }
             // What the avatar is showing, in words and in its color.
+            // Not animated: it changes with every tool a reply starts and
+            // ends, and an animation has the system lay out and compare the
+            // whole interface for each of its frames. A fade of these few
+            // words was more than half of what a streaming reply cost.
             HUDLabel(text: presenceLine, color: phase.tint, size: 10)
-                .animation(.easeInOut(duration: 0.3), value: phase)
             if let notice = wakeNotice { notice }
         }
         .frame(maxWidth: .infinity)
@@ -1041,10 +1044,10 @@ private struct StageTree: View, Equatable {
                         .transition(.opacity)
                 }
             }
-            // The model animates a change of either surface; an animation
+            // The model animates a move on either surface; an animation
             // does not reach into a tree of its own.
-            .animation(.easeInOut(duration: 0.25), value: home.home)
-            .animation(.easeInOut(duration: 0.25), value: canvas?.surface)
+            .animation(.easeInOut(duration: 0.25), value: home.home.arrangement)
+            .animation(.easeInOut(duration: 0.25), value: canvas?.surface.arrangement)
             // A tree of its own is not told the surrounding environment:
             // what the home screen and the canvas read of it is handed on.
             // Something new they read must be added here.

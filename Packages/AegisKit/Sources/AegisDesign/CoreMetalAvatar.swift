@@ -431,6 +431,9 @@ final class CoreMetalRenderer: NSObject, CAMetalDisplayLinkDelegate, @unchecked 
         guard let layer else { return }
         let link = CAMetalDisplayLink(metalLayer: layer)
         link.delegate = self
+        // As often as the canvas avatar: on a display of 120 Hz twice that
+        // was drawn, and was most of what an idle app cost.
+        link.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: 60, preferred: 60)
         link.isPaused = true
         self.link = link
         let thread = Thread { [self] in

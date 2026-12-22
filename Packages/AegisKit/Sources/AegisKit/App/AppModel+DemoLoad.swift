@@ -131,7 +131,7 @@ extension AppModel {
         }
     }
 
-    private func feedDemo(_ json: String) {
+    func feedDemo(_ json: String) {
         guard let frame = try? WireCodec.decode(Data(json.utf8)) else {
             assertionFailure("a demo frame that does not decode")
             return

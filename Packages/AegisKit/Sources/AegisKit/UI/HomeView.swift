@@ -48,6 +48,12 @@ struct HomeView: View, Equatable {
     /// The visible height of a page of tiles (every page is as tall). On a
     /// phone-width board a tile that scrolls is held to part of it.
     @State private var pageHeight: CGFloat?
+    /// The pages drawn with their tiles. The others hold their place in the
+    /// pager and nothing else (`keepPagesBuilt`).
+    @State private var builtPages: Set<String> = []
+    /// Pages with something on them that would be lost with their views
+    /// (`HomePageStaysKey`): never taken down.
+    @State private var stayingPages: Set<String> = []
     private var pinned: [SurfaceWidget] { HomeBoard.pinned(widgets: model.surface.widgets) }
 
     var body: some View {
@@ -200,11 +206,24 @@ struct HomeView: View, Equatable {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(alignment: .top, spacing: 0) {
                 ForEach(board) { entry in
-                    // Pinned widgets are not home tiles: they stay with the
-                    // first page.
-                    page(
-                        entry.tiles, id: entry.id, layout: entry.page.layout, targets: targets(from: entry, in: board),
-                        showsPinned: entry.number == 1, now: now)
+                    Group {
+                        if isBuilt(entry.id) {
+                            // Pinned widgets are not home tiles: they stay
+                            // with the first page.
+                            page(
+                                entry.tiles, id: entry.id, layout: entry.page.layout,
+                                targets: targets(from: entry, in: board), showsPinned: entry.number == 1, now: now)
+                                .onPreferenceChange(HomePageStaysKey.self) { stays in
+                                    // Handed on: the change is told in the
+                                    // middle of an update of the views.
+                                    DispatchQueue.main.async {
+                                        if stays { stayingPages.insert(entry.id) } else { stayingPages.remove(entry.id) }
+                                    }
+                                }
+                        } else {
+                            Color.clear
+                        }
+                    }
                         .containerRelativeFrame(.horizontal)
                         // Nothing of one page drawn over another.
                         .clipped()
@@ -213,8 +232,9 @@ struct HomeView: View, Equatable {
                                 "page \(entry.number): x \(String(format: "%.1f", frame.minX))"
                                 + " width \(String(format: "%.1f", frame.width))")
                         }
-                        // Every page is laid out and has "appeared": this
-                        // is how a tile knows it is not the one shown.
+                        // The pages beside the one shown are laid out and
+                        // have "appeared" too: this is how a tile knows it
+                        // is not on the one shown.
                         // The pager's own position decides, so a page
                         // it landed on by itself is not taken for hidden.
                         .environment(\.homePageInView, HomePages.shows(
@@ -264,8 +284,49 @@ struct HomeView: View, Equatable {
         .onChange(of: model.homePageInView.id) { _, wanted in
             if let entry = board.first(where: { $0.id == wanted }) { HomePageStrip.announce(entry) }
             guard scrolledPage != wanted else { return }
+            // Further than the next page: there at once, with the tiles
+            // coming in as from the wheel. The pages between are not built,
+            // and turning past them would show them empty.
+            if HomePages.isJump(from: scrolledPage, to: wanted, pages: board.map(\.id)) {
+                var now = Transaction()
+                now.disablesAnimations = true
+                withTransaction(now) { scrolledPage = wanted }
+                wheelArrivals += 1
+                return
+            }
             withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.3)) { scrolledPage = wanted }
         }
+        .task(id: PagesWanted(shown: scrolledPage ?? model.homePageInView.id, pages: board.map(\.id))) {
+            await keepPagesBuilt(around: scrolledPage ?? model.homePageInView.id, pages: board.map(\.id))
+        }
+    }
+
+    private struct PagesWanted: Equatable {
+        let shown: String
+        let pages: [String]
+    }
+
+    /// Whether a page is drawn with its tiles: the one shown always is,
+    /// from the moment the pager or the model names it.
+    private func isBuilt(_ id: String) -> Bool {
+        id == scrolledPage || id == model.homePageInView.id || builtPages.contains(id) || stayingPages.contains(id)
+    }
+
+    /// Builds the pages beside the one shown, one at a time once the turn is
+    /// over, and takes down the rest.
+    ///
+    /// Every page used to stay built. A dozen pages of tiles were then laid
+    /// out for each change to any of them and walked for each word of a
+    /// reply, and held most of the app's memory, for the one that is seen.
+    private func keepPagesBuilt(around shown: String, pages: [String]) async {
+        builtPages.insert(shown)
+        for next in HomePages.neighbours(of: shown, pages: pages) where !builtPages.contains(next) {
+            do { try await Task.sleep(nanoseconds: 350_000_000) } catch { return }
+            builtPages.insert(next)
+        }
+        do { try await Task.sleep(nanoseconds: 350_000_000) } catch { return }
+        let wanted = Set([shown] + HomePages.neighbours(of: shown, pages: pages))
+        if builtPages != wanted { builtPages = wanted }
     }
 
     /// One page of tiles, scrolling vertically when they do not fit.
@@ -609,6 +670,22 @@ struct HomeView: View, Equatable {
 
 }
 
+/// Whether something on a home page would be lost if the page's views were:
+/// a line typed and not sent, a row taken off a list that only this device
+/// keeps, a split-flap board that has turned (it would turn, and sound,
+/// again). Such a page stays built when it is far from the one shown.
+struct HomePageStaysKey: PreferenceKey {
+    static let defaultValue = false
+    static func reduce(value: inout Bool, nextValue: () -> Bool) { value = value || nextValue() }
+}
+
+extension View {
+    /// Keeps the home page this view is on built while `stays`.
+    func keepsHomePage(_ stays: Bool) -> some View {
+        transformPreference(HomePageStaysKey.self) { $0 = $0 || stays }
+    }
+}
+
 private struct HomePageInViewKey: EnvironmentKey {
     static let defaultValue = true
 }
@@ -616,8 +693,8 @@ private struct HomePageInViewKey: EnvironmentKey {
 extension EnvironmentValues {
     /// Whether the home page a view is on is the one the pager shows (see
     /// `HomePages.shows`). The
-    /// pager keeps every page laid out side by side, so the tiles of a
-    /// page scrolled away have appeared like any other: work that repeats
+    /// pager keeps the pages beside the one shown laid out, so the tiles of
+    /// a page scrolled away have appeared like any other: work that repeats
     /// (a camera's pictures, an animation) asks this as well. True for the
     /// only page of a home screen and for anything not on a home page (the
     /// canvas, a sheet).

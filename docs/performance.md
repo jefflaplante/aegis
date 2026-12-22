@@ -522,3 +522,40 @@ decoded, so nothing is thrown for the deltas that carry `t_ms` alone.
 same `stream_delta` with and without `t_ms`: 5 to 7 microseconds either
 way in a release build, the two within each other's run-to-run spread (no
 more than about 1.5 microseconds apart in any run).
+
+### What the window costs, measured
+
+`InterfaceBenchmark` hosts the whole window with the demo in it and prints
+what each of a few stretches took of the main thread's own processor time:
+opening, sitting still, the model saying it changed, a reply streaming with
+tool calls, one tile changing, turning through the pages, resizing. It is
+skipped unless asked for:
+
+    cd Packages/AegisKit
+    AEGIS_BENCH=1 swift test -c release -Xswiftc -enable-testing \
+        --scratch-path .build/bench --filter InterfaceBenchmark
+
+`AEGIS_BENCH=streaming AEGIS_BENCH_SAMPLE=/some/file` writes the stacks of
+that stretch as well. Runs differ by about 15%, so compare a few.
+
+What it found, and what must not come back:
+
+- **An animation in the interface lays all of it out for each frame.** The
+  words under the avatar faded for 0.3 seconds whenever they changed, which
+  is twice for every tool call: more than half of what a streaming reply
+  cost. A line that changes while a reply streams is not animated. What has
+  to move does so as a layer animation (`Breathing`) or in a tree of its
+  own (`OwnTree`).
+- **New content in a tile is not animated, a move is**
+  (`SurfaceState.arrangement`).
+- **Only the home pages near the one shown are built**
+  (`HomeView.keepPagesBuilt`): it and the ones a swipe can reach. A page
+  with something that would be lost with its views (a line typed, a row
+  taken off a list this device keeps) says so with `keepsHomePage` and
+  stays. A view on a tile that holds something of the kind must do the same.
+- **A shape painted with a gradient is a picture of its whole frame.** The
+  one point outline of each tile was one, kept twice: about 580 MB in a wide
+  window. A gradient cut to the shape (`mask`) looks the same and keeps
+  none. Regions of several megabytes under CoreAnimation in `vmmap <pid>`
+  are this.
+- **The avatar is drawn 60 times a second**, also on a display of 120 Hz.

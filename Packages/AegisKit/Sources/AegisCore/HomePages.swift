@@ -164,6 +164,19 @@ public enum HomePages {
         return page == scrolled || page == wanted
     }
 
+    /// The pages next to `page` in the pager, the later one first: a swipe
+    /// can reach them, so they are built before one starts.
+    public static func neighbours(of page: String, pages: [String]) -> [String] {
+        guard let index = pages.firstIndex(of: page) else { return [] }
+        return [index + 1, index - 1].filter(pages.indices.contains).map { pages[$0] }
+    }
+
+    /// Whether a turn from one page to another passes pages between them.
+    public static func isJump(from: String?, to: String, pages: [String]) -> Bool {
+        guard let from, let a = pages.firstIndex(of: from), let b = pages.firstIndex(of: to) else { return false }
+        return abs(a - b) > 1
+    }
+
     /// What a pager that has come to rest does about the page it draws.
     public enum PagerRest: Equatable, Sendable {
         /// The page drawn is the page in view: nothing to do.

@@ -87,6 +87,7 @@ struct ListComposeField: View {
                 note(failed, tint: Theme.warn)
             }
         }
+        .keepsHomePage(!text.isEmpty || sending != nil)
         .onChange(of: failed) { _, reason in
             // The line that failed is back in the field, unless the user
             // has started another.

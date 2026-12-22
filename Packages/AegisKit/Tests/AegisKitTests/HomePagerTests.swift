@@ -71,6 +71,47 @@ final class HomePagerTests: XCTestCase {
         XCTAssertEqual(pageDrawn(scroll), 6, accuracy: 0.01)
     }
 
+    /// The pages that are built, by the position their tiles are drawn at:
+    /// a page is a vertical scroll view inside the pager's.
+    private func pagesBuilt(_ scroll: NSScrollView) -> [Int] {
+        guard let document = scroll.documentView else { return [] }
+        let width = scroll.contentView.bounds.width
+        func pages(in view: NSView) -> [Int] {
+            view.subviews.flatMap { sub -> [Int] in
+                if sub is NSScrollView {
+                    return [Int((sub.convert(sub.bounds, to: document).minX / width).rounded())]
+                }
+                return pages(in: sub)
+            }
+        }
+        return Array(Set(pages(in: document))).sorted()
+    }
+
+    /// Only the page shown and the ones a swipe can reach have their tiles.
+    /// All of them did, and a home screen of a dozen pages cost a dozen.
+    func testOnlyThePagesNearTheOneShownAreBuilt() throws {
+        let model = try makeModel()
+        let (window, scroll) = try hosted(model, width: 900)
+        defer { window.close() }
+        spin(1)
+        XCTAssertEqual(pagesBuilt(scroll), [0, 1])
+        // A jump: the page is there at once, not after a turn past blanks.
+        model.showHomePage(number: 5)
+        spin(0.1)
+        XCTAssertTrue(pagesBuilt(scroll).contains(4), "built \(pagesBuilt(scroll))")
+        XCTAssertEqual(pageDrawn(scroll), 4, accuracy: 0.01)
+        spin(2)
+        XCTAssertEqual(Set(pagesBuilt(scroll)).subtracting(staying(model)), [3, 4, 5])
+    }
+
+    /// Pages that stay for what is on them: here a split-flap board that
+    /// has turned, which would turn again.
+    private func staying(_ model: AppModel) -> Set<Int> {
+        Set(model.homeBoard.enumerated().filter { _, page in
+            page.tiles.contains { SceneTree.contains(type: FlapBoardSpec.nodeType, in: $0.widget?.root ?? .null) }
+        }.map(\.offset))
+    }
+
     /// The strip named page 7 over the tiles of page 5: a pager that grew
     /// wider kept its offset, which was another page at the new width.
     func testAPagerThatChangesWidthStaysOnTheModelsPage() throws {

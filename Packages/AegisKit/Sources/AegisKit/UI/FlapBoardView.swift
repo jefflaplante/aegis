@@ -135,6 +135,7 @@ struct FlapBoardLive: View {
                 board.finish(run)
             }
             .onDisappear { leave() }
+            .keepsHomePage(board.shown != nil)
         }
     }
 

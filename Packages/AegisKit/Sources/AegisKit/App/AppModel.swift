@@ -845,6 +845,18 @@ public final class AppModel: ObservableObject {
         connectTask = nil
         gateway?.stop()
         gateway = nil
+        // A session keeps itself, its connections and its delegate until it
+        // is told to end, so each reconnect left one behind. Not at once:
+        // asking an ended session for anything is a crash, and what is
+        // under way with this one (several pictures being sent) may still
+        // ask some minutes on.
+        if let ended = httpSession {
+            httpSession = nil
+            Task.detached {
+                try? await Task.sleep(nanoseconds: 600_000_000_000)
+                ended.finishTasksAndInvalidate()
+            }
+        }
         flushStreamedText()
         connectionToken = nil
         busy = false
@@ -1290,7 +1302,14 @@ public final class AppModel: ObservableObject {
             Task { [gateway] in try? await gateway?.send(SurfaceSyncOut(sessionKey: nil, scope: HomeBoard.slot)) }
             return
         }
-        withAnimation(.easeInOut(duration: 0.25)) { home = next }
+        // Only a move is animated. New content in a tile where it was is
+        // simply drawn: animated, a changed number had the whole home screen
+        // laid out for every frame of a quarter of a second.
+        if next.arrangement == home.arrangement {
+            home = next
+        } else {
+            withAnimation(.easeInOut(duration: 0.25)) { home = next }
+        }
         homeTilesChanged(by: op)
         homePagesChanged(by: op)
         listStatesChanged(by: op)
@@ -1333,7 +1352,11 @@ public final class AppModel: ObservableObject {
             requestSurfaceSync(force: false)
             return
         }
-        withAnimation(.easeInOut(duration: 0.25)) { surface = next }
+        if next.arrangement == surface.arrangement {
+            surface = next
+        } else {
+            withAnimation(.easeInOut(duration: 0.25)) { surface = next }
+        }
 
         // Drawing on the canvas opens its window; clearing it closes it. A
         // snapshot brings the canvas back as it was left, closed (at

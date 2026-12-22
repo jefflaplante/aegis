@@ -85,7 +85,7 @@ struct PhoneHeaderRow<Avatar: View, Icons: View>: View {
                 pills(short: false)
                 HUDLabel(text: presence, color: presenceColor, size: 10)
                     .fixedSize()
-                    .animation(.easeInOut(duration: 0.3), value: presence)
+                    // Not animated, for the reason `RootView.presence` gives.
             }
             HStack(spacing: 8) { pills(short: false) }
             HStack(spacing: 8) { pills(short: true) }

@@ -244,18 +244,16 @@ public enum HomeBoard {
         return out
     }
 
+    // Kept: making one for each tile was a tenth of what a change to the
+    // home screen cost.
+    private static let wholeSeconds = Date.ISO8601FormatStyle()
+    private static let fractionalSeconds = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
+
     /// How long ago a tile changed, in a few characters ("now", "12m",
     /// "3h", "2d"). Nil when the gateway sent no usable time.
     public static func age(updatedAt: String?, now: Date) -> String? {
         guard let updatedAt, !updatedAt.isEmpty else { return nil }
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime]
-        var date = formatter.date(from: updatedAt)
-        if date == nil {
-            formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-            date = formatter.date(from: updatedAt)
-        }
-        guard let date else { return nil }
+        guard let date = (try? wholeSeconds.parse(updatedAt)) ?? (try? fractionalSeconds.parse(updatedAt)) else { return nil }
         let seconds = max(0, now.timeIntervalSince(date))
         if seconds < 90 { return "now" }
         if seconds < 3600 { return "\(Int(seconds / 60))m" }
