@@ -79,18 +79,27 @@ struct WaterWidgetView: View {
             }) { EmptyView() }
         default:
             WaterEntryView(entry: entry) {
-                if entry.state == nil {
-                    EmptyView()
-                } else if entry.undo != nil {
-                    Button(intent: UndoWaterGlassIntent()) { GlanceChip("Undo", tint: Palette.warn) }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Undo the glass of water just logged")
-                } else {
-                    Button(intent: LogWaterGlassIntent()) { GlanceChip("+ " + glass.dropFirst()) }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Log \(glass) of water")
-                }
+                if entry.state != nil { WaterGlassButton(undo: entry.undo != nil, glass: glass) }
             }
+        }
+    }
+}
+
+/// The water widgets' corner button: a glass, or for two minutes after
+/// one is tapped, Undo. `glass` is the amount as written, "+16 oz".
+struct WaterGlassButton: View {
+    let undo: Bool
+    let glass: String
+
+    var body: some View {
+        if undo {
+            Button(intent: UndoWaterGlassIntent()) { GlanceChip("Undo", tint: Palette.warn) }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Undo the glass of water just logged")
+        } else {
+            Button(intent: LogWaterGlassIntent()) { GlanceChip("+ " + glass.dropFirst()) }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Log \(glass) of water")
         }
     }
 }

@@ -9,7 +9,8 @@ import WidgetKit
 /// package: the Training session's Live Activity and the Training widget by
 /// AegisTraining, the caffeine, food and water widgets by AegisFood. The
 /// caffeine and water widgets themselves are here (CaffeineWidget.swift,
-/// WaterWidget.swift, with the Log water control), for their buttons, and so are
+/// WaterWidget.swift with the Log water control, DrinksWidget.swift with
+/// both), for their buttons, and so are
 /// the Live Activity's buttons (their intents are in Apps/Shared). The
 /// widgets read small files the app leaves in the container the two share
 /// (`GlanceStore` in AegisCore).
@@ -18,8 +19,9 @@ struct AegisWidgets: WidgetBundle {
     var body: some Widget {
         SessionLiveActivity()
         CaffeineWidget()
-        MacrosWidget()
         WaterWidget()
+        DrinksWidget()
+        MacrosWidget()
         LogWaterControl()
         TrainingWidget()
     }
