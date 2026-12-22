@@ -54,11 +54,19 @@ final class SystemNotifier: NSObject, UNUserNotificationCenterDelegate, @uncheck
         if let water = WaterNudges.handle(action: response.actionIdentifier) {
             // "+8 oz" or "+16 oz" on a water reminder: logged on disk at
             // once, then the model takes it (Apple Health, the next
-            // reminders) and sends it on.
+            // reminders) and sends it on. The widgets are told before the
+            // system is: the app may be suspended as soon as it is, before
+            // the widgets' own watch on the log gets its turn.
             Task { @MainActor in
-                FoodBridge.shared.model.took(water)
+                let model = FoodBridge.shared.model
+                model.took(water)
+                #if os(iOS)
+                if !FoodBridge.launchedAsDemo { GlanceWriter.shared.write(food: model) }
+                #endif
                 FoodBridge.shared.app?.refreshFood()
+                completionHandler()
             }
+            return
         } else if response.actionIdentifier == ReminderPlan.takenAction {
             SupplementReminders.handle(
                 action: response.actionIdentifier, userInfo: response.notification.request.content.userInfo,
