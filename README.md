@@ -171,7 +171,8 @@ each built-in tile until it is moved, is on the first page.
   clock and date stay put;
   only the tiles move, and each page scrolls up and down by itself.
 - **The page wheel** (iPhone, iPad and Mac): the page in view is the title
-  above the tiles (its number and name), and the other pages are on a
+  above the tiles (its number and name; on the Mac a strip of every page is
+  there instead, each a click away), and the pages are on a
   wheel that comes out of the thin pill at the right edge of the tiles (of
   the screen on an iPhone or a narrow iPad window; on a wide iPad and the
   Mac the wheel stays inside the home screen's column):
@@ -202,7 +203,8 @@ each built-in tile until it is moved, is on the first page.
   - **On the Mac:** with the pointer over the pill, scroll up or down with
     two fingers: the wheel comes out and turns with them (felt on a Force
     Touch trackpad as each page comes to the bracket), and lifting them
-    opens the page in the bracket. Scrolling sideways there is still a page
+    opens the page in the bracket, also when the wheel was opened with a
+    click. Scrolling sideways there is still a page
     swipe. A mouse's wheel over the pill opens the wheel and turns it a page
     a click; click a page or press Return to open it. Click the pill to
     open it for a click, or click, hold and drag as on a touch screen. With

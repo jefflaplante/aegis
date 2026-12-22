@@ -167,8 +167,9 @@ final class HomePageWheelModel: ObservableObject {
     /// Two fingers on the trackpad began to move up or down over the pill:
     /// the wheel is out and turns with them, as under a held finger, and
     /// lifting them opens the page in the slot (`scrollEnded`). Over a wheel
-    /// already open for a click they turn it and nothing opens. Returns
-    /// false when the wheel is being turned some other way (a held click).
+    /// already open for a click they turn it and open the page the same way.
+    /// Returns false when the wheel is being turned some other way (a held
+    /// click).
     @discardableResult
     func scrollBegan(current: Int, count: Int) -> Bool {
         guard count > 1, mode != .turning else { return false }
@@ -194,21 +195,20 @@ final class HomePageWheelModel: ObservableObject {
         turn(to: HomePageWheel.rotation(start: start, drag: points, count: count))
     }
 
-    /// The fingers lifted. A wheel brought out by the scroll opens the page
-    /// in the slot; one open for a click comes to rest on a page.
+    /// The fingers lifted: the page in the slot opens, however the wheel
+    /// came out. No click is needed after a scroll.
     func scrollEnded() -> Release {
-        switch mode {
-        case .turning:
-            pressed = false
-            let page = selected
-            settle(on: page)
-            return .picked(page)
-        case .tapping:
-            scrubEnded()
-            return .tapped
-        case .closed:
-            return .tapped
-        }
+        guard mode != .closed else { return .tapped }
+        pressed = false
+        let page = selected
+        settle(on: page)
+        return .picked(page)
+    }
+
+    /// The scroll was taken away. One that brought the wheel out puts it
+    /// away; one over a wheel open for a click leaves it open, on a page.
+    func scrollCancelled() {
+        if mode == .tapping { scrubEnded() } else { touchCancelled() }
     }
 
     /// One page round, for a click of a mouse's wheel or an arrow key: a
