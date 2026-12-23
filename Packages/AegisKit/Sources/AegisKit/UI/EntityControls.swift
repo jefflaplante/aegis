@@ -59,6 +59,11 @@ struct EntityChip: View {
 
     var body: some View {
         let lit = pressed || hovering || selected
+        let fillOpacity: Double = !enabled ? 0.06 : pressed ? 0.5 : lit ? 0.18 : 0.06
+        let edgeOpacity: Double = !enabled ? 0.2 : lit ? 0.9 : 0.5
+        let glow: Double = pressed && enabled ? 0.85 : 0
+        let minSide: CGFloat = compact ? 0 : Theme.minTarget
+        let traits: AccessibilityTraits = selected ? [.isButton, .isSelected] : .isButton
         Text(title.capitals)
             .font(Theme.label(compact ? 8 : 9))
             .tracking(compact ? 1 : 1.2)
@@ -67,12 +72,12 @@ struct EntityChip: View {
             .foregroundStyle(selected ? Theme.void : tint.opacity(enabled ? 1 : 0.35))
             .padding(.horizontal, compact ? 7 : 10)
             .padding(.vertical, compact ? 4 : 6)
-            .frame(minWidth: compact ? 0 : Theme.minTarget, minHeight: compact ? 0 : Theme.minTarget)
+            .frame(minWidth: minSide, minHeight: minSide)
             .background(
                 ChamferedRect(cut: 5)
-                    .fill(selected ? tint : tint.opacity(enabled ? (pressed ? 0.5 : (lit ? 0.18 : 0.06)) : 0.06)))
-            .overlay(ChamferedRect(cut: 5).strokeBorder(tint.opacity(enabled ? (lit ? 0.9 : 0.5) : 0.2), lineWidth: 1))
-            .shadow(color: tint.opacity(pressed && enabled ? 0.85 : 0), radius: 12)
+                    .fill(selected ? tint : tint.opacity(fillOpacity)))
+            .overlay(ChamferedRect(cut: 5).strokeBorder(tint.opacity(edgeOpacity), lineWidth: 1))
+            .shadow(color: tint.opacity(glow), radius: 12)
             .scaleEffect(pressed ? 0.96 : 1)
             .animation(.pressGlow(pressed), value: pressed)
             .frame(minHeight: compact ? Theme.minTarget : 0)
@@ -80,7 +85,7 @@ struct EntityChip: View {
             .modifier(PressAction(pressed: $pressed, enabled: enabled, action: action))
             .accessibilityElement()
             .accessibilityLabel(accessibility ?? title)
-            .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
+            .accessibilityAddTraits(traits)
             .accessibilityAction { if enabled { action() } }
     }
 }

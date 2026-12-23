@@ -314,14 +314,25 @@ final class HangTrail: @unchecked Sendable {
     func drawnLines(now: Date = Date()) -> [String] {
         let current = Int(now.timeIntervalSinceReferenceDate)
         return lock.withLock {
-            let seconds = (current - Self.drawnKept + 1...current).map { second in
+            // In steps, with their types written out: older compilers
+            // (GitHub's) give up on it as one expression.
+            typealias Drawn = (name: String, counts: [Int], total: Int)
+            let first = current - Self.drawnKept + 1
+            let seconds: [[String: Int]] = (first...current).map { (second: Int) -> [String: Int] in
                 drawnSeconds.first { $0.second == second }?.counts ?? [:]
             }
-            let names = Set(seconds.flatMap(\.keys))
-            return names
-                .map { name in (name, seconds.map { $0[name] ?? 0 }) }
-                .sorted { ($0.1.reduce(0, +), $1.0) > ($1.1.reduce(0, +), $0.0) }
-                .map { name, counts in counts.map { String(format: "%6d", $0) }.joined() + "  " + name }
+            let names: Set<String> = Set(seconds.flatMap(\.keys))
+            let drawn: [Drawn] = names.map { (name: String) -> Drawn in
+                let counts: [Int] = seconds.map { $0[name] ?? 0 }
+                return (name: name, counts: counts, total: counts.reduce(0, +))
+            }
+            let ordered: [Drawn] = drawn.sorted { (a: Drawn, b: Drawn) -> Bool in
+                a.total == b.total ? a.name < b.name : a.total > b.total
+            }
+            return ordered.map { (view: Drawn) -> String in
+                let columns: String = view.counts.map { String(format: "%6d", $0) }.joined()
+                return columns + "  " + view.name
+            }
         }
     }
 }

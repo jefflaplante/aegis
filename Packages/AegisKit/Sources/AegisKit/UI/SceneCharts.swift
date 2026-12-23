@@ -341,7 +341,9 @@ struct GraphView: View {
                 path.addQuadCurve(to: b, control: CGPoint(x: (a.x + b.x + center.x) / 3, y: (a.y + b.y + center.y) / 3))
                 context.stroke(path, with: .color(tint.opacity(0.45)), lineWidth: 1)
                 if let label = edge["label"]?.stringValue {
-                    let mid = CGPoint(x: (a.x + b.x) / 2 * 0.8 + center.x * 0.2, y: (a.y + b.y) / 2 * 0.8 + center.y * 0.2)
+                    let x: CGFloat = (a.x + b.x) * 0.4 + center.x * 0.2
+                    let y: CGFloat = (a.y + b.y) * 0.4 + center.y * 0.2
+                    let mid = CGPoint(x: x, y: y)
                     context.draw(Text(label).font(Theme.mono(9)).foregroundColor(Theme.dim), at: mid)
                 }
             }
