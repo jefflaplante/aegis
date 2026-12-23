@@ -51,6 +51,9 @@ struct HomeView: View, Equatable {
     /// The pages drawn with their tiles. The others hold their place in the
     /// pager and nothing else (`keepPagesBuilt`).
     @State private var builtPages: Set<String> = []
+    /// A page being built ahead of its turn, and how many of its tiles are
+    /// in so far.
+    @State private var underWay: (page: String, tiles: Int)?
     /// Pages with something on them that would be lost with their views
     /// (`HomePageStaysKey`): never taken down.
     @State private var stayingPages: Set<String> = []
@@ -211,7 +214,8 @@ struct HomeView: View, Equatable {
                             // Pinned widgets are not home tiles: they stay
                             // with the first page.
                             page(
-                                entry.tiles, id: entry.id, layout: entry.page.layout,
+                                isWhole(entry.id) ? entry.tiles : Array(entry.tiles.prefix(underWay?.tiles ?? 0)),
+                                id: entry.id, layout: entry.page.layout,
                                 targets: targets(from: entry, in: board), showsPinned: entry.number == 1, now: now)
                                 .onPreferenceChange(HomePageStaysKey.self) { stays in
                                     // Handed on: the change is told in the
@@ -297,7 +301,7 @@ struct HomeView: View, Equatable {
             withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.3)) { scrolledPage = wanted }
         }
         .task(id: PagesWanted(shown: scrolledPage ?? model.homePageInView.id, pages: board.map(\.id))) {
-            await keepPagesBuilt(around: scrolledPage ?? model.homePageInView.id, pages: board.map(\.id))
+            await keepPagesBuilt(around: scrolledPage ?? model.homePageInView.id, pages: board)
         }
     }
 
@@ -309,24 +313,42 @@ struct HomeView: View, Equatable {
     /// Whether a page is drawn with its tiles: the one shown always is,
     /// from the moment the pager or the model names it.
     private func isBuilt(_ id: String) -> Bool {
+        isWhole(id) || underWay?.page == id
+    }
+
+    /// Built, and not one still taking its tiles in.
+    private func isWhole(_ id: String) -> Bool {
         id == scrolledPage || id == model.homePageInView.id || builtPages.contains(id) || stayingPages.contains(id)
     }
 
-    /// Builds the pages beside the one shown, one at a time once the turn is
-    /// over, and takes down the rest.
+    /// Builds the pages beside the one shown once the turn is over, a tile
+    /// at a time, and takes down the ones far from it when no page has been
+    /// turned for a few seconds.
     ///
     /// Every page used to stay built. A dozen pages of tiles were then laid
-    /// out for each change to any of them and walked for each word of a
-    /// reply, and held most of the app's memory, for the one that is seen.
-    private func keepPagesBuilt(around shown: String, pages: [String]) async {
+    /// out for each step of a resize, and held memory, for the one that is
+    /// seen. Built whole, a page is a fifth of a second in which the window
+    /// does not answer, right when the next turn may come.
+    private func keepPagesBuilt(around shown: String, pages: [HomePageTiles]) async {
         builtPages.insert(shown)
-        for next in HomePages.neighbours(of: shown, pages: pages) where !builtPages.contains(next) {
-            do { try await Task.sleep(nanoseconds: 350_000_000) } catch { return }
-            builtPages.insert(next)
-        }
-        do { try await Task.sleep(nanoseconds: 350_000_000) } catch { return }
-        let wanted = Set([shown] + HomePages.neighbours(of: shown, pages: pages))
-        if builtPages != wanted { builtPages = wanted }
+        underWay = nil
+        let beside = HomePages.neighbours(of: shown, pages: pages.map(\.id))
+        do {
+            try await Task.sleep(nanoseconds: 350_000_000)
+            for next in beside where !isWhole(next) {
+                let count = pages.first { $0.id == next }?.tiles.count ?? 0
+                for tiles in 0..<count {
+                    underWay = (next, tiles)
+                    // Longer than a frame: what the reader does comes first.
+                    try await Task.sleep(nanoseconds: 25_000_000)
+                }
+                builtPages.insert(next)
+                underWay = nil
+            }
+            try await Task.sleep(nanoseconds: 5_000_000_000)
+        } catch { return }
+        let near = builtPages.intersection([shown] + beside)
+        if builtPages != near { builtPages = near }
     }
 
     /// One page of tiles, scrolling vertically when they do not fit.

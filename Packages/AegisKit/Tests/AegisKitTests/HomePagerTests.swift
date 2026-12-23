@@ -100,7 +100,10 @@ final class HomePagerTests: XCTestCase {
         spin(0.1)
         XCTAssertTrue(pagesBuilt(scroll).contains(4), "built \(pagesBuilt(scroll))")
         XCTAssertEqual(pageDrawn(scroll), 4, accuracy: 0.01)
-        spin(2)
+        spin(3)
+        XCTAssertTrue(Set(pagesBuilt(scroll)).isSuperset(of: [0, 1, 3, 4, 5]), "built \(pagesBuilt(scroll))")
+        // The far ones go once no page has been turned for a while.
+        spin(7)
         XCTAssertEqual(Set(pagesBuilt(scroll)).subtracting(staying(model)), [3, 4, 5])
     }
 

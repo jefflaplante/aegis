@@ -87,8 +87,13 @@ final class InterfaceBenchmark: XCTestCase {
         measure("open") {
             window.contentView = NSHostingView(rootView: RootView(model: model))
             window.orderFrontRegardless()
-            spin(4)
+            // Not configured, the window opens Config over itself on
+            // appearing: put away, or Config is what is measured.
+            spin(0.2)
+            model.showSettings = false
+            spin(3.8)
         }
+        XCTAssertFalse(model.showSettings)
         let pages = HomePages.normalized(model.home.pages)
 
         measure("idle 8 s") { spin(8) }
@@ -128,12 +133,33 @@ final class InterfaceBenchmark: XCTestCase {
 
         // Every page once and back: what paging costs, and what is held
         // when every page has been seen.
-        measure("page changes", per: pages.count * 2) {
-            for number in Array(1...pages.count) + Array((1...pages.count).reversed()) {
-                model.showHomePage(number: number)
-                spin(0.6)
+        // There and back twice: pages seen for the first time, then again.
+        // The turn itself (what is felt) apart from what follows it.
+        let turns = Array(2...pages.count) + Array((1..<pages.count).reversed())
+        for pass in ["first", "again"] {
+            var turning = (main: 0.0, longest: 0.0), after = (main: 0.0, longest: 0.0)
+            for number in turns {
+                for part in 0..<2 {
+                    longest = 0
+                    woke = CFAbsoluteTimeGetCurrent()
+                    let main = Self.mainSeconds()
+                    if part == 0 { model.showHomePage(number: number) }
+                    spin(part == 0 ? 0.35 : 1.2)
+                    let took = Self.mainSeconds() - main
+                    if part == 0 {
+                        turning = (turning.main + took, max(turning.longest, longest))
+                    } else {
+                        after = (after.main + took, max(after.longest, longest))
+                    }
+                }
             }
+            let each = 1000 / Double(turns.count)
+            print(String(
+                format: "BENCH pages %@: turning per=%.1f longest_ms=%.1f, after per=%.1f longest_ms=%.1f footprint_mb=%d",
+                pass, turning.main * each, turning.longest * 1000, after.main * each, after.longest * 1000,
+                HangWatchdog.footprint() ?? 0))
         }
+        spin(6) // the pages far from the one shown are let go
         measure("resize", per: 20) {
             for step in 0..<20 {
                 window.setContentSize(NSSize(width: 2560 - Double(step * 20), height: 1400))
