@@ -54,6 +54,13 @@ final class HomePagerTests: XCTestCase {
         return (window, try XCTUnwrap(pagerScroll(in: host)))
     }
 
+    /// Closed and emptied: a closed window's views live on, and go on
+    /// building pages (and writing their sizes) into the next test.
+    private func putAway(_ window: NSWindow) {
+        window.contentView = nil
+        window.close()
+    }
+
     override func tearDown() async throws {
         UserDefaults.standard.removePersistentDomain(forName: suite)
     }
@@ -61,7 +68,7 @@ final class HomePagerTests: XCTestCase {
     func testThePageDrawnIsTheModelsPage() throws {
         let model = try makeModel()
         let (window, scroll) = try hosted(model, width: 900)
-        defer { window.close() }
+        defer { putAway(window) }
         XCTAssertEqual(pageDrawn(scroll), 0, accuracy: 0.01)
         model.showHomePage(number: 5)
         spin(1)
@@ -92,7 +99,7 @@ final class HomePagerTests: XCTestCase {
     func testOnlyThePagesNearTheOneShownAreBuilt() throws {
         let model = try makeModel()
         let (window, scroll) = try hosted(model, width: 900)
-        defer { window.close() }
+        defer { putAway(window) }
         spin(1)
         XCTAssertEqual(pagesBuilt(scroll), [0, 1])
         // A jump: the page is there at once, not after a turn past blanks.
@@ -120,7 +127,7 @@ final class HomePagerTests: XCTestCase {
     func testAPagerThatChangesWidthStaysOnTheModelsPage() throws {
         let model = try makeModel()
         let (window, scroll) = try hosted(model, width: 900)
-        defer { window.close() }
+        defer { putAway(window) }
         model.showHomePage(number: 7)
         spin(1)
         let page = model.homePageInView.id

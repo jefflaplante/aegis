@@ -549,8 +549,10 @@ What it found, and what must not come back:
 - **New content in a tile is not animated, a move is**
   (`SurfaceState.arrangement`).
 - **Only the home pages near the one shown are built**
-  (`HomeView.keepPagesBuilt`): it and the ones a swipe can reach. A page
-  with something that would be lost with its views (a line typed, a row
+  (`HomeView.keepPagesBuilt`): it and the ones a swipe can reach, with the
+  ones seen in the last few seconds. The next page is built a tile at a time
+  after a turn: built whole it held the window for a fifth of a second. A
+  page with something that would be lost with its views (a line typed, a row
   taken off a list this device keeps) says so with `keepsHomePage` and
   stays. A view on a tile that holds something of the kind must do the same.
 - **A shape painted with a gradient is a picture of its whole frame.** The
@@ -559,3 +561,18 @@ What it found, and what must not come back:
   none. Regions of several megabytes under CoreAnimation in `vmmap <pid>`
   are this.
 - **The avatar is drawn 60 times a second**, also on a display of 120 Hz.
+
+Splitting the window into views that each watch less of the model was tried
+and measured, and is not worth its risk. A refresh that changes nothing
+(`model says`) costs 7 to 9 ms. As soon as one view in a tree is looked at
+again SwiftUI walks the tree, some 4 ms, whichever view it was; each of the
+views that watch the model adds under 1 ms to that. While a reply streams
+the tree is walked for the text anyway: with every watcher but the Activity
+pane and the food log's switched off, streaming cost the same. The conversation and the
+Activity pane as trees of their own (`OwnTree`) saved about 6% there, within
+the spread between runs. Only a change that no view hears of is free, so
+what helps is not publishing: set a published value only when it differs.
+
+The benchmark once ran with Config open over the window, where a page cannot
+be turned, and called a page turn 5 ms. A stretch that suddenly costs
+nothing is to be looked into, not reported.
