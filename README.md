@@ -2399,7 +2399,7 @@ GitHub Actions, all on a macOS runner:
 
 | Workflow | Trigger | What it does |
 |---|---|---|
-| CI | push to `main`, pull request | Builds the package, runs the tests, builds for iOS and watchOS; a second job builds the embedded tailnet, runs the tests with it, and builds and launches the Mac app |
+| CI | manual | Builds the package, runs the tests, builds for iOS and watchOS; a second job builds the embedded tailnet, runs the tests with it, and builds and launches the Mac app |
 | CI, app targets job | manual | Generates the project and builds the Mac, iPhone and watch apps, unsigned |
 | Screenshots | manual | Launches the Mac and iPhone (simulator) apps in demo mode; captures go to the `ci-screenshots` branch |
 | Generate project | manual | Publishes a generated `Aegis.xcodeproj` to the `ci-project` branch |
@@ -2774,7 +2774,7 @@ the first unlock so an upload can run while the phone is locked again.
 | Kiosk mode, iPad | Seen in captures: Mac full screen, iPad simulator. Display-sleep prevention and the long-press exit not exercised |
 | Networking, voice, UI | Compile in CI; UI seen in demo mode only (Mac app, iPhone simulator). Networking has run only in the one iPhone session noted under the tailnet; voice never run. SwiftUI views are not covered by tests |
 | Watch module and iPhone relay | Compile for watchOS and iOS in CI; never run on a watch |
-| App targets (`project.yml`) | The Mac app is built with the tailnet and launched in demo mode by CI on every pull request. The iPhone and watch apps are built (unsigned) only by the manual app targets job, not on pull requests. Signing and install on a real iPhone or watch untested |
+| App targets (`project.yml`) | The Mac app is built with the tailnet and launched in demo mode by CI when it is started by hand. The iPhone and watch apps are built (unsigned) only by the manual app targets job, not on pull requests. Signing and install on a real iPhone or watch untested |
 | Signing (`scripts/signing.sh`, `sign-mac-app.sh`, `notarize-mac-app.sh`) | Run on one Mac with a paid individual membership: `make install` signed with a Developer ID (the app launches and connects with library validation back on), `make notary-login`, `make dist` (accepted by Apple, stapled, Gatekeeper reports "Notarized Developer ID", and the unzipped copy runs), and `make ios-install` on one iPhone under the paid team. The certificate and team choice and the signing order are also tested against stand-ins (`scripts/test-signing.sh`, run by CI), and CI signs the built Mac app again ad hoc and launches it. Not run: `make dmg` with a real certificate (CI builds the unsigned image and checks what is in it), the release workflow's signing steps (no secrets are set), a renewed certificate with a duplicate name, the watch |
 | TailscaleKit integration | Written against libtailscale `da5e102`; compiled, linked and launched on the Mac in CI; seen working on one iPhone against a live gateway |
 | WebSocket through the tailnet SOCKS proxy | Seen working only in that iPhone session; relies on `URLSessionConfiguration.proxyConfigurations` applying to WebSocket tasks |
