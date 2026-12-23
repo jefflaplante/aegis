@@ -9,6 +9,9 @@ name: CI
 # multiplier. Runs are limited to main, pull requests and manual dispatch, and
 # a newer run cancels an older one on the same ref.
 
+# macOS 26 for its Xcode: the workout code uses HealthKit that older iOS SDKs
+# do not have (HKLiveWorkoutBuilder on the iPhone).
+
 on:
   push:
     branches: [main]
@@ -26,7 +29,7 @@ concurrency:
 jobs:
   package:
     name: build and test AegisKit
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
@@ -64,7 +67,7 @@ jobs:
   # compiled and linked on every change.
   tailnet:
     name: build and test with the embedded tailnet
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v5
@@ -74,7 +77,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: Packages/AegisKit/Vendor/TailscaleKit.xcframework
-          key: tailscalekit-macos-${{ hashFiles('scripts/build-tailscalekit.sh') }}-${{ runner.os }}-xcode16
+          key: tailscalekit-macos-${{ hashFiles('scripts/build-tailscalekit.sh') }}-${{ runner.os }}-xcode26
 
       - name: Set up Go
         if: steps.tskit.outputs.cache-hit != 'true'
@@ -148,7 +151,7 @@ jobs:
   apps:
     name: build the app targets
     if: github.event_name == 'workflow_dispatch'
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5

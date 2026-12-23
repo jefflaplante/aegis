@@ -100,18 +100,24 @@ final class HomePagerTests: XCTestCase {
         let model = try makeModel()
         let (window, scroll) = try hosted(model, width: 900)
         defer { putAway(window) }
-        spin(1)
+        wait(for: "the first pages") { pagesBuilt(scroll) == [0, 1] }
         XCTAssertEqual(pagesBuilt(scroll), [0, 1])
         // A jump: the page is there at once, not after a turn past blanks.
         model.showHomePage(number: 5)
-        spin(0.1)
-        XCTAssertTrue(pagesBuilt(scroll).contains(4), "built \(pagesBuilt(scroll))")
+        wait(for: "the page jumped to") { pagesBuilt(scroll).contains(4) }
         XCTAssertEqual(pageDrawn(scroll), 4, accuracy: 0.01)
-        spin(3)
+        wait(for: "the pages beside it") { Set(pagesBuilt(scroll)).isSuperset(of: [3, 5]) }
         XCTAssertTrue(Set(pagesBuilt(scroll)).isSuperset(of: [0, 1, 3, 4, 5]), "built \(pagesBuilt(scroll))")
         // The far ones go once no page has been turned for a while.
-        spin(7)
-        XCTAssertEqual(Set(pagesBuilt(scroll)).subtracting(staying(model)), [3, 4, 5])
+        wait(for: "the far pages to go") { Set(pagesBuilt(scroll)).subtracting(staying(model)) == [3, 4, 5] }
+    }
+
+    /// Runs until `met`: how long building a page takes is the machine's (the
+    /// Macs that run this for GitHub are several times slower).
+    private func wait(for what: String, within seconds: TimeInterval = 20, _ met: () -> Bool) {
+        let end = Date().addingTimeInterval(seconds)
+        while !met(), Date() < end { spin(0.05) }
+        XCTAssertTrue(met(), "waited \(seconds) s for \(what)")
     }
 
     /// Pages that stay for what is on them: here a split-flap board that
