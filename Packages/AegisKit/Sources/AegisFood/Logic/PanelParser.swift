@@ -145,13 +145,17 @@ public enum PanelParser {
         let slopes = texts.filter { $0.right.x - $0.left.x > 0.1 }
             .map { Double($0.right.y - $0.left.y) / Double($0.right.x - $0.left.x) }.sorted()
         let slope = slopes.isEmpty ? 0 : slopes[slopes.count / 2]
-        let pieces = texts.map { t in
-            (text: tidy(t.text), x: Double(t.left.x) + slope * Double(t.left.y),
-             y: Double(t.left.y + t.right.y) / 2 - slope * Double(t.left.x + t.right.x) / 2, height: t.height, confidence: t.confidence)
+        typealias Piece = (text: String, x: Double, y: Double, height: Double, confidence: Double)
+        // In steps, with their types written out: as one expression, older
+        // compilers (GitHub's) give up on it.
+        let level: [Piece] = texts.map { (t: ReadText) -> Piece in
+            let x: Double = Double(t.left.x) + slope * Double(t.left.y)
+            let midX: Double = Double(t.left.x + t.right.x) / 2
+            let midY: Double = Double(t.left.y + t.right.y) / 2
+            return (text: tidy(t.text), x: x, y: midY - slope * midX, height: t.height, confidence: t.confidence)
         }
-        .filter { !$0.text.isEmpty }
-        .sorted { $0.y < $1.y }
-        var groups: [[(text: String, x: Double, y: Double, height: Double, confidence: Double)]] = []
+        let pieces: [Piece] = level.filter { !$0.text.isEmpty }.sorted { $0.y < $1.y }
+        var groups: [[Piece]] = []
         for piece in pieces {
             if let last = groups.last, let first = last.first, abs(piece.y - first.y) < 0.5 * min(piece.height, first.height) {
                 groups[groups.count - 1].append(piece)
