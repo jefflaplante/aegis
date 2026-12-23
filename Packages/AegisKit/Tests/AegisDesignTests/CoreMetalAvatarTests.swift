@@ -92,5 +92,19 @@ final class CoreMetalAvatarTests: XCTestCase {
         }
     }
     #endif
+
+    /// The full rate is for when something moves quickly.
+    func testTheAvatarRestsOnlyWhenNothingQuickIsShown() {
+        typealias Shown = CoreMetalRenderer.Shown
+        for phase in CorePhase.allCases {
+            XCTAssertEqual(
+                CoreMetalRenderer.atRest(Shown(phase: phase), date: 100), phase == .idle || phase == .offline, "\(phase)")
+        }
+        XCTAssertFalse(CoreMetalRenderer.atRest(Shown(phase: .idle, satellites: 1), date: 100), "work elsewhere orbits it")
+        let pulse = CorePulse(kind: .done, at: 100)
+        XCTAssertFalse(CoreMetalRenderer.atRest(Shown(phase: .idle, pulse: pulse), date: 100.1))
+        XCTAssertTrue(CoreMetalRenderer.atRest(Shown(phase: .idle, pulse: pulse), date: 100.1 + CorePulse.duration))
+    }
+
 }
 #endif

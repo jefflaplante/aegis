@@ -561,6 +561,10 @@ What it found, and what must not come back:
   none. Regions of several megabytes under CoreAnimation in `vmmap <pid>`
   are this.
 - **The avatar is drawn 60 times a second**, also on a display of 120 Hz.
+  At rest (ready or offline, no work elsewhere, no event's ring) it is
+  drawn 30 times a second, from 1.5 seconds after the last thing that moved
+  quickly: 3.0% of a core instead of 5.7% (process time, a 420 point avatar
+  in a window of its own, two runs of each).
 
 Splitting the window into views that each watch less of the model was tried
 and measured, and is not worth its risk. A refresh that changes nothing
@@ -576,3 +580,11 @@ what helps is not publishing: set a published value only when it differs.
 The benchmark once ran with Config open over the window, where a page cannot
 be turned, and called a page turn 5 ms. A stretch that suddenly costs
 nothing is to be looked into, not reported.
+
+Tried on a streaming reply and left out: no text selection while it streams
+(7.3 ms a delta instead of 8.1, and nothing could be copied meanwhile);
+showing the text every 80 ms instead of every 40 (6.4 ms, for text that
+comes in half as often); jumping to the end only when the reply grows by a line (no gain).
+Not jumping at all measured 5.7 ms, but only because the reply had scrolled
+out of view: the lazy rows do not hold the end by themselves. A `@State`
+set to the value it has already costs nothing that can be measured.

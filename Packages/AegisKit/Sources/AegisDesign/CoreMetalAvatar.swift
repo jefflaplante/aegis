@@ -313,6 +313,26 @@ final class CoreMetalRenderer: NSObject, CAMetalDisplayLinkDelegate, @unchecked 
     private var yaw = 0.0
     private var fire = 0.0
     private var signal = 0.0
+    /// When there was last something to show at the full rate, and the rate
+    /// asked for.
+    private var stirredAt = -Double.infinity
+    private var rate = CoreMetalRenderer.fullRate
+
+    static let fullRate: Float = 60
+    /// For an avatar that only turns slowly: every frame costs the avatar's
+    /// thread, the GPU and the window server, whether or not it can be told
+    /// from the last one.
+    static let restingRate: Float = 30
+    /// How long the full rate is kept once the avatar is at rest: the look
+    /// is still easing into place.
+    static let settling: TimeInterval = 1.5
+
+    /// Whether the avatar, shown so, has nothing quick to show.
+    static func atRest(_ shown: Shown, date: TimeInterval) -> Bool {
+        guard shown.phase == .idle || shown.phase == .offline, shown.satellites == 0 else { return false }
+        guard let pulse = shown.pulse else { return true }
+        return date - pulse.at >= CorePulse.duration
+    }
 
     /// Nil where there is no GPU, or the shaders do not compile.
     init?(layer: CAMetalLayer?) {
@@ -433,7 +453,7 @@ final class CoreMetalRenderer: NSObject, CAMetalDisplayLinkDelegate, @unchecked 
         link.delegate = self
         // As often as the canvas avatar: on a display of 120 Hz twice that
         // was drawn, and was most of what an idle app cost.
-        link.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: 60, preferred: 60)
+        link.preferredFrameRateRange = Self.range(Self.fullRate)
         link.isPaused = true
         self.link = link
         let thread = Thread { [self] in
@@ -451,6 +471,10 @@ final class CoreMetalRenderer: NSObject, CAMetalDisplayLinkDelegate, @unchecked 
         thread.name = "aegis.avatar"
         thread.qualityOfService = .userInteractive
         thread.start()
+    }
+
+    private static func range(_ rate: Float) -> CAFrameRateRange {
+        CAFrameRateRange(minimum: 30, maximum: rate, preferred: rate)
     }
 
     func stop() {
@@ -477,6 +501,12 @@ final class CoreMetalRenderer: NSObject, CAMetalDisplayLinkDelegate, @unchecked 
         guard size.width > 0, size.height > 0 else { return }
         // The frame's moment on the wall clock, as the canvas avatar has it.
         let date = Date().timeIntervalSinceReferenceDate + (update.targetPresentationTimestamp - CACurrentMediaTime())
+        if !Self.atRest(shown, date: date) { stirredAt = date }
+        let wanted = abs(date - stirredAt) < Self.settling ? Self.fullRate : Self.restingRate
+        if wanted != rate {
+            rate = wanted
+            link.preferredFrameRateRange = Self.range(wanted)
+        }
         let target = CoreLook.of(shown.phase)
         let step = clock.advance(to: date)
         let before = clock.gap > 1 ? target : (look ?? target)
