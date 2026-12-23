@@ -1,5 +1,6 @@
 import AegisFood
 import SwiftUI
+import UserNotifications
 #if os(iOS)
 import UIKit
 #endif
@@ -45,6 +46,24 @@ public enum FoodShortcut {
 /// `@UIApplicationDelegateAdaptor(AegisAppDelegate.self)`; it does nothing
 /// else.
 public final class AegisAppDelegate: NSObject, UIApplicationDelegate {
+    /// The notification delegate is in place before a tap on a push
+    /// notification that started the app is delivered.
+    public func application(
+        _ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
+    ) -> Bool {
+        UNUserNotificationCenter.current().delegate = SystemNotifier.shared
+        return true
+    }
+
+    /// The APNs device token for push notifications (AppModel+Push).
+    public func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
+        Task { @MainActor in PushBridge.shared.registered(token: deviceToken) }
+    }
+
+    public func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {
+        Task { @MainActor in PushBridge.shared.failed(error) }
+    }
+
     public func application(
         _ application: UIApplication, configurationForConnecting connectingSceneSession: UISceneSession,
         options: UIScene.ConnectionOptions

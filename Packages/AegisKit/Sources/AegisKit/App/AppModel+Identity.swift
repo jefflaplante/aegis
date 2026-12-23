@@ -10,10 +10,17 @@ final class HelloBox: @unchecked Sendable {
     private var signature: HelloSignature?
 
     private var liveDeclared = false
+    private var pushDeclared = false
 
     var value: HelloSignature? {
         get { lock.lock(); defer { lock.unlock() }; return signature }
         set { lock.lock(); signature = newValue; lock.unlock() }
+    }
+
+    /// The hello asked for push.v1.
+    var push: Bool {
+        get { lock.lock(); defer { lock.unlock() }; return pushDeclared }
+        set { lock.lock(); pushDeclared = newValue; lock.unlock() }
     }
 
     /// The hello asked for threads.live.v1.

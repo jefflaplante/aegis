@@ -324,6 +324,16 @@ public final class AppModel: ObservableObject {
     @Published public var showingMemos = false
     /// `gateway_info.supports` on this connection (nil: not said).
     @Published var gatewaySupports: [String]?
+    /// Push notifications (AppModel+Push): what this connection was told,
+    /// the last answer worth showing in Settings, whether the person
+    /// allows notifications, requests waiting for an answer, and the
+    /// observers that report the app coming to the front.
+    var pushRegistrar = PushRegistrar()
+    var pushConnection: ObjectIdentifier?
+    @Published var pushStatus: String?
+    @Published var pushAuthorized: Bool?
+    var pushRequests: Set<String> = []
+    var pushObservers: [NSObjectProtocol] = []
     /// Row actions this device sent and has not seen settled (AppModel+ListActions).
     @Published var listOutbox = ListOutbox()
     /// Buttons of plugin tiles tapped and not yet answered.
@@ -795,8 +805,13 @@ public final class AppModel: ObservableObject {
                 let access = MemberAccess(info)
                 declared.value = access.helloSignature
                 // threads.live.v1 only where the gateway offers it.
-                let capabilities = ThreadsLive.capabilities(access.capabilities(), supports: info?.supports)
+                var capabilities = ThreadsLive.capabilities(access.capabilities(), supports: info?.supports)
                 declared.live = capabilities.contains(Capability.threadsLiveV1)
+                // push.v1 only where the gateway offers it (AppModel+Push).
+                #if os(iOS) || os(macOS)
+                capabilities = PushNegotiation.capabilities(capabilities, supports: info?.supports)
+                #endif
+                declared.push = capabilities.contains(Capability.pushV1)
                 return ClientHello(
                     client: clientName, version: clientVersion,
                     capabilities: capabilities,
@@ -939,6 +954,8 @@ public final class AppModel: ObservableObject {
             // Whether the gateway keeps the thread list (addendum A1).
             threadSyncInfo(info)
             adoptAccess(info)
+            // Push registration and presence (AppModel+Push).
+            pushConnected()
             if !info.assistantName.isEmpty, info.assistantName != assistantName {
                 assistantName = info.assistantName
                 refreshWake() // the default wake phrase follows the name
@@ -1108,6 +1125,9 @@ public final class AppModel: ObservableObject {
         case .threadOp, .threadAck, .threadArchived, .threadSettings, .threadHistory, .threadMessageGet, .threadMemos,
              .threadMemoGet, .threadMessage, .approvalResolved:
             break // taken before routing (AppModel+ThreadSync)
+
+        case .pushResult, .pushResolved:
+            break // taken before routing (AppModel+Push)
 
         case .healthCheck, .unknown:
             break

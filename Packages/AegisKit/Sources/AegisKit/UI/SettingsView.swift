@@ -191,6 +191,18 @@ struct SettingsView: View {
                         }
                     }
 
+                    if let line = model.pushSettingsLine {
+                        HUDPanel(title: "Notifications") {
+                            Text(line)
+                                .font(Theme.body(11)).foregroundStyle(Theme.dim)
+                                .fixedSize(horizontal: false, vertical: true)
+                            if model.pushTestAvailable {
+                                HUDButton(title: "Send a test notification", tint: Theme.dim) { model.sendTestPush() }
+                                    .accessibilityHint("Asks the gateway to send a notification to this device")
+                            }
+                        }
+                    }
+
                     HUDPanel(title: "Lab results") {
                         Text("Type in a report from your doctor or a lab. It is kept by the Health plugin on your Conduit server, not on this device.")
                             .font(Theme.body(11)).foregroundStyle(Theme.dim)

@@ -1,3 +1,4 @@
+import AegisCore
 import AegisFood
 import Foundation
 import UserNotifications
@@ -51,6 +52,15 @@ final class SystemNotifier: NSObject, UNUserNotificationCenterDelegate, @uncheck
         _ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
         withCompletionHandler completionHandler: @escaping () -> Void
     ) {
+        // A notification of the gateway's (AppModel+Push): the gateway says
+        // which thread it is about once the app is connected.
+        if let push = PushPayload(userInfo: response.notification.request.content.userInfo) {
+            Task { @MainActor in
+                PushBridge.shared.tapped(push)
+                completionHandler()
+            }
+            return
+        }
         if let water = WaterNudges.handle(action: response.actionIdentifier) {
             // "+8 oz" or "+16 oz" on a water reminder: logged on disk at
             // once, then the model takes it (Apple Health, the next
