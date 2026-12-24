@@ -86,11 +86,13 @@ public struct WatchRootView: View {
 
     /// Standalone, between sessions.
     private var standaloneIdle: some View {
+        // The core at rest, as in conduit mode, but nothing to tap: there is
+        // no assistant to talk to.
         VStack(spacing: 8) {
-            Image(systemName: "dumbbell")
-                .font(.system(size: 30))
-                .foregroundStyle(Palette.accent)
-                .padding(.top, 18)
+            CoreView(phase: model.phase, level: model.level)
+                .environment(\.coreViewPaused, scenePhase != .active)
+                .frame(height: 96)
+                .accessibilityHidden(true)
             Text("TRAINING")
                 .font(.system(size: 10, weight: .medium, design: .monospaced))
                 .tracking(1.2)

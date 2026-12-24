@@ -92,21 +92,29 @@ struct ModeChooser: View {
 
     var body: some View {
         ZStack {
-            Theme.void.ignoresSafeArea()
-            VStack(alignment: .leading, spacing: 16) {
-                Text("Aegis").font(Theme.display(30)).foregroundStyle(Theme.text)
+            Backdrop()
+            VStack(alignment: .leading, spacing: 14) {
+                HUDLabel(text: "Aegis", color: Theme.accent, size: 12)
                 Text("Training, nutrition and health, kept on this iPhone.")
-                    .font(Theme.body(15)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
-                Spacer().frame(height: 12)
-                HUDButton(title: "Start on this iPhone", prominent: true) { choose(.standalone, false) }
-                HUDButton(title: "Try with sample data", tint: Theme.accent) { choose(.standalone, true) }
-                Text("Sample data is invented and kept apart from your own. Switch to your own in Settings.")
-                    .font(Theme.body(11)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
-                Spacer().frame(height: 12)
-                HUDButton(title: "Connect to my own server", tint: Theme.dim) { choose(.conduit, false) }
+                    .font(Theme.heading(20)).foregroundStyle(Theme.text).fixedSize(horizontal: false, vertical: true)
+                Spacer().frame(height: 6)
+                HUDPanel(title: "On this iPhone") {
+                    Text("Your training, food and health stay on this iPhone. Nothing is sent anywhere.")
+                        .font(Theme.body(11)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
+                    HUDButton(title: "Start on this iPhone", prominent: true) { choose(.standalone, false) }
+                    HUDButton(title: "Try with sample data", tint: Theme.accent) { choose(.standalone, true) }
+                    Text("Sample data is invented and kept apart from your own. Switch to your own in Settings.")
+                        .font(Theme.body(11)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
+                }
+                HUDPanel(title: "Your own server", tint: Theme.dim) {
+                    Text("Aegis with your Conduit server: the assistant, your home and every plugin on it.")
+                        .font(Theme.body(11)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
+                    HUDButton(title: "Connect to my own server", tint: Theme.dim) { choose(.conduit, false) }
+                }
             }
-            .padding(24)
+            .padding(20)
             .frame(maxWidth: 480)
         }
+        .preferredColorScheme(.dark)
     }
 }

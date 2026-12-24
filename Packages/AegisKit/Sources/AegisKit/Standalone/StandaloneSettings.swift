@@ -16,85 +16,116 @@ struct StandaloneSettings: View {
     @State private var exporting: String?
     @State private var note: String?
     @State private var askServer = false
+    @Environment(\.openURL) private var openURL
 
     var body: some View {
-        NavigationStack {
-            Form {
-                Section("Units") {
-                    Picker("Units", selection: $metric) {
-                        Text("kg, cm").tag(true)
-                        Text("lb, in").tag(false)
+        ScrollView(.vertical, showsIndicators: false) {
+            VStack(alignment: .leading, spacing: 14) {
+                HUDPanel(title: "Units", trailing: metric ? "metric" : "US") {
+                    HUDSegments(options: [(true, "kg, cm"), (false, "lb, in")], selection: $metric, verbatim: true)
+                        .onChange(of: metric) { _, on in Task { await setUnits(on) } }
+                    HUDButton(title: "Food log settings, diet and goal", symbol: "slider.horizontal.3", tint: Theme.dim) {
+                        foodSettings = true
                     }
-                    .onChange(of: metric) { _, on in Task { await setUnits(on) } }
-                    Button("Food log settings, diet and goal") { foodSettings = true }
                 }
-                Section {
-                    Toggle("Read Apple Health", isOn: Binding(get: { health.status.state.enabled }, set: { health.setEnabled($0) }))
-                    ForEach(HealthCategory.allCases, id: \.self) { category in
-                        Toggle(isOn: Binding(
-                            get: { health.status.state.isOn(category) },
-                            set: { health.setCategory(category, on: $0) })) {
-                            VStack(alignment: .leading) {
-                                Text(category.title)
-                                Text(category.summary).font(.caption).foregroundStyle(.secondary)
-                            }
+                healthPanel
+                HUDPanel(title: "Export") {
+                    note("Each as a CSV file, to save or send from the share sheet.")
+                    HStack(spacing: 8) {
+                        HUDButton(title: exporting == "fuel" ? "Exporting" : "Food log", symbol: "square.and.arrow.up", tint: Theme.dim) {
+                            Task { await export("fuel", file: "food-log.csv") }
                         }
-                        .disabled(!health.status.state.enabled)
+                        HUDButton(title: exporting == "reps" ? "Exporting" : "Training", symbol: "square.and.arrow.up", tint: Theme.dim) {
+                            Task { await export("reps", file: "training.csv") }
+                        }
                     }
-                    Toggle("Write what I eat to Apple Health", isOn: Binding(
-                        get: { foodHealth.enabled }, set: { foodHealth.setEnabled($0, demo: standalone.sample) }))
-                } header: {
-                    Text("Apple Health")
-                } footer: {
-                    Text("Read only, and kept on this iPhone.")
+                    if let exported {
+                        ShareLink(item: exported.url) {
+                            HStack(spacing: 7) {
+                                Image(systemName: "square.and.arrow.up").font(.system(size: Theme.scaled(11), weight: .semibold))
+                                Text("Share \(exported.url.lastPathComponent)".capitals).font(Theme.label(11)).tracking(1.8)
+                            }
+                            .foregroundStyle(Theme.void)
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 9)
+                            .frame(minHeight: Theme.minTarget)
+                            .background(ChamferedRect(cut: 7).fill(Theme.accent))
+                        }
+                        .buttonStyle(.plain)
+                    }
                 }
-                Section("Export") {
-                    Button(exporting == "fuel" ? "Exporting…" : "Food log (CSV)") { Task { await export("fuel", file: "food-log.csv") } }
-                    Button(exporting == "reps" ? "Exporting…" : "Training (CSV)") { Task { await export("reps", file: "training.csv") } }
-                    if let note { Text(note).font(.caption).foregroundStyle(.secondary) }
-                }
-                Section {
-                    Toggle("Sample data", isOn: Binding(get: { AppMode.sample() }, set: { on in
+                HUDPanel(title: "Sample data", trailing: AppMode.sample() ? "on" : "off") {
+                    HUDSwitch(title: "Show the sample data", isOn: Binding(get: { AppMode.sample() }, set: { on in
                         AppMode.setSample(on)
                         note = "Open Aegis again to see \(on ? "the sample data" : "your own data")."
                     }))
-                } footer: {
-                    Text("Invented, and kept apart from your own.")
+                    self.note("Invented, and kept apart from your own.")
                 }
-                Section("About") {
-                    LabeledContent("Version", value: Self.version)
+                if let note {
+                    Text(note).font(Theme.body(12)).foregroundStyle(Theme.warn)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                HUDPanel(title: "About", trailing: Self.version) {
                     ForEach(Attributions.all) { credit in
                         VStack(alignment: .leading, spacing: 4) {
-                            Link(credit.name, destination: credit.link)
-                            Text(credit.text).font(.caption).foregroundStyle(.secondary)
+                            HUDLabel(text: credit.name, color: Theme.text, size: 11)
+                            self.note(credit.text)
+                            HUDButton(title: "Open", symbol: "arrow.up.right", tint: Theme.dim) { openURL(credit.link) }
                         }
                     }
                 }
-                Section {
-                    Button("Connect to a Conduit server") { askServer = true }
-                } footer: {
-                    Text("Aegis then works with your own Conduit server instead. What is on this iPhone stays here.")
+                HUDPanel(title: "Conduit server") {
+                    self.note("Aegis then works with your own Conduit server instead. What is on this iPhone stays here.")
+                    HUDButton(title: "Connect to a Conduit server", tint: Theme.dim) { askServer = true }
                 }
             }
-            .navigationTitle("Settings")
+            .padding(.vertical, 12)
+            .environment(\.pressesLetScroll, true)
         }
         .sheet(isPresented: $foodSettings) {
             FoodLogSheet(model: FoodBridge.shared.model, route: .foodSettings, onClose: { foodSettings = false })
         }
-        .sheet(item: $exported) { file in
-            ShareLink(item: file.url) { Label("Share \(file.url.lastPathComponent)", systemImage: "square.and.arrow.up") }
-                .padding()
-                .presentationDetents([.height(160)])
-        }
-        .alert("Connect to a Conduit server?", isPresented: $askServer) {
-            Button("Connect") {
+        .decision(askServer ? Decision(
+            id: "standalone.connect", label: "Conduit server", title: "Connect to a Conduit server?",
+            message: "The next time Aegis opens, it asks for your server. Your data on this iPhone is kept for when you come back.",
+            confirmTitle: "Connect",
+            confirm: { _ in
+                askServer = false
                 AppMode.choose(.conduit)
                 note = "Open Aegis again to set up the connection."
+            },
+            cancel: { askServer = false }) : nil)
+    }
+
+    /// Apple Health, as Config > Health sync has it in conduit mode:
+    /// the switch, then each category with what it reads.
+    private var healthPanel: some View {
+        let state = health.status.state
+        let on = HealthCategory.allCases.filter { state.isOn($0) }.count
+        return HUDPanel(title: "Apple Health", trailing: state.enabled ? "\(on) of \(HealthCategory.allCases.count) on" : "off") {
+            HUDSwitch(title: "Read Apple Health", isOn: Binding(
+                get: { health.status.state.enabled }, set: { health.setEnabled($0) }))
+            note("Read only, and kept on this iPhone.")
+            ForEach(HealthCategory.allCases, id: \.self) { category in
+                VStack(alignment: .leading, spacing: 3) {
+                    HUDSwitch(title: category.title, isOn: Binding(
+                        get: { health.status.state.isOn(category) },
+                        set: { health.setCategory(category, on: $0) }))
+                    note(category.summary)
+                }
+                .disabled(!state.enabled)
+                .opacity(state.enabled ? 1 : 0.45)
             }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("The next time Aegis opens, it asks for your server. Your data on this iPhone is kept for when you come back.")
+            HUDSwitch(title: "Write what I eat to Apple Health", isOn: Binding(
+                get: { foodHealth.enabled }, set: { foodHealth.setEnabled($0, demo: standalone.sample) }))
+            note("Turning one on opens the iOS permission sheet for just those types.")
         }
+    }
+
+    private func note(_ text: String) -> some View {
+        Text(text)
+            .font(Theme.body(11)).foregroundStyle(Theme.dim)
+            .fixedSize(horizontal: false, vertical: true)
     }
 
     static var version: String {

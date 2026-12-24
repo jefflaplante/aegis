@@ -22,9 +22,9 @@ final class LocalSceneTarget: SceneActionTarget {
         return true
     }
 
-    /// What a list on a local tile needs to run its rows' actions. Nothing
-    /// waits on a gateway, so there are no row states, no undo and no
-    /// approvals: what the plugin says is what is drawn next.
+    /// What a list on a local tile needs to run its rows' actions: the row
+    /// states and the undo window are this surface's own (LocalSurface.rows),
+    /// and there are no approvals.
     func listLive(tileID: String) -> SceneListLive {
         let surface = surface
         return SceneListLive(
@@ -77,7 +77,7 @@ struct LocalTileScene: View {
         } else if let error = tile.error {
             Text(error).font(Theme.body(12)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
         } else {
-            ProgressView().frame(maxWidth: .infinity)
+            HUDLabel(text: "Loading", color: Theme.faint).frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 }
@@ -108,7 +108,8 @@ public struct LocalTilesView: View {
                     }
                 }
             }
-            .padding(14)
+            // The page's margin is its window's (StandaloneRoot).
+            .padding(.vertical, 12)
         }
         .task {
             surface.setVisible(true)

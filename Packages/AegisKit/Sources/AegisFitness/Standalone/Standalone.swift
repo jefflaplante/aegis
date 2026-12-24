@@ -68,6 +68,13 @@ public final class Standalone: ObservableObject {
         FitnessHooks.sampleHealth = sample
         FoodBridge.shared.makeGateway = { LocalFoodGateway(plugins: opening) }
         FoodBridge.shared.model.inApp = true
+        #if os(iOS)
+        // The Home Screen and Lock Screen widgets draw this mode's own
+        // figures, and what is tapped on them (a coffee, a glass of water)
+        // is logged here. Never the sample's, as the conduit demo leaves
+        // the widgets alone too.
+        if !sample { GlanceWriter.shared.follow(food: FoodBridge.shared.model) }
+        #endif
         timers.onChanged = { [weak self] plugin, views in
             Task { await self?.changed(plugin, views: views) }
         }
@@ -93,7 +100,7 @@ public final class Standalone: ObservableObject {
         model.syncInApp = true
         model.attachSync(LocalTrainingTransport(plugins: plugins))
         model.requestSync()
-        FitnessTraining.follow(model)
+        if !sample { FitnessTraining.follow(model) }
         training = model
         return model
     }
@@ -110,6 +117,10 @@ public final class Standalone: ObservableObject {
     /// store, Health's new readings.
     public func syncAll() async {
         guard await (plugins as? OpeningPlugins)?.ready() == nil else { return }
+        #if os(iOS)
+        // The widgets' days move on with the clock.
+        if !sample { GlanceWriter.shared.write(food: FoodBridge.shared.model) }
+        #endif
         await syncFood()
         if let training { _ = await training.syncNow() }
         await progress.changed("reps", views: Self.progressTiles.map(\.view))
