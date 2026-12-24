@@ -1,3 +1,4 @@
+import AegisFood
 import AegisCore
 import XCTest
 @testable import AegisFitness
@@ -167,6 +168,26 @@ final class LocalSurfaceTests: XCTestCase {
         XCTAssertEqual(saved.saved, 1, saved.problem ?? "")
         let labs = try JSONEncoder().encode(JSONValue.object(s.tiles[1].root?.raw ?? [:]))
         XCTAssertTrue(String(decoding: labs, as: UTF8.self).contains("31"))
+    }
+
+    func testTheSampleFoodLogGivesFuelATarget() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("sample-food-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let host = LocalPluginHost.shared
+        try await host.open(dataRoot: root, foodsDB: nil)
+        defer { Task { await host.close() } }
+        let store = try FoodStore()
+        try FoodDemo.load(into: store, queued: true)
+        XCTAssertGreaterThan(try store.outbox().count, 0, "the sample waits for fuel")
+        let model = FoodModel(store: store, gateway: LocalFoodGateway(plugins: host))
+        await model.sync()
+        XCTAssertEqual(try store.outbox().count, 0, "fuel took all of it")
+        let s = LocalSurface(plugins: host, tiles: [.init(plugin: "fuel", view: "today")])
+        await s.start()
+        let today = try JSONEncoder().encode(JSONValue.object(s.tiles[0].root?.raw ?? [:]))
+        let text = String(decoding: today, as: UTF8.self) + (s.tiles[0].detail ?? "")
+        XCTAssertFalse(text.contains("No target yet"), text)
+        XCTAssertTrue(text.contains("Target"), text)
     }
     #endif
 }

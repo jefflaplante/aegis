@@ -240,8 +240,26 @@ public enum FoodDemo {
         try store.setState(
             settings: settings, target: was, phase: phase, checkin: checkin,
             expenditure: ExpenditureNow(day: today, kcal: 2723, known: true, provisional: false, held: nil, trendKg: 81.8), room: room)
-        // The demo has no gateway: nothing waits to be sent.
-        guard !queued else { return }
+        // The demo has no gateway: nothing waits to be sent. Standalone's
+        // sample has fuel in the app instead: the settings, the phase and
+        // the target go to it as the owner's own changes, so fuel works
+        // the targets out from them as it does from the goal screen.
+        if queued {
+            try store.queue(action: "settings_set", args: [
+                "protein_g_per_kg": settings.proteinGPerKg ?? 1.8, "checkin_weekday": settings.checkinWeekday ?? "mon",
+                "std_drink_g": settings.stdDrinkG ?? Alcohol.stdDrinkG, "alcohol_room": settings.alcoholRoom ?? "carbs_then_fat",
+                "day_end": settings.dayEnd ?? DayEnd.format(dayEnd),
+            ], now: now)
+            try store.queue(action: "phase_set", args: [
+                "kind": phase.kind, "goal_kg": phase.goalKg ?? 78, "rate_pct_week": phase.ratePctWeek, "style": phase.style,
+                "shift_training": phase.shiftTraining, "protein_g": phase.proteinG, "fat_floor_g": phase.fatFloorG,
+            ], now: now)
+            var target: [String: Any] = ["avg_kcal": was.avgKcal, "protein_g": was.proteinG, "fat_g": was.fatG]
+            if let kcal = was.trainingKcal { target["training_kcal"] = kcal }
+            if let kcal = was.restKcal { target["rest_kcal"] = kcal }
+            try store.queue(action: "target_set", args: target, now: now)
+            return
+        }
         try store.settle(sent: try store.outbox(), actions: [], seq: nil, at: now)
     }
 }
