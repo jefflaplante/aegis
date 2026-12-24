@@ -122,6 +122,10 @@ struct InterfaceView: View {
                     narrow
                 }
             }
+            #if canImport(AegisPlugins)
+            // `--plugin-selftest` only: off the main thread, after the first frame.
+            .task { await PluginSelfTest.runIfAsked() }
+            #endif
             .id(RootView.buildIdentity(model))
             if let sheet = model.statusSheet, !model.showSettings {
                 StatusSheetView(model: model, sheet: sheet)

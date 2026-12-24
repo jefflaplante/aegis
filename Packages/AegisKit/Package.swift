@@ -11,6 +11,8 @@ import PackageDescription
 //                The same rule as AegisTraining: it reaches the gateway
 //                only through a protocol the app fills in.
 // AegisKit:      the Mac and iPhone client (network, voice, UI, watch relay).
+// AegisPlugins:  fuel, reps and vitals inside the app (LocalPluginHost), with
+//                the tailnet framework only (see below).
 // AegisWatchKit: the watch app, a remote for the iPhone app.
 //
 // TailscaleKit is not published as a Swift package. scripts/build-tailscalekit.sh
@@ -45,9 +47,18 @@ var targets: [Target] = [
 ]
 if hasTailscale {
     targets.append(.binaryTarget(name: "TailscaleKit", path: vendoredTailscale))
-    kitDependencies.append(hasTailscaleForIOS
+    let tailscale: Target.Dependency = hasTailscaleForIOS
         ? "TailscaleKit"
-        : .target(name: "TailscaleKit", condition: .when(platforms: [.macOS])))
+        : .target(name: "TailscaleKit", condition: .when(platforms: [.macOS]))
+    kitDependencies.append(tailscale)
+    // The plugins (fuel, reps, vitals) are Go in the same archive as the
+    // tailnet (one Go runtime per process), so they come with the framework
+    // and only with it: `#if canImport(AegisPlugins)`.
+    targets.append(.target(name: "AegisPluginsC"))
+    targets.append(.target(name: "AegisPlugins", dependencies: ["AegisPluginsC", tailscale]))
+    kitDependencies.append(hasTailscaleForIOS
+        ? "AegisPlugins"
+        : .target(name: "AegisPlugins", condition: .when(platforms: [.macOS])))
 }
 // The stacks of this process's threads, for the hang watchdog. C: see its header.
 targets.append(.target(name: "AegisStacks"))

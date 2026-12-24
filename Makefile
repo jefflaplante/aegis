@@ -26,6 +26,11 @@ FRAMEWORK := Packages/AegisKit/Vendor/TailscaleKit.xcframework
 FRAMEWORK_STAMP := Packages/AegisKit/Vendor/.tailscalekit.stamp
 # Present when the framework also holds the iPhone slices.
 FRAMEWORK_IOS_STAMP := Packages/AegisKit/Vendor/.tailscalekit-ios.stamp
+# What the framework's Go archive is built from: the tailnet's exports and
+# the plugins (fuel, reps, vitals), one module. A change to any rebuilds it.
+GO_MODULE := Packages/AegisKit/Go
+FRAMEWORK_SOURCES := scripts/build-tailscalekit.sh scripts/sync-libtailscale-exports.sh \
+	$(GO_MODULE)/go.mod $(GO_MODULE)/go.sum $(wildcard $(GO_MODULE)/*.go $(GO_MODULE)/*.c $(GO_MODULE)/*.h)
 DERIVED := build
 APP := $(DERIVED)/Build/Products/Release/Aegis.app
 # Where `make install` puts the Mac app: /Applications when this account
@@ -113,17 +118,18 @@ tailnet: $(FRAMEWORK_STAMP) ## Build the tailnet framework for the Mac (about 5 
 
 # One framework holds every slice, and building it replaces it. So once the
 # iPhone slices have been built, a rebuild for the Mac keeps them.
-$(FRAMEWORK_STAMP): scripts/build-tailscalekit.sh
+$(FRAMEWORK_STAMP): $(FRAMEWORK_SOURCES)
 	@if [ -f "$(FRAMEWORK_IOS_STAMP)" ] || ls -d $(FRAMEWORK)/ios-* >/dev/null 2>&1; then \
 		$(MAKE) --no-print-directory tailnet-ios; \
 	else \
 		PLATFORMS="macos" ./scripts/build-tailscalekit.sh && touch $@; \
 	fi
 
-# A framework that already has the iPhone slices and is newer than the
-# build script is used as it is (a checkout from before this stamp existed).
-$(FRAMEWORK_IOS_STAMP): scripts/build-tailscalekit.sh
-	@if ls -d $(FRAMEWORK)/ios-* >/dev/null 2>&1 && [ "$(FRAMEWORK_STAMP)" -nt scripts/build-tailscalekit.sh ]; then \
+# A framework that already has the iPhone slices and is newer than what it
+# is built from is used as it is (a checkout from before this stamp existed).
+$(FRAMEWORK_IOS_STAMP): $(FRAMEWORK_SOURCES)
+	@newer=1; for f in $(FRAMEWORK_SOURCES); do [ "$(FRAMEWORK_STAMP)" -nt "$$f" ] || newer=0; done; \
+	if ls -d $(FRAMEWORK)/ios-* >/dev/null 2>&1 && [ "$$newer" = 1 ]; then \
 		touch $@; \
 	else \
 		$(MAKE) --no-print-directory tailnet-ios; \
@@ -227,6 +233,8 @@ ios-build: $(IOS_BUILD_DEPS) ios-spec ## Build the iPhone app with the tailnet (
 	@echo "Built $(IOS_APP) ($(VERSION), build $(BUILD_NUMBER))"
 
 ios-install: ios-build ## Build, then install on every connected iPhone and iPad (DEVICE="name or id[,...]")
+	@# Never install an app without the tailnet and the plugins in it.
+	@if [ "$(TAILNET)" = 1 ]; then ./scripts/check-tailnet.sh "$(IOS_APP)" >/dev/null; fi
 	@list="$$(mktemp)"; targets="$$(mktemp)"; trap 'rm -f "$$list" "$$targets"' EXIT; \
 	xcrun devicectl list devices --json-output "$$list" >/dev/null 2>&1 || true; \
 	if ! /usr/bin/python3 scripts/pick-ios-device.py "$$list" "$$DEVICE" > "$$targets"; then \
@@ -352,6 +360,7 @@ run: build ## Build, then open the app
 	open "$(APP)"
 
 install: build ## Build, then copy the Mac app to Applications (INSTALL_DIR=...)
+	@if [ "$(TAILNET)" = 1 ]; then ./scripts/check-tailnet.sh "$(APP)" >/dev/null; fi
 	@# Match only a running Mac app (Aegis.app/Contents/MacOS/Aegis). iOS and
 	@# watchOS copies in a simulator run as Aegis.app/Aegis and do not block.
 	@if pgrep -f 'Aegis\.app/Contents/MacOS/Aegis( |$$)' >/dev/null; then echo "error: quit Aegis first"; exit 1; fi
