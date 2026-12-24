@@ -156,6 +156,13 @@ public final class LocalTimers {
     private let plugins: LocalPlugins
     private let timers: [Timer]
     private var tasks: [Task<Void, Never>] = []
+    /// A merge has the stores open: nothing runs until it is over.
+    public var held = false {
+        didSet {
+            guard held != oldValue else { return }
+            if held { stop() } else { start() }
+        }
+    }
     /// Told the views a run changed.
     public var onChanged: ((String, [String]) -> Void)?
 
@@ -165,7 +172,7 @@ public final class LocalTimers {
     }
 
     public func start() {
-        guard tasks.isEmpty else { return }
+        guard tasks.isEmpty, !held else { return }
         for timer in timers {
             tasks.append(Task { [weak self] in
                 var wait = timer.every

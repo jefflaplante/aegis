@@ -162,6 +162,15 @@ public final class HealthSync: ObservableObject {
         }
     }
 
+    /// After a merge or its undo wrote to vitals: vitals is asked, also
+    /// with nothing new to send, and the categories it says have changed
+    /// are read from Apple Health and sent again. What Health does not
+    /// give (it looks empty without permission) is never sent as deleted.
+    public func readAgain() {
+        guard !demo, status.state.enabled, let engine else { return }
+        Task { await engine.sync(self.options(manual: true)) }
+    }
+
     /// The categories switched on here, whether or not sync is enabled yet.
     private var chosen: [HealthCategory] {
         HealthCategory.allCases.filter { status.state.isOn($0) && !status.state.serverOff.contains($0.rawValue) }
