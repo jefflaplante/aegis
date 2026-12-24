@@ -5,7 +5,8 @@ import AegisPlugins
 #endif
 
 /// Why a call to a store did not give an answer, told apart by what is
-/// known of it: only `unreachable` leaves open whether the call was done.
+/// known of it: `unreachable` and `unreadable` leave open whether the call
+/// was done.
 public enum MergeFailure: Error, Equatable, Sendable {
     /// The plugin said no, in its own words. Nothing was done.
     case refused(String)
@@ -19,6 +20,16 @@ public enum MergeFailure: Error, Equatable, Sendable {
     case busy(TimeInterval)
     /// No answer: it may have been done all the same.
     case unreachable(String)
+    /// It answered, in words this version cannot read.
+    case unreadable
+
+    /// The call was turned away before it did anything.
+    var isRefusal: Bool {
+        switch self {
+        case .refused, .missing, .notAllowed, .notConfigured, .tooLarge, .busy: return true
+        case .unreachable, .unreadable: return false
+        }
+    }
 }
 
 /// One of the two copies, reached by the merge tools' names.
@@ -83,7 +94,7 @@ struct MergeCaller: Sendable {
         do {
             return try JSONDecoder().decode(type, from: data)
         } catch {
-            throw MergeFailure.refused("The answer could not be read by this version of Aegis.")
+            throw MergeFailure.unreadable
         }
     }
 }

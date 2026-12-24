@@ -19,10 +19,13 @@ final class MergeSnapshotTests: XCTestCase {
         let copy: LocalMergeEnd
         var slow: Set<String> = []
         var refuse: String?
+        /// Out of reach for these.
+        var cut: Set<String> = []
         init(_ copy: LocalMergeEnd) { self.copy = copy }
         func call(_ plugin: MergePlugin, _ tool: String, _ args: Data) async throws -> Data {
             let name = "\(plugin.rawValue) \(tool)"
             if name == refuse { throw MergeFailure.missing("the plugin's entry does not list this tool in device_tools") }
+            if cut.contains(name) { throw MergeFailure.unreachable("The network connection was lost.") }
             if slow.contains(name) { try? await Task.sleep(nanoseconds: 1_500_000_000) }
             return try await copy.call(plugin, tool, args)
         }
@@ -85,6 +88,17 @@ final class MergeSnapshotTests: XCTestCase {
         try await screen("7-plan-for-the-rest", height: 1100)
         await merge.apply()
         try await screen("8-merged", height: 1300)
+        print("ONLY HERE", merge.onlyHere.formatted())
+        // Out of reach from the moment the undo is sent, then back.
+        stand.cut = ["fuel merge_undo"]
+        let undo = Task { await merge.undo() }
+        while merge.part(.fuel)?.state != .undoing { try await Task.sleep(nanoseconds: 1_000_000) }
+        stand.cut.insert("fuel merge_cancel")
+        await undo.value
+        XCTAssertEqual(merge.part(.fuel)?.state, .unknown)
+        try await screen("9-not-known", height: 1300)
+        stand.cut = []
+        await merge.checkUnknown()
         await merge.undo()
         try await screen("9-undone", height: 700)
         merge.reset()

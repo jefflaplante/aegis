@@ -158,12 +158,15 @@ struct MergeView: View {
     private var removalPanel: some View {
         HUDPanel(title: "Standalone data on this iPhone") {
             switch removal {
-            case .checking: note("Checking whether all of it is in Conduit.")
+            case .checking: note("Checking whether it was merged into Conduit.")
             case .no(let why): note(why)
             case .failed(let why): note(why, color: Theme.warn)
             case .removed: note("The standalone data was removed from this iPhone.")
             case .offered:
-                note("All of it was merged into Conduit and nothing was added since. You can keep it, or remove it from this iPhone.")
+                note("It was merged into Conduit and nothing was added since. You can keep it, or remove it from this iPhone.")
+                if !merge.onlyHere.isEmpty {
+                    note("Not in Conduit, or there in another version: \(merge.onlyHere.formatted()). These versions exist only on this iPhone.", color: Theme.warn)
+                }
                 HUDButton(title: "Remove standalone data", tint: Theme.crit) { asking = .remove }
             }
         }
@@ -244,9 +247,13 @@ struct MergeView: View {
         }
         if merge.isPartial {
             let done = merge.parts.filter { $0.state == .applied }.map(\.plugin.title).formatted()
-            let not = merge.parts.filter { ![.applied, .undone].contains($0.state) }.map(\.plugin.title).formatted()
+            let not = merge.parts.filter { ![.applied, .undone, .unknown].contains($0.state) }.map(\.plugin.title).formatted()
+            let open = merge.parts.filter { $0.state == .unknown }.map(\.plugin.title).formatted()
             HUDPanel(title: "Merged in part", tint: Theme.warn) {
-                note("Merged: \(done). Not merged: \(not). Each stands by itself: continue with the rest, or undo what was merged.", size: 13)
+                note(
+                    "Merged: \(done)." + (not.isEmpty ? "" : " Not merged: \(not).") + (open.isEmpty ? "" : " Not known yet: \(open).")
+                        + (open.isEmpty ? " Each stands by itself: continue with the rest, or undo what was merged." : " Check again before anything else."),
+                    size: 13)
             }
         }
         ForEach(merge.parts) { part in
@@ -268,11 +275,11 @@ struct MergeView: View {
             HUDButton(title: merge.isPartial ? "Continue with the rest" : "Try again", prominent: true) { merge.prepareRest() }
         }
         HStack(spacing: 10) {
-            if merge.parts.contains(where: { $0.state == .applied }) {
+            if merge.parts.contains(where: { $0.state == .applied }), !merge.hasUnknown {
                 HUDButton(title: "Undo", tint: Theme.warn) { asking = .undo }
             }
             Spacer(minLength: 0)
-            HUDButton(title: "Done", tint: Theme.accent) { merge.reset() }
+            if !merge.hasUnknown { HUDButton(title: "Done", tint: Theme.accent) { merge.reset() } }
         }
         if merge.mode == .conduit, removal == .offered || removal == .removed { removalPanel }
     }
@@ -318,10 +325,10 @@ struct MergeView: View {
                     Task { if let entry { await merge.undo(entry) } else { await merge.undo() } }
                 }, cancel: cancel)
         case .remove:
-            let left = merge.leftOut
+            let left = merge.onlyHere
             return Decision(
                 id: "merge.remove", label: "Standalone data", title: "Remove the standalone data from this iPhone?",
-                message: (left > 0 ? "\(left) health records were not copied, because their category is switched off on Conduit. They are lost. " : "")
+                message: (left.isEmpty ? "" : "These versions exist only on this iPhone and are lost: \(left.formatted()). ")
                     + "This deletes the copy on this iPhone for good. If you undo the merge into Conduit afterwards, what it added is gone from both. Apple Health is not touched.",
                 confirmTitle: "Remove", destructive: true,
                 confirm: { _ in

@@ -136,6 +136,9 @@ public struct MergeReport: Decodable, Equatable, Sendable {
     public var alike: Int?
     public var changes: Int?
     public var rows: [String: MergeRows]?
+    /// Live records of the source that the destination has in another
+    /// version, or not at all, after this merge: by kind.
+    public var left: [String: Int]?
     public var source_digest: String?
     public var plan_token: String?
     public var state: String?

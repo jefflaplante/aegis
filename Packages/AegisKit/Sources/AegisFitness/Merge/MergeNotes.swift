@@ -19,7 +19,15 @@ public struct MergeRecord: Codable, Equatable, Sendable {
         public var digest: String?
         public var peer: String?
         public var peerState: String?
-        /// Records and rows the destination does not take.
+        /// The name of the merge or undo that was sent and has no answer.
+        public var attempt: String?
+        /// It was an undo.
+        public var undoing = false
+        /// What only the source still holds after the merge: records by
+        /// kind, Health readings that differ, and readings of categories
+        /// that are off at the destination.
+        public var left: [String: Int] = [:]
+        public var differing = 0
         public var omitted = 0
 
         public init() {}

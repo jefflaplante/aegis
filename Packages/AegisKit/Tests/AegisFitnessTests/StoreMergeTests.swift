@@ -9,11 +9,35 @@ import AegisPlugins
 /// An end that can be told to fail: before a call reaches the store, after
 /// it did its work (the answer is lost), or with a full bucket.
 final class RoughEnd: MergeEnd, @unchecked Sendable {
-    enum Trouble { case cut, lost, busy, missing, noTools }
+    enum Trouble { case none, cut, lost, late, queued, garbled, busy, missing, noTools }
     let inner: MergeEnd
     private let lock = NSLock()
     private var troubles: [String: [Trouble]] = [:]
     private var log: [String] = []
+    private var onTheWay: [(MergePlugin, String, Data)] = []
+
+    private var running: [Task<Void, Never>] = []
+
+    /// The next call goes through, those after it go wrong.
+    func pass(_ call: String, then list: Trouble...) { lock.withLock { troubles[call] = [.none] + list } }
+    func queuedDone() async { for task in lock.withLock({ running }) { await task.value } }
+
+    /// The calls whose connection was cut while they were on their way
+    /// reach the store now. What it said to each.
+    func arrive() async -> [String] {
+        let calls = lock.withLock { () -> [(MergePlugin, String, Data)] in
+            defer { onTheWay = [] }
+            return onTheWay
+        }
+        var said: [String] = []
+        for (plugin, tool, args) in calls {
+            do {
+                _ = try await inner.call(plugin, tool, args)
+                said.append("done")
+            } catch { said.append("\(error)") }
+        }
+        return said
+    }
 
     init(_ inner: MergeEnd) { self.inner = inner }
 
@@ -39,7 +63,20 @@ final class RoughEnd: MergeEnd, @unchecked Sendable {
         case .lost:
             _ = try await inner.call(plugin, tool, args)
             throw MergeFailure.unreachable("lost")
-        case nil: return try await inner.call(plugin, tool, args)
+        case .late:
+            lock.withLock { onTheWay.append((plugin, tool, args)) }
+            throw MergeFailure.unreachable("cut on its way")
+        case .queued:
+            // It has reached the store and waits there.
+            let inner = self.inner
+            let task = Task.detached { _ = try? await inner.call(plugin, tool, args) }
+            lock.withLock { running.append(task) }
+            try await Task.sleep(nanoseconds: 200_000_000)
+            throw MergeFailure.unreachable("cut while it waited")
+        case .garbled:
+            _ = try await inner.call(plugin, tool, args)
+            return Data(#"{"half":"#.utf8)
+        case nil, .some(.none): return try await inner.call(plugin, tool, args)
         }
     }
 }
@@ -193,20 +230,19 @@ final class StoreMergeTests: XCTestCase {
         XCTAssertEqual(rows.map(\.field), ["weight, kg"], "bookkeeping is not shown")
     }
 
-    /// A setting only the source has is copied without a question, so the
-    /// plan has to name it.
+    /// A setting only the source has is not taken unless it is ticked,
+    /// and is named.
     func testASettingOnlyOneSideHasIsNamedInThePlan() async throws {
         try phone.food.queue(setting: "height_cm", value: 178)
         try await phone.sync()
         try await server.sync()
         let m = await planned()
         let item = try XCTUnwrap(m.part(.fuel)?.items.first { $0.kind == "setting" && $0.key == "height_cm" })
-        if item.isConflict {
-            XCTAssertEqual(item.outcome, .keep)
-        } else {
-            XCTAssertEqual(item.outcome, .add)
-            XCTAssertGreaterThan(m.part(.fuel)?.report?.counts?["setting"]?["add"] ?? 0, 0)
-        }
+        XCTAssertTrue(item.isConflict)
+        XCTAssertEqual(item.outcome, .keep)
+        m.take(.fuel, setting: item, true)
+        await m.settled()
+        XCTAssertEqual(m.part(.fuel)?.report?.left?["setting"] ?? 0, 0)
     }
 
     func testOneAnswerForAllIsTakenBySuggestionToo() async throws {
@@ -305,9 +341,15 @@ final class StoreMergeTests: XCTestCase {
         try await phone.sync()
         let m = await planned()
         serverEnd.next("fuel merge_apply", .lost)
-        serverEnd.next("fuel merge_receipts", .cut, .cut, .cut)
+        serverEnd.next("fuel merge_cancel", .cut, .cut, .cut)
         await m.apply()
         XCTAssertEqual(m.part(.fuel)?.state, .unknown)
+        XCTAssertFalse(m.part(.fuel)?.problem?.contains("nothing was changed") == true)
+        // Nothing else until it is cleared up.
+        m.reset()
+        XCTAssertFalse(m.parts.isEmpty)
+        await m.undo()
+        XCTAssertEqual(serverEnd.count("reps merge_undo"), 0)
 
         // The app is closed; another start of it finds the merge again.
         let later = merge()
@@ -319,6 +361,100 @@ final class StoreMergeTests: XCTestCase {
         XCTAssertEqual(later.parts.map(\.state), [.undone, .undone, .undone], problems(later))
     }
 
+    /// Said not to be done, it must never be done afterwards.
+    func testAMergeThatArrivesAfterItWasCalledOffDoesNothing() async throws {
+        try phone.eat(soup, "Lentil soup")
+        try await phone.sync()
+        let m = await planned()
+        serverEnd.next("fuel merge_apply", .late)
+        await m.apply()
+        XCTAssertEqual(m.part(.fuel)?.state, .failed)
+        XCTAssertTrue(m.part(.fuel)?.problem?.contains("called off") == true)
+        let said = await serverEnd.arrive()
+        XCTAssertEqual(said.count, 1)
+        XCTAssertTrue(said[0].contains("cancelled"), said[0])
+        try await server.sync()
+        XCTAssertNil(try server.food.entry(id: soup))
+
+        // A new try is not held back by it.
+        m.prepareRest()
+        await m.settled()
+        await m.apply()
+        XCTAssertEqual(m.parts.map(\.state), [.applied, .applied, .applied], problems(m))
+    }
+
+    func testAnUndoThatArrivesAfterItWasCalledOffDoesNothing() async throws {
+        try phone.eat(soup, "Lentil soup")
+        try await phone.sync()
+        let m = await planned()
+        await m.apply()
+        serverEnd.next("fuel merge_undo", .late)
+        serverEnd.next("reps merge_undo", .lost)
+        await m.undo()
+        XCTAssertEqual(m.part(.fuel)?.state, .applied)
+        XCTAssertTrue(m.part(.fuel)?.problem?.contains("still stands") == true)
+        XCTAssertEqual(m.part(.reps)?.state, .undone, "that one was done")
+        let said = await serverEnd.arrive()
+        XCTAssertTrue(said.first?.contains("cancelled") == true, "\(said)")
+        try await server.sync()
+        XCTAssertEqual(try server.food.entry(id: soup)?.isDeleted, false)
+
+        await m.undo()
+        XCTAssertEqual(m.part(.fuel)?.state, .undone)
+    }
+
+    /// While the end of an undo is not known it is neither merged nor not.
+    func testAnUndoWithoutNetworkAfterwardsIsNotKnown() async throws {
+        try phone.eat(soup, "Lentil soup")
+        try await phone.sync()
+        let m = await planned()
+        await m.apply()
+        serverEnd.next("fuel merge_undo", .lost)
+        // The first is the question before the undo is sent.
+        serverEnd.pass("fuel merge_cancel", then: .cut, .cut, .cut)
+        await m.undo()
+        XCTAssertEqual(m.part(.fuel)?.state, .unknown)
+        let later = merge()
+        await later.open()
+        XCTAssertEqual(later.part(.fuel)?.state, .undone)
+    }
+
+    func testAnAnswerThatCannotBeReadIsLookedUp() async throws {
+        try phone.eat(soup, "Lentil soup")
+        try await phone.sync()
+        let m = await planned()
+        serverEnd.next("fuel merge_apply", .garbled)
+        await m.apply()
+        XCTAssertEqual(m.part(.fuel)?.state, .applied)
+        serverEnd.next("fuel merge_undo", .garbled)
+        await m.undo()
+        XCTAssertEqual(m.part(.fuel)?.state, .undone)
+    }
+
+    /// The merge and the question both wait behind another write.
+    func testAMergeQueuedBehindASlowWrite() async throws {
+        try phone.eat(soup, "Lentil soup")
+        try await phone.sync()
+        let m = await planned()
+        let lockFile = base.appendingPathComponent("server/Plugins/fuel/fuel.lock").path
+        let handle = open(lockFile, O_RDWR)
+        XCTAssertGreaterThanOrEqual(handle, 0)
+        defer { close(handle) }
+        XCTAssertEqual(flock(handle, LOCK_EX), 0)
+        Task.detached {
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            flock(handle, LOCK_UN)
+        }
+        serverEnd.next("fuel merge_apply", .queued)
+        await m.apply()
+        let state = m.part(.fuel)?.state
+        await serverEnd.queuedDone()
+        try await server.sync()
+        let there = try server.food.entry(id: soup) != nil
+        XCTAssertTrue(state == .applied || state == .failed, "\(String(describing: state))")
+        XCTAssertEqual(state == .applied, there, "what was said is how it stayed")
+    }
+
     func testAnAppKilledWhileMergingFindsWhatWasDone() async throws {
         try phone.eat(soup, "Lentil soup")
         try await phone.sync()
@@ -326,6 +462,7 @@ final class StoreMergeTests: XCTestCase {
         // As the file is when the app dies during reps' part.
         var notes = file.load()
         notes.last?.parts["reps"]?.state = .applying
+        notes.last?.parts["reps"]?.attempt = "attempt-of-the-dead"
         notes.last?.parts["vitals"]?.state = .planned
         try file.save(notes)
         let later = merge()
@@ -409,6 +546,7 @@ final class StoreMergeTests: XCTestCase {
         XCTAssertNil(why)
         why = await merge(.standalone).removalProblem()
         XCTAssertNotNil(why, "not from the mode that uses it")
+        XCTAssertEqual(merge().onlyHere, [], "Conduit has all of it")
 
         try phone.eat(apple, "Apple")
         try await phone.sync()
@@ -422,6 +560,22 @@ final class StoreMergeTests: XCTestCase {
         await last.undo(try XCTUnwrap(last.history.first))
         why = await last.removalProblem()
         XCTAssertNotNil(why, "undone")
+    }
+
+    /// Conduit's version won: the iPhone's is on the iPhone alone, and is
+    /// named, also after a later merge that had no question about it.
+    func testWhatOnlyTheiPhoneHoldsIsNamedBeforeRemoval() async throws {
+        let weight = "00000006-0000-4000-8000-000000000006"
+        for (side, kg) in [(phone!, 80.0), (server!, 81.0)] {
+            try side.food.send(.weight, id: weight, WeightReading(id: weight, at: "2026-12-20T07:00:00Z", kg: kg))
+            try await side.sync()
+        }
+        for _ in 0..<2 {
+            await planned().apply()
+            XCTAssertEqual(merge().onlyHere, ["1 weight"])
+        }
+        let why = await merge().removalProblem()
+        XCTAssertNil(why)
     }
 
     // MARK: What the phone does not pull

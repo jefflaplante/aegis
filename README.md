@@ -1790,10 +1790,16 @@ no timer, no agent, and not switching modes.
 4. Confirm. Each of the three is merged by itself, so one can fail and the
    others stand: the screen says which, and you can continue or undo.
 
+If the connection is lost while it merges, Aegis calls that merge off and
+asks how it stands. Until Conduit has answered, the screen says that it is
+not known, and offers to check again.
+
 The side copied from stays as it is. A merge can be undone from the same
 screen, also later, under Earlier merges. After a complete merge into
 Conduit, and only while nothing was added since, the standalone data can be
-removed from the iPhone, in a step of its own.
+removed from the iPhone, in a step of its own. The question names what
+only the iPhone still holds: versions Conduit's was kept over, a coaching
+plan or settings not taken, and categories switched off there.
 
 Conduit needs a version with the device call endpoint, the plugins need
 versions with the `merge_*` tools, and each of the `fuel`, `reps` and
@@ -1801,7 +1807,8 @@ versions with the `merge_*` tools, and each of the `fuel`, `reps` and
 
 ```json
 "device_tools": ["merge_state", "merge_export", "merge_stage", "merge_plan",
-                 "merge_apply", "merge_settle", "merge_undo", "merge_receipts"]
+                 "merge_apply", "merge_settle", "merge_undo",
+                 "merge_cancel", "merge_receipts"]
 ```
 
 If one is missing, the screen says which and shows the line to add.

@@ -45,6 +45,11 @@ public struct MergePart: Identifiable, Sendable {
     public internal(set) var replanning = false
 
     var peerState = ""
+    /// The merge or undo that was sent, by the name it can be called off
+    /// with.
+    var attempt: String?
+    /// That attempt was an undo.
+    public internal(set) var undoing = false
     public internal(set) var source = ""
     public internal(set) var destination = ""
 
@@ -133,6 +138,9 @@ public final class StoreMerge: ObservableObject {
         parts.contains { $0.state == .applied } && parts.contains { ![.applied, .undone].contains($0.state) }
     }
 
+    /// Whether something that was sent was done is not known.
+    public var hasUnknown: Bool { parts.contains { $0.state == .unknown } }
+
     // MARK: Opening the screen
 
     /// Holds this mode's timers, and looks for a merge that was cut short.
@@ -151,6 +159,8 @@ public final class StoreMerge: ObservableObject {
             let kept = last.part(plugin)
             part.state = kept.state == .applied || kept.state == .undone ? kept.state : .waiting
             part.choices = kept.choices
+            part.attempt = kept.attempt
+            part.undoing = kept.undoing
             if [.applying, .unknown, .undoing].contains(kept.state) { part.state = .unknown }
             return part
         }
@@ -177,8 +187,9 @@ public final class StoreMerge: ObservableObject {
     }
 
     /// Back to the choice of a direction.
+    /// Not while the end of something that was sent is unknown.
     public func reset() {
-        guard !isWriting else { return }
+        guard !isWriting, !hasUnknown else { return }
         parts = []
         problem = nil
         interrupted = false
@@ -207,7 +218,7 @@ public final class StoreMerge: ObservableObject {
 
     /// Plans what is not merged yet again: after a failure part way.
     public func prepareRest() {
-        guard stage == .finished || stage == .planned else { return }
+        guard stage == .finished || stage == .planned, !hasUnknown else { return }
         problem = hooks.blocked()
         guard problem == nil else { return }
         let rest = parts.filter { ![.applied, .undone, .unknown].contains($0.state) }.map(\.plugin)
@@ -277,8 +288,11 @@ public final class StoreMerge: ObservableObject {
     private func copy(_ plugin: MergePlugin) async throws {
         let state = try await target.json(plugin, "merge_state", .object([:]))
         guard let store = state.objectValue?["store_id"]?.stringValue, let takes = state.objectValue?["state"]?.stringValue else {
-            throw MergeFailure.refused("The answer could not be read by this version of Aegis.")
+            throw MergeFailure.unreadable
         }
+        // Without it a lost answer could never be cleared up: asked for
+        // before anything is copied. It cancels nothing here.
+        _ = try await target.data(plugin, "merge_cancel", .object(["merge": .string(runID)]))
         var number = 1, pages = 1, digest = ""
         while number <= pages {
             var ask: [String: JSONValue] = ["peer": .string(store), "state": .string(takes), "page": .number(Double(number))]
@@ -286,7 +300,7 @@ public final class StoreMerge: ObservableObject {
             var page = try await source.json(plugin, "merge_export", .object(ask)).objectValue ?? [:]
             guard let header = page["header"]?.objectValue, let of = page["pages"]?.numberValue, of >= 1,
                   let its = header["digest"]?.stringValue else {
-                throw MergeFailure.refused("The answer could not be read by this version of Aegis.")
+                throw MergeFailure.unreadable
             }
             pages = Int(of)
             digest = its
@@ -461,6 +475,7 @@ public final class StoreMerge: ObservableObject {
     private func applyPart(_ plugin: MergePlugin) async {
         guard let part = part(plugin), let token = part.report?.plan_token, let digest = part.report?.source_digest else { return }
         let began = Date()
+        var sent = false
         do {
             // The destination cannot see the source: read again just now.
             let now = try await source.json(plugin, "merge_export", .object([
@@ -469,30 +484,41 @@ public final class StoreMerge: ObservableObject {
             guard now.objectValue?["header"]?.objectValue?["digest"]?.stringValue == digest else {
                 throw MergeFailure.refused("The data to copy has changed since the plan was made.")
             }
-            update(plugin) { $0.state = .applying }
+            let attempt = UUID().uuidString.lowercased()
+            update(plugin) { part in
+                part.state = .applying
+                part.attempt = attempt
+            }
             // Written down before it is sent: a kill from here on is found.
             try save()
             var args = try planArgs(part)
             args["from"] = nil
             args["plan_token"] = .string(token)
             args["source_digest"] = .string(digest)
-            // Sent once. Without an answer the store is asked how it ended.
+            args["attempt"] = .string(attempt)
+            sent = true
+            // Sent once. Without an answer it is called off, or found done.
             let answer = try await target.json(plugin, "merge_apply", .object(args), again: false)
+            guard let report = Self.report(answer), report.merge == runID, report.state == "applied" else { throw MergeFailure.unreadable }
             await took(plugin, answer)
             Self.log.info("\(plugin.rawValue, privacy: .public) applied \(Date().timeIntervalSince(began), format: .fixed(precision: 2))s")
-        } catch MergeFailure.unreachable(let reason) where self.part(plugin)?.state == .applying {
-            Self.log.info("\(plugin.rawValue, privacy: .public) apply got no answer: \(reason, privacy: .public)")
-            await findOut(plugin)
         } catch {
-            fail(plugin, error)
+            if sent, !Self.isRefusal(error) {
+                Self.log.info("\(plugin.rawValue, privacy: .public) apply got no answer")
+                await findOut(plugin)
+            } else {
+                update(plugin) { $0.attempt = nil }
+                fail(plugin, error)
+            }
         }
     }
 
     /// A merge stands: its receipt is shown, and told to the source.
     private func took(_ plugin: MergePlugin, _ answer: JSONValue) async {
-        let report = (try? JSONEncoder().encode(answer)).flatMap { try? JSONDecoder().decode(MergeReport.self, from: $0) }
+        let report = Self.report(answer)
         update(plugin) { part in
             part.state = .applied
+            part.attempt = nil
             part.problem = nil
             part.configLines = nil
             if let report {
@@ -516,6 +542,13 @@ public final class StoreMerge: ObservableObject {
         _ = try? await source.data(plugin, "merge_settle", .object(["receipt": .object(receipt)]))
     }
 
+    private static func report(_ answer: JSONValue) -> MergeReport? {
+        (try? JSONEncoder().encode(answer)).flatMap { try? JSONDecoder().decode(MergeReport.self, from: $0) }
+    }
+
+    /// Whether an error says for certain that the call did nothing.
+    private static func isRefusal(_ error: Error) -> Bool { (error as? MergeFailure)?.isRefusal ?? false }
+
     private func receipt(_ plugin: MergePlugin, at end: MergeCaller, from: Int = 0) async throws -> (raw: JSONValue, report: MergeReport)? {
         let answer: JSONValue
         do {
@@ -527,37 +560,58 @@ public final class StoreMerge: ObservableObject {
         return (raw, try end.decode(MergeReport.self, JSONEncoder().encode(raw)))
     }
 
-    /// Asks the destination how a merge or an undo without an answer
-    /// ended. It is never sent again to find out.
+    /// Clears up a merge or an undo without an answer. It may be done, be
+    /// waiting for the store, or still be on its way, and no receipt tells
+    /// these apart. So it is called off: that waits its turn at the store,
+    /// and from then on the store refuses that attempt, however late it
+    /// arrives. What the store then has is how it stays. Until it has
+    /// said so, the end is not known.
     private func findOut(_ plugin: MergePlugin) async {
-        do {
-            // A call that is still on its way may arrive after the first
-            // question: "not there" is believed the second time.
-            for wait in [1.0, 4.0] {
-                await pause(wait)
-                guard let found = try await receipt(plugin, at: target) else { continue }
-                if found.report.state == "undone" {
-                    update(plugin) { part in
-                        part.state = .undone
-                        part.problem = nil
-                    }
-                    try? save()
-                } else {
-                    await took(plugin, found.raw)
-                }
-                return
-            }
-            update(plugin) { part in
-                part.state = .failed
-                part.problem = "The connection was lost before it was merged. Nothing was changed."
-            }
-        } catch {
+        guard let attempt = part(plugin)?.attempt else {
             update(plugin) { part in
                 part.state = .unknown
-                part.problem = "The connection was lost while it was merged, so whether it was done is not known yet. "
-                    + Self.words(error, plugin, conduit: self.to == .conduit).text
+                part.problem = "Whether it was done is not known."
+            }
+            return
+        }
+        let ask: JSONValue = .object(["merge": .string(runID), "attempt": .string(attempt)])
+        do {
+            let answer = try await target.json(plugin, "merge_cancel", ask)
+            guard let list = answer.objectValue?["receipts"]?.arrayValue else { throw MergeFailure.unreadable }
+            if let raw = list.first {
+                guard let report = Self.report(raw), report.merge == runID else { throw MergeFailure.unreadable }
+                switch report.state {
+                case "undone":
+                    update(plugin) { part in
+                        part.state = .undone
+                        part.attempt = nil
+                        part.problem = nil
+                    }
+                case "applied":
+                    let undoing = part(plugin)?.undoing == true
+                    await took(plugin, raw)
+                    if undoing {
+                        update(plugin) { $0.problem = "The connection was lost before it was undone. The merge still stands." }
+                    }
+                default: throw MergeFailure.unreadable
+                }
+            } else {
+                update(plugin) { part in
+                    part.state = .failed
+                    part.attempt = nil
+                    part.problem = "The connection was lost before it was merged. It was called off, and nothing was changed."
+                }
+            }
+        } catch {
+            // Also when it was refused: a store that is busy says nothing
+            // of the call before this one.
+            update(plugin) { part in
+                part.state = .unknown
+                part.problem = (part.undoing ? "The connection was lost while it was undone" : "The connection was lost while it was merged")
+                    + ", so whether it was done is not known yet. " + Self.words(error, plugin, conduit: self.to == .conduit).text
             }
         }
+        update(plugin) { if $0.state != .unknown { $0.undoing = false } }
         try? save()
     }
 
@@ -597,7 +651,7 @@ public final class StoreMerge: ObservableObject {
 
     /// Takes back an earlier merge.
     public func undo(_ entry: MergeHistory) async {
-        guard !isBusy else { return }
+        guard !isBusy, !hasUnknown else { return }
         runID = entry.id
         from = entry.from
         startedAt = entry.at ?? Date()
@@ -616,7 +670,7 @@ public final class StoreMerge: ObservableObject {
     }
 
     private func undo(_ plugins: [MergePlugin]) async {
-        guard !isBusy, !plugins.isEmpty else { return }
+        guard !isBusy, !hasUnknown, !plugins.isEmpty else { return }
         problem = hooks.blocked()
         guard problem == nil else { return }
         stage = .undoing
@@ -624,21 +678,39 @@ public final class StoreMerge: ObservableObject {
         defer { awake() }
         if mode == to { await hooks.flush() }
         for plugin in plugins.reversed() {
-            update(plugin) { part in
-                part.state = .undoing
-                part.problem = nil
-            }
+            let attempt = UUID().uuidString.lowercased()
+            var sent = false
             do {
-                try save()
-                _ = try await target.data(plugin, "merge_undo", .object(["merge": .string(runID)]), again: false)
-                update(plugin) { $0.state = .undone }
-            } catch MergeFailure.unreachable {
-                await findOut(plugin)
-            } catch {
-                let why = Self.words(error, plugin, conduit: to == .conduit)
+                // As for a merge: only with a way to clear up a lost answer.
+                _ = try await target.data(plugin, "merge_cancel", .object(["merge": .string(runID)]))
                 update(plugin) { part in
-                    part.state = .applied
-                    part.problem = why.text
+                    part.state = .undoing
+                    part.undoing = true
+                    part.attempt = attempt
+                    part.problem = nil
+                }
+                try save()
+                sent = true
+                let answer = try await target.json(
+                    plugin, "merge_undo", .object(["merge": .string(runID), "attempt": .string(attempt)]), again: false)
+                guard Self.report(answer)?.state == "undone" else { throw MergeFailure.unreadable }
+                update(plugin) { part in
+                    part.state = .undone
+                    part.undoing = false
+                    part.attempt = nil
+                }
+            } catch {
+                if sent, !Self.isRefusal(error) {
+                    await findOut(plugin)
+                } else {
+                    let why = Self.words(error, plugin, conduit: to == .conduit)
+                    update(plugin) { part in
+                        part.state = .applied
+                        part.undoing = false
+                        part.attempt = nil
+                        part.problem = why.text
+                        part.configLines = why.lines
+                    }
                 }
             }
             try? save()
@@ -722,9 +794,28 @@ public final class StoreMerge: ObservableObject {
         }
     }
 
-    /// What the merge into Conduit left out, for the question before the
-    /// standalone data is removed.
-    public var leftOut: Int { file.load().last?.parts.values.reduce(0) { $0 + $1.omitted } ?? 0 }
+    /// What only this iPhone holds after the merge into Conduit, for the
+    /// question before it is removed: "2 meals", "120 Health readings that
+    /// differ". Empty when Conduit has all of it.
+    public var onlyHere: [String] {
+        guard let last = file.load().last else { return [] }
+        var lines: [String] = []
+        for plugin in MergePlugin.allCases {
+            let part = last.part(plugin)
+            for (kind, n) in part.left.sorted(by: { ($1.value, $0.key) < ($0.value, $1.key) }) where n > 0 {
+                if kind == plugin.planKind {
+                    lines.append("the \(MergeWords.kind(kind, 1)) of this iPhone")
+                } else {
+                    lines.append("\(n) \(MergeWords.kind(kind, n))")
+                }
+            }
+            if part.differing > 0 { lines.append("\(part.differing) Apple Health \(part.differing == 1 ? "reading" : "readings")") }
+            if part.omitted > 0 {
+                lines.append("\(part.omitted) \(part.omitted == 1 ? "record" : "records") of categories that are switched off on Conduit")
+            }
+        }
+        return lines
+    }
 
     // MARK: Pieces
 
@@ -757,7 +848,13 @@ public final class StoreMerge: ObservableObject {
             kept.digest = part.report?.source_digest
             kept.peer = part.destination
             kept.peerState = part.peerState
-            kept.omitted = (part.report?.rows ?? [:]).values.reduce(0) { $0 + ($1.omitted ?? 0) }
+            kept.attempt = part.attempt
+            kept.undoing = part.undoing
+            kept.left = part.report?.left ?? [:]
+            for row in (part.report?.rows ?? [:]).values {
+                kept.differing += row.kept ?? 0
+                kept.omitted += row.omitted ?? 0
+            }
             record.parts[part.plugin.rawValue] = kept
         }
         notes.last = record
@@ -784,7 +881,7 @@ public final class StoreMerge: ObservableObject {
 
     // MARK: Words
 
-    static let tools = ["merge_state", "merge_export", "merge_stage", "merge_plan", "merge_apply", "merge_settle", "merge_undo", "merge_receipts"]
+    static let tools = ["merge_state", "merge_export", "merge_stage", "merge_plan", "merge_apply", "merge_settle", "merge_undo", "merge_cancel", "merge_receipts"]
 
     /// The line an entry of Conduit's config needs for merging.
     public static var deviceTools: String {
@@ -814,6 +911,8 @@ public final class StoreMerge: ObservableObject {
             return ("Conduit takes less at once than this needs. Raise max_bytes in the ingest part of the \(name) entry to 1048576.", nil)
         case .busy:
             return ("Conduit is busy with other uploads. Try again in a minute.", nil)
+        case .unreadable:
+            return ("The answer could not be read by this version of Aegis.", nil)
         case .unreachable(let reason):
             return (conduit ? "Conduit did not answer: \(reason)" : "The data on this iPhone did not answer: \(reason)", nil)
         }
