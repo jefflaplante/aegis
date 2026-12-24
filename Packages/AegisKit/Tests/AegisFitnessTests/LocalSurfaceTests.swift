@@ -88,6 +88,7 @@ final class LocalSurfaceTests: XCTestCase {
     func testARowActionFillsTheRowsTemplates() async throws {
         let fake = FakePlugins()
         let s = surface(fake)
+        s.undoWindow = 0
         await s.start()
         await s.runRow(tileID: "plugin.vitals.today", listID: "rows", itemID: "r1", actionID: "done")
         let call = try XCTUnwrap(fake.calls.last)
@@ -96,6 +97,59 @@ final class LocalSurfaceTests: XCTestCase {
         XCTAssertEqual(call.args["row"] as? String, "r1")
         await s.compose(tileID: "plugin.vitals.today", listID: "rows", text: "{{item.id}} stays text")
         XCTAssertEqual(fake.calls.last?.args["text"] as? String, "{{item.id}} stays text")
+    }
+
+    func testARowActionWaitsOutItsUndoWindowAndCanBeTakenBack() async throws {
+        let fake = FakePlugins()
+        let s = surface(fake)
+        s.undoWindow = 0.3
+        await s.start()
+        await s.runRow(tileID: "plugin.vitals.today", listID: "rows", itemID: "r1", actionID: "done")
+        XCTAssertTrue(fake.calls.isEmpty, "nothing is called inside the window")
+        XCTAssertEqual(s.rows.states(widgetID: "plugin.vitals.today", nodeID: "rows", gateway: [:])["r1"]?.pending, "done")
+        let sent = try XCTUnwrap(s.rows.undoable(widgetID: "plugin.vitals.today", nodeID: "rows", now: Date()))
+        s.undo(opID: sent.opID)
+        XCTAssertNil(s.rows.undoable(widgetID: "plugin.vitals.today", nodeID: "rows", now: Date()))
+        XCTAssertNil(s.rows.states(widgetID: "plugin.vitals.today", nodeID: "rows", gateway: [:])["r1"]?.pending)
+        try await Task.sleep(nanoseconds: 500_000_000)
+        XCTAssertTrue(fake.calls.isEmpty, "undone: never called")
+
+        await s.runRow(tileID: "plugin.vitals.today", listID: "rows", itemID: "r1", actionID: "done")
+        try await Task.sleep(nanoseconds: 600_000_000)
+        XCTAssertEqual(fake.calls.last?.tool, "labs_confirm", "called once the window is over")
+        XCTAssertNil(s.rows.undoable(widgetID: "plugin.vitals.today", nodeID: "rows", now: Date()))
+    }
+
+    func testAnActionsChosenOptionIsLaidOverItsArgs() async throws {
+        let fake = FakePlugins()
+        fake.views["today"] = """
+        {"ok":true,"title":"Today","root":{"type":"list","id":"rows","items":[{"id":"r1","title":"One","ref":"7"}],
+         "actions":[{"id":"later","label":"Later","undo":false,"plugin":{"tool":"schedule","args":{"id":"{{item.ref}}","when":"soon"}},
+           "options":[{"label":"Next week","args":{"when":"week"}},{"label":"Someday","args":{}}]}]}}
+        """
+        let s = LocalSurface(plugins: fake, tiles: [.init(plugin: "vitals", view: "today")])
+        await s.start()
+        await s.runRow(tileID: "plugin.vitals.today", listID: "rows", itemID: "r1", actionID: "later", option: 0)
+        XCTAssertEqual(fake.calls.last?.args["when"] as? String, "week")
+        XCTAssertEqual(fake.calls.last?.args["id"] as? String, "7")
+        await s.runRow(tileID: "plugin.vitals.today", listID: "rows", itemID: "r1", actionID: "later", option: 1)
+        XCTAssertEqual(fake.calls.last?.args["when"] as? String, "soon")
+        let before = fake.calls.count
+        await s.runRow(tileID: "plugin.vitals.today", listID: "rows", itemID: "r1", actionID: "later")
+        XCTAssertEqual(fake.calls.count, before, "an action with options needs one")
+        XCTAssertNotNil(s.notice)
+    }
+
+    func testARefusedRowActionSaysThePluginsWordsOnItsList() async throws {
+        let fake = FakePlugins()
+        fake.answers["labs_confirm"] = #"{"ok":false,"error":"already confirmed"}"#
+        let s = surface(fake)
+        s.undoWindow = 0
+        await s.start()
+        await s.runRow(tileID: "plugin.vitals.today", listID: "rows", itemID: "r1", actionID: "done")
+        XCTAssertEqual(s.rows.notice?.text, "already confirmed")
+        XCTAssertNil(s.notice)
+        XCTAssertNil(s.rows.states(widgetID: "plugin.vitals.today", nodeID: "rows", gateway: [:])["r1"]?.pending)
     }
 
     func testSheetsOpenWithTheirArgumentsAndRedrawWhenChanged() async throws {
@@ -153,8 +207,10 @@ final class LocalSurfaceTests: XCTestCase {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("local-surface-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: root) }
         let host = LocalPluginHost.shared
+        // One host per process: closed before and after, never by a
+        // deferred task that could close the next test's.
+        await host.close()
         try await host.open(dataRoot: root, foodsDB: nil)
-        defer { Task { await host.close() } }
         let s = LocalSurface(plugins: host, tiles: [.init(plugin: "vitals", view: "today"), .init(plugin: "vitals", view: "labs")])
         await s.start()
         XCTAssertNil(s.tiles[0].error)
@@ -168,14 +224,17 @@ final class LocalSurfaceTests: XCTestCase {
         XCTAssertEqual(saved.saved, 1, saved.problem ?? "")
         let labs = try JSONEncoder().encode(JSONValue.object(s.tiles[1].root?.raw ?? [:]))
         XCTAssertTrue(String(decoding: labs, as: UTF8.self).contains("31"))
+        await host.close()
     }
 
     func testTheSampleFoodLogGivesFuelATarget() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("sample-food-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: root) }
         let host = LocalPluginHost.shared
+        // One host per process: closed before and after, never by a
+        // deferred task that could close the next test's.
+        await host.close()
         try await host.open(dataRoot: root, foodsDB: nil)
-        defer { Task { await host.close() } }
         let store = try FoodStore()
         try FoodDemo.load(into: store, queued: true)
         XCTAssertGreaterThan(try store.outbox().count, 0, "the sample waits for fuel")
@@ -188,6 +247,7 @@ final class LocalSurfaceTests: XCTestCase {
         let text = String(decoding: today, as: UTF8.self) + (s.tiles[0].detail ?? "")
         XCTAssertFalse(text.contains("No target yet"), text)
         XCTAssertTrue(text.contains("Target"), text)
+        await host.close()
     }
     #endif
 }

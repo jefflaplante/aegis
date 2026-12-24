@@ -52,6 +52,16 @@ public final class LocalSurface: ObservableObject {
     @Published public private(set) var busy: Set<String> = []
     /// What the last tap said when it failed, for a short notice.
     @Published public private(set) var notice: String?
+    /// Row actions waiting out their undo window or running, and what the
+    /// rows look like meanwhile: the gateway's bookkeeping (ListOutbox),
+    /// kept here with this surface standing in for the gateway.
+    @Published public private(set) var rows = ListOutbox()
+
+    /// How long a row action waits before its tool is called, so it can
+    /// be taken back: the gateway's window (list_actions.go). An action
+    /// with `undo: false` does not wait.
+    public var undoWindow: TimeInterval = 5
+    private var waiting: [String: Task<Void, Never>] = [:]
 
     /// How often every tile is drawn again while on screen.
     public static let redrawEvery: TimeInterval = 5 * 60
@@ -180,18 +190,79 @@ public final class LocalSurface: ObservableObject {
     /// An action on a row of a tile's list: `{{item.id}}`, `{{item.ref}}`,
     /// `{{op_id}}`, `{{input.text}}` and `{{form.<name>}}` in its
     /// arguments are the row's, as the gateway fills them.
-    public func runRow(tileID: String, listID: String, itemID: String, actionID: String,
-                       input: String? = nil, form: [String: String]? = nil) async {
+    public func runRow(tileID: String, listID: String, itemID: String, actionID: String, option: Int? = nil,
+                       input: String? = nil, form: [String: String]? = nil, action declared: ListAction? = nil) async {
         guard let tile = self.tile(tileID), let list = Self.list(listID, in: tile),
               let action = list["actions"]?.arrayValue?.compactMap(\.objectValue).first(where: { $0["id"]?.stringValue == actionID }),
-              let call = action["plugin"]?.objectValue else {
+              var call = action["plugin"]?.objectValue else {
             notice = "That action is no longer there."
             return
         }
+        // An action with options needs one of them, and its args are laid
+        // over the call's (surface.ListActionDecl.Choose).
+        let options = action["options"]?.arrayValue?.compactMap(\.objectValue) ?? []
+        if !options.isEmpty {
+            guard let option, options.indices.contains(option) else {
+                notice = "Choose one of the options."
+                return
+            }
+            var args = call["args"]?.objectValue ?? [:]
+            args.merge(options[option]["args"]?.objectValue ?? [:]) { _, chosen in chosen }
+            call["args"] = .object(args)
+        } else if option != nil {
+            notice = "That action has no options."
+            return
+        }
         let item = list["items"]?.arrayValue?.compactMap(\.objectValue).first { $0["id"]?.stringValue == itemID }
-        var pairs = ["item.id": itemID, "item.ref": item?["ref"]?.stringValue ?? "", "op_id": UUID().uuidString.lowercased()]
+        let opID = UUID().uuidString.lowercased()
+        var pairs = ["item.id": itemID, "item.ref": item?["ref"]?.stringValue ?? "", "op_id": opID]
         if let input { pairs["input.text"] = input }
-        await run(tile, call, pairs: pairs, form: form)
+        let key = ListRowKey(widgetID: tileID, nodeID: listID, itemID: itemID)
+        let window = action["undo"] == .bool(false) ? 0 : undoWindow
+        let label = action["label"]?.stringValue ?? actionID
+        _ = rows.begin(
+            opID: opID, key: key, action: declared ?? ListAction(id: actionID, label: label),
+            itemTitle: item?["title"]?.stringValue ?? "", option: option, text: input, form: form)
+        rows.apply(.init(opID: opID, ok: true, state: "queued", undoMS: window > 0 ? Int(window * 1000) : nil), now: Date())
+        guard window > 0 else {
+            await perform(opID: opID, key: key, tile: tile, call: call, pairs: pairs, form: form)
+            return
+        }
+        waiting[opID] = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(window * 1_000_000_000))
+            guard !Task.isCancelled, let self else { return }
+            self.rows.expire(now: Date())
+            await self.perform(opID: opID, key: key, tile: tile, call: call, pairs: pairs, form: form)
+        }
+    }
+
+    /// Takes back a row action still in its undo window: its tool is
+    /// never called.
+    public func undo(opID: String) {
+        guard let task = waiting.removeValue(forKey: opID) else { return }
+        task.cancel()
+        rows.undoRequested(opID: opID)
+        rows.apply(.init(opID: opID, ok: true, state: "cancelled"), now: Date())
+    }
+
+    /// The row action's call, once its window is over; then the row shows
+    /// what the plugin drew, or why it did not go through.
+    private func perform(
+        opID: String, key: ListRowKey, tile: Tile, call: [String: JSONValue], pairs: [String: String], form: [String: String]?
+    ) async {
+        waiting[opID] = nil
+        if await run(tile, call, pairs: pairs, form: form) != nil {
+            rows.gatewaySent(widgetID: key.widgetID)
+            return
+        }
+        let why = notice ?? "It did not go through."
+        rows.apply(.init(opID: opID, ok: false, code: "plugin"), now: Date())
+        rows.note(why, key: key, now: Date())
+        notice = nil
+        Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64((ListOutbox.noticeSeconds + 0.1) * 1_000_000_000))
+            self?.rows.expire(now: Date())
+        }
     }
 
     /// A line typed into a list's compose field.

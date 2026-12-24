@@ -28,17 +28,24 @@ final class LocalSceneTarget: SceneActionTarget {
     func listLive(tileID: String) -> SceneListLive {
         let surface = surface
         return SceneListLive(
-            states: { _ in [:] },
-            undoable: { _ in nil },
-            notice: { _ in surface.notice },
-            run: { nodeID, item, action, _, text, form in
-                Task { await surface.runRow(tileID: tileID, listID: nodeID, itemID: item.id, actionID: action.id, input: text, form: form) }
+            states: { nodeID in surface.rows.states(widgetID: tileID, nodeID: nodeID, gateway: [:]) },
+            undoable: { nodeID in surface.rows.undoable(widgetID: tileID, nodeID: nodeID, now: Date()) },
+            notice: { nodeID in
+                if let row = surface.rows.notice, row.key.widgetID == tileID, row.key.nodeID == nodeID { return row.text }
+                return surface.notice
+            },
+            run: { nodeID, item, action, option, text, form in
+                Task {
+                    await surface.runRow(
+                        tileID: tileID, listID: nodeID, itemID: item.id, actionID: action.id, option: option, input: text,
+                        form: form, action: action)
+                }
             },
             compose: { nodeID, text in
                 Task { await surface.compose(tileID: tileID, listID: nodeID, text: text) }
                 return true
             },
-            undo: { _ in },
+            undo: { opID in surface.undo(opID: opID) },
             openSheet: { nodeID, item in
                 Task { await surface.openRow(tileID: tileID, listID: nodeID, itemID: item.id) }
             },
