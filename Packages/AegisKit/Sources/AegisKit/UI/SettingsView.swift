@@ -228,7 +228,7 @@ struct SettingsView: View {
 
                     #if os(iOS)
                     HUDPanel(title: "On this iPhone alone") {
-                        Text("Aegis can also run without your server: training, nutrition and health kept on this iPhone, with data of its own. What is here for your server is left as it is, and nothing syncs while you try it. Back to your server from its Settings.")
+                        Text("Aegis can also run without your server: training, nutrition and health kept on this iPhone, with data of its own. What is here for your server is left as it is, and nothing syncs while you try it. Back to your server from its Settings. The two can be merged under Data between modes, when you ask for it.")
                             .font(Theme.body(11)).foregroundStyle(Theme.dim)
                             .fixedSize(horizontal: false, vertical: true)
                         if standaloneChosen {
@@ -240,6 +240,9 @@ struct SettingsView: View {
                                 standaloneChosen = true
                             }
                         }
+                    }
+                    if !model.demoActive, model.isConfigured {
+                        MergePanel(mode: .conduit) { MergeSetup.conduit(model) }
                     }
                     #endif
 

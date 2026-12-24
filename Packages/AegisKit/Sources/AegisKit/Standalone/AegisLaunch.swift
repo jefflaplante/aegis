@@ -51,6 +51,10 @@ public enum AegisLaunch {
         case nil:
             break
         }
+        // A merge wrote this mode's store while the app was in the other.
+        if let mode, !(mode == .standalone && AppMode.sample()), MergeNotesFile.standard().takeReread(mode == .conduit ? .conduit : .standalone) {
+            HealthSync.shared.readAgain()
+        }
     }
 
     /// The one app model of the process (conduit mode).

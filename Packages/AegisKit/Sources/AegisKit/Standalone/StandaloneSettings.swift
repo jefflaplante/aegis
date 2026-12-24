@@ -74,8 +74,12 @@ struct StandaloneSettings: View {
                         }
                     }
                 }
+                // The sample is invented: it is never merged.
+                if !standalone.sample, AegisLaunch.hasServer {
+                    MergePanel(mode: .standalone) { MergeSetup.standalone(standalone) }
+                }
                 HUDPanel(title: "Conduit server") {
-                    self.note("Aegis then works with your own Conduit server instead. What is on this iPhone stays here.")
+                    self.note("Aegis then works with your own Conduit server instead. What is on this iPhone stays here, until you merge it there yourself under Data between modes.")
                     HUDButton(title: "Connect to a Conduit server", tint: Theme.dim) { askServer = true }
                 }
             }
