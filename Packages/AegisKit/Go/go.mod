@@ -5,10 +5,10 @@ module github.com/jefflaplante/aegis/aegiskit-go
 go 1.27.4
 
 require (
-	github.com/jefflaplante/aegis-plugin-sdk v0.2.1-0.20261224133246-f3cbfb08bc12
-	github.com/jefflaplante/fuel v0.6.2-0.20261224145740-1545200e4990
-	github.com/jefflaplante/reps v0.5.1-0.20261224145755-ad74e2d0d852
-	github.com/jefflaplante/vitals v0.3.2-0.20261224134004-70c8860bda54
+	github.com/jefflaplante/aegis-plugin-sdk v0.2.1-0.20261224230907-fe0b1557b8c4
+	github.com/jefflaplante/fuel v0.6.2-0.20261224231135-96d64388daab
+	github.com/jefflaplante/reps v0.5.1-0.20261224231135-9b8eba6d1cad
+	github.com/jefflaplante/vitals v0.3.2-0.20261224231135-414b3ac66234
 	golang.org/x/sys v0.50.0
 	tailscale.com v1.106.3
 )

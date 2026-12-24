@@ -24,15 +24,21 @@ public actor LocalPluginHost {
     /// put their own writes in line.
     private let queue = DispatchQueue(label: "aegis.plugins", qos: .userInitiated, attributes: .concurrent)
     private var opened = false
+    /// The folder the stores are open in.
+    private var openRoot = ""
 
     public init() {}
 
     /// Opens each plugin's store under `dataRoot` (one folder per plugin).
     /// `foodsDB` is the read-only reference food database in the bundle.
-    /// Opening again is a no-op.
+    /// Opening the same folder again is a no-op; another one closes the
+    /// first.
     public func open(dataRoot: URL, foodsDB: URL?) async throws {
-        if opened { return }
         let root = dataRoot.path
+        if opened {
+            if openRoot == root { return }
+            await close()
+        }
         let foods = foodsDB?.path ?? ""
         let error: String? = await run {
             guard let out = plugins_open(root, foods) else { return nil }
@@ -41,6 +47,7 @@ public actor LocalPluginHost {
         }
         if let error { throw Failure.open(error) }
         opened = true
+        openRoot = root
     }
 
     public var isOpen: Bool { opened }
