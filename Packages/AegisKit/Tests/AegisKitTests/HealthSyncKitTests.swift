@@ -1,5 +1,6 @@
 import AegisCore
 import XCTest
+@testable import AegisFitness
 @testable import AegisKit
 
 // The app's side of health sync: the demo's Health page, the invented

@@ -10,6 +10,11 @@ import PackageDescription
 // AegisFood:     the food log (store, plate and copy logic, sync, screens).
 //                The same rule as AegisTraining: it reaches the gateway
 //                only through a protocol the app fills in.
+// AegisFitness:  the fitness side of the app without the gateway: Apple
+//                Health (reading, sync engine wiring, food writes), the
+//                iPhone workout, the Home Screen widgets' files and the
+//                food log's bridge. It sends nothing itself: the uploads
+//                and syncs it starts go through protocols AegisKit fills in.
 // AegisKit:      the Mac and iPhone client (network, voice, UI, watch relay).
 // AegisPlugins:  fuel, reps and vitals inside the app (LocalPluginHost), with
 //                the tailnet framework only (see below).
@@ -29,7 +34,8 @@ let hasTailscale = FileManager.default.fileExists(atPath: packageRoot + "/" + ve
 let tailscaleSlices = (try? FileManager.default.contentsOfDirectory(atPath: packageRoot + "/" + vendoredTailscale)) ?? []
 let hasTailscaleForIOS = tailscaleSlices.contains { $0.hasPrefix("ios-") }
 
-var kitDependencies: [Target.Dependency] = ["AegisCore", "AegisDesign", "AegisTraining", "AegisFood"]
+var kitDependencies: [Target.Dependency] = ["AegisCore", "AegisDesign", "AegisTraining", "AegisFood", "AegisFitness"]
+var fitnessDependencies: [Target.Dependency] = ["AegisCore", "AegisDesign", "AegisTraining", "AegisFood"]
 var targets: [Target] = [
     .target(name: "AegisCore"),
     .target(name: "AegisDesign"),
@@ -56,10 +62,14 @@ if hasTailscale {
     // and only with it: `#if canImport(AegisPlugins)`.
     targets.append(.target(name: "AegisPluginsC"))
     targets.append(.target(name: "AegisPlugins", dependencies: ["AegisPluginsC", tailscale]))
-    kitDependencies.append(hasTailscaleForIOS
+    let plugins: Target.Dependency = hasTailscaleForIOS
         ? "AegisPlugins"
-        : .target(name: "AegisPlugins", condition: .when(platforms: [.macOS])))
+        : .target(name: "AegisPlugins", condition: .when(platforms: [.macOS]))
+    kitDependencies.append(plugins)
+    fitnessDependencies.append(plugins)
 }
+targets.append(.target(name: "AegisFitness", dependencies: fitnessDependencies))
+targets.append(.testTarget(name: "AegisFitnessTests", dependencies: ["AegisFitness"]))
 // The stacks of this process's threads, for the hang watchdog. C: see its header.
 targets.append(.target(name: "AegisStacks"))
 kitDependencies.append("AegisStacks")
@@ -86,6 +96,7 @@ let package = Package(
         .library(name: "AegisWatchKit", targets: ["AegisWatchKit"]),
         .library(name: "AegisTraining", targets: ["AegisTraining"]),
         .library(name: "AegisFood", targets: ["AegisFood"]),
+        .library(name: "AegisFitness", targets: ["AegisFitness"]),
     ],
     dependencies: [
         // SQLite for the training and food stores. One exact release, moved by hand.

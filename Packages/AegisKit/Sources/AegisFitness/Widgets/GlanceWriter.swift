@@ -12,15 +12,15 @@ import WidgetKit
 /// those widgets are told. Nothing is written where the app has no shared
 /// container, and the widgets then say to open the app.
 @MainActor
-final class GlanceWriter {
-    static let shared = GlanceWriter()
+public final class GlanceWriter {
+    public static let shared = GlanceWriter()
 
     private var food: AnyCancellable?
     private var training: AnyCancellable?
 
     /// Follows the food log. The first call writes at once; later calls
     /// do nothing.
-    func follow(food model: FoodModel) {
+    public func follow(food model: FoodModel) {
         guard food == nil else { return }
         write(food: model)
         food = model.$snapshot
@@ -32,7 +32,7 @@ final class GlanceWriter {
     }
 
     /// Follows the Training pane's model, from when it is first made.
-    func follow(training model: TrainingModel) {
+    public func follow(training model: TrainingModel) {
         guard training == nil else { return }
         write(training: model)
         training = model.$snapshot
@@ -51,7 +51,7 @@ final class GlanceWriter {
     /// log's, not the widget's.
     /// Glasses of water tapped on the water widget or the Log water
     /// control are taken the same way.
-    func write(food model: FoodModel) {
+    public func write(food model: FoodModel) {
         let taps = CoffeeTaps.stored()
         if !taps.taps.isEmpty {
             model.take(taps.taps)
@@ -67,7 +67,7 @@ final class GlanceWriter {
         for kind in FoodWidgetKind.all { WidgetCenter.shared.reloadTimelines(ofKind: kind) }
     }
 
-    func write(training model: TrainingModel) {
+    public func write(training model: TrainingModel) {
         guard GlanceStore.write(TrainingGlance(model.snapshot), name: TrainingGlance.file) else { return }
         WidgetCenter.shared.reloadTimelines(ofKind: TrainingWidget.kind)
     }

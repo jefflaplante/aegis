@@ -8,8 +8,8 @@ import UIKit
 import HealthKit
 #endif
 
-/// Health sync on this iPhone: reads Apple Health (read only) and uploads
-/// to the gateway's vitals plugin. Off until the owner switches it on in
+/// Health sync on this iPhone: reads Apple Health (read only) and hands it
+/// to the uploader it was started with (the gateway's vitals plugin). Off until the owner switches it on in
 /// Config, category by category.
 ///
 /// The work is `HealthSyncEngine` (AegisCore). This owns what only the
@@ -52,7 +52,10 @@ public final class HealthSync: ObservableObject {
     /// Called first thing at launch, also when the system starts the app
     /// in the background because the health store changed: the observers
     /// must be in place before that wake is delivered.
-    public func start() {
+    ///
+    /// `uploader` sends what was read: the gateway's vitals plugin, which
+    /// AegisKit fills in (`start()` there). Nothing here sends anything.
+    public func start(uploader: HealthUploader) {
         guard !started else { return }
         started = true
         #if os(iOS)
@@ -60,7 +63,7 @@ public final class HealthSync: ObservableObject {
         let metric = Locale.current.measurementSystem != .us
         if HealthFixture.requested {
             engine = HealthSyncEngine(
-                source: HealthFixture.source(now: Date()), uploader: GatewayHealthUploader(),
+                source: HealthFixture.source(now: Date()), uploader: uploader,
                 store: HealthStateMemory(), metric: metric)
         } else {
             #if canImport(HealthKit)
@@ -72,7 +75,7 @@ public final class HealthSync: ObservableObject {
             status = HealthSyncStatus(state: saved)
             observe(saved)
             engine = HealthSyncEngine(
-                source: HealthKitSource(store: store), uploader: GatewayHealthUploader(), store: file, metric: metric)
+                source: HealthKitSource(store: store), uploader: uploader, store: file, metric: metric)
             #endif
         }
         guard let engine else { return }

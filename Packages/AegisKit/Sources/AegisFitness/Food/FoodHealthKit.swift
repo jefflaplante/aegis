@@ -40,7 +40,7 @@ public final class FoodHealthLink: ObservableObject {
 /// vitamin and mineral amounts other apps wrote, body weight and the
 /// waist. Nothing about drinks is read, and nothing
 /// is read from or written to Apple's Medications.
-enum FoodHealthKit {
+public enum FoodHealthKit {
     /// On every sample this app writes: the entry or dose it came from.
     /// (Not HKMetadataKeyExternalUUID: that names one object, and one id
     /// here covers a sample for each nutrient.)
@@ -104,7 +104,7 @@ enum FoodHealthKit {
     ]
     static let heightType = HKQuantityType(.height)
 
-    static let health: HKHealthStore? = HKHealthStore.isHealthDataAvailable() ? HKHealthStore() : nil
+    public static let health: HKHealthStore? = HKHealthStore.isHealthDataAvailable() ? HKHealthStore() : nil
 
     /// The iOS sheet for writing the dietary types and the number of
     /// alcoholic beverages, and reading the vitamin and mineral types,
@@ -141,7 +141,7 @@ enum FoodHealthKit {
     /// fuel: other apps' vitamins and minerals when the switch is on, and
     /// body weight and waist when it or Health sync's Body category is.
     @MainActor
-    static func refresh() async {
+    public static func refresh() async {
         guard let health, !FoodBridge.launchedAsDemo, !HealthSync.shared.demo, !HealthFixture.requested else { return }
         let model = FoodBridge.shared.model
         var queued = 0

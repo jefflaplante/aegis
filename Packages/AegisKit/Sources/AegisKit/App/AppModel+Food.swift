@@ -1,4 +1,5 @@
 import AegisCore
+import AegisFitness
 import AegisFood
 import Foundation
 import UserNotifications
@@ -12,73 +13,6 @@ import AppKit
 // its own on this device and the log sheet reads only that: it opens at
 // once, with or without the gateway. What was logged goes to fuel (the
 // Conduit plugin) afterwards, through `FoodGatewayClient`.
-
-/// A request to show the log sheet: which tab, or which screen.
-struct FoodLogRequest: Identifiable, Equatable {
-    let id = UUID()
-    /// copy, meals, search, scan or quick; nil for the sheet's own choice.
-    var start: String?
-    /// A screen to open instead (the demo's `--demo-food=goal`).
-    var route: String?
-    /// A state of the sheet to open in (the demo's `--demo-food=picked`).
-    var demo: String? = nil
-}
-
-/// The one food model over the store on disk, shared by the app model, the
-/// Health sync (weights) and the Home Screen quick action, which have no
-/// way to each other.
-@MainActor
-final class FoodBridge {
-    static let shared = FoodBridge()
-
-    /// The process was started as the demo: nothing here reads the real
-    /// store, the gateway or Apple Health.
-    nonisolated static let launchedAsDemo = ProcessInfo.processInfo.arguments.contains("--demo")
-
-    private(set) lazy var model: FoodModel = {
-        let model = FoodModel.standard(demo: false)
-        model.gateway = FoodGatewayClient()
-        #if os(iOS) && canImport(HealthKit)
-        if let health = FoodHealthKit.health { model.health = FoodHealthWriter(health: health) }
-        #endif
-        return model
-    }()
-
-    weak var app: AppModel?
-    var activeObserver: NSObjectProtocol?
-    /// "Log food" was chosen on the Home Screen before there was a model
-    /// to tell.
-    var logRequested = false
-
-    /// The Home Screen quick action.
-    func requestLog() {
-        if let app { app.openFoodLog() } else { logRequested = true }
-    }
-
-    /// Body weights the Health sync just read, on their way to fuel.
-    nonisolated static func took(weights readings: [HealthReading], deleted: [String]) {
-        guard !launchedAsDemo, !readings.isEmpty || !deleted.isEmpty else { return }
-        Task { @MainActor in
-            let model = shared.model
-            let now = Date()
-            for reading in readings {
-                guard let kg = reading.value, kg > 0 else { continue }
-                let id = reading.uuid.lowercased()
-                try? model.store.send(
-                    .weight, id: id, WeightReading(id: id, at: FoodTime.stamp(reading.start), kg: kg, source: "health"), now: now)
-            }
-            for uuid in deleted {
-                let id = uuid.lowercased()
-                try? model.store.send(
-                    .weight, id: id, WeightReading(id: id, at: FoodTime.stamp(now), kg: 0, source: "health", deleted: true), now: now)
-            }
-            model.syncSoon()
-            // A wake in the background is a chance to bring the
-            // reminders in line with what has been recorded.
-            await model.rescheduleReminders()
-        }
-    }
-}
 
 extension AppModel {
     static let foodTabs = ["copy", "meals", "search", "scan", "quick"]
@@ -146,6 +80,7 @@ extension AppModel {
     /// must be in place before a notification's action starts the app.
     /// Nothing here asks permission.
     func startFood() {
+        FitnessSetup.configure()
         #if os(iOS)
         // One app model has the food log: the first (the app's own).
         guard FoodBridge.shared.app == nil else { return }
@@ -196,7 +131,7 @@ extension AppModel {
 
     /// Sends what is waiting, takes what changed elsewhere and brings the
     /// reminders in line. Never waited for. Not in the demo.
-    func refreshFood() {
+    public func refreshFood() {
         guard !foodIsDemo else { return }
         let model = food()
         Task {

@@ -9,11 +9,11 @@ import Foundation
 /// Taken only together with a test gateway (`TestGateway`), so made-up
 /// figures can never be sent to the gateway the app is really set up
 /// with. Nothing here comes from a person.
-enum HealthFixture {
+public enum HealthFixture {
     static let flag = "--health-fixture"
 
     static var requested: Bool {
-        TestGateway.current != nil && ProcessInfo.processInfo.arguments.contains(flag)
+        FitnessHooks.testGateway() && ProcessInfo.processInfo.arguments.contains(flag)
     }
 
     /// Three days of readings up to `now`.
