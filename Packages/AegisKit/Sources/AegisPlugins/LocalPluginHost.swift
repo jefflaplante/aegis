@@ -45,6 +45,13 @@ public actor LocalPluginHost {
 
     public var isOpen: Bool { opened }
 
+    /// Closes the stores. A call after it fails until `open` runs again.
+    public func close() async {
+        guard opened else { return }
+        await run { plugins_close() }
+        opened = false
+    }
+
     /// A plugin's manifest, as JSON.
     public func manifest(_ plugin: String) async throws -> Data {
         guard opened else { throw Failure.notOpen }

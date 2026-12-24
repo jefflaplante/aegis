@@ -9,7 +9,8 @@ import Foundation
 /// search and a health upload the size of a background delivery, each
 /// timed, with memory after. Each line is printed with the prefix
 /// "PLUGIN-SELFTEST" for `devicectl ... --console`. The stores are made
-/// in a folder of their own, removed first: nothing of the owner's is read.
+/// in a temporary folder of their own, removed before and after: nothing of
+/// the owner's is read, and no sync goes through the plugins.
 enum PluginSelfTest {
     static let flag = "--plugin-selftest"
 
@@ -53,6 +54,8 @@ enum PluginSelfTest {
         } catch {
             say("failed: \(error)")
         }
+        await host.close()
+        try? FileManager.default.removeItem(at: root)
         say("done")
     }
 
