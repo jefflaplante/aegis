@@ -6,6 +6,7 @@ import SwiftUI
 /// Configuration overlay. Secrets are write-only here: a stored token or
 /// auth key is never read back into a field, only replaced.
 struct SettingsView: View {
+    @State private var standaloneChosen = false
     @ObservedObject var model: AppModel
 
     @State private var draft: AppSettings
@@ -220,6 +221,23 @@ struct SettingsView: View {
                             Text("The avatar is drawn by the graphics processor, which leaves the app free for everything else. Turn this on if it looks wrong or does not appear. It applies at once and is not part of what Save stores.")
                                 .font(Theme.body(11)).foregroundStyle(Theme.dim)
                                 .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    #endif
+
+                    #if os(iOS)
+                    HUDPanel(title: "On this iPhone alone") {
+                        Text("Aegis can also run without your server: training, nutrition and health kept on this iPhone, with data of its own. What is here for your server is left as it is, and nothing syncs while you try it. Back to your server from its Settings.")
+                            .font(Theme.body(11)).foregroundStyle(Theme.dim)
+                            .fixedSize(horizontal: false, vertical: true)
+                        if standaloneChosen {
+                            Text("Close Aegis in the app switcher and open it again.")
+                                .font(Theme.body(11)).foregroundStyle(Theme.warn)
+                        } else {
+                            HUDButton(title: "Use without the server", tint: Theme.dim) {
+                                AppMode.choose(.standalone)
+                                standaloneChosen = true
+                            }
                         }
                     }
                     #endif
