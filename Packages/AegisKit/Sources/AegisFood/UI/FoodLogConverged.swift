@@ -692,7 +692,7 @@ struct FoodMoreList: View {
                 FRule()
                 link(.body, "Weight and waist", "Type a reading in, or take one back", "scalemass", tint: Palette.blue)
                 FRule()
-                link(.settings, "Settings", "Water, drinks, when a day ends, the assistant", "gearshape", tint: Palette.dim)
+                link(.settings, "Settings", model.inApp ? "Water, drinks, when a day ends" : "Water, drinks, when a day ends, the assistant", "gearshape", tint: Palette.dim)
             }
         }
     }

@@ -222,8 +222,10 @@ struct SavedPanel: View {
         let saved = model.saved(sessionID)
         TPanel(title: "Saved to", icon: TrainingIcon.saved) {
             SavedRow(place: "This iPhone", state: "Saved", tint: TrainingTint.done, symbol: TrainingIcon.done)
-            TRule()
-            server(saved)
+            if !model.syncInApp {
+                TRule()
+                server(saved)
+            }
             if saved.inHealth {
                 TRule()
                 SavedRow(place: "Apple Health", state: "Workout written", tint: TrainingTint.done, symbol: TrainingIcon.done)
@@ -520,7 +522,7 @@ struct SessionDetailView: View {
                             SavedPanel(model: model, sessionID: sessionID)
                             if confirmingRemoval {
                                 TPanel(title: "Remove this session?", icon: TrainingIcon.caution, tint: TrainingTint.danger) {
-                                    Text("The session and its \(figures.setCount) \(figures.setCount == 1 ? "set" : "sets") are removed here\(model.canSync ? " and on your server" : ""), with its workout in Health. This cannot be undone.")
+                                    Text("The session and its \(figures.setCount) \(figures.setCount == 1 ? "set" : "sets") are removed here\(model.hasServer ? " and on your server" : ""), with its workout in Health. This cannot be undone.")
                                         .font(TrainingStyle.body(12)).foregroundStyle(Palette.dim)
                                         .fixedSize(horizontal: false, vertical: true)
                                     HStack(spacing: 10) {

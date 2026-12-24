@@ -109,8 +109,7 @@ public struct HealthStateFile: HealthStateStore {
     /// `Application Support/Aegis/health/state.json`, left out of backups:
     /// an anchor restored on another phone would skip that phone's history.
     public static func standard() throws -> HealthStateFile {
-        let base = try FileManager.default.url(
-            for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+        let base = try StoreRoot.support()
         var dir = base.appendingPathComponent("Aegis/health", isDirectory: true)
         try FileManager.default.createDirectory(
             at: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])

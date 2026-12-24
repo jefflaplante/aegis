@@ -1,3 +1,4 @@
+import AegisCore
 import Foundation
 import GRDB
 
@@ -114,8 +115,7 @@ public final class FoodStore: @unchecked Sendable {
 
     /// `Application Support/Food/food.sqlite`.
     public static func defaultURL() throws -> URL {
-        let support = try FileManager.default.url(
-            for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+        let support = try StoreRoot.support()
         return support.appendingPathComponent("Food", isDirectory: true).appendingPathComponent("food.sqlite")
     }
 

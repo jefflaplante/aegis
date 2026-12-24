@@ -84,9 +84,9 @@ public struct FoodGoalView: View {
                     sent = true
                 }
                 if model.snapshot.outboxCount > 0 {
-                    FNote("The change reaches the server at the next sync.")
+                    FNote(model.inApp ? "The change is worked out at the next save." : "The change reaches the server at the next sync.")
                 } else if sent {
-                    FNote("Sent. The new target shows here when the server has worked it out.")
+                    FNote(model.inApp ? "Saved. The new target shows here once it is worked out." : "Sent. The new target shows here when the server has worked it out.")
                 }
             }
             optionsPanel
@@ -223,7 +223,7 @@ public struct FoodGoalView: View {
                         size: 17)
                     FFigure(label: "Weight", value: "holds", tint: Palette.violet, size: 17)
                 }
-                FNote("Eating at what you spend, with protein kept up, while training does the work. The server's own figure replaces this once the phase is set.", color: Palette.faint)
+                FNote("Eating at what you spend, with protein kept up, while training does the work. \(model.inApp ? "The figure worked out from your log" : "The server's own figure") replaces this once the phase is set.", color: Palette.faint)
             } else {
                 FNote("A preview needs an expenditure figure and a trend weight; both come with a few weeks of logging.", color: Palette.faint)
             }
@@ -244,6 +244,13 @@ public struct FoodGoalView: View {
                 title: "Least fat a day", detail: "Making room for a drink stops here",
                 value: (model.snapshot.phase?.fatFloorG).map { "\(FoodFormat.whole($0)) g" } ?? "none", chevron: false, symbol: "drop",
                 tint: FMacroTint.fat, valueTint: FMacroTint.fat)
+            if !model.inApp { assistantRows(settings) }
+        }
+    }
+
+    @ViewBuilder
+    private func assistantRows(_ settings: FoodSettings) -> some View {
+        Group {
             FRule()
             FSwitch(
                 title: "The assistant may read the log", isOn: Binding(get: { settings.agentRead ?? false }, set: { model.setAgentRead($0) }))

@@ -61,6 +61,12 @@ public final class TrainingModel: ObservableObject {
     /// False: this build or this mode has no server to sync with (the
     /// demo, a Mac).
     public var canSync: Bool { sync != nil }
+    /// The sync's other end is reps inside this app (standalone), not a
+    /// server: the pane then names no server, shows no sync line and no
+    /// Sync screen, and never asks to choose between two versions.
+    public var syncInApp = false
+    /// There is a server that holds what is logged here.
+    public var hasServer: Bool { canSync && !syncInApp }
 
     private var sync: TrainingSync?
 

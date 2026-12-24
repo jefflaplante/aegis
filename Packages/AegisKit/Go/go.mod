@@ -6,8 +6,8 @@ go 1.27.4
 
 require (
 	github.com/jefflaplante/aegis-plugin-sdk v0.2.1-0.20261224133246-f3cbfb08bc12
-	github.com/jefflaplante/fuel v0.6.2-0.20261224133644-8d5caa94f776
-	github.com/jefflaplante/reps v0.5.1-0.20261224133855-8ee7954fa5fc
+	github.com/jefflaplante/fuel v0.6.2-0.20261224145740-1545200e4990
+	github.com/jefflaplante/reps v0.5.1-0.20261224145755-ad74e2d0d852
 	github.com/jefflaplante/vitals v0.3.2-0.20261224134004-70c8860bda54
 	golang.org/x/sys v0.50.0
 	tailscale.com v1.106.3

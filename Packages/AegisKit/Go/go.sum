@@ -115,10 +115,10 @@ github.com/insomniacslk/dhcp v0.0.0-20260901064844-234b97448fae h1:nXGg65fXsylSU
 github.com/insomniacslk/dhcp v0.0.0-20260901064844-234b97448fae/go.mod h1:tGfUTcnFYGYvVNCaZZhwlJySU/fQQxh9TmpsFzWXnnY=
 github.com/jefflaplante/aegis-plugin-sdk v0.2.1-0.20261224133246-f3cbfb08bc12 h1:thDM7kIqIyGMJps8YPeiKJalsqchb2NAFnmdRcQSnkE=
 github.com/jefflaplante/aegis-plugin-sdk v0.2.1-0.20261224133246-f3cbfb08bc12/go.mod h1:Ohnpd3ThuS+0fHE+HBZgw/93uNfCOpyZuXdZn5v1NYw=
-github.com/jefflaplante/fuel v0.6.2-0.20261224133644-8d5caa94f776 h1:jpRNWqir2Uht24QjwdYFgKTNb/Wwgssihl+KLgcQNBM=
-github.com/jefflaplante/fuel v0.6.2-0.20261224133644-8d5caa94f776/go.mod h1:sb/I6lu5zNheuQ76Bbru4KBrw7rcZqhHkkEFAE+6pxI=
-github.com/jefflaplante/reps v0.5.1-0.20261224133855-8ee7954fa5fc h1:65fgh1GUMzBcWj6rKHiF51BciA6HWgBiik52TTO/Cbw=
-github.com/jefflaplante/reps v0.5.1-0.20261224133855-8ee7954fa5fc/go.mod h1:/FtS0/7k3YLyhvhMh8ye1LSSnnAg7DtCiSCKVJIXPR8=
+github.com/jefflaplante/fuel v0.6.2-0.20261224145740-1545200e4990 h1:X49LqojSCJnDUzcqM1lrfH5ktpvrpA+SbaE9Wstys2U=
+github.com/jefflaplante/fuel v0.6.2-0.20261224145740-1545200e4990/go.mod h1:sb/I6lu5zNheuQ76Bbru4KBrw7rcZqhHkkEFAE+6pxI=
+github.com/jefflaplante/reps v0.5.1-0.20261224145755-ad74e2d0d852 h1:QNl4Yy9N5OBWkZQG4sSItlsGP35cauJZNXIMfupYswU=
+github.com/jefflaplante/reps v0.5.1-0.20261224145755-ad74e2d0d852/go.mod h1:/FtS0/7k3YLyhvhMh8ye1LSSnnAg7DtCiSCKVJIXPR8=
 github.com/jefflaplante/vitals v0.3.2-0.20261224134004-70c8860bda54 h1:QX2fkNpcLxKeJoq/K0Z1DoFzqKAH5LylOzOl6sFJTTo=
 github.com/jefflaplante/vitals v0.3.2-0.20261224134004-70c8860bda54/go.mod h1:P7O0XQgp7i8JiR0/xdzOiSUCo8Uu3xj8N/erersMOzo=
 github.com/jellydator/ttlcache/v3 v3.4.1 h1:bOdXmXiycyK6E6Qjyuj5vl+/vU3SCOoDs8a86NbHjAQ=
@@ -173,10 +173,6 @@ github.com/rogpeppe/go-internal v1.16.0 h1:O9DK+vNMDVGLr2BeZqmpLeMjiMNkuXfcqntWb
 github.com/rogpeppe/go-internal v1.16.0/go.mod h1:DrUVZyrJU+txYW5/1kwtXQSMFio52ZOxX7yM1VHvnxs=
 github.com/safchain/ethtool v0.7.0 h1:rlJzfDetsVvT61uz8x1YIcFn12akMfuPulHtZjtb7Is=
 github.com/safchain/ethtool v0.7.0/go.mod h1:MenQKEjXdfkjD3mp2QdCk8B/hwvkrlOTm/FD4gTpFxQ=
-github.com/spf13/cobra v1.10.2 h1:DMTTonx5m65Ic0GOoRY2c16WCbHxOOw6xxezuLaBpcU=
-github.com/spf13/cobra v1.10.2/go.mod h1:7C1pvHqHw5A4vrJfjNwvOdzYu0Gml16OCs2GRiTUUS4=
-github.com/spf13/pflag v1.0.10 h1:4EBh2KAYBwaONj6b2Ye1GiHfwjqyROoF4RwYO+vPwFk=
-github.com/spf13/pflag v1.0.10/go.mod h1:McXfInJRrz4CZXVZOBLb0bTZqETkiAhM9Iw0y3An2Bg=
 github.com/studio-b12/gowebdav v0.13.0 h1:OcwSg6IQHOFNdYHn3bPOHwSE8looG8N56Y5xTT1asqQ=
 github.com/studio-b12/gowebdav v0.13.0/go.mod h1:bHA7t77X/QFExdeAnDzK6vKM34kEZAcE1OX4MfiwjkE=
 github.com/tailscale/certstore v0.1.1-0.20260409135935-3638fb84b77d h1:JcGKBZAL7ePLwOhUdN8qGQZlP5GueEiIZwY7R62pejE=

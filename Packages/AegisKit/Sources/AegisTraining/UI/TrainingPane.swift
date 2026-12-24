@@ -92,7 +92,7 @@ struct TrainingHomeView: View {
                     icon: TrainingIcon.exercise
                 ) { model.open(.exercises) }
             }
-            syncLine
+            if !model.syncInApp { syncLine }
         }
     }
 

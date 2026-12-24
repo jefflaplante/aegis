@@ -13,7 +13,7 @@ public enum HealthFixture {
     static let flag = "--health-fixture"
 
     static var requested: Bool {
-        FitnessHooks.testGateway() && ProcessInfo.processInfo.arguments.contains(flag)
+        FitnessHooks.sampleHealth || (FitnessHooks.testGateway() && ProcessInfo.processInfo.arguments.contains(flag))
     }
 
     /// Three days of readings up to `now`.

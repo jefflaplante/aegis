@@ -233,6 +233,12 @@ struct FoodSettingsView: View {
                 }
                 FNote("Food, supplements and drinks logged earlier than this on the clock count toward the day before. Days already logged stay where they are. Weight and waist keep their calendar date.")
             }
+            if !model.inApp { assistantPanel(settings) }
+            if model.snapshot.outboxCount > 0, !model.inApp { FNote("The change reaches the server at the next sync.") }
+        }
+    }
+
+    private func assistantPanel(_ settings: FoodSettings) -> some View {
             FPanel(title: "Assistant", symbol: "sparkles", tint: Palette.violet) {
                 FSwitch(
                     title: "The assistant may read the log",
@@ -255,8 +261,6 @@ struct FoodSettingsView: View {
                     isOn: Binding(get: { settings.agentMentionDrinks ?? false }, set: { model.setAgentMentionDrinks($0) }))
                 FNote("With reading drinks off, the assistant is answered as if no drink had been logged. What it adds is marked an estimate until you confirm it. It never changes a goal or a target: it can only describe a check-in's proposal, and accepting is yours.")
             }
-            if model.snapshot.outboxCount > 0 { FNote("The change reaches the server at the next sync.") }
-        }
     }
 
     /// A time of day in the phone's own style.

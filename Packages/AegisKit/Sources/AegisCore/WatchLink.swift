@@ -51,6 +51,10 @@ public enum WatchEvent: Codable, Equatable, Sendable {
 public enum WatchLink {
     /// Metadata key carrying the request id on a transferred recording.
     public static let requestIDKey = "request_id"
+    /// The application context's key for the iPhone app's mode
+    /// (`conduit` or `standalone`): in standalone the watch shows only
+    /// the lifting screens.
+    public static let modeKey = "aegis.mode"
 
     /// The most a snapshot may weigh on the way to the watch. A message
     /// between the two devices is limited to tens of kilobytes, and the

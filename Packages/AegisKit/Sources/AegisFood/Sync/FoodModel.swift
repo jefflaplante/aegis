@@ -22,6 +22,10 @@ public final class FoodModel: ObservableObject {
     /// True for the demo: an invented store in memory.
     public let isDemo: Bool
     public var gateway: FoodGateway?
+    /// The log's other end is fuel inside this app (standalone): no
+    /// server, and no assistant yet, so their settings and words are not
+    /// shown.
+    public var inApp = false
     /// Hands a photo to the owner's assistant with a request, in the
     /// conversation, and what the assistant is called. The app fills it
     /// in; nil where a photo cannot be sent.

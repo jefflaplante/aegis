@@ -102,8 +102,9 @@ public enum FoodDemo {
     /// Fills an empty store: foods, meals, supplements, three weeks of
     /// log ending at `now` (today stops after lunch), some evenings with
     /// a drink, a target, a phase and a check-in on offer. Nothing is
-    /// left waiting to sync.
-    public static func load(into store: FoodStore, now: Date = Date(), zone: TimeZone = .current) throws {
+    /// left waiting to sync, unless `queued`: standalone's sample data,
+    /// which then goes to fuel in the app at the first sync.
+    public static func load(into store: FoodStore, now: Date = Date(), zone: TimeZone = .current, queued: Bool = false) throws {
         let calendar = FoodTime.calendar(zone)
         let dayEnd = DayEnd.standard
         let today = FoodTime.logDay(now, dayEnd: dayEnd, zone: zone)
@@ -240,6 +241,7 @@ public enum FoodDemo {
             settings: settings, target: was, phase: phase, checkin: checkin,
             expenditure: ExpenditureNow(day: today, kcal: 2723, known: true, provisional: false, held: nil, trendKg: 81.8), room: room)
         // The demo has no gateway: nothing waits to be sent.
+        guard !queued else { return }
         try store.settle(sent: try store.outbox(), actions: [], seq: nil, at: now)
     }
 }

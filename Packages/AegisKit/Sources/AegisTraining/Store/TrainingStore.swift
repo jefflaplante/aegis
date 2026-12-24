@@ -1,3 +1,4 @@
+import AegisCore
 import Foundation
 import GRDB
 
@@ -32,8 +33,7 @@ public final class TrainingStore: @unchecked Sendable {
 
     /// `Application Support/Training/training.sqlite`.
     public static func defaultURL() throws -> URL {
-        let support = try FileManager.default.url(
-            for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+        let support = try StoreRoot.support()
         return support.appendingPathComponent("Training", isDirectory: true).appendingPathComponent("training.sqlite")
     }
 

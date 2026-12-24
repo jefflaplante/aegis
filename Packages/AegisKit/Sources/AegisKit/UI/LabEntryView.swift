@@ -6,7 +6,32 @@ import SwiftUI
 /// vitals plugin on the owner's gateway, which keeps it with the rest of
 /// their health data. Nothing typed here is kept on this device.
 struct LabEntryView: View {
-    let model: AppModel
+    /// What saving came to: how many results were saved, or why not.
+    enum Saved: Equatable {
+        case saved(Int)
+        case problem(String)
+    }
+
+    let close: () -> Void
+    let demo: Bool
+    let footnote: String
+    let save: (LabEntry) async -> Saved
+
+    init(close: @escaping () -> Void, demo: Bool, footnote: String, save: @escaping (LabEntry) async -> Saved) {
+        self.close = close
+        self.demo = demo
+        self.footnote = footnote
+        self.save = save
+    }
+
+    /// Against the gateway: the vitals plugin on the owner's server, through
+    /// the health upload.
+    init(model: AppModel) {
+        self.init(
+            close: { model.showLabEntry = false }, demo: model.demoMode,
+            footnote: "They go to the Health plugin on your Conduit server, in the category Labs. Your assistant cannot read that category until you switch it on there. To add from a photo or a PDF instead, give it to your assistant in the conversation: what it reads waits for you to confirm.",
+            save: { await LabEntryView.gatewaySave($0) })
+    }
     @State private var entry = LabEntry()
     @State private var sending = false
     @State private var problem: String?
@@ -23,7 +48,7 @@ struct LabEntryView: View {
                         HUDLabel(text: "Lab results", color: Theme.accent, size: 12)
                         Spacer()
                         HUDButton(title: "Close", tint: Theme.dim) {
-                            if entry.filled.isEmpty { model.showLabEntry = false } else { leaving = true }
+                            if entry.filled.isEmpty { close() } else { leaving = true }
                         }
                     }
                     if leaving {
@@ -31,7 +56,7 @@ struct LabEntryView: View {
                             note("The results typed in here have not been sent and are not kept.", color: Theme.text)
                             HStack(spacing: 8) {
                                 HUDButton(title: "Keep typing") { leaving = false }
-                                HUDButton(title: "Discard", tint: Theme.crit) { model.showLabEntry = false }
+                                HUDButton(title: "Discard", tint: Theme.crit) { close() }
                             }
                         }
                     }
@@ -51,7 +76,7 @@ struct LabEntryView: View {
                     if let problem { note(problem, color: Theme.warn) }
                     HUDButton(title: sending ? "Sending" : "Save results", prominent: true) { send() }
                         .disabled(sending)
-                    note("They go to the Health plugin on your Conduit server, in the category Labs. Your assistant cannot read that category until you switch it on there. To add from a photo or a PDF instead, give it to your assistant in the conversation: what it reads waits for you to confirm.")
+                    note(footnote)
                 }
                 .padding(20)
                 .frame(maxWidth: 560)
@@ -78,32 +103,39 @@ struct LabEntryView: View {
         sent = nil
         problem = entry.problem()
         guard problem == nil else { return }
-        guard !model.demoMode else {
+        guard !demo else {
             problem = "This is the demo: nothing is sent."
             return
         }
         sending = true
-        let count = entry.filled.count
         let going = entry
         Task {
             defer { sending = false }
-            do {
-                let receipt = try await GatewayHealthUploader().upload(going.body())
-                if receipt.ack.dropped > 0 {
-                    problem = "Labs are switched off on the server, in the Sync and privacy tile, so nothing was saved."
-                    return
-                }
+            switch await save(going) {
+            case .saved(let count):
                 sent = count == 1
                     ? "1 result saved. It is in Labs on your Health page, where you can delete it if it is wrong."
                     : "\(count) results saved. They are in Labs on your Health page, where you can delete one that is wrong."
                 let lab = entry.lab
                 entry = LabEntry(day: going.day)
                 entry.lab = lab
-            } catch let error as HealthUploadError {
-                problem = Self.words(error)
-            } catch {
-                problem = "It could not be sent. What you typed is still here."
+            case .problem(let words):
+                problem = words
             }
+        }
+    }
+
+    static func gatewaySave(_ entry: LabEntry) async -> Saved {
+        do {
+            let receipt = try await GatewayHealthUploader().upload(entry.body())
+            if receipt.ack.dropped > 0 {
+                return .problem("Labs are switched off on the server, in the Sync and privacy tile, so nothing was saved.")
+            }
+            return .saved(entry.filled.count)
+        } catch let error as HealthUploadError {
+            return .problem(words(error))
+        } catch {
+            return .problem("It could not be sent. What you typed is still here.")
         }
     }
 

@@ -88,7 +88,7 @@ IOS_BUILD_DEPS :=
 endif
 
 .DEFAULT_GOAL := build
-.PHONY: foods-db help deps signing-identity signing-status notary-login dist dmg release-upload release tailnet tailnet-ios no-framework project ios-spec ios-project ios-build ios-install build sign run install unquarantine test update clean clean-all
+.PHONY: ios-sim foods-db help deps signing-identity signing-status notary-login dist dmg release-upload release tailnet tailnet-ios no-framework project ios-spec ios-project ios-build ios-install build sign run install unquarantine test update clean clean-all
 
 help: ## Show this list
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-10s %s\n", $$1, $$2}'
@@ -234,6 +234,20 @@ ios-build: $(IOS_BUILD_DEPS) ios-spec ## Build the iPhone app with the tailnet (
 		-quiet
 	@if [ "$(TAILNET)" = 1 ]; then ./scripts/check-tailnet.sh "$(IOS_APP)"; fi
 	@echo "Built $(IOS_APP) ($(VERSION), build $(BUILD_NUMBER))"
+
+# The iPhone app for the simulator, unsigned, with the same tailnet and
+# plugins (the framework's ios-sim slice), for checks no device is needed
+# for: `make ios-sim`, then `xcrun simctl install booted $(IOS_SIM_APP)`.
+IOS_SIM_APP := $(IOS_DERIVED)/Build/Products/Release-iphonesimulator/Aegis.app
+
+ios-sim: $(IOS_BUILD_DEPS) ios-spec ## Build the iPhone app for the simulator
+	set -o pipefail; xcodebuild build -project Aegis.xcodeproj -scheme AegisIOS -configuration Release \
+		-destination 'generic/platform=iOS Simulator' -derivedDataPath $(IOS_DERIVED) \
+		CODE_SIGNING_ALLOWED=NO \
+		MARKETING_VERSION="$(VERSION)" CURRENT_PROJECT_VERSION="$(BUILD_NUMBER)" \
+		-quiet
+	@if [ "$(TAILNET)" = 1 ]; then ./scripts/check-tailnet.sh "$(IOS_SIM_APP)"; fi
+	@echo "Built $(IOS_SIM_APP) ($(VERSION), build $(BUILD_NUMBER))"
 
 ios-install: ios-build ## Build, then install on every connected iPhone and iPad (DEVICE="name or id[,...]")
 	@# Never install an app without the tailnet and the plugins in it.

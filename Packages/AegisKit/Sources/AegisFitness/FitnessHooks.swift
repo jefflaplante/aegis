@@ -7,4 +7,7 @@ public enum FitnessHooks {
     /// Whether the app talks to a test gateway (AegisKit's `TestGateway`):
     /// the only case in which made-up health figures may be read.
     nonisolated(unsafe) public static var testGateway: @Sendable () -> Bool = { false }
+    /// Standalone's sample data: Health sync reads the invented readings
+    /// (`HealthFixture`) instead of Apple Health.
+    nonisolated(unsafe) public static var sampleHealth = false
 }

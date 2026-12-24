@@ -170,7 +170,7 @@ struct FixedDaysPanel: View {
             }
             if pinned != nil {
                 if confirmClear {
-                    Text("Clear \(Schedule.dayName(day))? It follows the rotation again\(model.canSync ? ", here and on your server" : "").")
+                    Text("Clear \(Schedule.dayName(day))? It follows the rotation again\(model.hasServer ? ", here and on your server" : "").")
                         .font(TrainingStyle.body(12)).foregroundStyle(Palette.dim)
                         .fixedSize(horizontal: false, vertical: true)
                     HStack(spacing: 8) {
@@ -374,7 +374,7 @@ struct ProgrammeChangeCard: View {
                 text: "By \(change.who)\(change.at.map { ", \(Fmt.day($0))" } ?? ""), revision \(change.rev)",
                 tint: TrainingTint.assistant, size: 11)
             if confirmRevert, let from = change.fromRev {
-                Text("Go back to revision \(from)? It is saved as a new revision and sent to your server. This one is kept, so the revert can be taken back.")
+                Text("Go back to revision \(from)? It is saved as a new revision\(model.hasServer ? " and sent to your server" : ""). This one is kept, so the revert can be taken back.")
                     .font(TrainingStyle.body(12)).foregroundStyle(Palette.dim)
                     .fixedSize(horizontal: false, vertical: true)
                 HStack(spacing: 8) {
