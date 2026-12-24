@@ -22,8 +22,12 @@ export GOPRIVATE="${GOPRIVATE:-github.com/jefflaplante/*}"
 export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=url.git@github.com:.insteadOf GIT_CONFIG_VALUE_0=https://github.com/
 export GOWORK=off
 
-echo "Building fuel at the version go.mod pins"
-(cd "$module" && go build -o "$work/fuel" github.com/jefflaplante/fuel)
+# Installed as a program of its own, so its dependencies come from fuel's
+# go.sum. Built inside our module it would need entries (its command line's)
+# that `go mod tidy` removes, since the app only imports fuel's plugin.
+version="$(cd "$module" && go list -m -f '{{.Version}}' github.com/jefflaplante/fuel)"
+echo "Building fuel $version, the version go.mod pins"
+GOBIN="$work" go install "github.com/jefflaplante/fuel@$version"
 
 mkdir -p "$work/data"
 if [[ -n "${FOOD_ZIPS:-}" ]]; then
