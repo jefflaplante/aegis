@@ -1770,6 +1770,42 @@ iOS background delivery needs **Background App Refresh** on for Aegis
 (Settings > General), and does not run for an app you have force-quit
 until you open it again.
 
+## Data between modes (iPhone)
+
+Aegis on its own (standalone) and Aegis with a Conduit server each keep
+training, nutrition and health data of their own. **Settings > Data between
+modes** merges one into the other, either way. Nothing else starts a merge:
+no timer, no agent, and not switching modes.
+
+1. Pick the side to copy from. Aegis copies its records beside the other
+   side's and shows a plan. No record has changed yet.
+2. The plan says for Nutrition, Training and Health what is added, updated,
+   deleted, kept, the same, or not copied and why. A count opens its
+   records; Apple Health readings are counted by category only.
+3. Answer what is asked. The coaching plan is one side's as a whole, the
+   destination's unless you pick the other. Of a record edited on both
+   sides the later edit is used. Meals and routines keep both versions, and
+   records without an edit time keep the destination's, unless you say
+   otherwise.
+4. Confirm. Each of the three is merged by itself, so one can fail and the
+   others stand: the screen says which, and you can continue or undo.
+
+The side copied from stays as it is. A merge can be undone from the same
+screen, also later, under Earlier merges. After a complete merge into
+Conduit, and only while nothing was added since, the standalone data can be
+removed from the iPhone, in a step of its own.
+
+Conduit needs a version with the device call endpoint, the plugins need
+versions with the `merge_*` tools, and each of the `fuel`, `reps` and
+`vitals` entries needs:
+
+```json
+"device_tools": ["merge_state", "merge_export", "merge_stage", "merge_plan",
+                 "merge_apply", "merge_settle", "merge_undo", "merge_receipts"]
+```
+
+If one is missing, the screen says which and shows the line to add.
+
 ## Replies, notifications and the menu bar
 
 ### When a reply arrives

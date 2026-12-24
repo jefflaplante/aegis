@@ -184,6 +184,48 @@ final class StoreMergeTests: XCTestCase {
 
     // MARK: Decisions
 
+    func testTimesReadAsTimesOnTheClockTheyWereWrittenWith() {
+        XCTAssertTrue(MergeWords.moment("2026-11-24T15:47:00-08:00")?.contains("47") == true)
+        XCTAssertNil(MergeWords.moment("Lentil soup, a long name for a meal"))
+        XCTAssertNil(MergeWords.moment("2026-11-24"))
+        let rows = MergeWords.differences(
+            .object(["kg": .number(80), "rev": .number(1)]), .object(["kg": .number(81), "rev": .number(2)]))
+        XCTAssertEqual(rows.map(\.field), ["weight, kg"], "bookkeeping is not shown")
+    }
+
+    /// A setting only the source has is copied without a question, so the
+    /// plan has to name it.
+    func testASettingOnlyOneSideHasIsNamedInThePlan() async throws {
+        try phone.food.queue(setting: "height_cm", value: 178)
+        try await phone.sync()
+        try await server.sync()
+        let m = await planned()
+        let item = try XCTUnwrap(m.part(.fuel)?.items.first { $0.kind == "setting" && $0.key == "height_cm" })
+        if item.isConflict {
+            XCTAssertEqual(item.outcome, .keep)
+        } else {
+            XCTAssertEqual(item.outcome, .add)
+            XCTAssertGreaterThan(m.part(.fuel)?.report?.counts?["setting"]?["add"] ?? 0, 0)
+        }
+    }
+
+    func testOneAnswerForAllIsTakenBySuggestionToo() async throws {
+        let weight = "00000006-0000-4000-8000-000000000006"
+        for (side, kg) in [(phone!, 80.0), (server!, 81.0)] {
+            try side.food.send(.weight, id: weight, WeightReading(id: weight, at: "2026-12-20T07:00:00Z", kg: kg))
+            try await side.sync()
+        }
+        let m = await planned()
+        let item = try XCTUnwrap(m.part(.fuel)?.items.first { $0.kind == "weight" })
+        XCTAssertEqual(m.answered(try XCTUnwrap(m.part(.fuel)), item), .conduit, "the destination's, unless told otherwise")
+        m.answerAll(.fuel, .standalone)
+        await m.settled()
+        XCTAssertEqual(m.part(.fuel)?.report?.count(.update), 1)
+        m.answerAll(.fuel, nil)
+        await m.settled()
+        XCTAssertEqual(m.part(.fuel)?.report?.count(.update), 0)
+    }
+
     func testAMealEditedOnBothSidesIsAskedAndTheAnswerChangesThePlan() async throws {
         let oats = Food(id: "00000004-0000-4000-8000-000000000004", name: "Oats", per100g: ["kcal": 380])
         let id = "00000005-0000-4000-8000-000000000005"

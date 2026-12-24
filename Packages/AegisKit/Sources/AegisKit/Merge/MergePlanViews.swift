@@ -14,13 +14,8 @@ struct MergeCounts: View {
     var listed = true
     let open: (MergeOutcome) -> Void
 
-    /// The coaching plan and the settings are shown apart.
-    static func counts(_ report: MergeReport, _ plugin: MergePlugin) -> [String: [String: Int]] {
-        (report.counts ?? [:]).filter { $0.key != "setting" && $0.key != plugin.planKind }
-    }
-
     var body: some View {
-        let counts = Self.counts(report, plugin)
+        let counts = report.counts ?? [:]
         VStack(alignment: .leading, spacing: 10) {
             if report.isEmpty { MergeText.note(done ? "There was nothing to change." : "Nothing to change.", color: Theme.text, size: 13) }
             ForEach(MergeOutcome.allCases, id: \.self) { outcome in
@@ -89,6 +84,10 @@ struct MergePlanPanel: View {
     let part: MergePart
     let open: (MergeOutcome) -> Void
     @State private var allPairs = false
+    @State private var allAsked = false
+    @State private var allEdited = false
+    /// Records listed before "Show all".
+    private static let few = 5
 
     var body: some View {
         if let report = part.report {
@@ -102,19 +101,27 @@ struct MergePlanPanel: View {
                 MergeCounts(report: report, plugin: part.plugin, to: merge.to, done: false, open: open)
                 if !asked.isEmpty {
                     section("Your decision", "Changed on both sides, with nothing to say which is right. The suggestion is marked; pick another if you want.")
-                    ForEach(asked) { question($0) }
+                    if asked.count > 1 {
+                        MergeText.note("Answer all \(asked.count) at once:")
+                        HStack(spacing: 8) {
+                            HUDButton(title: "iPhone's", tint: Theme.dim) { merge.answerAll(part.plugin, .standalone) }
+                            HUDButton(title: "Conduit's", tint: Theme.dim) { merge.answerAll(part.plugin, .conduit) }
+                        }
+                        HUDButton(title: "As suggested", tint: Theme.dim) { merge.answerAll(part.plugin, nil) }
+                    }
+                    ForEach(allAsked ? asked : Array(asked.prefix(Self.few))) { question($0) }
+                    more(asked.count, $allAsked)
                 }
-                if let plan { planChoice(plan) }
+                if let plan { planChoice(plan, settings: !settings.isEmpty) }
                 if !edited.isEmpty {
                     section("Edited on both sides", "The later edit is used.")
-                    ForEach(edited) { MergeItemRow(item: $0, from: merge.from, to: merge.to, versions: true) }
+                    ForEach(allEdited ? edited : Array(edited.prefix(Self.few))) { MergeItemRow(item: $0, from: merge.from, to: merge.to, versions: true) }
+                    more(edited.count, $allEdited)
                 }
                 if !pairs.isEmpty {
                     section("Looks the same", "\(pairs.count) \(pairs.count == 1 ? "pair" : "pairs"). Both are kept unless you pick one to stand for the two.")
-                    ForEach(allPairs ? pairs : Array(pairs.prefix(5))) { question($0) }
-                    if pairs.count > 5, !allPairs {
-                        HUDButton(title: "Show all \(pairs.count)", tint: Theme.dim) { allPairs = true }
-                    }
+                    ForEach(allPairs ? pairs : Array(pairs.prefix(Self.few))) { question($0) }
+                    more(pairs.count, $allPairs)
                 }
                 if !settings.isEmpty {
                     section("Settings that differ", "\(merge.to.title) keeps its own. Switch on the ones to take from \(merge.from.title).")
@@ -124,6 +131,13 @@ struct MergePlanPanel: View {
                     HUDButton(title: "Show the rest", tint: Theme.dim) { Task { await merge.loadAll(part.plugin) } }
                 }
             }
+        }
+    }
+
+    @ViewBuilder
+    private func more(_ count: Int, _ all: Binding<Bool>) -> some View {
+        if count > Self.few, !all.wrappedValue {
+            HUDButton(title: "Show all \(count)", tint: Theme.dim) { all.wrappedValue = true }
         }
     }
 
@@ -137,7 +151,7 @@ struct MergePlanPanel: View {
 
     private func sides(both: Bool) -> [(value: MergeSide?, label: String)] {
         (both ? [(value: MergeSide?.none, label: "Keep both")] : [])
-            + [(value: .standalone, label: "This iPhone's"), (value: .conduit, label: "Conduit's")]
+            + [(value: .standalone, label: "iPhone's"), (value: .conduit, label: "Conduit's")]
     }
 
     private func question(_ item: MergeItem) -> some View {
@@ -150,17 +164,17 @@ struct MergePlanPanel: View {
         .padding(.bottom, 4)
     }
 
-    private func planChoice(_ item: MergeItem) -> some View {
+    private func planChoice(_ item: MergeItem, settings: Bool) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             section(part.plugin.planTitle, "One side's is used whole. The other's is not merged into it.")
             HUDSegments(
-                options: [(value: MergeSide.standalone, label: "This iPhone's"), (value: .conduit, label: "Conduit's")],
+                options: [(value: MergeSide.standalone, label: "iPhone's"), (value: .conduit, label: "Conduit's")],
                 selection: Binding(get: { merge.planSide(part) }, set: { merge.usePlan(part.plugin, of: $0) }))
             let losing = merge.planSide(part).other
             let body = losing == merge.from ? item.source : item.destination
             MergeText.note("Not used, from \(losing.title): \(MergeWords.contents(body)).", color: Theme.warn)
             if part.plugin == .fuel {
-                MergeText.note("Height, sex and birth year are settings, below. A plan taken without them may have no expenditure figure.")
+                MergeText.note("Height, sex and birth year are settings, not part of the plan\(settings ? ": see below" : ""). A plan taken without them may have no expenditure figure.")
             }
         }
     }
@@ -209,7 +223,7 @@ struct MergeRecordsView: View {
     let back: () -> Void
 
     var body: some View {
-        let items = part.items.filter { $0.outcome == outcome && $0.kind != "setting" && $0.kind != part.plugin.planKind }
+        let items = part.items.filter { $0.outcome == outcome }
         ScrollView(.vertical, showsIndicators: false) {
             LazyVStack(alignment: .leading, spacing: 12) {
                 HStack {

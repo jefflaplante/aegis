@@ -17,12 +17,19 @@ actor GatewayMergeEnd: MergeEnd {
     /// still looks up, so the next call gets a fresh one.
     private var fresh = false
 
+    /// The address and token, read for every call: those the app has.
+    private let connection: @Sendable () -> (settings: AppSettings, token: String?)
+
+    init(connection: @escaping @Sendable () -> (settings: AppSettings, token: String?) = { (SettingsStore.shared.load(), Keychain.read(.gatewayToken)) }) {
+        self.connection = connection
+    }
+
     static func path(_ plugin: MergePlugin, _ tool: String) -> String { "api/plugins/\(plugin.rawValue)/call/\(tool)" }
 
     func call(_ plugin: MergePlugin, _ tool: String, _ args: Data) async throws -> Data {
-        let settings = SettingsStore.shared.load()
+        let (settings, stored) = connection()
         guard let url = settings.endpoint.apiURL(Self.path(plugin, tool)),
-              let token = Keychain.read(.gatewayToken), !token.isEmpty,
+              let token = stored, !token.isEmpty,
               !settings.endpoint.isCleartextOffDevice else { throw MergeFailure.notConfigured }
         let tailnet = settings.endpoint.useTailnet && TailnetManager.isSupported
         let result: (Data, URLResponse)

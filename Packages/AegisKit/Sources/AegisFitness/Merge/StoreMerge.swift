@@ -385,6 +385,16 @@ public final class StoreMerge: ObservableObject {
         change(plugin) { part in part.choices.items[item.id] = side.map { self.store($0, part) } ?? "both" }
     }
 
+    /// The same answer for everything that is asked: a side, or nil for the
+    /// suggested ones.
+    public func answerAll(_ plugin: MergePlugin, _ side: MergeSide?) {
+        change(plugin) { part in
+            for item in part.items where part.asked.contains(item.id) {
+                part.choices.items[item.id] = side.map { self.store($0, part) } ?? item.default ?? part.destination
+            }
+        }
+    }
+
     /// The answer in force: a side, or nil for both.
     public func answered(_ part: MergePart, _ item: MergeItem) -> MergeSide? {
         side(part.choices.items[item.id] ?? item.default ?? "both", part)
