@@ -81,25 +81,43 @@ extension EnvironmentValues {
 /// closure handed down the tree, so a scene drawn again with the same
 /// nodes is the same views.
 struct SceneAction: Equatable {
-    let model: AppModel
+    let target: SceneActionTarget
     let widgetID: String?
 
+    init(model: AppModel, widgetID: String?) {
+        self.init(target: model, widgetID: widgetID)
+    }
+
+    init(target: SceneActionTarget, widgetID: String?) {
+        self.target = target
+        self.widgetID = widgetID
+    }
+
     static func == (lhs: SceneAction, rhs: SceneAction) -> Bool {
-        lhs.model === rhs.model && lhs.widgetID == rhs.widgetID
+        lhs.target === rhs.target && lhs.widgetID == rhs.widgetID
     }
 
     @MainActor
     func callAsFunction(_ actionID: String, plugin: Bool = false, form: [String: String]? = nil) {
-        model.activate(actionID: actionID, widgetID: widgetID, plugin: plugin, form: form)
+        target.activate(actionID: actionID, widgetID: widgetID, plugin: plugin, form: form)
     }
 
     /// A `slider` node was let go at `value`. False when nothing was sent.
     @MainActor
     func slider(_ nodeID: String, value: Double) -> Bool {
         guard let widgetID else { return false }
-        return model.setSlider(widgetID: widgetID, nodeID: nodeID, value: value)
+        return target.setSlider(widgetID: widgetID, nodeID: nodeID, value: value)
     }
 }
+
+/// What runs a scene's actions: the app model against the gateway, or the
+/// plugins in this app (`LocalSceneTarget`).
+protocol SceneActionTarget: AnyObject {
+    @MainActor func activate(actionID: String, widgetID: String?, plugin: Bool, form: [String: String]?)
+    @MainActor func setSlider(widgetID: String, nodeID: String, value: Double) -> Bool
+}
+
+extension AppModel: SceneActionTarget {}
 
 private struct SceneBusyActionsKey: EnvironmentKey {
     static let defaultValue: Set<String> = []

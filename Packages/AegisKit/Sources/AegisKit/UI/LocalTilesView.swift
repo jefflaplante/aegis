@@ -1,0 +1,123 @@
+import AegisCore
+import AegisFitness
+import SwiftUI
+
+/// Runs a local tile's actions: the plugins in this app (`LocalSurface`),
+/// with no gateway in between.
+@MainActor
+final class LocalSceneTarget: SceneActionTarget {
+    let surface: LocalSurface
+
+    init(surface: LocalSurface) {
+        self.surface = surface
+    }
+
+    func activate(actionID: String, widgetID: String?, plugin: Bool, form: [String: String]?) {
+        guard let widgetID else { return }
+        Task { await surface.press(tileID: widgetID, actionID: actionID, form: form) }
+    }
+
+    func setSlider(widgetID: String, nodeID: String, value: Double) -> Bool {
+        Task { await surface.slide(tileID: widgetID, nodeID: nodeID, value: value) }
+        return true
+    }
+
+    /// What a list on a local tile needs to run its rows' actions. Nothing
+    /// waits on a gateway, so there are no row states, no undo and no
+    /// approvals: what the plugin says is what is drawn next.
+    func listLive(tileID: String) -> SceneListLive {
+        let surface = surface
+        return SceneListLive(
+            states: { _ in [:] },
+            undoable: { _ in nil },
+            notice: { _ in surface.notice },
+            run: { nodeID, item, action, _, text, form in
+                Task { await surface.runRow(tileID: tileID, listID: nodeID, itemID: item.id, actionID: action.id, input: text, form: form) }
+            },
+            compose: { nodeID, text in
+                Task { await surface.compose(tileID: tileID, listID: nodeID, text: text) }
+                return true
+            },
+            undo: { _ in },
+            openSheet: { nodeID, item in
+                Task { await surface.openRow(tileID: tileID, listID: nodeID, itemID: item.id) }
+            },
+            openButtonSheet: { actionID, _ in
+                Task { await surface.press(tileID: tileID, actionID: actionID) }
+            },
+            askApproval: nil)
+    }
+}
+
+/// One local tile's scene, drawn by the same renderer as a gateway's tile.
+struct LocalTileScene: View {
+    let tile: LocalSurface.Tile
+    let target: LocalSceneTarget
+    let busy: Set<String>
+    var inSheet = false
+
+    var body: some View {
+        if let root = tile.root {
+            SceneNodeView(node: root)
+                .equatable()
+                .environment(\.sceneAction, SceneAction(target: target, widgetID: tile.id))
+                .environment(\.sceneActionsEnabled, true)
+                .environment(\.sceneBusyActions, Set(busy.compactMap { key in
+                    key.hasPrefix(tile.id + "/") ? String(key.dropFirst(tile.id.count + 1)) : nil
+                }))
+                .environment(\.sceneListLive, target.listLive(tileID: tile.id))
+                .environment(\.sceneListInSheet, inSheet)
+        } else if let error = tile.error {
+            Text(error).font(Theme.body(12)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
+        } else {
+            ProgressView().frame(maxWidth: .infinity)
+        }
+    }
+}
+
+/// The plugins' tiles of one page, drawn from the plugins in this app:
+/// drawn at once, kept current every five minutes while on screen, and a
+/// sheet over them when a row or button opens one.
+public struct LocalTilesView: View {
+    @ObservedObject var surface: LocalSurface
+    @State private var target: LocalSceneTarget
+
+    public init(surface: LocalSurface) {
+        self.surface = surface
+        _target = State(initialValue: LocalSceneTarget(surface: surface))
+    }
+
+    public var body: some View {
+        ScrollView(.vertical, showsIndicators: false) {
+            VStack(alignment: .leading, spacing: 12) {
+                if let notice = surface.notice {
+                    HUDPanel(title: "Not done", tint: Theme.warn, onClose: { surface.clearNotice() }) {
+                        Text(notice).font(Theme.body(12)).foregroundStyle(Theme.text)
+                    }
+                }
+                ForEach(surface.tiles) { tile in
+                    HUDPanel(title: tile.title, detail: tile.detail) {
+                        LocalTileScene(tile: tile, target: target, busy: surface.busy)
+                    }
+                }
+            }
+            .padding(14)
+        }
+        .task {
+            surface.setVisible(true)
+            await surface.start()
+        }
+        .onDisappear { surface.setVisible(false) }
+        .sheet(item: Binding(get: { surface.sheet }, set: { if $0 == nil { surface.closeSheet() } })) { sheet in
+            ZStack {
+                Theme.void.ignoresSafeArea()
+                ScrollView(.vertical, showsIndicators: false) {
+                    HUDPanel(title: sheet.title, detail: sheet.detail, onClose: { surface.closeSheet() }) {
+                        LocalTileScene(tile: sheet, target: target, busy: surface.busy, inSheet: true)
+                    }
+                    .padding(14)
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,172 @@
+import AegisCore
+import XCTest
+@testable import AegisFitness
+#if canImport(AegisPlugins)
+import AegisPlugins
+#endif
+
+/// A plugin that answers from a table and remembers what it was asked.
+final class FakePlugins: LocalPlugins, @unchecked Sendable {
+    var views: [String: String] = [:]
+    var answers: [String: String] = [:]
+    private(set) var calls: [(plugin: String, tool: String, context: [String: Any], args: [String: Any])] = []
+    private(set) var drawn: [(view: String, request: [String: Any])] = []
+    private let lock = NSLock()
+
+    func call(_ plugin: String, _ tool: String, context: Data, args: Data) async throws -> Data {
+        let ctx = (try JSONSerialization.jsonObject(with: context)) as? [String: Any] ?? [:]
+        let a = (try JSONSerialization.jsonObject(with: args)) as? [String: Any] ?? [:]
+        lock.withLock { calls.append((plugin, tool, ctx, a)) }
+        return Data((answers[tool] ?? #"{"ok":true}"#).utf8)
+    }
+
+    func view(_ plugin: String, _ view: String, request: Data) async throws -> Data {
+        let r = (try JSONSerialization.jsonObject(with: request)) as? [String: Any] ?? [:]
+        lock.withLock { drawn.append((view, r)) }
+        return Data((views[view] ?? #"{"ok":false,"error":"no such view"}"#).utf8)
+    }
+}
+
+@MainActor
+final class LocalSurfaceTests: XCTestCase {
+    private let tileScene = """
+    {"ok":true,"title":"Today","detail":"5,000 steps","span":2,"root":{"type":"vstack","children":[
+      {"type":"action","action_id":"more","label":"More","plugin":{"tool":"range_set","args":{"days":"{{input.text}}"}}},
+      {"type":"action","action_id":"open","label":"Open","sheet":{"view":"marker","args":{"marker":"all"}}},
+      {"type":"list","id":"rows","items":[{"id":"r1","title":"One","ref":"7","sheet":{"view":"marker","args":{"marker":"d"}}}],
+       "actions":[{"id":"done","label":"Done","plugin":{"tool":"labs_confirm","args":{"id":"{{item.ref}}","row":"{{item.id}}"}}}],
+       "compose":{"placeholder":"Add","plugin":{"tool":"note_add","args":{"text":"{{input.text}}"}}}}]}}
+    """
+
+    private func surface(_ fake: FakePlugins) -> LocalSurface {
+        fake.views["today"] = tileScene
+        fake.views["labs"] = #"{"ok":true,"title":"Labs","root":{"type":"text","value":"none"}}"#
+        fake.views["marker"] = #"{"ok":true,"title":"Lab results","root":{"type":"text","value":"sheet"}}"#
+        return LocalSurface(plugins: fake, tiles: [.init(plugin: "vitals", view: "today"), .init(plugin: "vitals", view: "labs")])
+    }
+
+    func testStartDrawsEveryTileWithTheGatewaysRequest() async throws {
+        let fake = FakePlugins()
+        let s = surface(fake)
+        await s.start()
+        XCTAssertEqual(s.tiles.map(\.id), ["plugin.vitals.today", "plugin.vitals.labs"])
+        XCTAssertEqual(s.tiles[0].title, "Today")
+        XCTAssertEqual(s.tiles[0].detail, "5,000 steps")
+        XCTAssertEqual(s.tiles[0].span, 2)
+        XCTAssertEqual(s.tiles[0].root?.type, "vstack")
+        let request = try XCTUnwrap(fake.drawn.first?.request)
+        XCTAssertEqual(request["view"] as? String, "today")
+        XCTAssertEqual(request["supports"] as? [String], ["surface.sheet.v1", "surface.rich.v1", "surface.bars.v1"])
+    }
+
+    func testAViewThatFailsShowsWhy() async {
+        let fake = FakePlugins()
+        let s = LocalSurface(plugins: fake, tiles: [.init(plugin: "vitals", view: "gone")])
+        await s.start()
+        XCTAssertNil(s.tiles[0].root)
+        XCTAssertEqual(s.tiles[0].error, "vitals: no such view")
+    }
+
+    func testAButtonCallsItsToolAsATapAndRedrawsWhatChanged() async throws {
+        let fake = FakePlugins()
+        fake.answers["range_set"] = #"{"ok":true,"changed":["labs"]}"#
+        let s = surface(fake)
+        await s.start()
+        let before = fake.drawn.count
+        await s.press(tileID: "plugin.vitals.today", actionID: "more", input: "30")
+        let call = try XCTUnwrap(fake.calls.last)
+        XCTAssertEqual(call.tool, "range_set")
+        XCTAssertEqual(call.context["origin"] as? String, "tap")
+        XCTAssertEqual(call.context["principal"] as? String, "owner")
+        XCTAssertEqual(call.args["days"] as? String, "30")
+        // The changed view and the tile the tap came from.
+        XCTAssertEqual(Set(fake.drawn[before...].map(\.view)), ["labs", "today"])
+        XCTAssertTrue(s.busy.isEmpty)
+    }
+
+    func testARowActionFillsTheRowsTemplates() async throws {
+        let fake = FakePlugins()
+        let s = surface(fake)
+        await s.start()
+        await s.runRow(tileID: "plugin.vitals.today", listID: "rows", itemID: "r1", actionID: "done")
+        let call = try XCTUnwrap(fake.calls.last)
+        XCTAssertEqual(call.tool, "labs_confirm")
+        XCTAssertEqual(call.args["id"] as? String, "7")
+        XCTAssertEqual(call.args["row"] as? String, "r1")
+        await s.compose(tileID: "plugin.vitals.today", listID: "rows", text: "{{item.id}} stays text")
+        XCTAssertEqual(fake.calls.last?.args["text"] as? String, "{{item.id}} stays text")
+    }
+
+    func testSheetsOpenWithTheirArgumentsAndRedrawWhenChanged() async throws {
+        let fake = FakePlugins()
+        let s = surface(fake)
+        await s.start()
+        await s.press(tileID: "plugin.vitals.today", actionID: "open")
+        XCTAssertEqual(s.sheet?.view, "marker")
+        XCTAssertEqual(s.sheet?.title, "Lab results")
+        XCTAssertEqual((fake.drawn.last?.request["args"] as? [String: String])?["marker"], "all")
+        await s.openRow(tileID: "plugin.vitals.today", listID: "rows", itemID: "r1")
+        XCTAssertEqual(s.sheet?.args?["marker"], .string("d"))
+        let before = fake.drawn.count
+        await s.changed("vitals", views: ["marker"])
+        XCTAssertEqual(fake.drawn[before...].map(\.view), ["marker"])
+        s.closeSheet()
+        XCTAssertNil(s.sheet)
+    }
+
+    func testAFailedCallLeavesANotice() async {
+        let fake = FakePlugins()
+        fake.answers["range_set"] = #"{"ok":false,"error":"days must be 7, 30 or 90"}"#
+        let s = surface(fake)
+        await s.start()
+        await s.press(tileID: "plugin.vitals.today", actionID: "more", input: "5")
+        XCTAssertEqual(s.notice, "days must be 7, 30 or 90")
+    }
+
+    func testLabsGoToLabsAddAndNamedOnesToIngest() async throws {
+        let fake = FakePlugins()
+        let s = surface(fake)
+        var entry = LabEntry(day: Date(timeIntervalSince1970: 1_798_000_000), lines: [LabLine(), LabLine()])
+        entry.lines[0].choose(try XCTUnwrap(LabTest.all.first))
+        entry.lines[0].value = "31"
+        entry.lines[1].name = "Something rare"
+        entry.lines[1].value = "4"
+        let saved = await s.addLabs(entry, calendar: Calendar(identifier: .gregorian))
+        XCTAssertEqual(saved, .init(saved: 2, problem: nil))
+        let add = try XCTUnwrap(fake.calls.first { $0.tool == "labs_add" })
+        XCTAssertEqual(add.args["marker"] as? String, LabTest.all.first?.id)
+        XCTAssertEqual(add.args["value"] as? String, "31")
+        XCTAssertEqual(add.context["origin"] as? String, "tap")
+        let ingest = try XCTUnwrap(fake.calls.first { $0.tool == "ingest" })
+        XCTAssertEqual(ingest.context["origin"] as? String, "device")
+        XCTAssertEqual((ingest.args["labs"] as? [[String: Any]])?.count, 1)
+        let confirmed = await s.confirmLabs(panel: 3)
+        XCTAssertTrue(confirmed)
+        XCTAssertEqual(fake.calls.last?.args["id"] as? Double, 3)
+    }
+
+    #if canImport(AegisPlugins)
+    /// The real vitals in this process: its tiles draw, a lab result typed
+    /// in is saved and the Labs tile is drawn again with it.
+    func testTheRealVitalsDrawsAndTakesALab() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("local-surface-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let host = LocalPluginHost.shared
+        try await host.open(dataRoot: root, foodsDB: nil)
+        defer { Task { await host.close() } }
+        let s = LocalSurface(plugins: host, tiles: [.init(plugin: "vitals", view: "today"), .init(plugin: "vitals", view: "labs")])
+        await s.start()
+        XCTAssertNil(s.tiles[0].error)
+        XCTAssertNotNil(s.tiles[0].root)
+        XCTAssertNotNil(s.tiles[1].root, s.tiles[1].error ?? "")
+        var entry = LabEntry(day: Date())
+        entry.lines[0].choose(try XCTUnwrap(LabTest.all.first { $0.id == "vitamin_d" } ?? LabTest.all.first))
+        entry.lines[0].value = "31"
+        entry.lines[0].unit = entry.lines[0].test?.units.first ?? ""
+        let saved = await s.addLabs(entry)
+        XCTAssertEqual(saved.saved, 1, saved.problem ?? "")
+        let labs = try JSONEncoder().encode(JSONValue.object(s.tiles[1].root?.raw ?? [:]))
+        XCTAssertTrue(String(decoding: labs, as: UTF8.self).contains("31"))
+    }
+    #endif
+}
