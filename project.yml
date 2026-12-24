@@ -41,6 +41,10 @@ targets:
     scheme: {}
     sources:
       - Apps/macOS
+      # The reference foods for the fuel plugin inside the app (make foods-db).
+      - path: Packages/AegisKit/Vendor/foods.db
+        optional: true
+        buildPhase: resources
     dependencies:
       - package: AegisKit
         product: AegisKit
@@ -99,6 +103,10 @@ targets:
       - Apps/iOS
       # The Live Activity's App Intents: the app runs them.
       - Apps/Shared
+      # The reference foods for the fuel plugin inside the app (make foods-db).
+      - path: Packages/AegisKit/Vendor/foods.db
+        optional: true
+        buildPhase: resources
     dependencies:
       - package: AegisKit
         product: AegisKit

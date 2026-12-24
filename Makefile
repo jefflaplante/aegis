@@ -31,6 +31,9 @@ FRAMEWORK_IOS_STAMP := Packages/AegisKit/Vendor/.tailscalekit-ios.stamp
 GO_MODULE := Packages/AegisKit/Go
 FRAMEWORK_SOURCES := scripts/build-tailscalekit.sh scripts/sync-libtailscale-exports.sh \
 	$(GO_MODULE)/go.mod $(GO_MODULE)/go.sum $(wildcard $(GO_MODULE)/*.go $(GO_MODULE)/*.c $(GO_MODULE)/*.h)
+# The reference foods the app ships (fuel's read-only copy of USDA
+# FoodData Central): built once by `make foods-db`, never committed.
+FOODS_DB := Packages/AegisKit/Vendor/foods.db
 DERIVED := build
 APP := $(DERIVED)/Build/Products/Release/Aegis.app
 # Where `make install` puts the Mac app: /Applications when this account
@@ -85,7 +88,7 @@ IOS_BUILD_DEPS :=
 endif
 
 .DEFAULT_GOAL := build
-.PHONY: help deps signing-identity signing-status notary-login dist dmg release-upload release tailnet tailnet-ios no-framework project ios-spec ios-project ios-build ios-install build sign run install unquarantine test update clean clean-all
+.PHONY: foods-db help deps signing-identity signing-status notary-login dist dmg release-upload release tailnet tailnet-ios no-framework project ios-spec ios-project ios-build ios-install build sign run install unquarantine test update clean clean-all
 
 help: ## Show this list
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-10s %s\n", $$1, $$2}'
@@ -235,6 +238,9 @@ ios-build: $(IOS_BUILD_DEPS) ios-spec ## Build the iPhone app with the tailnet (
 ios-install: ios-build ## Build, then install on every connected iPhone and iPad (DEVICE="name or id[,...]")
 	@# Never install an app without the tailnet and the plugins in it.
 	@if [ "$(TAILNET)" = 1 ]; then ./scripts/check-tailnet.sh "$(IOS_APP)" >/dev/null; fi
+	@# Nor without the reference foods (make foods-db, then build again).
+	@if [ "$(TAILNET)" = 1 ] && [ ! -f "$(IOS_APP)/foods.db" ]; then \
+		echo "error: $(IOS_APP) has no foods.db. Run make foods-db, then make ios-install again."; exit 1; fi
 	@list="$$(mktemp)"; targets="$$(mktemp)"; trap 'rm -f "$$list" "$$targets"' EXIT; \
 	xcrun devicectl list devices --json-output "$$list" >/dev/null 2>&1 || true; \
 	if ! /usr/bin/python3 scripts/pick-ios-device.py "$$list" "$$DEVICE" > "$$targets"; then \
@@ -255,6 +261,9 @@ ios-install: ios-build ## Build, then install on every connected iPhone and iPad
 		echo "       (make ios-project, pick the device, Run): that registers it for signing."; \
 		exit 1; fi; \
 	echo "Installed on $$count device(s). Open Aegis there."
+
+foods-db: ## Build the reference foods file the app ships, once (downloads about 18 MB from USDA; FOOD_ZIPS=dir uses zips already here)
+	./scripts/build-foods-db.sh
 
 tailnet-ios: ## Build the tailnet framework for Mac and iPhone (the phone app then needs iOS 18.1)
 	PLATFORMS="macos ios ios-sim" ./scripts/build-tailscalekit.sh
@@ -361,6 +370,8 @@ run: build ## Build, then open the app
 
 install: build ## Build, then copy the Mac app to Applications (INSTALL_DIR=...)
 	@if [ "$(TAILNET)" = 1 ]; then ./scripts/check-tailnet.sh "$(APP)" >/dev/null; fi
+	@if [ "$(TAILNET)" = 1 ] && [ ! -f "$(APP)/Contents/Resources/foods.db" ]; then \
+		echo "error: $(APP) has no foods.db. Run make foods-db, then make install again."; exit 1; fi
 	@# Match only a running Mac app (Aegis.app/Contents/MacOS/Aegis). iOS and
 	@# watchOS copies in a simulator run as Aegis.app/Aegis and do not block.
 	@if pgrep -f 'Aegis\.app/Contents/MacOS/Aegis( |$$)' >/dev/null; then echo "error: quit Aegis first"; exit 1; fi
