@@ -472,6 +472,42 @@ final class StoreMergeTests: XCTestCase {
         XCTAssertEqual(later.part(.vitals)?.state, .waiting, "not sent, so still to do")
     }
 
+    /// What was merged before the app died is still known afterwards: what
+    /// only the iPhone holds, and that nothing was added since.
+    func testAKilledAppStillKnowsWhatRemovalWouldLose() async throws {
+        let weight = "00000006-0000-4000-8000-000000000006"
+        for (side, kg) in [(phone!, 80.0), (server!, 81.0)] {
+            try side.food.send(.weight, id: weight, WeightReading(id: weight, at: "2026-12-20T07:00:00Z", kg: kg))
+            try await side.sync()
+        }
+        let m = await planned()
+        await m.apply()
+        let whole = try XCTUnwrap(file.load().last)
+        var notes = file.load()
+        let attempt = "attempt-of-the-dead"
+        // Died while reps was merged; its report never came.
+        var reps = MergeRecord.Part()
+        reps.state = .applying
+        reps.attempt = attempt
+        reps.choices = whole.part(.reps).choices
+        reps.peer = whole.part(.reps).peer
+        reps.peerState = whole.part(.reps).peerState
+        reps.digest = whole.part(.reps).digest
+        notes.last?.parts["reps"] = reps
+        try file.save(notes)
+
+        let later = merge()
+        await later.open()
+        XCTAssertEqual(later.parts.map(\.state), [.applied, .applied, .applied], problems(later))
+        XCTAssertEqual(later.onlyHere, ["1 weight"])
+        for plugin in MergePlugin.allCases {
+            XCTAssertEqual(file.load().last?.part(plugin).digest, whole.part(plugin).digest, plugin.rawValue)
+            XCTAssertEqual(file.load().last?.part(plugin).peer, whole.part(plugin).peer, plugin.rawValue)
+        }
+        let why = await later.removalProblem()
+        XCTAssertNil(why)
+    }
+
     func testDataAddedAfterThePlanIsNotMergedUnseen() async throws {
         try phone.eat(soup, "Lentil soup")
         try await phone.sync()

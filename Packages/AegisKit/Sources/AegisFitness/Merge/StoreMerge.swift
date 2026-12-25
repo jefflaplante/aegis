@@ -840,20 +840,24 @@ public final class StoreMerge: ObservableObject {
 
     private func save() throws {
         var notes = file.load()
+        let before = notes.last.flatMap { $0.id == runID ? $0 : nil }
         var record = MergeRecord(id: runID, from: from, startedAt: startedAt)
         for part in parts {
-            var kept = MergeRecord.Part()
+            // What an earlier run of the app wrote of this merge stays: a
+            // part it finished comes back without its report.
+            var kept = before?.part(part.plugin) ?? MergeRecord.Part()
             kept.state = part.state
             kept.choices = part.choices
-            kept.digest = part.report?.source_digest
-            kept.peer = part.destination
-            kept.peerState = part.peerState
             kept.attempt = part.attempt
             kept.undoing = part.undoing
-            kept.left = part.report?.left ?? [:]
-            for row in (part.report?.rows ?? [:]).values {
-                kept.differing += row.kept ?? 0
-                kept.omitted += row.omitted ?? 0
+            if !part.destination.isEmpty { kept.peer = part.destination }
+            if !part.peerState.isEmpty { kept.peerState = part.peerState }
+            if let report = part.report {
+                let rows = (report.rows ?? [:]).values
+                kept.digest = report.source_digest
+                kept.left = report.left ?? [:]
+                kept.differing = rows.reduce(0) { $0 + ($1.kept ?? 0) }
+                kept.omitted = rows.reduce(0) { $0 + ($1.omitted ?? 0) }
             }
             record.parts[part.plugin.rawValue] = kept
         }

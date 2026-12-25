@@ -41,19 +41,20 @@ final class MergeSnapshotTests: XCTestCase {
         let notes = FileManager.default.temporaryDirectory.appendingPathComponent("merge-\(UUID().uuidString).json")
         defer { try? FileManager.default.removeItem(at: notes) }
         let stand = Stand(LocalMergeEnd(plugins: StandaloneCopy(root: URL(fileURLWithPath: other))))
+        let phoneCopy = StandaloneCopy(root: URL(fileURLWithPath: phone))
         let merge = StoreMerge(
-            mode: .standalone, standalone: LocalMergeEnd(plugins: StandaloneCopy(root: URL(fileURLWithPath: phone))),
+            mode: .standalone, standalone: LocalMergeEnd(plugins: phoneCopy),
             conduit: stand, file: MergeNotesFile(url: notes))
         merge.choose(from: .standalone)
 
         var windows: [NSWindow] = []
-        func picture<V: View>(_ name: String, _ view: V, height: CGFloat) async throws {
+        func picture<V: View>(_ name: String, _ view: V, height: CGFloat, wait: Double = 0.4) async throws {
             let host = NSHostingView(rootView: view.background(Theme.void).environment(\.colorScheme, .dark))
             host.frame = CGRect(x: 0, y: 0, width: 402, height: height)
             let window = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
             window.contentView = host
             host.layoutSubtreeIfNeeded()
-            try await Task.sleep(nanoseconds: 400_000_000)
+            try await Task.sleep(nanoseconds: UInt64(wait * 1e9))
             let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
             host.cacheDisplay(in: host.bounds, to: bitmap)
             try XCTUnwrap(bitmap.representation(using: .png, properties: [:])).write(to: out.appendingPathComponent(name + ".png"))
@@ -89,6 +90,16 @@ final class MergeSnapshotTests: XCTestCase {
         await merge.apply()
         try await screen("8-merged", height: 1300)
         print("ONLY HERE", merge.onlyHere.formatted())
+        // The same merge, seen from conduit mode: the standalone copy may go.
+        let after = StoreMerge(
+            mode: .conduit, standalone: LocalMergeEnd(plugins: phoneCopy), conduit: stand, file: MergeNotesFile(url: notes))
+        func settings(_ name: String, asking: MergeView.Question? = nil) async throws {
+            try await picture(name, MergeView(merge: after, hasStandalone: { true }, asking: asking) {}, height: 874, wait: 1.5)
+        }
+        try await picture("0-settings", MergePanel(mode: .standalone) { nil }.padding(20), height: 260)
+        try await settings("11-removal-offered")
+        try await settings("12-removal-question", asking: .remove)
+        try await settings("13-consent", asking: .consent)
         // Out of reach from the moment the undo is sent, then back.
         stand.cut = ["fuel merge_undo"]
         let undo = Task { await merge.undo() }

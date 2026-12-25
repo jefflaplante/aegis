@@ -16,6 +16,9 @@ import XCTest
 /// with late (cut, and it reaches Conduit 10 s afterwards), queued (it waits
 /// there behind another writer, and is cut) and garbled.
 ///
+/// `testKilledThenOpenedAgain` needs AEGIS_MERGE_NOTES, a file that does not
+/// exist yet, and is run twice.
+///
 /// The stores and the sandbox are written to: invented data only.
 @MainActor
 final class GatewayMergeLiveTests: XCTestCase {
@@ -130,6 +133,15 @@ final class GatewayMergeLiveTests: XCTestCase {
         XCTAssertEqual(after, undone?.rawValue)
         if undone == .applied { await merge.undo() }
 
+        // Merged again, and an undo whose answer cannot be read.
+        let again = new()
+        again.prepare()
+        await again.settled()
+        await again.apply()
+        try spoil("fuel/merge_undo", "garbled")
+        let unreadable = await timed(again, "undo, unreadable answer") { await again.undo() }
+        XCTAssertEqual(unreadable, .undone)
+
         let next = new()
         next.prepare()
         await next.settled()
@@ -139,6 +151,45 @@ final class GatewayMergeLiveTests: XCTestCase {
         try await Task.sleep(nanoseconds: arrived)
         let finally = try await stands()
         XCTAssertEqual(finally == "applied", applied == .applied)
+        await copy.close()
+    }
+
+    /// Two runs with one AEGIS_MERGE_NOTES file. The first merges and is
+    /// killed from outside while a plugin's part is under way; the second
+    /// finds out what was done and does the rest.
+    func testKilledThenOpenedAgain() async throws {
+        let env = ProcessInfo.processInfo.environment
+        guard let address = env["AEGIS_MERGE_GATEWAY"], let token = env["AEGIS_TEST_TOKEN"], let stores = env["AEGIS_MERGE_STORES"],
+              let notes = env["AEGIS_MERGE_NOTES"],
+              let test = TestGateway.parse(arguments: [TestGateway.flag + address], environment: env) else {
+            throw XCTSkip("needs a sandbox Conduit and a notes file")
+        }
+        let settings = test.settings
+        let copy = StandaloneCopy(root: URL(fileURLWithPath: stores))
+        let merge = StoreMerge(
+            mode: .conduit, standalone: LocalMergeEnd(plugins: copy),
+            conduit: GatewayMergeEnd(connection: { (settings, token) }), file: MergeNotesFile(url: URL(fileURLWithPath: notes)))
+        guard FileManager.default.fileExists(atPath: notes) else {
+            merge.choose(from: .standalone)
+            merge.prepare()
+            await merge.settled()
+            say(merge, "planned, to be killed", Date())
+            await merge.apply()
+            return XCTFail("it was not killed")
+        }
+        let began = Date()
+        await merge.open()
+        say(merge, "opened again", began)
+        XCTAssertTrue(merge.interrupted)
+        XCTAssertFalse(merge.hasUnknown)
+        merge.prepareRest()
+        await merge.settled()
+        await merge.apply()
+        say(merge, "the rest", began)
+        XCTAssertEqual(merge.parts.map(\.state), [.applied, .applied, .applied])
+        print("MERGE only here:", merge.onlyHere.formatted())
+        let why = await merge.removalProblem()
+        XCTAssertNil(why)
         await copy.close()
     }
 

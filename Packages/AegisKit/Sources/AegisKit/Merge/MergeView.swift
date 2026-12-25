@@ -30,8 +30,10 @@ extension StoreMerge: Identifiable {}
 /// progress, what was done, and undo.
 struct MergeView: View {
     @ObservedObject var merge: StoreMerge
+    /// Whether this iPhone keeps standalone data.
+    var hasStandalone: () -> Bool = { StandaloneFiles.exist }
+    @State var asking: Question?
     let close: () -> Void
-    @State private var asking: Question?
     @State private var records: Records?
     @State private var removal: Removal = .checking
     @State private var waitingInOther = 0
@@ -124,7 +126,7 @@ struct MergeView: View {
             }
         }
         earlier
-        if merge.mode == .conduit, StandaloneFiles.exist || removal == .removed { removalPanel }
+        if merge.mode == .conduit, hasStandalone() || removal == .removed { removalPanel }
     }
 
     private var earlier: some View {
@@ -173,7 +175,7 @@ struct MergeView: View {
     }
 
     private func checkRemoval() async {
-        guard merge.mode == .conduit, StandaloneFiles.exist, !merge.isBusy else { return }
+        guard merge.mode == .conduit, hasStandalone(), !merge.isBusy else { return }
         // Asked of Conduit only when there is a merge to ask about.
         removal = await merge.removalProblem().map(Removal.no) ?? .offered
     }
