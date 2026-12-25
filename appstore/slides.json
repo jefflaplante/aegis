@@ -1,20 +1,24 @@
 {
   "iphone": [
-    {"name": "01-assistant", "shot": "day-chat", "title": "An assistant that knows your whole day", "sub": "Schedule, training, food and sleep in one conversation", "tint": "#5BE1FF"},
-    {"name": "02-schedule", "shot": "day-home-1", "title": "Your day on one screen", "sub": "Calendar, to-do, inbox and weather", "tint": "#6FA8FF"},
+    {"name": "01-assistant", "shot": "day-canvas", "title": "Your whole day, one assistant", "sub": "Ask about today, and it draws the plan", "tint": "#5BE1FF"},
+    {"name": "02-schedule", "shot": "day-home-1-calendar", "title": "Your day on one screen", "sub": "Calendar, to-do and your next workout", "tint": "#6FA8FF"},
     {"name": "03-training", "shot": "demo-training-session", "title": "Log the set. Keep lifting.", "sub": "Weights, reps and rest, with last time in view", "tint": "#FFB85C"},
     {"name": "04-nutrition", "shot": "demo-food-logged", "title": "Food logged in a few taps", "sub": "Macros, water and your usual meals", "tint": "#4FF2B8"},
     {"name": "05-health", "shot": "standalone-health", "title": "See how you slept and moved", "sub": "Trends from Apple Health, if you allow it", "tint": "#B58CFF"},
-    {"name": "06-canvas", "shot": "day-canvas", "title": "Ask, and it draws the answer", "sub": "Charts and plans made for your question", "tint": "#5BE1FF"},
+    {"name": "06-chat", "shot": "day-chat", "title": "Just ask", "sub": "Your schedule, training, food and sleep", "tint": "#5BE1FF", "anchor": "bottom"},
     {"name": "07-journal", "shot": "day-home-5-journal", "title": "Close the day with a clear head", "sub": "Tasks, events and notes in a daily journal", "tint": "#FF8FD0"},
     {"name": "08-progress", "shot": "demo-training-summary", "title": "Know when you hit a record", "sub": "Records, volume and heart rate by set", "tint": "#FFB85C"},
     {"name": "09-music", "shot": "demo-home-8-music", "title": "Music and home, from the same place", "sub": "Through your own server", "tint": "#6FA8FF"}
   ],
   "ipad": [
-    {"name": "01-assistant", "shot": "day-home-1", "title": "An assistant that knows your whole day", "sub": "The conversation sits beside your calendar, to-do and inbox", "tint": "#5BE1FF"},
+    {"name": "01-assistant", "shot": "day-canvas", "title": "Your whole day, one assistant", "sub": "Ask about today, and it draws the plan", "tint": "#5BE1FF"},
     {"name": "02-health", "shot": "day-home-6-health", "title": "Your health at a glance", "sub": "Sleep, heart, activity and body trends", "tint": "#B58CFF"},
-    {"name": "03-canvas", "shot": "day-canvas", "title": "Ask, and it draws the answer", "sub": "Charts and plans made for your question", "tint": "#5BE1FF"},
-    {"name": "04-journal", "shot": "day-home-5-journal", "title": "Close the day with a clear head", "sub": "Tasks, events, notes and trackers", "tint": "#FF8FD0"},
-    {"name": "05-music", "shot": "day-home-8-music", "title": "Music for every room", "sub": "Through your own server", "tint": "#6FA8FF"}
+    {"name": "03-home", "shot": "day-home-1", "title": "Everything where you can see it", "sub": "Inbox, music, weather and your front door beside the conversation", "tint": "#6FA8FF"},
+    {"name": "04-music", "shot": "day-home-8-music", "title": "Music for every room", "sub": "Through your own server", "tint": "#FF8FD0"}
+  ],
+  "watch": [
+    {"name": "01-set", "shot": "lifting-set"},
+    {"name": "02-rest", "shot": "lifting-rest"},
+    {"name": "03-ask", "shot": "root-ready"}
   ]
 }
