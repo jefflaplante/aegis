@@ -1,0 +1,36 @@
+Aegis is the app for an assistant you run yourself. Connect it to your own Conduit server to talk, type, and let your assistant draw what you need to see. No server? On iPhone, Aegis also works on its own for training, nutrition and health.
+
+WITH YOUR CONDUIT SERVER
+
+• Conversation: type or speak, and hear the answer. Keep several threads going at once.
+• Canvas: ask a question and your assistant draws the answer as charts, gauges, timelines and tables.
+• Home screen: pages of live tiles, such as weather, inbox, to-do, music and your journal. Ask for a change and your assistant makes it.
+• Home devices: lights, locks, climate and cameras from your server's home integration. Locks and the alarm ask before they act.
+• Household: give family members their own sign-in, and share notes and lists.
+
+ON YOUR IPHONE, WITHOUT A SERVER
+
+• Training: log sets with weight and reps, see the plates to load, rest on a timer and watch your lifts progress.
+• Nutrition: log meals by search, barcode or your own saved meals. Track calories, protein, water and caffeine.
+• Health: see activity, sleep, heart and body figures from Apple Health, if you allow it.
+
+Nothing to set up on a server, and you can connect one later.
+
+ON EVERY SCREEN
+
+• iPhone: widgets, a rest timer on the Lock Screen, and notifications from your assistant.
+• iPad: the conversation beside your tiles, or a full-screen display for a wall or desk.
+• Apple Watch: ask your assistant from your wrist, and follow a lifting session with your heart rate.
+
+PRIVATE BY DESIGN
+
+• No account with us, no ads, no analytics, no tracking.
+• Your data stays on your device or goes to the server you run. Nobody else gets it from Aegis.
+• An optional built-in tailnet reaches your server without opening it to the internet.
+• Your server's assistant may use an AI service that you choose. That choice is yours.
+
+TRY IT FIRST
+
+The first screen offers "Try with sample data" for training, nutrition and health. To see the assistant and its tiles, choose "Connect to my own server", then "Try the demo". Everything shown is invented.
+
+Conduit is open source and runs on your own hardware. Aegis does not include a server or an AI subscription. Aegis is not a medical device, and its figures are not medical advice.
