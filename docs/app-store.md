@@ -96,8 +96,13 @@ make ios-ipa           # the same without uploading: the .ipa stays in build-ios
 ```
 
 - Signing is Xcode's own sign-in (Settings > Accounts), which makes the
-  distribution certificate and profiles itself. Without one, pass an App
-  Store Connect API key: `ASC_KEY_PATH`, `ASC_KEY_ID`, `ASC_ISSUER_ID`.
+  distribution certificate and profiles itself. A shell that cannot reach
+  that sign-in (ssh, a background session) passes an App Store Connect API
+  key: `ASC_KEY_PATH`, `ASC_KEY_ID`, `ASC_ISSUER_ID`. The App Manager role is
+  meant to be enough, because the app is then signed with the Apple
+  Distribution certificate in the keychain (add it once in Xcode > Settings >
+  Accounts > Manage Certificates) and not with Apple's cloud certificate,
+  which needs an Admin key.
 - The version is the newest release tag and the build number the commit
   count. App Store Connect takes a build number once per version: to send
   the same commit again, set `BUILD_NUMBER` higher.
