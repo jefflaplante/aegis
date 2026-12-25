@@ -2349,8 +2349,8 @@ narrow that, put the secrets in a GitHub Environment restricted to `main`
 with yourself as required reviewer, and add `environment: <name>` to the
 release job.
 
-Not set up here: TestFlight and the App Store. Both need an app record in
-App Store Connect and an Apple Distribution certificate.
+TestFlight is not part of this workflow: `make testflight` sends the iPhone,
+iPad and watch app from a Mac (docs/app-store.md, "TestFlight").
 
 ### Wake word
 

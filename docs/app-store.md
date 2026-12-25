@@ -26,9 +26,9 @@ stays true between submissions.
 
 ## App Store Connect
 
-Decided by Jeff on 2026-12-18: everything in this section.
+Decided by Jeff on 2026-12-18, the store name on 2026-12-25.
 
-**Name and category.** Store name "Aegis for Conduit" (the home-screen
+**Name and category.** Store name "Aegis Assistant" (the home-screen
 name stays Aegis). Category Productivity.
 
 **App Privacy.** "Data Not Collected": the developer receives nothing,
@@ -73,6 +73,42 @@ demo covers review.
 > Household members on the same server can share notes and send each other
 > short messages (Relay); members are invited by the server's owner, and
 > each can mute another.
+
+## TestFlight
+
+Once:
+
+1. In App Store Connect > Apps > + > New App: platform iOS, name
+   "Aegis Assistant", the bundle identifier `<your iOS prefix>.ios` (the prefix is in
+   `project.local.yml`), any SKU. The identifier is offered there once a
+   signed build has registered it (`make ios-build`). This needs the
+   Account Holder, an Admin or an App Manager, and the latest agreement
+   signed under Business.
+2. After the first upload, TestFlight > Internal Testing > + makes a group.
+   With automatic distribution on, every later build reaches it by itself.
+
+Every build, from a clean checkout of main on the Mac (`make testflight`
+refuses any other commit):
+
+```bash
+make testflight        # archive, check the tailnet is inside, sign, upload
+make ios-ipa           # the same without uploading: the .ipa stays in build-ios/testflight
+```
+
+- Signing is Xcode's own sign-in (Settings > Accounts), which makes the
+  distribution certificate and profiles itself. Without one, pass an App
+  Store Connect API key: `ASC_KEY_PATH`, `ASC_KEY_ID`, `ASC_ISSUER_ID`.
+- The version is the newest release tag and the build number the commit
+  count. App Store Connect takes a build number once per version: to send
+  the same commit again, set `BUILD_NUMBER` higher.
+- Internal testers (up to 100, all users of the App Store Connect team) get
+  a build without review. External testers (up to 10,000) wait for Beta App
+  Review of the first build, which uses the review notes above. A build
+  stops working after 90 days.
+- A TestFlight build replaces one installed by `make ios-install`, because
+  both have the same bundle identifier.
+- Push tokens from TestFlight are for Apple's production service, those from
+  `make ios-install` for its sandbox.
 
 ## Mac
 
