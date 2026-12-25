@@ -34,6 +34,9 @@ struct Decision: Identifiable {
     let title: String
     /// What the question is about, under it.
     var message: String?
+    /// The app's own words, every one of which is needed: never shortened,
+    /// at any text size. Other messages may quote a page or an agent.
+    var wholeMessage = false
     /// The button that goes ahead.
     let confirmTitle: String
     /// Going ahead removes or stops something: drawn in the alarm colour,
@@ -181,6 +184,10 @@ struct DecisionCard: View {
         _text = State(initialValue: decision.field?.text ?? "")
     }
 
+    private func words(_ message: String) -> some View {
+        Text(verbatim: message).font(Theme.body(13)).foregroundStyle(Theme.dim)
+    }
+
     var body: some View {
         let tint = decision.tint
         VStack(alignment: .leading, spacing: 14) {
@@ -194,12 +201,18 @@ struct DecisionCard: View {
                 .foregroundStyle(Theme.text)
                 .fixedSize(horizontal: false, vertical: true)
             if let message = decision.message, !message.isEmpty {
-                Text(verbatim: message)
-                    .font(Theme.body(13))
-                    .foregroundStyle(Theme.dim)
-                    .lineLimit(8)
-                    .truncationMode(.middle)
-                    .fixedSize(horizontal: false, vertical: true)
+                if decision.wholeMessage {
+                    // Higher than the window at a large text size: scrolled.
+                    ViewThatFits(in: .vertical) {
+                        words(message).fixedSize(horizontal: false, vertical: true)
+                        ScrollView(.vertical) { words(message).frame(maxWidth: .infinity, alignment: .leading) }
+                    }
+                } else {
+                    words(message)
+                        .lineLimit(8)
+                        .truncationMode(.middle)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
             if let field = decision.field {
                 HUDField(label: field.label, text: $text, autofocus: true, onSubmit: go)

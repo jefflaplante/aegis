@@ -44,6 +44,8 @@ public enum MergeSide: String, CaseIterable, Codable, Sendable {
 
     public var other: MergeSide { self == .standalone ? .conduit : .standalone }
     public var title: String { self == .standalone ? "This iPhone" : "Conduit" }
+    /// The name within a sentence.
+    public var inText: String { self == .standalone ? "this iPhone" : "Conduit" }
     /// The source's name in "Lunch (from iPhone)".
     public var label: String { self == .standalone ? "iPhone" : "Conduit" }
 }

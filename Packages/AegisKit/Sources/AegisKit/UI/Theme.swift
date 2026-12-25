@@ -122,13 +122,16 @@ struct HUDLabel: View {
     let text: String
     var color: Color = Theme.dim
     var size: CGFloat = 10
+    /// nil for a heading that wraps rather than end in an ellipsis.
+    var lines: Int? = 1
 
     var body: some View {
         Text(text.capitals)
             .font(Theme.label(size))
             .tracking(1.6)
             .foregroundStyle(color)
-            .lineLimit(1)
+            .lineLimit(lines)
+            .fixedSize(horizontal: false, vertical: lines == nil)
     }
 }
 

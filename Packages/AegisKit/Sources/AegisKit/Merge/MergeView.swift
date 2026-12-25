@@ -80,7 +80,7 @@ struct MergeView: View {
         ScrollView(.vertical, showsIndicators: false) {
             VStack(alignment: .leading, spacing: 14) {
                 HStack {
-                    HUDLabel(text: "Data between modes", color: Theme.accent, size: 12)
+                    HUDLabel(text: "Data between modes", color: Theme.accent, size: 12, lines: nil)
                     Spacer()
                     HUDButton(title: "Close", tint: Theme.dim, enabled: !merge.isWriting, action: close)
                 }
@@ -108,12 +108,7 @@ struct MergeView: View {
             HUDSegments(
                 options: [(MergeSide.standalone, "This iPhone"), (MergeSide.conduit, "Conduit")],
                 selection: Binding(get: { merge.from }, set: { merge.choose(from: $0) }))
-            HStack(spacing: 8) {
-                HUDLabel(text: merge.from.title, color: Theme.text, size: 11)
-                Image(systemName: "arrow.right").font(.system(size: Theme.scaled(11), weight: .semibold)).foregroundStyle(Theme.accent)
-                HUDLabel(text: merge.to.title, color: Theme.text, size: 11)
-            }
-            .accessibilityElement(children: .combine)
+            direction
             note(merge.from == .standalone
                 ? "What Aegis kept on this iPhone alone goes into your Conduit server. What is on this iPhone stays as it is."
                 : "What your Conduit server has goes into the copy Aegis keeps on this iPhone alone. What is on the server stays as it is.")
@@ -129,13 +124,25 @@ struct MergeView: View {
         if merge.mode == .conduit, hasStandalone() || removal == .removed { removalPanel }
     }
 
+    /// Its own line, not the end of a panel's heading: there it was cut at
+    /// the larger text sizes.
+    private var direction: some View {
+        HStack(spacing: 8) {
+            HUDLabel(text: merge.from.title, color: Theme.text, size: 11)
+            Image(systemName: "arrow.right").font(.system(size: Theme.scaled(11), weight: .semibold)).foregroundStyle(Theme.accent)
+            HUDLabel(text: merge.to.title, color: Theme.text, size: 11)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(merge.from.title) to \(merge.to.inText)")
+    }
+
     private var earlier: some View {
         HUDPanel(title: "Earlier merges") {
             if let problem = merge.historyProblem { note(problem, color: Theme.warn) }
             ForEach(merge.history) { entry in
                 VStack(alignment: .leading, spacing: 4) {
                     HStack {
-                        Text("\(entry.from.title) to \(entry.from.other.title)").font(Theme.body(13)).foregroundStyle(Theme.text)
+                        Text("\(entry.from.title) to \(entry.from.other.inText)").font(Theme.body(13)).foregroundStyle(Theme.text)
                         Spacer()
                         Text(entry.at?.formatted(date: .abbreviated, time: .shortened) ?? "").font(Theme.mono(11)).foregroundStyle(Theme.dim)
                     }
@@ -158,7 +165,7 @@ struct MergeView: View {
 
     @ViewBuilder
     private var removalPanel: some View {
-        HUDPanel(title: "Standalone data on this iPhone") {
+        HUDPanel(title: "Standalone data") {
             switch removal {
             case .checking: note("Checking whether it was merged into Conduit.")
             case .no(let why): note(why)
@@ -183,7 +190,8 @@ struct MergeView: View {
     // MARK: Progress
 
     private var preparing: some View {
-        HUDPanel(title: "Making a plan", trailing: "\(merge.from.title) to \(merge.to.title)") {
+        HUDPanel(title: "Making a plan") {
+            direction
             ForEach(merge.parts) { progress($0) }
             note("Copying to compare. No record has changed.")
             HUDButton(title: "Cancel", tint: Theme.dim) { merge.cancel() }
@@ -191,7 +199,8 @@ struct MergeView: View {
     }
 
     private var writing: some View {
-        HUDPanel(title: merge.stage == .undoing ? "Undoing" : "Merging", trailing: "into \(merge.to.title)") {
+        HUDPanel(title: merge.stage == .undoing ? "Undoing" : "Merging") {
+            direction
             ForEach(merge.parts) { progress($0) }
             note("Keep Aegis open until this is done.")
         }
@@ -210,7 +219,7 @@ struct MergeView: View {
 
     @ViewBuilder
     private var plan: some View {
-        note("What a merge from \(merge.from.title) into \(merge.to.title) would do. Nothing has changed yet.", size: 13)
+        note("What a merge from \(merge.from.inText) into \(merge.to.inText) would do. \(merge.parts.contains { $0.state == .applied } ? "Nothing more" : "Nothing") has changed yet.", size: 13)
         ForEach(merge.parts) { part in
             switch part.state {
             case .planned:
@@ -269,7 +278,7 @@ struct MergeView: View {
             }
         }
         if merge.parts.contains(where: { $0.state == .applied && $0.plugin == .vitals }), merge.to == merge.mode {
-            note("Apple Health is read again now for the categories that changed.")
+            note("Where Aegis reads Apple Health, it reads the categories that changed again now.")
         }
         if merge.parts.contains(where: { $0.state == .unknown }) {
             HUDButton(title: "Check again", prominent: true) { Task { await merge.checkUnknown() } }
@@ -296,7 +305,7 @@ struct MergeView: View {
             return Decision(
                 id: "merge.consent", label: "Health data", title: HealthSyncView.consentTitle,
                 message: "The plan is made on your own Conduit server, so a copy of this iPhone's training, nutrition and health data is sent there, and to nobody else. The assistant on that server may pass what is merged to the AI service you set it up with.",
-                confirmTitle: "Send to my server",
+                wholeMessage: true, confirmTitle: "Send to my server",
                 confirm: { _ in
                     asking = nil
                     consented = true
@@ -307,10 +316,10 @@ struct MergeView: View {
             let deletes = merge.parts.filter { $0.state == .planned }
                 .reduce(0) { $0 + ($1.report?.count(.delete) ?? 0) + ($1.report?.rows ?? [:]).values.reduce(0) { $0 + ($1.removed ?? 0) } }
             return Decision(
-                id: "merge.apply", label: "Merge", title: "Merge \(names) into \(merge.to.title)?",
+                id: "merge.apply", label: "Merge", title: "Merge \(names) into \(merge.to.inText)?",
                 message: (deletes > 0 ? "\(deletes) \(deletes == 1 ? "record is" : "records are") deleted there, as listed. " : "")
                     + "A backup of each is made first. You can undo it as long as what it wrote was not changed.",
-                confirmTitle: "Merge",
+                wholeMessage: true, confirmTitle: "Merge",
                 confirm: { _ in
                     asking = nil
                     Task { await merge.apply() }
@@ -321,7 +330,7 @@ struct MergeView: View {
             return Decision(
                 id: "merge.undo", label: "Undo", title: "Undo this merge?",
                 message: "\(side.title) goes back to what it had before. If something the merge wrote was changed since, that part is left as it is and you are told.",
-                confirmTitle: "Undo", destructive: true,
+                wholeMessage: true, confirmTitle: "Undo", destructive: true,
                 confirm: { _ in
                     asking = nil
                     Task { if let entry { await merge.undo(entry) } else { await merge.undo() } }
@@ -332,7 +341,7 @@ struct MergeView: View {
                 id: "merge.remove", label: "Standalone data", title: "Remove the standalone data from this iPhone?",
                 message: (left.isEmpty ? "" : "These versions exist only on this iPhone and are lost: \(left.formatted()). ")
                     + "This deletes the copy on this iPhone for good. If you undo the merge into Conduit afterwards, what it added is gone from both. Apple Health is not touched.",
-                confirmTitle: "Remove", destructive: true,
+                wholeMessage: true, confirmTitle: "Remove", destructive: true,
                 confirm: { _ in
                     asking = nil
                     Task {

@@ -32,7 +32,7 @@ struct MergeCounts: View {
         let opens = listed && ![.same, .keep].contains(outcome)
         let content = HStack(alignment: .firstTextBaseline, spacing: 10) {
             Text("\(n)").font(Theme.mono(15)).foregroundStyle(outcome == .delete ? Theme.warn : Theme.text)
-                .frame(minWidth: 44, alignment: .trailing)
+                .frame(minWidth: Theme.scaled(48), alignment: .trailing)
             VStack(alignment: .leading, spacing: 2) {
                 Text(done ? outcome.done : outcome.title).font(Theme.body(13)).foregroundStyle(Theme.text)
                 MergeText.note(detail)
@@ -124,7 +124,7 @@ struct MergePlanPanel: View {
                     more(pairs.count, $allPairs)
                 }
                 if !settings.isEmpty {
-                    section("Settings that differ", "\(merge.to.title) keeps its own. Switch on the ones to take from \(merge.from.title).")
+                    section("Settings that differ", "\(merge.to.title) keeps its own. Switch on the ones to take from \(merge.from.inText).")
                     ForEach(settings) { setting($0) }
                 }
                 if part.next > 0, part.report?.conflicts ?? 0 > 0 || part.report?.alike ?? 0 > 0, part.items.last.map({ $0.isConflict || $0.isAlike }) == true {
@@ -143,7 +143,7 @@ struct MergePlanPanel: View {
 
     private func section(_ title: String, _ text: String) -> some View {
         VStack(alignment: .leading, spacing: 3) {
-            HUDLabel(text: title, color: Theme.accent)
+            HUDLabel(text: title, color: Theme.accent, lines: nil)
             MergeText.note(text)
         }
         .padding(.top, 6)
@@ -172,7 +172,7 @@ struct MergePlanPanel: View {
                 selection: Binding(get: { merge.planSide(part) }, set: { merge.usePlan(part.plugin, of: $0) }))
             let losing = merge.planSide(part).other
             let body = losing == merge.from ? item.source : item.destination
-            MergeText.note("Not used, from \(losing.title): \(MergeWords.contents(body)).", color: Theme.warn)
+            MergeText.note("Not used, from \(losing.inText): \(MergeWords.contents(body)).", color: Theme.warn)
             if part.plugin == .fuel {
                 MergeText.note("Height, sex and birth year are settings, not part of the plan\(settings ? ": see below" : ""). A plan taken without them may have no expenditure figure.")
             }
@@ -202,7 +202,7 @@ struct MergeItemRow: View {
             if let reason = item.reason, !reason.isEmpty { MergeText.note(reason.prefix(1).uppercased() + reason.dropFirst()) }
             if versions {
                 if item.source == nil || item.destination == nil {
-                    MergeText.note("Removed on \(item.source == nil ? from.title : to.title).")
+                    MergeText.note("Removed on \(item.source == nil ? from.inText : to.inText).")
                 }
                 ForEach(MergeWords.differences(item.source, item.destination), id: \.field) { line in
                     MergeText.note("\(line.field): \(from.title) \(line.source), \(to.title) \(line.destination)")
@@ -227,7 +227,7 @@ struct MergeRecordsView: View {
         ScrollView(.vertical, showsIndicators: false) {
             LazyVStack(alignment: .leading, spacing: 12) {
                 HStack {
-                    HUDLabel(text: "\(part.plugin.title) \u{00B7} \(done ? outcome.done : outcome.title)", color: Theme.accent, size: 12)
+                    HUDLabel(text: "\(part.plugin.title) \u{00B7} \(done ? outcome.done : outcome.title)", color: Theme.accent, size: 12, lines: nil)
                     Spacer()
                     HUDButton(title: "Back", tint: Theme.dim, action: back)
                 }
