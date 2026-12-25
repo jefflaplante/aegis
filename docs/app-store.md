@@ -26,10 +26,10 @@ stays true between submissions.
 
 ## App Store Connect
 
-Decided by Jeff on 2026-12-18: everything in this section.
+Decided by Jeff on 2026-12-18, the store name on 2026-12-23.
 
-**Name and category.** Store name "Aegis for Conduit" (the home-screen
-name stays Aegis). Category Productivity.
+**Name and category.** Store name "Aegis"; if it is taken, "Aegis for
+Conduit". The home-screen name is Aegis either way. Category Productivity.
 
 **App Privacy.** "Data Not Collected": the developer receives nothing,
 and data sent to a server the user runs is not collection by the developer.
@@ -78,8 +78,8 @@ demo covers review.
 
 Once:
 
-1. In App Store Connect > Apps > + > New App: platform iOS, name "Aegis for
-   Conduit", the bundle identifier `<your iOS prefix>.ios` (the prefix is in
+1. In App Store Connect > Apps > + > New App: platform iOS, name
+   "Aegis" (if taken, "Aegis for Conduit"), the bundle identifier `<your iOS prefix>.ios` (the prefix is in
    `project.local.yml`), any SKU. The identifier is offered there once a
    signed build has registered it (`make ios-build`). This needs the
    Account Holder, an Admin or an App Manager, and the latest agreement
