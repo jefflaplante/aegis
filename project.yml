@@ -150,13 +150,10 @@ targets:
           NSAllowsLocalNetworking: true
         # Training's rest timer on the Lock Screen and in the Dynamic Island.
         NSSupportsLiveActivities: true
-        # A Training session with no watch runs a workout session on this
-        # iPhone (PhoneWorkout, iOS 26 and later) so AirPods measure heart
-        # rate, and it has to keep running with the screen locked. The
-        # watch app declares the same mode; Apple's iOS docs do not say
-        # plainly that the iPhone needs it, so it is here to be safe.
-        UIBackgroundModes:
-          - workout-processing
+        # No UIBackgroundModes for the workout session a Training session
+        # runs on this iPhone (PhoneWorkout): "workout-processing" is for the
+        # watch app only, and App Store Connect rejects an iPhone app that
+        # lists it (error 90112).
         # Where the app leaves what the Home Screen and Lock Screen
         # widgets draw from (GlanceStore in AegisCore). The same name is
         # in the widget extension's Info.plist and in both entitlements.
