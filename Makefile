@@ -277,7 +277,15 @@ ios-ipa: ios-archive ## Sign the archive for the App Store and keep the .ipa her
 	./scripts/export-ios-archive.sh export "$(IOS_ARCHIVE)" "$(TEAM)" "$(IOS_EXPORT)"
 	@echo "Wrote $(IOS_EXPORT)"
 
-testflight: ios-archive ## Archive the iPhone app and send it to TestFlight
+# TestFlight builds come from main only: checked before the archive, so a
+# feature branch fails at once (make ios-ipa works from any commit).
+.PHONY: testflight-from-main
+testflight-from-main:
+	@git fetch --quiet origin main
+	@if [ "$$(git rev-parse HEAD)" != "$$(git rev-parse origin/main)" ]; then \
+		echo "error: this checkout is not at origin/main. TestFlight builds are made from main only."; exit 1; fi
+
+testflight: testflight-from-main ios-archive ## Archive the iPhone app from main and send it to TestFlight
 	./scripts/export-ios-archive.sh upload "$(IOS_ARCHIVE)" "$(TEAM)" "$(IOS_EXPORT)"
 	@echo "Sent $(VERSION) build $(BUILD_NUMBER). App Store Connect processes it before testers see it."
 

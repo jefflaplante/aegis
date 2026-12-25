@@ -87,7 +87,8 @@ Once:
 2. After the first upload, TestFlight > Internal Testing > + makes a group.
    With automatic distribution on, every later build reaches it by itself.
 
-Every build, from a clean checkout on the Mac:
+Every build, from a clean checkout of main on the Mac (`make testflight`
+refuses any other commit):
 
 ```bash
 make testflight        # archive, check the tailnet is inside, sign, upload
