@@ -487,19 +487,19 @@ extension AppModel {
     /// Demo only: a second thread working in the background with a
     /// sub-agent, and a third with an unread reply.
     func loadDemoThreads() {
-        var survey = Conversation(id: "t-demo-1", title: "Survey the alpha logs", sessionKey: "demo-1")
+        var survey = Conversation(id: "t-demo-1", title: "Plan the lake trip", sessionKey: "demo-1")
         survey.busy = true
         survey.items = [
-            ChatItem(role: .user, text: "Survey the alpha logs for the last day and tell me what stands out."),
-            ChatItem(role: .assistant, text: "Reading the logs", streaming: true),
+            ChatItem(role: .user, text: "Find a weekend in March for the lake trip that fits everyone."),
+            ChatItem(role: .assistant, text: "Checking the calendar", streaming: true),
         ]
-        var notes = Conversation(id: "t-demo-2", title: "Draft the release note", sessionKey: "demo-2")
+        var notes = Conversation(id: "t-demo-2", title: "Meals for the week", sessionKey: "demo-2")
         notes.unread = true
-        notes.items = [ChatItem(role: .assistant, text: "The draft is ready: three changes, one known issue.")]
+        notes.items = [ChatItem(role: .assistant, text: "The week is planned: five dinners, about 150 g of protein a day. The shopping list is in your notes.")]
         threads = [threads[0], survey, notes]
         threads[0].subagents = [
-            SessionSubAgent(sessionKey: "sub-1", label: "rollout-history", task: "Collect the rollout history", status: "running"),
-            SessionSubAgent(sessionKey: "sub-2", label: "error-rates", task: "Compare error rates", status: "completed"),
+            SessionSubAgent(sessionKey: "sub-1", label: "meal-ideas", task: "Find dinners that fit", status: "running"),
+            SessionSubAgent(sessionKey: "sub-2", label: "free-time", task: "Find free hours this week", status: "completed"),
         ]
         // The list is shown as the gateway keeps it, with an archive.
         loadDemoThreadSync()
@@ -534,8 +534,8 @@ extension AppModel {
     public func loadDemoSubAgent() {
         guard let agent = threads[0].subagents.first else { return }
         openSubAgent = SubAgentTranscript(agent: agent, items: [
-            ChatItem(role: .user, text: "Collect the rollout history of the worker deployment for the last day and list each revision with its image."),
-            ChatItem(role: .assistant, text: "Revisions so far:\n\n1. `41` at 19:12, image `v2.4.1`\n2. `40` at 09:03, image `v2.4.0`\n\nStill reading the events for revision 39."),
+            ChatItem(role: .user, text: "Find saved dinners with at least 40 g of protein that take under 30 minutes."),
+            ChatItem(role: .assistant, text: "Two so far:\n\n1. Salmon rice plate, 45 g\n2. Tofu stir fry, 45 g\n\nStill looking through your saved meals."),
         ], loading: false)
     }
 }

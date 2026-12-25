@@ -20,10 +20,10 @@ public enum ThreadSyncDemo {
                 id: Threads.mainID, main: true, title: Threads.mainTitle, sessionKey: "demo-main", position: 0,
                 messageCount: 14, lastActivityAt: stamp(now)),
             GatewayThread(
-                id: "t-demo-1", title: "Survey the alpha logs", sessionKey: "demo-1", position: 1, busy: true,
+                id: "t-demo-1", title: "Plan the lake trip", sessionKey: "demo-1", position: 1, busy: true,
                 messageCount: 2, lastActivityAt: stamp(now)),
             GatewayThread(
-                id: "t-demo-2", title: "Draft the release note", sessionKey: "demo-2", position: 2, keep: true,
+                id: "t-demo-2", title: "Meals for the week", sessionKey: "demo-2", position: 2, keep: true,
                 messageCount: 6, lastActivityAt: earlier),
         ]
     }
@@ -32,16 +32,16 @@ public enum ThreadSyncDemo {
         let day: TimeInterval = 86_400
         return [
             GatewayThread(
-                id: "t-demo-a1", title: "Rollout notes for job A", sessionKey: "demo-a1", keep: true,
+                id: "t-demo-a1", title: "Half marathon plan", sessionKey: "demo-a1", keep: true,
                 messageCount: 24, lastActivityAt: stamp(now.addingTimeInterval(-3 * day)),
                 archivedAt: stamp(now.addingTimeInterval(-2 * day)), retentionState: "kept"),
             GatewayThread(
-                id: "t-demo-a2", title: "Compare error rates", sessionKey: "demo-a2",
+                id: "t-demo-a2", title: "Compare sleep before and after", sessionKey: "demo-a2",
                 messageCount: 9, lastActivityAt: stamp(now.addingTimeInterval(-12 * day)),
                 archivedAt: stamp(now.addingTimeInterval(-10 * day)),
                 expiresAt: stamp(now.addingTimeInterval(80 * day)), retentionState: "scheduled"),
             GatewayThread(
-                id: "t-demo-a3", title: "Plan the Acme migration", sessionKey: "demo-a3",
+                id: "t-demo-a3", title: "Birthday party ideas", sessionKey: "demo-a3",
                 messageCount: 41, lastActivityAt: stamp(now.addingTimeInterval(-130 * day)),
                 archivedAt: stamp(now.addingTimeInterval(-120 * day)),
                 expiresAt: stamp(now.addingTimeInterval(-30 * day)), retentionState: "waiting_for_summary"),
@@ -51,8 +51,8 @@ public enum ThreadSyncDemo {
     /// The transcript an archived demo thread opens with.
     public static func archivedTranscript() -> [(role: String, text: String)] {
         [
-            ("user", "Compare the error rates of the worker before and after the rollout."),
-            ("assistant", "Before: 0.4% of jobs failed. After: 0.1%. The drop starts with revision 41."),
+            ("user", "Compare my sleep before and after I moved training to the afternoon."),
+            ("assistant", "Before: 6 h 42 min a night. After: 7 h 6 min. Most of the change is on training days."),
         ]
     }
 

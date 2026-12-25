@@ -1,36 +1,49 @@
-Aegis is the app for an assistant you run yourself. Connect it to your own Conduit server to talk, type, and let your assistant draw what you need to see. No server? On iPhone, Aegis also works on its own for training, nutrition and health.
+Your calendar doesn't know you slept badly. Your workout app doesn't know about the 7 a.m. meeting. Aegis brings your schedule, training, food, health and to-do list together, with an AI assistant that can look across all of it and help you plan the day.
 
-WITH YOUR CONDUIT SERVER
+Training, nutrition and health work on your iPhone right away. For the AI assistant, your calendar and everything else, connect Aegis to Conduit, a free assistant server you run yourself.
 
-• Conversation: type or speak, and hear the answer. Keep several threads going at once.
-• Canvas: ask a question and your assistant draws the answer as charts, gauges, timelines and tables.
-• Home screen: pages of live tiles, such as weather, inbox, to-do, music and your journal. Ask for a change and your assistant makes it.
-• Home devices: lights, locks, climate and cameras from your server's home integration. Locks and the alarm ask before they act.
-• Household: give family members their own sign-in, and share notes and lists.
+ONE ASSISTANT FOR THE WHOLE DAY
 
-ON YOUR IPHONE, WITHOUT A SERVER
+Talk or type, the way you would to a personal assistant:
+• "What does today look like, and when can I train?"
+• "How did I sleep this week, and how did my workouts go?"
+• "What can I have for dinner with the protein I have left?"
+• "Remind me to call the dentist on Tuesday morning."
+It can answer out loud, draw a chart, or put a tile on your home screen to keep.
 
-• Training: log sets with weight and reps, see the plates to load, rest on a timer and watch your lifts progress.
-• Nutrition: log meals by search, barcode or your own saved meals. Track calories, protein, water and caffeine.
-• Health: see activity, sleep, heart and body figures from Apple Health, if you allow it.
+SCHEDULE AND TIME
+• See your calendar, inbox, to-do list and weather on one home screen.
+• Ask for a morning rundown, reminders and help finding time.
+• Keep a daily journal with tasks, events, notes and trackers, and carry forward what isn't done.
 
-Nothing to set up on a server, and you can connect one later.
+FITNESS
+• Log sets quickly, with rest timers, plate math and your last numbers in view.
+• Follow your routines and see records and progress.
+• Train with Apple Watch: heart rate and your current set on your wrist.
 
-ON EVERY SCREEN
+NUTRITION
+• Log food by search, barcode or saved meals.
+• Track calories, macros, water, caffeine and supplements.
+• Set a goal and see your trend with a weekly check-in.
 
-• iPhone: widgets, a rest timer on the Lock Screen, and notifications from your assistant.
-• iPad: the conversation beside your tiles, or a full-screen display for a wall or desk.
-• Apple Watch: ask your assistant from your wrist, and follow a lifting session with your heart rate.
+HEALTH
+• See sleep, heart, activity and body trends from Apple Health, if you allow it.
+• With a server, keep lab results beside them.
+• You choose which health categories the assistant may read. Each one starts off.
+
+HOME AND DOWNTIME
+• Control music, lights, climate and more through your server.
+• Share notes and lists with your household.
 
 PRIVATE BY DESIGN
-
 • No account with us, no ads, no analytics, no tracking.
-• Your data stays on your device or goes to the server you run. Nobody else gets it from Aegis.
-• An optional built-in tailnet reaches your server without opening it to the internet.
-• Your server's assistant may use an AI service that you choose. That choice is yours.
+• Your data stays on your iPhone or goes to the server you run. Barcode numbers are looked up in public product databases.
+• Your server's assistant uses the AI service you choose. What you share with it goes to that service under its terms.
 
 TRY IT FIRST
+Choose "Try with sample data" for training, nutrition and health. To see the assistant, choose "Connect to my own server", then "Try the demo". Everything shown is invented.
 
-The first screen offers "Try with sample data" for training, nutrition and health. To see the assistant and its tiles, choose "Connect to my own server", then "Try the demo". Everything shown is invented.
+WHAT YOU NEED
+The AI assistant needs a Conduit server on your own hardware and access to an AI service, which may cost money. Calendar, music and home features also need those services connected to your server. Aegis includes none of these.
 
-Conduit is open source and runs on your own hardware. Aegis does not include a server or an AI subscription. Aegis is not a medical device, and its figures are not medical advice.
+Aegis is not a medical device. Its figures and its assistant's answers are not medical advice.

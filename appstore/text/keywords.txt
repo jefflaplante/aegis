@@ -1,1 +1,1 @@
-conduit,self-hosted,home,dashboard,voice,chat,gym,workout,lifting,food,macros,nutrition,health,ai
+calendar,schedule,fitness,workout,gym,nutrition,macros,calorie,water,sleep,journal,todo,reminder

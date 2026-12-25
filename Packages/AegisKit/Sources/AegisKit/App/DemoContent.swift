@@ -7,28 +7,28 @@ import ImageIO
 /// canvas, home tiles on eight pages (one of home devices, see DemoEntities, and one of their styles, see DemoEntityStyles; a mail-like list on the first; a long reading list that scrolls inside its tile and a fixed-width news tile on Desk; Journal with a hero tile and Health in columns; a music plugin's, see DemoMusic) and three pinned widgets. Nothing here comes from a real system.
 enum DemoContent {
     static let conversation: [ChatItem] = [
-        ChatItem(role: .user, text: "How is service alpha doing?"),
-        ChatItem(role: .assistant, text: "Mostly healthy. The worker pod is restarting and p99 latency is up to 182 ms. I put the details on the canvas and pinned the rollout."),
-        ChatItem(role: .user, text: "What changed in the last hour?"),
-        ChatItem(role: .assistant, text: "Checking deploys and recent alerts", streaming: true),
+        ChatItem(role: .user, text: "What does today look like, and when can I train?"),
+        ChatItem(role: .assistant, text: "Meetings until 2:30, then school pickup at 3:15. The best gap is **4:30 to 5:30**, enough for Upper A. You slept 7 h 32 min, so I'd keep it as planned. The day is on your canvas."),
+        ChatItem(role: .user, text: "Good. What can I have for dinner with the protein I have left?"),
+        ChatItem(role: .assistant, text: "Checking today's food log", streaming: true),
     ]
 
     static let activity: [ToolActivity] = [
-        ToolActivity(id: "demo-1", name: "Kubernetes", phase: .done),
-        ToolActivity(id: "demo-2", name: "Datadog", phase: .running),
+        ToolActivity(id: "demo-1", name: "Calendar", phase: .done),
+        ToolActivity(id: "demo-2", name: "Nutrition", phase: .running),
         ToolActivity(id: "demo-3", name: "Canvas", phase: .running),
     ]
 
     /// An invented activity log matching the demo conversation.
     static func trace(now: Date) -> [TraceEntry] {
         [
-            TraceEntry(kind: .request, requestID: "demo-a", title: "Request", detail: "How is service alpha doing?", time: now.addingTimeInterval(-95)),
-            TraceEntry(kind: .tool, requestID: "demo-a", title: "Kubernetes", detail: #"{"action":"get","kind":"pods","namespace":"alpha"}"#, output: "api 3/3 Running\nworker 0/1 CrashLoopBackOff\ncache 2/2 Running", duration: 412_000_000, time: now.addingTimeInterval(-93)),
-            TraceEntry(kind: .tool, requestID: "demo-a", title: "Canvas", detail: #"{"action":"set","title":"Service alpha","root":{"type":"stack","children":[]}}"#, output: "Canvas set (rev 7). Shown on 1 client.", duration: 8_000_000, time: now.addingTimeInterval(-90)),
+            TraceEntry(kind: .request, requestID: "demo-a", title: "Request", detail: "What does today look like, and when can I train?", time: now.addingTimeInterval(-95)),
+            TraceEntry(kind: .tool, requestID: "demo-a", title: "Calendar", detail: #"{"action":"events","day":"today"}"#, output: "09:30 Team standup\n11:00 Project review\n14:00 Budget check-in\n15:15 School pickup", duration: 412_000_000, time: now.addingTimeInterval(-93)),
+            TraceEntry(kind: .tool, requestID: "demo-a", title: "Canvas", detail: #"{"action":"set","title":"Today","root":{"type":"stack","children":[]}}"#, output: "Canvas set (rev 7). Shown on 1 client.", duration: 8_000_000, time: now.addingTimeInterval(-90)),
             TraceEntry(kind: .summary, requestID: "demo-a", title: "Turn finished", detail: Trace.summary(model: "example-model", promptTokens: 18_420, completionTokens: 512, totalTokens: 18_932, contextWindow: 200_000, requestCost: 0.0631, sessionCost: 0.41), time: now.addingTimeInterval(-88)),
-            TraceEntry(kind: .request, requestID: "demo-b", title: "Request", detail: "What changed in the last hour?", time: now.addingTimeInterval(-20)),
-            TraceEntry(kind: .tool, requestID: "demo-b", title: "Kubernetes", detail: #"{"action":"rollout_history","name":"worker"}"#, output: "REVISION 41  19:12  image v2.4.1", duration: 380_000_000, time: now.addingTimeInterval(-18)),
-            TraceEntry(kind: .tool, requestID: "demo-b", title: "Datadog", detail: #"{"action":"events","query":"service:alpha","from":"-1h"}"#, status: .running, time: now.addingTimeInterval(-6)),
+            TraceEntry(kind: .request, requestID: "demo-b", title: "Request", detail: "What can I have for dinner with the protein I have left?", time: now.addingTimeInterval(-20)),
+            TraceEntry(kind: .tool, requestID: "demo-b", title: "Nutrition", detail: #"{"action":"day","day":"today"}"#, output: "Protein 104 of 150 g\nCalories 1,480 of 2,200", duration: 380_000_000, time: now.addingTimeInterval(-18)),
+            TraceEntry(kind: .tool, requestID: "demo-b", title: "Meals", detail: #"{"action":"search","protein_min":40}"#, status: .running, time: now.addingTimeInterval(-6)),
         ]
     }
 
@@ -103,15 +103,15 @@ enum DemoContent {
           "leading": ["read", "reply"],
           "trailing": ["archive", "flag", "snooze"],
           "items": [
-            {"id": "m1", "title": "Rex Okafor", "subtitle": "Capacity plan, second draft", "preview": "I moved the storage numbers to the appendix and added the two growth cases we talked about. Can you look before the 11:00 review?", "meta": "09:42", "unread": true, "detail": "## Capacity plan, second draft\n\nI moved the storage numbers to the appendix and added the two growth cases we talked about.\n\n1. **Steady**: 8% a quarter, no new region\n2. **Launch**: 20% in Q2, one new region\n\n> Can you look before the 11:00 review?\n\n| Case | Nodes | Cost |\n|---|---|---|\n| Steady | 42 | Flat |\n| Launch | 58 | +31% |\n\nThe draft is in the [planning folder](https://docs.example.com/capacity)."},
-            {"id": "m2", "title": "Acme Billing", "subtitle": "Your March invoice is ready", "preview": "Invoice 2041 for the Acme Cloud team plan is available. The total is $412.00 and it is due on the 28th.", "meta": "09:15", "unread": true, "badge": "Invoice"},
-            {"id": "m3", "title": "Mina Castellanos", "subtitle": "Re: change board agenda", "preview": "Works for me. I will bring the rollback notes for the worker deploy and we can decide on the limit then.", "meta": "08:51", "flagged": true},
-            {"id": "m4", "title": "Example Status", "subtitle": "Resolved: regional storage latency", "preview": "The incident affecting object storage in the west region has been resolved. A review will follow within five days.", "meta": "08:20", "trailing": ["archive", "mute"], "leading": []},
-            {"id": "m5", "title": "Distro Weekly", "subtitle": "Issue 214: the spring update", "preview": "What is new in the spring release, a look at the scheduler changes, and three tools worth a try.", "meta": "07:30", "unread": true, "badge": "News", "trailing": ["trash", "mute"], "leading": ["read"]},
+            {"id": "m1", "title": "Rex Okafor", "subtitle": "Project plan, second draft", "preview": "I moved the numbers to the appendix and added the two options we talked about. Can you look before the 11:00 review?", "meta": "09:42", "unread": true, "detail": "## Project plan, second draft\n\nI moved the numbers to the appendix and added the two options we talked about.\n\n1. **Steady**: same team, done in June\n2. **Fast**: two more people, done in April\n\n> Can you look before the 11:00 review?\n\n| Option | People | Cost |\n|---|---|---|\n| Steady | 4 | Flat |\n| Fast | 6 | +31% |\n\nThe draft is in the [planning folder](https://docs.example.com/plan)."},
+            {"id": "m2", "title": "Springfield School", "subtitle": "Early pickup on Thursday", "preview": "Classes end at 1:30 on Thursday for parent meetings. After-school care is open until 5:00.", "meta": "09:15", "unread": true, "badge": "School"},
+            {"id": "m3", "title": "Mina Castellanos", "subtitle": "Re: Saturday hike", "preview": "Works for me. I will bring lunch if you bring the map. Meet at the trailhead at 9?", "meta": "08:51", "flagged": true},
+            {"id": "m4", "title": "Acme Dental", "subtitle": "Time for your check-up", "preview": "It has been six months since your last visit. Tuesday and Wednesday mornings are open next week.", "meta": "08:20", "trailing": ["archive", "mute"], "leading": []},
+            {"id": "m5", "title": "Example Kitchen", "subtitle": "Five dinners under 30 minutes", "preview": "One pan, a short list, and enough left for lunch tomorrow.", "meta": "07:30", "unread": true, "badge": "News", "trailing": ["trash", "mute"], "leading": ["read"]},
             {"id": "m6", "title": "Jo Lindqvist", "subtitle": "Lunch Thursday?", "preview": "The noodle place by the station reopened. Thursday at 12:30 if you are free.", "meta": "Yesterday"},
             {"id": "m7", "title": "Acme Travel", "subtitle": "Itinerary: Springfield, 14 to 16 May", "preview": "Your booking is confirmed. Train out at 07:12 from platform 4, hotel check-in from 15:00.", "meta": "Yesterday", "badge": "Trip", "detail": "**Outbound** 14 May, 07:12, platform 4\n\n**Return** 16 May, 18:40\n\n- Hotel check-in from 15:00\n- Booking reference `EX-48213`"},
-            {"id": "m8", "title": "Build bot", "subtitle": "nightly #1182 passed", "preview": "All 2,318 tests passed in 14 m 02 s. Two tests were slower than last week.", "meta": "Mon", "trailing": [], "leading": ["archive"]},
-            {"id": "m9", "title": "Priya Raman", "subtitle": "Notes from the vendor call", "preview": "They can hold the current price through June if we sign by the 20th. Two open questions on support hours are in the doc.", "meta": "Mon", "unread": true},
+            {"id": "m8", "title": "Acme Parcel", "subtitle": "Delivered: 1 package", "preview": "Your package was left at the front door at 2:06 PM.", "meta": "Mon", "trailing": [], "leading": ["archive"]},
+            {"id": "m9", "title": "Priya Raman", "subtitle": "Birthday dinner on the 20th?", "preview": "I can book the table for six at 7:00. Let me know if the kids are coming.", "meta": "Mon", "unread": true},
             {"id": "m10", "title": "Example Library", "subtitle": "Two items are due on Friday", "preview": "Renew online or return them to any branch. Holds on one of the titles mean it cannot be renewed.", "meta": "Sun", "badge": "Due"}
           ]}},
         {"id": "devices", "slot": "home", "page": "house", "title": "Home", "order": 5, "span": 2, "root": {"type": "grid", "columns": 2, "gap": 12, "children": [
@@ -137,15 +137,16 @@ enum DemoContent {
           {"type": "spark", "label": "Desk plug power", "source": {"entity": "sensor.desk_plug_power"}}
         ]}},
         {"id": "todo", "slot": "home", "page": "main", "title": "To do", "order": 15, "root": {"type": "checklist", "items": [
-          {"id": "a", "label": "Review the capacity plan", "detail": "before the 11:00 review"},
-          {"id": "b", "label": "Renew the staging certificate", "done": true},
-          {"id": "c", "label": "Reply to the change board"}
+          {"id": "a", "label": "Read the project plan", "detail": "before the 11:00 review"},
+          {"id": "b", "label": "Order running shoes", "done": true},
+          {"id": "c", "label": "Book the dentist"}
         ]}},
         {"id": "calendar", "slot": "home", "page": "main", "title": "Calendar", "root": {"type": "timeline", "events": [
-          {"time": "09:30", "label": "Platform standup, then the quarterly capacity walkthrough"},
-          {"time": "11:00", "label": "Capacity review", "detail": "Room 4"},
-          {"time": "14:00", "label": "Change board", "tone": "warn", "href": "https://changes.example.com/board"},
-          {"time": "16:30", "label": "1:1"}
+          {"time": "09:30", "label": "Team standup"},
+          {"time": "11:00", "label": "Project review", "detail": "Room 4"},
+          {"time": "14:00", "label": "Budget check-in", "href": "https://meet.example.com/budget"},
+          {"time": "15:15", "label": "School pickup", "tone": "warn"},
+          {"time": "16:30", "label": "Upper A", "detail": "Held for training, 1 h", "tone": "ok"}
         ]}},
         {"id": "markets", "slot": "home", "page": "desk", "title": "Markets", "span": 2, "refresh": {"every": "15m"}, "root": {"type": "table", "columns": ["Symbol", "Last", "Day", "State", "Note"], "rows": [
           ["ACME", "$1,182.40", "+1.2%", "pre-market", "Earnings Thursday"],
@@ -281,56 +282,56 @@ enum DemoContent {
     {
       "op": "snapshot", "rev": 7,
       "canvas": {
-        "title": "Service alpha",
+        "title": "Today",
         "root": {"type": "stack", "axis": "v", "gap": 14, "children": [
           {"type": "grid", "columns": 3, "gap": 16, "children": [
-            {"type": "gauge", "id": "cpu", "label": "CPU", "value": 61, "max": 100, "unit": "%", "tone": "ok"},
-            {"type": "metric", "id": "p99", "label": "p99 latency", "value": "182", "unit": "ms", "delta": "+38 vs 1h", "trend": "up", "tone": "warn"},
-            {"type": "spark", "label": "Requests / s", "values": [610, 640, 600, 690, 670, 740, 720, 790, 760, 830, 842]}
+            {"type": "gauge", "id": "protein", "label": "Protein", "value": 104, "max": 150, "unit": "g", "tone": "ok"},
+            {"type": "metric", "id": "sleep", "label": "Sleep", "value": "7.5", "unit": "h", "delta": "+26 min vs week", "trend": "up", "tone": "ok"},
+            {"type": "spark", "label": "Steps by hour", "values": [120, 340, 900, 610, 420, 780, 510, 1240, 860, 430, 1056]}
           ]},
-          {"type": "chart", "kind": "line", "title": "Latency, last hour",
-           "x_labels": ["19:00", "19:15", "19:30", "19:45", "20:00"],
+          {"type": "chart", "kind": "line", "title": "Sleep, last 7 nights (hours)",
+           "x_labels": ["Wed", "Thu", "Fri", "Sat", "Sun", "Mon", "Tue"],
            "series": [
-             {"name": "p50", "values": [58, 60, 57, 61, 59, 62, 60, 63, 61, 62, 60]},
-             {"name": "p99", "tone": "warn", "values": [118, 116, 124, 121, 131, 128, 148, 153, 165, 174, 182]}
+             {"name": "Asleep", "values": [6.4, 6.9, 6.6, 7.8, 7.6, 6.9, 7.5]},
+             {"name": "Goal", "tone": "ok", "values": [7.5, 7.5, 7.5, 7.5, 7.5, 7.5, 7.5]}
            ]},
           {"type": "grid", "columns": 12, "gap": 16, "children": [
-            {"type": "panel", "title": "Workloads", "span": 7, "children": [
+            {"type": "panel", "title": "Plan", "span": 7, "children": [
               {"type": "status_list", "items": [
-                {"label": "api", "state": "ok", "detail": "3/3"},
-                {"label": "worker", "state": "crit", "detail": "restarting"},
-                {"label": "cache", "state": "warn", "detail": "evictions"},
-                {"label": "migrate", "state": "busy", "detail": "job 2/5"}
+                {"label": "Meetings", "state": "busy", "detail": "3, done by 2:30"},
+                {"label": "Upper A", "state": "ok", "detail": "4:30 PM, 1 h"},
+                {"label": "Water", "state": "warn", "detail": "24 oz behind"},
+                {"label": "To do", "state": "ok", "detail": "1 of 3 done"}
               ]}
             ]},
-            {"type": "panel", "title": "Timeline", "span": 5, "height": 150, "children": [
+            {"type": "panel", "title": "Schedule", "span": 5, "height": 150, "children": [
               {"type": "timeline", "events": [
-                {"time": "19:12", "label": "Deploy v2.4.1 started", "tone": "accent"},
-                {"time": "19:31", "label": "p99 above 150 ms", "tone": "warn"},
-                {"time": "19:44", "label": "worker entered crash loop", "detail": "Out of memory, limit 512 Mi", "tone": "crit"}
+                {"time": "11:00", "label": "Project review", "tone": "accent"},
+                {"time": "15:15", "label": "School pickup", "tone": "warn"},
+                {"time": "16:30", "label": "Upper A", "detail": "Bench Press first, 60 min", "tone": "ok"}
               ]}
             ]}
           ]},
-          {"type": "markdown", "value": "## What happened\n\nThe **worker** pod has been restarting since `19:44`, right after deploy *v2.4.1*.\n\n1. Memory limit is `512 Mi`\n2. The new build loads a larger cache\n   - about 640 Mi at start\n\n> Rolling back clears it; raising the limit keeps the release.\n\n| Option | Risk |\n|---|---|\n| Roll back | Low |\n| Raise limit | Medium |\n\n```bash\nkubectl rollout undo deploy/worker\n```"},
+          {"type": "markdown", "value": "## Why 4:30\n\nIt is the only free hour after *school pickup*, and it leaves time for dinner.\n\n1. Upper A takes about `55 min`\n2. You have 46 g of protein left\n   - the salmon rice plate covers it\n\n> If pickup runs late, move Upper A to tomorrow at 7:00.\n\n| Option | Time |\n|---|---|\n| Today | 4:30 PM |\n| Tomorrow | 7:00 AM |"},
           {"type": "panel", "title": "Garage", "children": [
             {"type": "entity", "entity": "cover.garage_door"},
             {"type": "entity", "entity": "cover.garage_door", "label": "Door position", "show": "slider"},
             {"type": "entity", "entity": "sensor.water_flow"}
           ]},
-          {"type": "action", "action_id": "restart-worker", "label": "Restart worker", "confirm": "restart worker?", "tone": "warn"}
+          {"type": "action", "action_id": "move-workout", "label": "Move Upper A to tomorrow", "confirm": "move Upper A?", "tone": "warn"}
         ]}
       },
       "widgets": [
-        {"id": "rollout", "title": "Rollout", "root": {"type": "stack", "axis": "v", "gap": 6, "children": [
-          {"type": "progress", "label": "3 of 8 pods", "value": 0.38},
-          {"type": "text", "value": "canary healthy", "style": "caption", "tone": "ok"}
+        {"id": "water", "title": "Water", "root": {"type": "stack", "axis": "v", "gap": 6, "children": [
+          {"type": "progress", "label": "40 of 100 oz", "value": 0.4},
+          {"type": "text", "value": "24 oz behind the day", "style": "caption", "tone": "warn"}
         ]}},
-        {"id": "on-call", "title": "On call", "root": {"type": "kv", "pairs": [
-          {"k": "Primary", "v": "A. Rivera"},
-          {"k": "Until", "v": "Mon 09:00"},
-          {"k": "Open pages", "v": "1", "tone": "warn"}
+        {"id": "next-session", "title": "Next session", "root": {"type": "kv", "pairs": [
+          {"k": "Routine", "v": "Upper A"},
+          {"k": "When", "v": "Today 4:30 PM"},
+          {"k": "Last time", "v": "4 days ago"}
         ]}},
-        {"id": "error-budget", "title": "Error budget", "root": {"type": "gauge", "label": "30 day", "value": 72, "max": 100, "unit": "%", "style": "bar", "tone": "ok"}}
+        {"id": "week", "title": "Workouts this week", "root": {"type": "gauge", "label": "of 4", "value": 2, "max": 4, "style": "bar", "tone": "ok"}}
       ]
     }
     """#
