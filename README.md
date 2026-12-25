@@ -1790,6 +1790,17 @@ no timer, no agent, and not switching modes.
 4. Confirm. Each of the three is merged by itself, so one can fail and the
    others stand: the screen says which, and you can continue or undo.
 
+A category of Apple Health data that is switched off where the records go
+is not copied. The plan counts what was left out and says where to switch it
+on, and what is there already stays. For this iPhone these are standalone's
+switches under **Settings > Apple Health**: with **Read Apple Health** off,
+all of them are. In the Health data each category is one switch. In the
+Nutrition data, weights read from Apple Health go with **Body**, and other
+apps' vitamins and minerals with **Write what I eat to Apple Health**, which
+also reads them (and weights). Weights you typed in are always copied. So
+are waist measurements, which do not say where they came from, and lab
+results, which have no switch.
+
 If the connection is lost while it merges, Aegis calls that merge off and
 asks how it stands. Until Conduit has answered, the screen says that it is
 not known, and offers to check again.

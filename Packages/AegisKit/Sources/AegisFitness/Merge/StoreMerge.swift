@@ -17,6 +17,9 @@ public struct MergeHooks {
     public var blocked: @MainActor () -> String? = { nil }
     /// Changes the other mode logged that have not reached its store.
     public var waitingInOther: @MainActor () -> Int = { 0 }
+    /// What standalone has switched off in Apple Health, by the names the
+    /// plugin keeps it under: not copied to this iPhone.
+    public var closed: @MainActor (MergePlugin) -> [String] = { _ in [] }
     /// The merge screen opened (true) or was left (false): this mode's
     /// timers rest meanwhile.
     public var hold: @MainActor (Bool) async -> Void = { _ in }
@@ -305,7 +308,7 @@ public final class StoreMerge: ObservableObject {
     }
 
     private func copy(_ plugin: MergePlugin) async throws {
-        let state = try await target.json(plugin, "merge_state", .object([:]))
+        let state = try await target.json(plugin, "merge_state", .object(closed(plugin)))
         guard let store = state.objectValue?["store_id"]?.stringValue, let takes = state.objectValue?["state"]?.stringValue else {
             throw MergeFailure.unreadable
         }
@@ -338,10 +341,21 @@ public final class StoreMerge: ObservableObject {
     }
 
     private func planArgs(_ part: MergePart, from: Int = 0) throws -> [String: JSONValue] {
-        [
-            "merge": .string(runID), "choices": try Self.json(part.choices), "source_name": .string(self.from.label),
-            "from": .number(Double(from)),
-        ]
+        var args = closed(part.plugin)
+        args["merge"] = .string(runID)
+        args["choices"] = try Self.json(part.choices)
+        args["source_name"] = .string(self.from.label)
+        args["from"] = .number(Double(from))
+        return args
+    }
+
+    /// What the destination is not to take: standalone's switches are the
+    /// app's, and its plugins do not know them. Conduit knows its own.
+    /// Read each time: with other switches than the plan's, the plugin
+    /// refuses the merge.
+    private func closed(_ plugin: MergePlugin) -> [String: JSONValue] {
+        let groups = to == .standalone ? hooks.closed(plugin) : []
+        return groups.isEmpty ? [:] : ["closed": .array(groups.map(JSONValue.string))]
     }
 
     private static func json<T: Encodable>(_ value: T) throws -> JSONValue {
@@ -843,7 +857,9 @@ public final class StoreMerge: ObservableObject {
             }
             if part.differing > 0 { lines.append("\(part.differing) Apple Health \(part.differing == 1 ? "reading" : "readings")") }
             if part.omitted > 0 {
-                lines.append("\(part.omitted) \(part.omitted == 1 ? "record" : "records") of categories that are switched off on Conduit")
+                let names = (part.omittedIn ?? []).map(MergeWords.category).sorted().formatted()
+                lines.append("\(part.omitted) \(part.omitted == 1 ? "record" : "records") of categories that are switched off on Conduit"
+                    + (names.isEmpty ? "" : " (\(names))"))
             }
         }
         return lines
@@ -890,6 +906,7 @@ public final class StoreMerge: ObservableObject {
                 kept.left = report.left ?? [:]
                 kept.differing = rows.reduce(0) { $0 + ($1.kept ?? 0) }
                 kept.omitted = rows.reduce(0) { $0 + ($1.omitted ?? 0) }
+                kept.omittedIn = (report.rows ?? [:]).filter { ($0.value.omitted ?? 0) > 0 }.keys.sorted()
             }
             record.parts[part.plugin.rawValue] = kept
         }

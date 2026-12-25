@@ -193,6 +193,7 @@ public enum MergeWords {
             "std_drink_g": "Size of a standard drink", "diet": "Diet",
         ]
         if let name = names[item.key] { return name }
+        if item.key.hasPrefix("ext_off.") { return "Count what \(item.key.dropFirst(8)) adds in Apple Health" }
         if item.title.hasPrefix("Setting ") {
             let words = item.key.replacingOccurrences(of: "_", with: " ").replacingOccurrences(of: ":", with: ": ")
             return words.prefix(1).uppercased() + words.dropFirst()
@@ -202,7 +203,19 @@ public enum MergeWords {
 
     public static func category(_ name: String) -> String {
         if name == "labs" { return "Lab results" }
+        if name == StandaloneSwitches.otherApps { return "Vitamins and minerals from other apps" }
         return HealthCategory(rawValue: name)?.title ?? name
+    }
+
+    /// Why `n` records of a category were not copied, and what to do.
+    public static func omitted(_ n: Int, _ name: String, to: MergeSide) -> String {
+        let off = "\(n) not copied: \(category(name)) \(name == StandaloneSwitches.otherApps ? "are" : "is") switched off "
+        guard to == .standalone else { return off + "on Conduit." }
+        let place = "in standalone mode under Settings > Apple Health. What is here already stays."
+        if name == StandaloneSwitches.otherApps { return off + "on this iPhone, with \"Write what I eat to Apple Health\". Switch it on \(place)" }
+        // Lab results have no switch there.
+        guard HealthCategory(rawValue: name) != nil else { return off + "on this iPhone." }
+        return off + "on this iPhone. Switch it on \(place)"
     }
 
     /// Fields that are bookkeeping, not something the owner chose.
@@ -237,7 +250,7 @@ public enum MergeWords {
 
     static func field(_ key: String) -> String {
         let names = [
-            "at": "time", "kg": "weight, kg", "cm": "waist, cm", "ml": "amount, ml", "started_at": "started", "ended_at": "ended",
+            "ext_on": "counted", "ext_source": "app", "at": "time", "kg": "weight, kg", "cm": "waist, cm", "ml": "amount, ml", "started_at": "started", "ended_at": "ended",
             "energy_kcal": "energy, kcal", "hr_avg": "average heart rate", "hr_min": "lowest heart rate", "hr_max": "highest heart rate",
             "hr_peak": "peak heart rate", "checkins": "check-ins", "done_at": "done", "rest_before_s": "rest before, s", "rpe": "effort (RPE)",
         ]

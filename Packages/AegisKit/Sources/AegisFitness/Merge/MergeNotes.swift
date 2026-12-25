@@ -29,6 +29,8 @@ public struct MergeRecord: Codable, Equatable, Sendable {
         public var left: [String: Int] = [:]
         public var differing = 0
         public var omitted = 0
+        /// Those categories. Nil in notes from before they were kept.
+        public var omittedIn: [String]?
 
         public init() {}
     }

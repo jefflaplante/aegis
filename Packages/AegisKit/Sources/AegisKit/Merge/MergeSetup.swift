@@ -54,6 +54,8 @@ enum MergeSetup {
     }
 
     private static func make(_ mode: MergeSide, _ local: MergeEnd, _ hooks: MergeHooks) -> StoreMerge {
+        var hooks = hooks
+        hooks.closed = { StandaloneSwitches.closed($0) }
         let merge = StoreMerge(mode: mode, standalone: local, conduit: GatewayMergeEnd(), file: .standard(), hooks: hooks)
         made = merge
         return merge

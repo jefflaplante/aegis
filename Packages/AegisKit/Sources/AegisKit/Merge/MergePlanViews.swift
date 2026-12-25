@@ -59,7 +59,7 @@ struct MergeCounts: View {
                     Text(MergeWords.category(name)).font(Theme.body(13)).foregroundStyle(Theme.text)
                     MergeText.note(Self.words(row, done: done))
                     if let n = row.omitted, n > 0 {
-                        MergeText.note("\(n) not copied: \(MergeWords.category(name)) is switched off \(to == .conduit ? "on Conduit" : "on this iPhone").", color: Theme.warn)
+                        MergeText.note(MergeWords.omitted(n, name, to: to), color: Theme.warn)
                     }
                 }
                 .accessibilityElement(children: .combine)

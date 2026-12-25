@@ -122,6 +122,7 @@ struct StandaloneSettings: View {
             }
             HUDSwitch(title: "Write what I eat to Apple Health", isOn: Binding(
                 get: { foodHealth.enabled }, set: { foodHealth.setEnabled($0, demo: standalone.sample) }))
+            note("Also reads the vitamins and minerals other apps write there, and body weight and waist.")
             note("Turning one on opens the iOS permission sheet for just those types.")
         }
     }

@@ -124,6 +124,8 @@ final class StoreMergeTests: XCTestCase {
     private var serverEnd: RoughEnd!
     private var file: MergeNotesFile!
     private var refreshed = 0
+    /// What the iPhone has switched off in Apple Health.
+    private var off: [MergePlugin: [String]] = [:]
 
     override func setUp() async throws {
         base = FileManager.default.temporaryDirectory.appendingPathComponent("merge-\(UUID().uuidString)")
@@ -133,6 +135,7 @@ final class StoreMergeTests: XCTestCase {
         serverEnd = RoughEnd(LocalMergeEnd(plugins: server.copy))
         file = MergeNotesFile(url: base.appendingPathComponent("notes/state.json"))
         refreshed = 0
+        off = [:]
     }
 
     override func tearDown() async throws {
@@ -143,6 +146,7 @@ final class StoreMergeTests: XCTestCase {
     private func merge(_ mode: MergeSide = .conduit) -> StoreMerge {
         var hooks = MergeHooks()
         hooks.refresh = { self.refreshed += 1 }
+        hooks.closed = { self.off[$0] ?? [] }
         let merge = StoreMerge(mode: mode, standalone: phoneEnd, conduit: serverEnd, file: file, hooks: hooks, pause: { _ in })
         merge.historyAnyway = true
         return merge
@@ -725,6 +729,108 @@ final class StoreMergeTests: XCTestCase {
         for hours in 1...2 { try await upload(empty, to: server, serverState, now: day.addingTimeInterval(3 * 86_400 + Double(hours) * 3600)) }
         let again = await planned()
         XCTAssertEqual(again.part(.vitals)?.report?.isEmpty, true, "nothing went missing at the destination")
+    }
+
+    func testStandalonesSwitchesByThePluginsNames() {
+        var state = HealthSyncState()
+        let all = HealthCategory.allCases.map(\.rawValue)
+        XCTAssertEqual(StandaloneSwitches.closed(.vitals, state: state, food: false), all, "Apple Health was never switched on")
+        state.categories = ["sleep", "body"]
+        XCTAssertEqual(StandaloneSwitches.closed(.vitals, state: state, food: true), all, "the main switch is off")
+        XCTAssertEqual(StandaloneSwitches.closed(.fuel, state: state, food: false), ["body", "other_apps"])
+        state.enabled = true
+        XCTAssertEqual(StandaloneSwitches.closed(.vitals, state: state, food: false), ["activity", "heart", "workouts", "vitals"])
+        XCTAssertEqual(StandaloneSwitches.closed(.fuel, state: state, food: false), ["other_apps"])
+        state.categories = ["sleep"]
+        XCTAssertEqual(StandaloneSwitches.closed(.fuel, state: state, food: false), ["body", "other_apps"])
+        XCTAssertEqual(StandaloneSwitches.closed(.fuel, state: state, food: true), [], "that switch reads weights too")
+        XCTAssertEqual(StandaloneSwitches.closed(.reps, state: state, food: false), [])
+    }
+
+    func testWhatIsNotCopiedSaysWhereToSwitchItOn() {
+        let sleep = MergeWords.omitted(8, "sleep", to: .standalone)
+        XCTAssertTrue(sleep.hasPrefix("8 not copied: Sleep is switched off on this iPhone. Switch it on in standalone mode under Settings > Apple Health."), sleep)
+        XCTAssertTrue(MergeWords.omitted(2, "other_apps", to: .standalone).contains("\"Write what I eat to Apple Health\""))
+        XCTAssertEqual(MergeWords.omitted(8, "sleep", to: .conduit), "8 not copied: Sleep is switched off on Conduit.")
+        XCTAssertEqual(MergeWords.omitted(1, "labs", to: .standalone), "1 not copied: Lab results is switched off on this iPhone.")
+    }
+
+    /// Into the iPhone, what is off in its Apple Health settings is left
+    /// out and counted, and what is there stays. Into Conduit the iPhone's
+    /// switches say nothing.
+    func testStandalonesSwitchesHoldBackOnlyWhatGoesToTheiPhone() async throws {
+        let day = Date(timeIntervalSince1970: 1_766_200_000), now = day.addingTimeInterval(3 * 86_400)
+        func readings(_ minutes: Double, _ at: Date, skip: Int = 0) -> HealthMemorySource {
+            let source = HealthMemorySource()
+            // Never read, for ids of their own.
+            for _ in 0..<skip { source.add("unused", at) }
+            source.addWorkout("outdoor_run", at, minutes: minutes, energy: 300)
+            source.add("weight", at, value: 80, source: "other")
+            return source
+        }
+        try await upload(readings(30, day), to: phone, HealthStateMemory(), now: now)
+        try await upload(readings(45, day.addingTimeInterval(86_400), skip: 2), to: server, HealthStateMemory(), now: now)
+        let read = "00000006-0000-4000-8000-000000000006", typed = "00000007-0000-4000-8000-000000000007"
+        let coffee = "00000008-0000-4000-8000-000000000008"
+        try server.food.send(.weight, id: read, WeightReading(id: read, at: "2026-12-20T07:00:00Z", kg: 80.5, source: "health"))
+        try server.food.send(.weight, id: typed, WeightReading(id: typed, at: "2026-12-21T07:00:00Z", kg: 80.1, source: "manual"))
+        try server.food.send(.intakeExt, id: coffee, IntakeExt(id: coffee, day: "2026-12-20", nutrient: "caffeine", amount: 95, unit: "mg", sourceName: "Coffee app"))
+        try await server.sync()
+
+        off = [.vitals: ["workouts", "body"], .fuel: ["body", "other_apps"]]
+        let m = await planned(.conduit)
+        for (plugin, name) in [(MergePlugin.vitals, "workouts"), (.vitals, "body"), (.fuel, "body"), (.fuel, "other_apps")] {
+            let row = m.part(plugin)?.report?.rows?[name]
+            XCTAssertEqual(row?.omitted, 1, "\(plugin) \(name)")
+            XCTAssertEqual(row?.changes, 0, "\(plugin) \(name)")
+        }
+        XCTAssertEqual(m.part(.fuel)?.report?.counts?["weight"]?["add"], 1, "the typed one")
+        XCTAssertEqual(m.part(.fuel)?.report?.changes, 1)
+        let counted = m.part(.fuel)?.items.first { $0.key == "ext_off.Coffee app" }
+        XCTAssertEqual(counted.map(MergeWords.setting), "Count what Coffee app adds in Apple Health")
+
+        // Switched on while the plan is on screen: not what was looked at.
+        off[.vitals] = ["body"]
+        await m.apply()
+        XCTAssertEqual(m.part(.fuel)?.state, .applied, problems(m))
+        XCTAssertEqual(m.part(.vitals)?.state, .failed)
+        m.prepareRest()
+        await m.settled()
+        XCTAssertEqual(m.part(.vitals)?.report?.rows?["workouts"]?.added, 1)
+        await m.apply()
+        XCTAssertEqual(m.part(.vitals)?.state, .applied, problems(m))
+
+        // The other way nothing is held back, the iPhone's own weight too.
+        off[.vitals] = HealthCategory.allCases.map(\.rawValue)
+        let back = await planned()
+        XCTAssertEqual(back.part(.vitals)?.report?.rows?["body"]?.added, 1, "the reading that was here is still here")
+        XCTAssertEqual((back.part(.vitals)?.report?.rows ?? [:]).values.reduce(0) { $0 + ($1.omitted ?? 0) }, 0)
+        await back.apply()
+        XCTAssertEqual(back.parts.map(\.state), [.applied, .applied, .applied], problems(back))
+        XCTAssertEqual(merge().onlyHere, [])
+
+        // All on: the rest comes, and then there is nothing left to do.
+        off = [:]
+        let rest = await planned(.conduit)
+        XCTAssertEqual(rest.part(.vitals)?.report?.rows?["body"]?.added, 1)
+        XCTAssertEqual(rest.part(.fuel)?.report?.changes, 2)
+        await rest.apply()
+        let last = await planned(.conduit)
+        XCTAssertTrue(last.parts.allSatisfy { $0.report?.isEmpty == true })
+    }
+
+    /// The question before the removal says which categories Conduit does
+    /// not have.
+    func testRemovalNamesTheCategoriesConduitDidNotTake() async throws {
+        let day = Date(timeIntervalSince1970: 1_766_200_000)
+        let source = HealthMemorySource()
+        source.addWorkout("outdoor_run", day, minutes: 30, energy: 300)
+        try await upload(source, to: phone, HealthStateMemory(), now: day.addingTimeInterval(86_400))
+        let said = try await server.copy.call(
+            "vitals", "category_set", context: Data(#"{"origin":"tap","principal":"owner"}"#.utf8), args: Data(#"{"category":"workouts","on":false}"#.utf8))
+        XCTAssertTrue(String(decoding: said, as: UTF8.self).contains(#""ok":true"#))
+        await planned().apply()
+        XCTAssertEqual(merge().onlyHere.last, "1 record of categories that are switched off on Conduit (Workouts)")
     }
 
     private func upload(_ source: HealthMemorySource, to side: Side, _ state: HealthStateMemory, now: Date) async throws {

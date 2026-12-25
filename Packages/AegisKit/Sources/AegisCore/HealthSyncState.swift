@@ -102,6 +102,9 @@ public protocol HealthStateStore: Sendable {
 public struct HealthStateFile: HealthStateStore {
     public let url: URL
 
+    /// Where it is in a mode's own folder.
+    public static let path = "Aegis/health/state.json"
+
     public init(url: URL) {
         self.url = url
     }
@@ -110,13 +113,13 @@ public struct HealthStateFile: HealthStateStore {
     /// an anchor restored on another phone would skip that phone's history.
     public static func standard() throws -> HealthStateFile {
         let base = try StoreRoot.support()
-        var dir = base.appendingPathComponent("Aegis/health", isDirectory: true)
+        var dir = base.appendingPathComponent(path, isDirectory: false).deletingLastPathComponent()
         try FileManager.default.createDirectory(
             at: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         var values = URLResourceValues()
         values.isExcludedFromBackup = true
         try? dir.setResourceValues(values)
-        return HealthStateFile(url: dir.appendingPathComponent("state.json"))
+        return HealthStateFile(url: base.appendingPathComponent(path))
     }
 
     public func load() -> HealthSyncState {
