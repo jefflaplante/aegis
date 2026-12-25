@@ -166,6 +166,24 @@ public final class StoreMerge: ObservableObject {
         }
         stage = .finished
         await checkUnknown()
+        await recall()
+    }
+
+    /// What was merged before the app was closed, from the receipts: the
+    /// notes keep only that it was.
+    private func recall() async {
+        let run = runID
+        for plugin in parts.filter({ $0.state == .applied && $0.report == nil }).map(\.plugin) {
+            guard let found = try? await receipt(plugin, at: target) else { continue }
+            guard runID == run, stage == .finished, part(plugin)?.state == .applied else { return }
+            update(plugin) { part in
+                if found.report.state == "undone" { part.state = .undone }
+                part.report = found.report
+                part.items = found.report.items ?? []
+                part.next = found.report.next ?? 0
+            }
+        }
+        try? save()
     }
 
     /// Leaves the screen. Not while records are written.
@@ -223,6 +241,7 @@ public final class StoreMerge: ObservableObject {
         guard problem == nil else { return }
         let rest = parts.filter { ![.applied, .undone, .unknown].contains($0.state) }.map(\.plugin)
         guard !rest.isEmpty else { return }
+        interrupted = false
         plan(rest)
     }
 

@@ -365,6 +365,33 @@ final class StoreMergeTests: XCTestCase {
         XCTAssertEqual(later.parts.map(\.state), [.undone, .undone, .undone], problems(later))
     }
 
+    /// The notes keep that a part was merged, its receipt what it did.
+    func testAMergeFoundAgainSaysWhatEveryPartDid() async throws {
+        try phone.eat(soup, "Lentil soup")
+        try await phone.sync()
+        let m = await planned()
+        serverEnd.next("reps merge_apply", .cut)
+        await m.apply()
+        XCTAssertEqual(m.part(.fuel)?.state, .applied)
+        XCTAssertEqual(m.part(.reps)?.state, .failed)
+
+        let later = merge()
+        await later.open()
+        XCTAssertTrue(later.interrupted)
+        XCTAssertEqual(later.part(.fuel)?.state, .applied)
+        XCTAssertEqual(later.part(.fuel)?.report?.count(.add), m.part(.fuel)?.report?.count(.add))
+        XCTAssertGreaterThan(later.part(.fuel)?.report?.count(.add) ?? 0, 0)
+        XCTAssertNotNil(later.part(.vitals)?.report)
+
+        // Going on, it is a merge like any other.
+        later.prepareRest()
+        XCTAssertFalse(later.interrupted)
+        await later.settled()
+        XCTAssertEqual(later.part(.reps)?.state, .planned, problems(later))
+        await later.apply()
+        XCTAssertEqual(later.parts.map(\.state), [.applied, .applied, .applied], problems(later))
+    }
+
     /// Said not to be done, it must never be done afterwards.
     func testAMergeThatArrivesAfterItWasCalledOffDoesNothing() async throws {
         try phone.eat(soup, "Lentil soup")
