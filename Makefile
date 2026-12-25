@@ -80,7 +80,7 @@ IOS_BUILD_DEPS :=
 endif
 
 .DEFAULT_GOAL := build
-.PHONY: help deps signing-identity signing-status notary-login dist dmg release-upload release tailnet tailnet-ios no-framework project ios-spec ios-project ios-build ios-install build sign run install unquarantine test update clean clean-all
+.PHONY: help deps signing-identity signing-status notary-login dist dmg release-upload release tailnet tailnet-ios no-framework project ios-spec ios-project ios-build ios-install ios-archive ios-ipa testflight build sign run install unquarantine test update clean clean-all
 
 help: ## Show this list
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-10s %s\n", $$1, $$2}'
@@ -247,6 +247,39 @@ ios-install: ios-build ## Build, then install on every connected iPhone and iPad
 		echo "       (make ios-project, pick the device, Run): that registers it for signing."; \
 		exit 1; fi; \
 	echo "Installed on $$count device(s). Open Aegis there."
+
+# TestFlight and the App Store take the same signed archive of the iPhone
+# app (the watch app and the widgets are inside it). Once per app, someone
+# makes the app record in App Store Connect; docs/app-store.md has the steps.
+# A build number can be used once per version: another upload from the same
+# commit needs BUILD_NUMBER=... set higher by hand.
+IOS_ARCHIVE := $(IOS_DERIVED)/testflight/Aegis-$(VERSION)-$(BUILD_NUMBER).xcarchive
+IOS_ARCHIVED_APP := $(IOS_ARCHIVE)/Products/Applications/Aegis.app
+IOS_EXPORT := $(IOS_DERIVED)/testflight/Aegis-$(VERSION)-$(BUILD_NUMBER)
+
+ios-archive: $(IOS_BUILD_DEPS) ios-spec ## Archive the iPhone app for TestFlight (sends nothing)
+	@if [ "$(TAILNET)" != 1 ]; then echo "error: a TestFlight build needs the tailnet (TAILNET=1)."; exit 1; fi
+	@if ! grep -q DEVELOPMENT_TEAM project.local.yml; then \
+		echo "error: no signing team yet. Pass TEAM=<your team id>."; exit 1; fi
+	@if [ -n "$$(git status --porcelain)" ]; then \
+		echo "error: there are uncommitted changes. A TestFlight build is made from a commit."; exit 1; fi
+	set -o pipefail; xcodebuild archive -project Aegis.xcodeproj -scheme AegisIOS -configuration Release \
+		-destination 'generic/platform=iOS' -derivedDataPath $(IOS_DERIVED) -archivePath "$(IOS_ARCHIVE)" \
+		-allowProvisioningUpdates \
+		MARKETING_VERSION="$(VERSION)" CURRENT_PROJECT_VERSION="$(BUILD_NUMBER)" \
+		-quiet
+	./scripts/check-tailnet.sh "$(IOS_ARCHIVED_APP)"
+	@if grep -q 'Vendor/foods\.db' project.yml && [ ! -f "$(IOS_ARCHIVED_APP)/foods.db" ]; then \
+		echo "error: the archive has no foods.db. Run make foods-db, then this again."; exit 1; fi
+	@echo "Archived $(IOS_ARCHIVE)"
+
+ios-ipa: ios-archive ## Sign the archive for the App Store and keep the .ipa here (sends nothing)
+	./scripts/export-ios-archive.sh export "$(IOS_ARCHIVE)" "$(TEAM)" "$(IOS_EXPORT)"
+	@echo "Wrote $(IOS_EXPORT)"
+
+testflight: ios-archive ## Archive the iPhone app and send it to TestFlight
+	./scripts/export-ios-archive.sh upload "$(IOS_ARCHIVE)" "$(TEAM)" "$(IOS_EXPORT)"
+	@echo "Sent $(VERSION) build $(BUILD_NUMBER). App Store Connect processes it before testers see it."
 
 tailnet-ios: ## Build the tailnet framework for Mac and iPhone (the phone app then needs iOS 18.1)
 	PLATFORMS="macos ios ios-sim" ./scripts/build-tailscalekit.sh
