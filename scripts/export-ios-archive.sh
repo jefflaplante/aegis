@@ -6,9 +6,12 @@
 #
 #   export-ios-archive.sh export|upload <archive> <team id> <output dir>
 #
-# Xcode's own sign-in (Settings > Accounts) is used for both. A Mac that is
-# not signed in can use an App Store Connect API key instead, all three:
+# Xcode's own sign-in (Settings > Accounts) is used for both. A shell that
+# cannot reach it (ssh, a background session) uses an App Store Connect API
+# key instead, role App Manager or higher, all three:
 #   ASC_KEY_PATH=/path/AuthKey_XXXX.p8  ASC_KEY_ID=XXXX  ASC_ISSUER_ID=uuid
+# With a key, the app is signed with the Apple Distribution certificate in
+# this Mac's keychain (scripts/app-store-profiles.py).
 set -euo pipefail
 
 usage() { echo "usage: export-ios-archive.sh export|upload <archive> <team id> <output dir>" >&2; exit 2; }
@@ -48,6 +51,10 @@ cat > "$options" <<PLIST
 </dict>
 </plist>
 PLIST
+
+if [ ${#auth[@]} -gt 0 ]; then
+    ASC_KEY_PATH="$key" /usr/bin/python3 "$(dirname "$0")/app-store-profiles.py" "$archive" "$team" "$options"
+fi
 
 # ${auth[@]+...}: macOS's bash 3.2 calls an empty array unset under set -u.
 xcodebuild -exportArchive -archivePath "$archive" -exportPath "$out" \
