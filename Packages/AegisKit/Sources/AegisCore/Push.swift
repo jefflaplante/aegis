@@ -184,6 +184,24 @@ public struct PushRegisterOut: Encodable, Sendable {
     }
 }
 
+/// Forgets this install on the gateway.
+public struct PushUnregisterOut: Encodable, Sendable {
+    public let type = "push_unregister"
+    public var requestID: String
+    public var deviceID: String
+
+    enum CodingKeys: String, CodingKey {
+        case type
+        case requestID = "request_id"
+        case deviceID = "device_id"
+    }
+
+    public init(requestID: String, deviceID: String) {
+        self.requestID = requestID
+        self.deviceID = deviceID
+    }
+}
+
 public struct PushTestOut: Encodable, Sendable {
     public let type = "push_test"
     public var requestID: String

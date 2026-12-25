@@ -249,6 +249,7 @@ struct SettingsView: View {
                         } else {
                             HUDButton(title: "Use without the server", tint: Theme.dim) {
                                 AppMode.choose(.standalone)
+                                model.stopPush()
                                 standaloneChosen = true
                             }
                         }

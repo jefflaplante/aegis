@@ -23,6 +23,13 @@ final class PushTests: XCTestCase {
             "<key>aps-environment</key><true/><key>x</key><string>development</string>")))
     }
 
+    func testUnregisterFrame() throws {
+        let data = try JSONEncoder().encode(PushUnregisterOut(requestID: "push-1", deviceID: "d-1"))
+        XCTAssertEqual(
+            try JSONDecoder().decode([String: String].self, from: data),
+            ["type": "push_unregister", "request_id": "push-1", "device_id": "d-1"])
+    }
+
     func testTokenHex() {
         XCTAssertEqual(PushToken.hex(Data([0x00, 0xab, 0x0f])), "00ab0f")
     }

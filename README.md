@@ -636,6 +636,11 @@ Config > Notifications says how it stands on this device and has a button
 that sends a test notification. Owner sign-ins only, for now; a gateway
 without a push key offers none of this and the app asks for nothing.
 
+Standalone registers for nothing. Choosing it in conduit mode tells the
+gateway to forget the device and gives up the push token, so nothing from
+the server arrives while Aegis runs on the iPhone alone; back in conduit
+mode it registers again on the first connection.
+
 ### The same threads on every device
 
 With a Conduit that keeps thread lists (`threads.v1`), the gateway holds

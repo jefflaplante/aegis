@@ -42,6 +42,9 @@ public final class PushBridge {
         app?.pushRegistrationFailed(error.localizedDescription)
     }
 
+    /// The token was given up.
+    func forget() { token = nil }
+
     /// A notification of the gateway's was tapped.
     func tapped(_ payload: PushPayload) {
         pendingTap = payload
@@ -83,8 +86,10 @@ extension AppModel {
         observePushPresence()
         sendPushPresence()
         #if os(iOS)
+        guard Self.registersForPush() else { return }
         Task { @MainActor [weak self] in
             await self?.askNotificationPermission()
+            guard Self.registersForPush() else { return }
             UIApplication.shared.registerForRemoteNotifications()
             self?.pushFactsChanged()
         }
@@ -120,6 +125,7 @@ extension AppModel {
         Task { @MainActor [weak self] in
             guard let self else { return }
             let allowed = await Self.notificationsAllowed()
+            guard Self.registersForPush() else { return }
             self.pushAuthorized = allowed
             let facts = PushRegistrar.Facts(token: PushToken.hex(token), authorized: allowed)
             guard self.pushRegistrar.shouldSend(facts) else { return }
@@ -145,6 +151,27 @@ extension AppModel {
         return try? Data(contentsOf: url)
     }
     #endif
+
+    /// Not once standalone was chosen: this process still runs, and may
+    /// connect again, until the app is opened again in that mode.
+    static func registersForPush(defaults: UserDefaults = .standard) -> Bool {
+        AppMode.current(defaults: defaults, hasServer: true) == .conduit
+    }
+
+    /// Standalone was chosen: the gateway forgets this device and the
+    /// token stops working. The gateway may be out of reach; without the
+    /// token its next notification fails and it forgets the device then.
+    func stopPush() {
+        #if os(iOS)
+        if pushNegotiated {
+            let frame = PushUnregisterOut(requestID: "push-\(UUID().uuidString.prefix(8))", deviceID: PushInstall.id)
+            pushRequests.insert(frame.requestID)
+            sendPush(frame)
+        }
+        PushBridge.shared.forget()
+        UIApplication.shared.unregisterForRemoteNotifications()
+        #endif
+    }
 
     func pushRegistrationFailed(_ reason: String) {
         pushStatus = "This device could not get a push token: \(reason)"
