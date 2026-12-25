@@ -21,15 +21,19 @@ stays true between submissions.
   `AegisPrivacy.summary` together.
 - Health sync asks once, before the first upload, where the data goes
   (`HealthSyncView.consentMessage`), as guidelines 5.1.2(i) and 5.1.3 want.
-- Reviewer access: on first launch Config opens with **Try the demo**
+- Reviewer access: the first launch offers **Try with sample data**, and
+  **Connect to my own server** opens Config with **Try the demo**
   (invented content, nothing sent).
+- Product page: text in `appstore/text`, pictures made by
+  `node appstore/compose.js` from the simulator shots in `appstore/raw`.
 
 ## App Store Connect
 
 Decided by Jeff on 2026-12-18, the store name on 2026-12-25.
 
 **Name and category.** Store name "Aegis Assistant" (the home-screen
-name stays Aegis). Category Productivity.
+name stays Aegis). Category Health & Fitness, second category Productivity
+(Jeff, 2026-12-25).
 
 **App Privacy.** "Data Not Collected": the developer receives nothing,
 and data sent to a server the user runs is not collection by the developer.
@@ -55,8 +59,11 @@ demo covers review.
 
 > Aegis is the client for Conduit, an assistant server the user runs
 > themselves (like the Home Assistant or Plex apps for their servers).
-> Without a server, tap **Try the demo** on the first screen (Config) to
-> see every feature with invented content; nothing is sent anywhere.
+> No server is needed to review it. On the first screen, **Try with sample
+> data** opens training, nutrition and health with invented content. To see
+> the assistant, install again (or use Settings > Conduit server), choose
+> **Connect to my own server**, then **Try the demo** in Config: invented
+> content, and nothing is sent anywhere.
 > [If a review gateway is up: Address https://…, access token conduit_v1_…]
 >
 > Tiles, pages and HTML on the home screen are drawn from data the user's
