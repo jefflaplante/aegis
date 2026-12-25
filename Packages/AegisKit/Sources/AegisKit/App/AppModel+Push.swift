@@ -55,12 +55,14 @@ public final class PushBridge {
 /// The install id the gateway keys this device by, kept in the Keychain
 /// (this device only) so a reinstall from a backup is a new install.
 enum PushInstall {
-    static var id: String {
+    /// Read once and held: what this process registered is what it takes
+    /// back, also when the Keychain could not keep it.
+    static let id: String = {
         if let saved = Keychain.read(.pushInstallID), PushInstallID.isValid(saved) { return saved }
         let made = PushInstallID.make()
         Keychain.write(.pushInstallID, made)
         return made
-    }
+    }()
 }
 
 extension AppModel {
