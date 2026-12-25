@@ -9,7 +9,7 @@ import AegisPlugins
 /// An end that can be told to fail: before a call reaches the store, after
 /// it did its work (the answer is lost), or with a full bucket.
 final class RoughEnd: MergeEnd, @unchecked Sendable {
-    enum Trouble { case none, cut, lost, late, queued, garbled, busy, missing, noTools }
+    enum Trouble { case none, stopped, stoppedAfter, cut, lost, late, queued, garbled, busy, missing, noTools }
     let inner: MergeEnd
     private let lock = NSLock()
     private var troubles: [String: [Trouble]] = [:]
@@ -57,6 +57,10 @@ final class RoughEnd: MergeEnd, @unchecked Sendable {
         }
         switch trouble {
         case .cut: throw MergeFailure.unreachable("cut")
+        case .stopped: throw MergeFailure.timedOut(30)
+        case .stoppedAfter:
+            _ = try await inner.call(plugin, tool, args)
+            throw MergeFailure.timedOut(30)
         case .busy: throw MergeFailure.busy(2)
         case .missing: throw MergeFailure.missing(nil)
         case .noTools: throw MergeFailure.missing("the plugin's entry does not list this tool in device_tools")
@@ -470,6 +474,44 @@ final class StoreMergeTests: XCTestCase {
         XCTAssertEqual(later.part(.fuel)?.state, .applied)
         XCTAssertEqual(later.part(.reps)?.state, .applied)
         XCTAssertEqual(later.part(.vitals)?.state, .waiting, "not sent, so still to do")
+    }
+
+    /// Conduit stops a plugin that takes too long: that is said, with what
+    /// to change, and nothing is tried again by itself.
+    func testAPlanStoppedByTheTimeLimitSaysWhatToChange() async throws {
+        serverEnd.next("fuel merge_plan", .stopped)
+        let m = merge()
+        m.prepare()
+        await m.settled()
+        XCTAssertEqual(serverEnd.count("fuel merge_plan"), 1)
+        XCTAssertEqual(m.part(.fuel)?.state, .failed)
+        XCTAssertTrue(m.part(.fuel)?.problem?.contains("after 30 seconds") == true, problems(m))
+        XCTAssertEqual(m.part(.fuel)?.configLines, "\"timeout_seconds\": 55")
+        XCTAssertNil(StoreMerge.words(MergeFailure.timedOut(55), .fuel, conduit: true).lines, "no more to give")
+    }
+
+    func testAMergeStoppedByTheTimeLimit() async throws {
+        try phone.eat(soup, "Lentil soup")
+        try await phone.sync()
+        let m = await planned()
+        serverEnd.next("fuel merge_apply", .stopped)
+        serverEnd.next("reps merge_apply", .stoppedAfter)
+        await m.apply()
+        XCTAssertEqual(m.part(.fuel)?.state, .failed)
+        XCTAssertTrue(m.part(.fuel)?.problem?.hasPrefix("Nothing was changed. Conduit stopped fuel after 30 seconds") == true, problems(m))
+        XCTAssertEqual(m.part(.fuel)?.configLines, "\"timeout_seconds\": 55")
+        XCTAssertEqual(m.part(.reps)?.state, .applied, "stopped, but it was done")
+        XCTAssertNil(m.part(.reps)?.problem)
+        try await server.sync()
+        XCTAssertNil(try server.food.entry(id: soup))
+
+        m.prepareRest()
+        await m.settled()
+        await m.apply()
+        serverEnd.next("fuel merge_undo", .stopped)
+        await m.undo()
+        XCTAssertEqual(m.part(.fuel)?.state, .applied)
+        XCTAssertTrue(m.part(.fuel)?.problem?.contains("still stands. Conduit stopped fuel") == true, problems(m))
     }
 
     /// What was merged before the app died is still known afterwards: what

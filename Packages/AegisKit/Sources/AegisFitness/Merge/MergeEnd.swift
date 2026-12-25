@@ -5,7 +5,7 @@ import AegisPlugins
 #endif
 
 /// Why a call to a store did not give an answer, told apart by what is
-/// known of it: `unreachable` and `unreadable` leave open whether the call
+/// known of it: `unreachable`, `timedOut` and `unreadable` leave open whether the call
 /// was done.
 public enum MergeFailure: Error, Equatable, Sendable {
     /// The plugin said no, in its own words. Nothing was done.
@@ -20,6 +20,9 @@ public enum MergeFailure: Error, Equatable, Sendable {
     case busy(TimeInterval)
     /// No answer: it may have been done all the same.
     case unreachable(String)
+    /// Conduit stopped the plugin after this many seconds, its limit for
+    /// one call. A write may be done or not.
+    case timedOut(Int?)
     /// It answered, in words this version cannot read.
     case unreadable
 
@@ -27,7 +30,7 @@ public enum MergeFailure: Error, Equatable, Sendable {
     var isRefusal: Bool {
         switch self {
         case .refused, .missing, .notAllowed, .notConfigured, .tooLarge, .busy: return true
-        case .unreachable, .unreadable: return false
+        case .unreachable, .timedOut, .unreadable: return false
         }
     }
 }

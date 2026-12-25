@@ -23,6 +23,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"runtime/debug"
+	"strings"
 	"sync"
 	"unsafe"
 
@@ -37,6 +38,32 @@ import (
 // (plugins and tailnet together), set when the plugins open. The runtime
 // collects harder as it nears it; it never refuses memory.
 const memoryLimit = 48 << 20
+
+// mergeLimit is that limit while a merge call runs, on the owner's own
+// tap with the app in front. A merge holds both stores' records at once:
+// at two years of data it needs about 90 MB, and under the usual limit
+// the collector took three quarters of its time.
+const mergeLimit = 160 << 20
+
+var merging struct {
+	sync.Mutex
+	calls int
+}
+
+// roomToMerge raises the limit until the returned func is called.
+func roomToMerge() func() {
+	merging.Lock()
+	defer merging.Unlock()
+	merging.calls++
+	debug.SetMemoryLimit(mergeLimit)
+	return func() {
+		merging.Lock()
+		defer merging.Unlock()
+		if merging.calls--; merging.calls == 0 {
+			debug.SetMemoryLimit(memoryLimit)
+		}
+	}
+}
 
 var (
 	hostMu sync.Mutex
@@ -134,6 +161,9 @@ func plugin_call(name, tool, ctxJSON, argsJSON *C.char) *C.char {
 				return nil, errors.New("the call's arguments are not JSON")
 			}
 			args = json.RawMessage(s)
+		}
+		if strings.HasPrefix(C.GoString(tool), "merge_") {
+			defer roomToMerge()()
 		}
 		return h.Call(C.GoString(name), C.GoString(tool), args, cc)
 	})

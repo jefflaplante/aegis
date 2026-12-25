@@ -30,6 +30,13 @@ final class GatewayMergeTests: XCTestCase {
         XCTAssertEqual(failure(429, "", retryAfter: 9_000), .busy(30))
     }
 
+    /// The seconds are the ones the entry has now.
+    func testAPluginStoppedByItsTimeLimit() {
+        let body = #"{"code":"plugin_timeout","error":"the plugin was stopped after 30 seconds, the timeout_seconds of its entry"}"#
+        XCTAssertEqual(failure(504, body), .timedOut(30))
+        XCTAssertEqual(failure(504, "<html>gateway timeout</html>"), .timedOut(nil))
+    }
+
     /// An older Conduit answers with a plain 404, a newer one says what is
     /// missing.
     func testMissingTools() {
@@ -39,7 +46,7 @@ final class GatewayMergeTests: XCTestCase {
 
     /// Whether these were done is not known, so they are never a refusal.
     func testNoAnswerIsNotARefusal() {
-        for status in [500, 502, 503, 504] {
+        for status in [500, 502, 503] {
             guard case .unreachable = failure(status) else { return XCTFail("\(status)") }
         }
     }

@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"runtime"
+	"runtime/debug"
 	"testing"
 	"time"
 
@@ -76,5 +77,22 @@ func TestPanicIsAnAnswer(t *testing.T) {
 	res, err := h.Call("reps", "status", nil, protocol.CallContext{Origin: protocol.OriginTap})
 	if err != nil || !res.OK {
 		t.Fatalf("after a panic: %+v %v", res, err)
+	}
+}
+
+// The higher limit lasts as long as the last merge call.
+func TestRoomToMerge(t *testing.T) {
+	before := debug.SetMemoryLimit(memoryLimit)
+	defer debug.SetMemoryLimit(before)
+	limit := func() int64 { return debug.SetMemoryLimit(-1) }
+	a := roomToMerge()
+	b := roomToMerge()
+	a()
+	if limit() != mergeLimit {
+		t.Fatalf("limit %d while a call still runs", limit())
+	}
+	b()
+	if limit() != memoryLimit {
+		t.Fatalf("limit %d after the last call", limit())
 	}
 }

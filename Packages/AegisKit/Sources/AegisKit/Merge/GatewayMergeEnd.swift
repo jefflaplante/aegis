@@ -71,6 +71,9 @@ actor GatewayMergeEnd: MergeEnd {
         // Without words: a gateway that does not know the address.
         case 404, 405: throw MergeFailure.missing(reason)
         case 413: throw MergeFailure.tooLarge
+        // Its message names the seconds. Not sent again: it would take as
+        // long once more.
+        case 504: throw MergeFailure.timedOut(reason?.split(separator: " ").lazy.compactMap { Int($0) }.first)
         case 429: throw MergeFailure.busy(min(max(retryAfter ?? 1, 1), 30))
         default: throw MergeFailure.unreachable(reason ?? "status \(status)")
         }

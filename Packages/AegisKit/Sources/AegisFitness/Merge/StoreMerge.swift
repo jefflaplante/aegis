@@ -329,9 +329,13 @@ public final class StoreMerge: ObservableObject {
         try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(value))
     }
 
-    private func readPlan(_ plugin: MergePlugin, from: Int = 0) async throws -> MergeReport {
+    /// With `of`, a further page of the plan with that token: read, not
+    /// planned again.
+    private func readPlan(_ plugin: MergePlugin, from: Int = 0, of token: String? = nil) async throws -> MergeReport {
         guard let part = part(plugin) else { throw CancellationError() }
-        let data = try await target.data(plugin, "merge_plan", .object(try planArgs(part, from: from)))
+        var args = try planArgs(part, from: from)
+        if let token { args["plan_token"] = .string(token) }
+        let data = try await target.data(plugin, "merge_plan", .object(args))
         return try target.decode(MergeReport.self, data)
     }
 
@@ -344,7 +348,7 @@ public final class StoreMerge: ObservableObject {
             var items = report.items ?? []
             // What is asked comes first; it may be more than a page.
             while let next = report.next, next > 0, items.last?.isAsked == true {
-                report = try await readPlan(plugin, from: next)
+                report = try await readPlan(plugin, from: next, of: report.plan_token)
                 items += report.items ?? []
             }
             let open = items.filter(\.isAsked)
@@ -376,7 +380,7 @@ public final class StoreMerge: ObservableObject {
                     guard let found = try await receipt(plugin, at: target, from: next) else { return }
                     report = found.report
                 } else {
-                    report = try await readPlan(plugin, from: next)
+                    report = try await readPlan(plugin, from: next, of: token)
                     // Answered differently meanwhile: another list.
                     guard report.plan_token == token else { return }
                 }
@@ -505,7 +509,7 @@ public final class StoreMerge: ObservableObject {
         } catch {
             if sent, !Self.isRefusal(error) {
                 Self.log.info("\(plugin.rawValue, privacy: .public) apply got no answer")
-                await findOut(plugin)
+                await findOut(plugin, after: error)
             } else {
                 update(plugin) { $0.attempt = nil }
                 fail(plugin, error)
@@ -566,7 +570,10 @@ public final class StoreMerge: ObservableObject {
     /// and from then on the store refuses that attempt, however late it
     /// arrives. What the store then has is how it stays. Until it has
     /// said so, the end is not known.
-    private func findOut(_ plugin: MergePlugin) async {
+    private func findOut(_ plugin: MergePlugin, after lost: Error? = nil) async {
+        // Stopped by its time limit: what to change goes with the outcome.
+        var limit: (text: String, lines: String?)?
+        if case MergeFailure.timedOut? = lost as? MergeFailure { limit = Self.words(lost!, plugin, conduit: true) }
         guard let attempt = part(plugin)?.attempt else {
             update(plugin) { part in
                 part.state = .unknown
@@ -591,7 +598,11 @@ public final class StoreMerge: ObservableObject {
                     let undoing = part(plugin)?.undoing == true
                     await took(plugin, raw)
                     if undoing {
-                        update(plugin) { $0.problem = "The connection was lost before it was undone. The merge still stands." }
+                        update(plugin) { part in
+                            part.problem = limit.map { "It was not undone: the merge still stands. " + $0.text }
+                                ?? "The connection was lost before it was undone. The merge still stands."
+                            part.configLines = limit?.lines
+                        }
                     }
                 default: throw MergeFailure.unreadable
                 }
@@ -599,7 +610,9 @@ public final class StoreMerge: ObservableObject {
                 update(plugin) { part in
                     part.state = .failed
                     part.attempt = nil
-                    part.problem = "The connection was lost before it was merged. It was called off, and nothing was changed."
+                    part.problem = limit.map { "Nothing was changed. " + $0.text }
+                        ?? "The connection was lost before it was merged. It was called off, and nothing was changed."
+                    part.configLines = limit?.lines
                 }
             }
         } catch {
@@ -701,7 +714,7 @@ public final class StoreMerge: ObservableObject {
                 }
             } catch {
                 if sent, !Self.isRefusal(error) {
-                    await findOut(plugin)
+                    await findOut(plugin, after: error)
                 } else {
                     let why = Self.words(error, plugin, conduit: to == .conduit)
                     update(plugin) { part in
@@ -885,6 +898,9 @@ public final class StoreMerge: ObservableObject {
 
     // MARK: Words
 
+    /// The most seconds of `timeout_seconds` a merge can use.
+    static let longest = 55
+
     static let tools = ["merge_state", "merge_export", "merge_stage", "merge_plan", "merge_apply", "merge_settle", "merge_undo", "merge_cancel", "merge_receipts"]
 
     /// The line an entry of Conduit's config needs for merging.
@@ -915,6 +931,11 @@ public final class StoreMerge: ObservableObject {
             return ("Conduit takes less at once than this needs. Raise max_bytes in the ingest part of the \(name) entry to 1048576.", nil)
         case .busy:
             return ("Conduit is busy with other uploads. Try again in a minute.", nil)
+        case .timedOut(let seconds):
+            let stopped = "Conduit stopped \(name) after \(seconds.map { "\($0) seconds" } ?? "its time limit"): the server needs longer for this much data."
+            // Conduit closes a request after 60 seconds whatever this says.
+            if let seconds, seconds >= longest { return (stopped + " It cannot be given more time than that.", nil) }
+            return (stopped + " Give it more time with this line in the \(name) entry of its plugins, then try again:", "\"timeout_seconds\": \(longest)")
         case .unreadable:
             return ("The answer could not be read by this version of Aegis.", nil)
         case .unreachable(let reason):

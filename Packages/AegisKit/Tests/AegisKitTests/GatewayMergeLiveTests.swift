@@ -4,6 +4,24 @@ import Foundation
 import XCTest
 @testable import AegisKit
 
+/// Prints how long every call took.
+private struct TimedEnd: MergeEnd {
+    let end: MergeEnd
+    let name: String
+
+    func call(_ plugin: MergePlugin, _ tool: String, _ args: Data) async throws -> Data {
+        let began = Date()
+        var how = "ok"
+        defer { print("CALL \(name) \(plugin.rawValue)/\(tool) \(Int(Date().timeIntervalSince(began) * 1000)) \(how)") }
+        do {
+            return try await end.call(plugin, tool, args)
+        } catch {
+            if case MergeFailure.busy = error { how = "busy" } else { how = "failed" }
+            throw error
+        }
+    }
+}
+
 /// A merge over HTTP with a sandbox Conduit on this machine, never run by
 /// itself:
 ///
@@ -35,8 +53,8 @@ final class GatewayMergeLiveTests: XCTestCase {
 
         func planned(_ from: MergeSide) async -> StoreMerge {
             let merge = StoreMerge(
-                mode: .conduit, standalone: LocalMergeEnd(plugins: copy),
-                conduit: GatewayMergeEnd(connection: { (settings, token) }), file: MergeNotesFile(url: notes))
+                mode: .conduit, standalone: TimedEnd(end: LocalMergeEnd(plugins: copy), name: "iphone"),
+                conduit: TimedEnd(end: GatewayMergeEnd(connection: { (settings, token) }), name: "conduit"), file: MergeNotesFile(url: notes))
             merge.choose(from: from)
             let began = Date()
             merge.prepare()
@@ -151,6 +169,66 @@ final class GatewayMergeLiveTests: XCTestCase {
         try await Task.sleep(nanoseconds: arrived)
         let finally = try await stands()
         XCTAssertEqual(finally == "applied", applied == .applied)
+        await copy.close()
+    }
+
+    /// Conduit kills a plugin that takes too long. Needs a proxy whose
+    /// `freeze` stops fuel's process while it writes, and a short
+    /// `timeout_seconds` in fuel's entry.
+    func testStoppedByTheTimeLimit() async throws {
+        let env = ProcessInfo.processInfo.environment
+        guard let address = env["AEGIS_MERGE_GATEWAY"], let token = env["AEGIS_TEST_TOKEN"], let stores = env["AEGIS_MERGE_STORES"],
+              let rules = env["AEGIS_MERGE_RULES"], env["AEGIS_MERGE_FREEZE"] != nil,
+              let test = TestGateway.parse(arguments: [TestGateway.flag + address], environment: env) else {
+            throw XCTSkip("needs a sandbox Conduit and a proxy that freezes a plugin")
+        }
+        let settings = test.settings
+        let copy = StandaloneCopy(root: URL(fileURLWithPath: stores))
+        let gateway = GatewayMergeEnd(connection: { (settings, token) })
+        let notes = FileManager.default.temporaryDirectory.appendingPathComponent("merge-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: notes) }
+        func freeze(_ call: String) throws { try "\(call) freeze 1\n".write(toFile: rules, atomically: true, encoding: .utf8) }
+        /// The digest of all of Conduit's meals.
+        func meals() async throws -> String? {
+            let data = try await gateway.call(.fuel, "merge_export", Data(#"{"peer":"nobody-0","page":0}"#.utf8))
+            return try JSONDecoder().decode(JSONValue.self, from: data).objectValue?["header"]?.objectValue?["digest"]?.stringValue
+        }
+        let merge = StoreMerge(
+            mode: .conduit, standalone: LocalMergeEnd(plugins: copy), conduit: gateway, file: MergeNotesFile(url: notes))
+        merge.choose(from: .standalone)
+        merge.prepare()
+        await merge.settled()
+        let before = try await meals()
+        XCTAssertNotNil(before)
+
+        try freeze("fuel/merge_apply")
+        var began = Date()
+        await merge.apply()
+        say(merge, "apply, stopped by the time limit", began)
+        XCTAssertEqual(merge.part(.fuel)?.state, .failed)
+        XCTAssertTrue(merge.part(.fuel)?.problem?.hasPrefix("Nothing was changed. Conduit stopped fuel after") == true, merge.part(.fuel)?.problem ?? "")
+        XCTAssertNotNil(merge.part(.fuel)?.configLines)
+        let same = try await meals()
+        XCTAssertEqual(same, before, "a part of the merge was left")
+
+        merge.prepareRest()
+        await merge.settled()
+        await merge.apply()
+        XCTAssertEqual(merge.part(.fuel)?.state, .applied)
+        let merged = try await meals()
+        XCTAssertNotEqual(merged, before)
+
+        try freeze("fuel/merge_undo")
+        began = Date()
+        await merge.undo()
+        say(merge, "undo, stopped by the time limit", began)
+        XCTAssertEqual(merge.part(.fuel)?.state, .applied)
+        let still = try await meals()
+        XCTAssertEqual(still, merged, "a part of the undo was left")
+        await merge.undo()
+        XCTAssertEqual(merge.part(.fuel)?.state, .undone)
+        let back = try await meals()
+        XCTAssertEqual(back, before)
         await copy.close()
     }
 
