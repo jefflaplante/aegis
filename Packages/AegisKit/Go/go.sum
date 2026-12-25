@@ -115,8 +115,8 @@ github.com/insomniacslk/dhcp v0.0.0-20260901064844-234b97448fae h1:nXGg65fXsylSU
 github.com/insomniacslk/dhcp v0.0.0-20260901064844-234b97448fae/go.mod h1:tGfUTcnFYGYvVNCaZZhwlJySU/fQQxh9TmpsFzWXnnY=
 github.com/jefflaplante/aegis-plugin-sdk v0.2.1-0.20261225034145-f04692409260 h1:73YlOor76pVZ14Rsb2sC6dzH3d8Av/LNMufhHQ2Pz9s=
 github.com/jefflaplante/aegis-plugin-sdk v0.2.1-0.20261225034145-f04692409260/go.mod h1:Ohnpd3ThuS+0fHE+HBZgw/93uNfCOpyZuXdZn5v1NYw=
-github.com/jefflaplante/fuel v0.6.2-0.20261225034304-f2e37a0a4c6a h1:00zS5fcnmfP9p6ea3k+H14bptBMe7kPtTZYMuaRgEIk=
-github.com/jefflaplante/fuel v0.6.2-0.20261225034304-f2e37a0a4c6a/go.mod h1:wB5Izd3OrpgRHOqG03mwpzoxd8/Y89aEdKggn6+t5p8=
+github.com/jefflaplante/fuel v0.6.2-0.20261225052821-67c13d918ebd h1:o5zDp+4A6ZuMrLK4SzilwIaaS+n6BScDof+9euP6H3U=
+github.com/jefflaplante/fuel v0.6.2-0.20261225052821-67c13d918ebd/go.mod h1:wB5Izd3OrpgRHOqG03mwpzoxd8/Y89aEdKggn6+t5p8=
 github.com/jefflaplante/reps v0.5.1-0.20261225034304-fd6666b2bf3c h1:64EF6JD0Jqa1Ohvu1MGYqppyytBI6InLMsDkBUJ9ug0=
 github.com/jefflaplante/reps v0.5.1-0.20261225034304-fd6666b2bf3c/go.mod h1:RXRs+W/ZbB8WTzfSj1yFBT402ooxgSaslDjunsvDQXc=
 github.com/jefflaplante/vitals v0.3.2-0.20261225034304-3a938cc1e053 h1:2lKnzUBTIi4R8vWaVruSsuU73UbENjk2E455Asqd7Sk=

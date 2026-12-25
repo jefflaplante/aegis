@@ -6,7 +6,7 @@ go 1.27.4
 
 require (
 	github.com/jefflaplante/aegis-plugin-sdk v0.2.1-0.20261225034145-f04692409260
-	github.com/jefflaplante/fuel v0.6.2-0.20261225034304-f2e37a0a4c6a
+	github.com/jefflaplante/fuel v0.6.2-0.20261225052821-67c13d918ebd
 	github.com/jefflaplante/reps v0.5.1-0.20261225034304-fd6666b2bf3c
 	github.com/jefflaplante/vitals v0.3.2-0.20261225034304-3a938cc1e053
 	golang.org/x/sys v0.50.0
