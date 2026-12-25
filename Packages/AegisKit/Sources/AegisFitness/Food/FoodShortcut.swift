@@ -15,21 +15,8 @@ public enum FoodShortcut {
     }
 }
 
-/// A SwiftUI app hears a quick action only through a scene delegate, and
-/// gets one only through an app delegate. The app adopts this with
-/// `@UIApplicationDelegateAdaptor(AegisAppDelegate.self)`; it does nothing
-/// else.
-public final class AegisAppDelegate: NSObject, UIApplicationDelegate {
-    public func application(
-        _ application: UIApplication, configurationForConnecting connectingSceneSession: UISceneSession,
-        options: UIScene.ConnectionOptions
-    ) -> UISceneConfiguration {
-        let configuration = UISceneConfiguration(name: nil, sessionRole: connectingSceneSession.role)
-        configuration.delegateClass = AegisSceneDelegate.self
-        return configuration
-    }
-}
-
+/// Hears the quick action. A SwiftUI app gets a scene delegate only through
+/// an app delegate, which is AegisKit's `AegisAppDelegate`.
 public final class AegisSceneDelegate: NSObject, UIWindowSceneDelegate {
     /// The app was started by the quick action.
     public func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options connectionOptions: UIScene.ConnectionOptions) {

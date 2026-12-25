@@ -182,6 +182,9 @@ public final class SettingsStore: @unchecked Sendable {
 public enum Secret: String, Sendable {
     case gatewayToken = "gateway-token"
     case tailnetAuthKey = "tailnet-auth-key"
+    /// This install's id for push registrations (AppModel+Push). Not a
+    /// secret, but kept to this device the same way.
+    case pushInstallID = "push-install-id"
 }
 
 public enum Keychain {

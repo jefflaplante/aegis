@@ -91,6 +91,8 @@ extension AppModel {
         // The household space, relay notices and a member's read-only
         // tiles are gateway-wide too, and never lines in a transcript.
         if householdTake(frame) { return }
+        // Push registration answers and taps (AppModel+Push).
+        if pushTake(frame) { return }
         // The answer to a button on a plugin's tile is said on the tile.
         if pluginButtonTake(frame) { return }
         guard let target = Threads.route(

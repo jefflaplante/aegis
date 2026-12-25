@@ -1,0 +1,24 @@
+/* Push notifications from the Conduit gateway (docs/push.md in Conduit).
+   A notification names these keys and carries no conversation text: the
+   words are the app's. Keep every PUSH_<KIND>_TITLE and _BODY pair. */
+
+"PUSH_APPROVAL_TITLE" = "Approval needed";
+"PUSH_APPROVAL_BODY" = "Something is waiting for your yes. Open Aegis to decide.";
+
+"PUSH_APPROVAL_DONE_TITLE" = "Approval settled";
+"PUSH_APPROVAL_DONE_BODY" = "The request was answered or ran out of time.";
+
+"PUSH_QUESTION_TITLE" = "A question for you";
+"PUSH_QUESTION_BODY" = "Your assistant is waiting for your answer.";
+
+"PUSH_REPLY_TITLE" = "Reply ready";
+"PUSH_REPLY_BODY" = "Your assistant finished replying.";
+
+"PUSH_NOTIFY_TITLE" = "Aegis";
+"PUSH_NOTIFY_BODY" = "Your assistant left you a note. Open Aegis to see it.";
+
+"PUSH_RELAY_TITLE" = "Message from home";
+"PUSH_RELAY_BODY" = "Someone in your household sent you a message.";
+
+"PUSH_TEST_TITLE" = "Aegis";
+"PUSH_TEST_BODY" = "Test notification from your gateway. Push works.";

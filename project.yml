@@ -184,6 +184,10 @@ targets:
         # Shared with the widget extension (see AegisAppGroup above).
         com.apple.security.application-groups:
           - group.$(AEGIS_IOS_BUNDLE_PREFIX).ios
+        # Push notifications from the Conduit gateway (AppModel+Push). A
+        # development profile gets sandbox tokens; the app reads which from
+        # its embedded profile and tells the gateway.
+        aps-environment: development
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(AEGIS_IOS_BUNDLE_PREFIX).ios

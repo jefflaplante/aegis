@@ -613,6 +613,29 @@ To have it the other way:
 
 Needs a current Conduit `main`.
 
+### Notifications on the iPhone
+
+When the gateway has an Apple push key (Conduit's `docs/push.md`), the
+iPhone app registers with it after it connects, asks once for permission
+to show notifications, and from then on is told when an approval waits, a
+question needs an answer, a reply finished while no Aegis of yours was in
+front (after 30 seconds), a queued device call is waiting, or someone in
+the household relayed a message. Nothing comes while an Aegis of yours is
+open in front, on any device: every app tells the gateway when it comes to
+the front and when it leaves (the Mac too, which registers no token of its
+own). The watch shows the phone's notifications.
+
+A notification says only what kind of thing waits ("Approval needed",
+"Reply ready"); the words are the app's own and no conversation text goes
+through Apple. Tapping it opens Aegis on the thread it is about: the app
+asks the gateway, over its own connection, which thread that was. An
+approval that is answered elsewhere replaces its notification with
+"Approval settled".
+
+Config > Notifications says how it stands on this device and has a button
+that sends a test notification. Owner sign-ins only, for now; a gateway
+without a push key offers none of this and the app asks for nothing.
+
 ### The same threads on every device
 
 With a Conduit that keeps thread lists (`threads.v1`), the gateway holds

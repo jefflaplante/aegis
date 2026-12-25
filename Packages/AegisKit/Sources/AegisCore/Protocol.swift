@@ -492,6 +492,10 @@ public enum Inbound: Equatable, Sendable {
     // Thread sync Phase 3 (ThreadsLiveWire.swift).
     case threadMessage(ThreadLiveMessageIn)
     case approvalResolved(ApprovalResolvedIn)
+    /// Push notifications (Push.swift): answers to a registration or a
+    /// test, and what a tapped notification is about. Belong to no session.
+    case pushResult(PushResultIn)
+    case pushResolved(PushResolvedIn)
     /// Plain notices such as "Gateway is restarting".
     case system(String)
     case healthCheck
