@@ -1,4 +1,5 @@
 @_exported import AegisFitness
+@_exported import AegisSettings
 import AegisCore
 import Foundation
 

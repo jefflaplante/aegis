@@ -90,10 +90,13 @@ public struct LocalTilesView: View {
     @ObservedObject var surface: LocalSurface
     /// Above the tiles, scrolling with them.
     private let top: AnyView?
+    /// Pulled down: what is new in the app's stores and Apple Health, first.
+    private let refresh: () async -> Void
     @State private var target: LocalSceneTarget
 
-    public init(surface: LocalSurface, top: AnyView? = nil) {
+    public init(surface: LocalSurface, top: AnyView? = nil, refresh: @escaping () async -> Void = {}) {
         self.surface = surface
+        self.refresh = refresh
         self.top = top
         _target = State(initialValue: LocalSceneTarget(surface: surface))
     }
@@ -115,6 +118,10 @@ public struct LocalTilesView: View {
             }
             // The page's margin is its window's (HealthRoot).
             .padding(.vertical, 12)
+        }
+        .refreshable {
+            await refresh()
+            await surface.start()
         }
         .task {
             surface.setVisible(true)

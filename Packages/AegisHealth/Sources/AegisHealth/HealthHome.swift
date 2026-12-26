@@ -43,7 +43,7 @@ public final class HealthHome: ObservableObject {
     /// tiles of a plugin). `untiled` names every view not in a list.
     public static let healthTiles = ["today", "sleep", "heart", "activity", "workouts", "body", "vitals", "labs", "trends"]
         .map { LocalSurface.TileSpec(plugin: "vitals", view: $0) }
-    public static let nutritionTiles = ["today", "log", "quicklog", "water", "supplements", "checkin", "trend", "week", "expenditure", "phase", "caffeine", "vitamins"]
+    public static let nutritionTiles = ["today", "log", "quicklog", "water", "supplements", "checkin", "trend", "week", "expenditure", "phase", "caffeine", "vitamins", "after_drinking"]
         .map { LocalSurface.TileSpec(plugin: "fuel", view: $0) }
     public static let progressTiles = ["next", "week", "prs", "lift"]
         .map { LocalSurface.TileSpec(plugin: "reps", view: $0) }
@@ -52,7 +52,6 @@ public final class HealthHome: ObservableObject {
     /// lists and this one against the plugins' manifests, so that a new
     /// view is not forgotten.
     static let untiled = [
-        "fuel.after_drinking": "90 days of drinks beside the scale: little to show for most owners",
         "vitals.sync": "how collected data is shared; Settings has the categories and the coach's access",
     ]
 
@@ -94,6 +93,7 @@ public final class HealthHome: ObservableObject {
         FitnessHooks.sampleHealth = sample
         FoodBridge.shared.makeGateway = { LocalFoodGateway(plugins: opening) }
         FoodBridge.shared.model.inApp = true
+        FoodBridge.wire(FoodBridge.shared.model, demo: sample)
         #if os(iOS)
         // The Home Screen and Lock Screen widgets draw the owner's own
         // figures, never the sample's; and only the owner is reminded.
@@ -270,6 +270,7 @@ public final class HealthHome: ObservableObject {
         // The widgets' days move on with the clock.
         if !sample { GlanceWriter.shared.write(food: FoodBridge.shared.model) }
         #endif
+        if !sample { await FoodBridge.readHealth() }
         await syncFood()
         if let training { _ = await training.syncNow() }
         await progress.changed("reps", views: Self.progressTiles.map(\.view))
@@ -295,11 +296,16 @@ extension HealthHome: FoodLogPresenter {
     /// The Home Screen quick action, and a tap on a widget.
     public func openFoodLog(start: String?, route: String?) {
         foodLog = FoodLogRequest(start: start, route: route)
+        refreshFood()
     }
 
     /// Something was logged outside the sheet (a reminder's button).
     public func refreshFood() {
-        Task { await syncFood() }
+        Task {
+            if !sample { await FoodBridge.readHealth() }
+            await syncFood()
+            await FoodBridge.shared.model.rescheduleReminders()
+        }
     }
 }
 

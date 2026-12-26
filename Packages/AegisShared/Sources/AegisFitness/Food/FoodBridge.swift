@@ -50,6 +50,23 @@ public final class FoodBridge {
         return model
     }()
 
+    /// What the food screens show and do the same way in both apps: their
+    /// own "write to Apple Health" switch is the one in the settings.
+    public static func wire(_ model: FoodModel, demo: Bool) {
+        guard model.healthSwitch == nil else { return }
+        model.healthSwitch = (
+            isOn: { FoodHealthLink.shared.enabled }, set: { FoodHealthLink.shared.setEnabled($0, demo: demo) }
+        )
+    }
+
+    /// The app is in front: what changed in Apple Health for the food log
+    /// (other apps' vitamins, weight, waist, height) is read.
+    public static func readHealth() async {
+        #if os(iOS) && canImport(HealthKit)
+        await FoodHealthKit.refresh()
+        #endif
+    }
+
     public weak var app: (any FoodLogPresenter)?
     public var activeObserver: NSObjectProtocol?
     /// "Log food" was chosen on the Home Screen before there was a model

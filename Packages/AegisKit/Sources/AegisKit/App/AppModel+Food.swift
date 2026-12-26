@@ -36,13 +36,7 @@ extension AppModel {
             model = FoodModel.standard(demo: true)
             demoFoodModel = model
         }
-        // The food screens' own "write to Apple Health" switch is the
-        // one in Config.
-        if model.healthSwitch == nil {
-            model.healthSwitch = (
-                isOn: { FoodHealthLink.shared.enabled }, set: { FoodHealthLink.shared.setEnabled($0, demo: demo) }
-            )
-        }
+        FoodBridge.wire(model, demo: demo)
         // Only where this gateway takes pictures in the conversation.
         if !attachmentsOffered {
             model.askAssistant = nil
@@ -135,9 +129,7 @@ extension AppModel {
         guard !foodIsDemo else { return }
         let model = food()
         Task {
-            #if os(iOS) && canImport(HealthKit)
-            await FoodHealthKit.refresh()
-            #endif
+            await FoodBridge.readHealth()
             await model.sync()
             await model.rescheduleReminders()
         }

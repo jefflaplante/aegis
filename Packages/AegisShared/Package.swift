@@ -16,6 +16,7 @@ import PackageDescription
 //                Both know nothing of the gateway: AegisCore, AegisDesign
 //                and GRDB only. They reach the other end of their sync
 //                through a protocol the app fills in.
+// AegisSettings: the settings panels both apps show (Training, Apple Health).
 // AegisFitness:  Apple Health (reading, sync engine wiring, food writes),
 //                the iPhone workout, the Home Screen widgets' files and the
 //                food log's bridge. It sends nothing itself.
@@ -34,6 +35,7 @@ let package = Package(
         .library(name: "AegisTraining", targets: ["AegisTraining"]),
         .library(name: "AegisFood", targets: ["AegisFood"]),
         .library(name: "AegisFitness", targets: ["AegisFitness"]),
+        .library(name: "AegisSettings", targets: ["AegisSettings"]),
         .library(name: "AegisWatchKit", targets: ["AegisWatchKit"]),
     ],
     dependencies: [
@@ -48,6 +50,7 @@ let package = Package(
         .target(name: "AegisTraining", dependencies: ["AegisCore", "AegisDesign", grdb]),
         .target(name: "AegisFood", dependencies: ["AegisCore", "AegisDesign", grdb]),
         .target(name: "AegisFitness", dependencies: ["AegisCore", "AegisDesign", "AegisTraining", "AegisFood"]),
+        .target(name: "AegisSettings", dependencies: ["AegisCore", "AegisScene", "AegisTraining", "AegisFitness"]),
         .target(name: "AegisWatchKit", dependencies: ["AegisCore", "AegisDesign"]),
         .testTarget(name: "AegisCoreTests", dependencies: ["AegisCore"], resources: [.copy("Fixtures")]),
         .testTarget(name: "AegisDesignTests", dependencies: ["AegisDesign"]),

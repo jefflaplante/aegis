@@ -184,7 +184,9 @@ final class BackupTests: XCTestCase {
         let endpoint = LocalEndpoint(plugins: host)
         var out = [String(describing: try stores.training.snapshot().sessions), String(describing: try stores.training.allSets())]
         for (plugin, format) in [("fuel", "csv"), ("reps", "json")] {
-            out.append(try await endpoint.call(plugin, "export", args: Data(#"{"format":"\#(format)"}"#.utf8)))
+            // When it was exported is not one of the records.
+            out.append(try await endpoint.call(plugin, "export", args: Data(#"{"format":"\#(format)"}"#.utf8))
+                .replacingOccurrences(of: #""exported_at":\s*"[^"]*""#, with: "", options: .regularExpression))
         }
         return out
     }

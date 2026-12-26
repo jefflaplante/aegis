@@ -2,6 +2,7 @@ import AegisCore
 import AegisFitness
 import AegisFood
 import AegisScene
+import AegisSettings
 import SwiftUI
 
 /// Settings: units, Apple Health, the food log's own settings
@@ -21,13 +22,20 @@ struct HealthSettings: View {
         ScrollView(.vertical, showsIndicators: false) {
             VStack(alignment: .leading, spacing: 14) {
                 HUDPanel(title: "Units", trailing: metric ? "metric" : "US") {
-                    HUDSegments(options: [(true, "kg, cm"), (false, "lb, in")], selection: $metric, verbatim: true)
-                        .onChange(of: metric) { _, on in Task { await setUnits(on) } }
+                    HUDSegments(options: [(true, "kg, cm"), (false, "lb, in")], selection: Binding(get: { metric }, set: { on in
+                        metric = on
+                        Task { await setUnits(on) }
+                    }), verbatim: true)
                     HUDButton(title: "Food log settings, diet and goal", symbol: "slider.horizontal.3", tint: Theme.dim) {
                         foodSettings = true
                     }
                 }
+                TrainingSettingsPanel(training: home.trainingModel())
                 healthPanel
+                if health.status.state.enabled {
+                    HealthHistoryPanel(health: health)
+                    HealthLastSeenPanel(health: health)
+                }
                 CoachPanel(coach: home.coach)
                 BackupPanel(home: home)
                 HUDPanel(title: "Export") {
@@ -81,6 +89,7 @@ struct HealthSettings: View {
                 }
             }
             .padding(.vertical, 12)
+            .onAppear { metric = FoodBridge.shared.model.snapshot.settings.units == "metric" }
             .environment(\.pressesLetScroll, true)
         }
         .sheet(isPresented: $foodSettings) {

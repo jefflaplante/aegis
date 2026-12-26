@@ -36,8 +36,8 @@ struct HealthSyncView: View {
                     master
                     categories
                     food
-                    history
-                    lastSeen
+                    HealthHistoryPanel(health: health)
+                    HealthLastSeenPanel(health: health)
                     recent
                     HUDButton(title: "Open Config", tint: Theme.dim) {
                         model.showHealthSync = false
@@ -136,36 +136,6 @@ struct HealthSyncView: View {
         }
     }
 
-    private var history: some View {
-        HUDPanel(title: "History") {
-            HUDLabel(text: "First upload")
-            HUDSegments(
-                options: HealthHistory.allCases.map { (value: $0, label: $0.title) },
-                selection: Binding(get: { state.history }, set: { health.setHistory($0) }))
-            note("Daily figures for the range, hourly for the last \(HealthCatalog.hourlyDays) days.")
-        }
-    }
-
-    private var lastSeen: some View {
-        let types = HealthCatalog.types.filter { state.isOn($0.category) }
-        return HUDPanel(title: "Last sample seen", trailing: "By type") {
-            if types.isEmpty {
-                note("No category is on.")
-            }
-            ForEach(types, id: \.name) { type in
-                let seen = state.lastSeen[type.name]
-                HStack {
-                    Text(type.label).font(Theme.body(12)).foregroundStyle(Theme.text)
-                    Spacer()
-                    Text(seen.map { HealthSyncText.time($0) } ?? "Nothing received")
-                        .font(Theme.mono(11)).foregroundStyle(seen == nil ? Theme.faint : Theme.dim)
-                }
-                .accessibilityElement(children: .combine)
-            }
-            note("iOS does not tell an app when access was denied. A type that is on but shows nothing was probably not allowed in the Health app.")
-        }
-    }
-
     @ViewBuilder
     private var recent: some View {
         if !state.recent.isEmpty {
@@ -183,34 +153,5 @@ struct HealthSyncView: View {
                 note("How long the tailnet connection took to come up, and how long the upload took. A background wake has about 20 seconds for both.")
             }
         }
-    }
-}
-
-/// How the screen words times and durations.
-enum HealthSyncText {
-    static func time(_ date: Date?, now: Date = Date(), calendar: Calendar = .current) -> String {
-        guard let date else { return "Never" }
-        let formatter = DateFormatter()
-        formatter.calendar = calendar
-        formatter.timeZone = calendar.timeZone
-        if calendar.isDate(date, inSameDayAs: now) {
-            formatter.setLocalizedDateFormatFromTemplate("jmm")
-        } else if now.timeIntervalSince(date) < 6 * 86_400, date < now {
-            formatter.setLocalizedDateFormatFromTemplate("EEE jmm")
-        } else {
-            formatter.setLocalizedDateFormatFromTemplate("MMM d")
-        }
-        // The narrow space iOS puts before AM and PM is lost in the
-        // fixed-width face: a plain one is drawn.
-        return formatter.string(from: date).replacingOccurrences(of: "\u{202F}", with: " ")
-    }
-
-    static func seconds(_ value: Double) -> String {
-        String(format: "%.1f s", value)
-    }
-
-    static func run(_ run: HealthSyncRun?) -> String {
-        guard let run else { return "Nothing sent yet" }
-        return "\(run.records) \(run.records == 1 ? "record" : "records"), \(seconds(run.uploadSeconds))"
     }
 }

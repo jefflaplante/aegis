@@ -13,7 +13,7 @@ import PackageDescription
 //                checkout that cannot fetch the plugins.
 let library = "Vendor/AegisPluginsGo.xcframework"
 let hasPlugins = FileManager.default.fileExists(atPath: Context.packageDirectory + "/" + library)
-let shared = ["AegisCore", "AegisDesign", "AegisScene", "AegisTraining", "AegisFood", "AegisFitness"]
+let shared = ["AegisCore", "AegisDesign", "AegisScene", "AegisTraining", "AegisFood", "AegisFitness", "AegisSettings"]
 
 let plugins: [Target] = hasPlugins ? [
     .binaryTarget(name: "AegisPluginsGo", path: library),

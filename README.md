@@ -87,7 +87,10 @@ on the phone. An optional coach answers questions about them on the owner's
 own Anthropic API key.
 
 - **Shared with the client:** the pages, stores, design and watch workout, in
-  `AegisShared`. `HostApp` says which app the code runs in.
+  `AegisShared`. `HostApp` says which app the code runs in. What both apps
+  do with training, food and health goes there, screens and settings
+  included, and both use it: the widgets are one source folder in two
+  targets. `ParityTests` (AegisHealth) fails when one app lacks a shared part.
 - **Its own:** `Packages/AegisHealth` (the app, the plugin library and its Go
   source in `Go/`) and `Apps/Health`.
 - **Data:** kept out of iCloud backups. Settings > Backup saves everything as
@@ -1973,6 +1976,7 @@ Packages/AegisShared/        what Aegis and Aegis Health share
   Sources/AegisStacks/, AegisScene/   layouts, controls and the scene renderer
   Sources/AegisTraining/, AegisFood/  the training and food logs: stores, logic, screens, sync
   Sources/AegisFitness/  what the logs need from the iPhone: Apple Health, scanner, widgets, reminders
+  Sources/AegisSettings/ the settings panels both apps show
   Sources/AegisWatchKit/ the workout on the watch
   Tests/                 a test target for each
 Packages/AegisKit/           Aegis, the Conduit client

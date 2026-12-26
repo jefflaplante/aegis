@@ -43,7 +43,10 @@ struct HealthRoot: View {
             // A Home Screen or Lock Screen widget: its own page.
             switch GlanceStore.name(in: url) {
             case "training": section = .training
-            case "caffeine", "food", "water": section = .nutrition
+            case "caffeine", "food", "water":
+                section = .nutrition
+                asking = nil
+                home.openFoodLog(start: nil, route: nil)
             default: break
             }
         }
@@ -175,7 +178,7 @@ struct TrainingTab: View {
             if showing == 0 {
                 TrainingPane(model: home.trainingModel())
             } else {
-                LocalTilesView(surface: home.progress, top: top)
+                LocalTilesView(surface: home.progress, top: top, refresh: { await home.syncAll() })
             }
         }
     }
@@ -190,10 +193,10 @@ struct NutritionTab: View {
         VStack(spacing: 0) {
             HStack {
                 Spacer()
-                HUDButton(title: "Log food", symbol: "plus", prominent: true) { home.foodLog = FoodLogRequest() }
+                HUDButton(title: "Log food", symbol: "plus", prominent: true) { home.openFoodLog(start: nil, route: nil) }
             }
             .padding(.bottom, 2)
-            LocalTilesView(surface: home.nutrition, top: top)
+            LocalTilesView(surface: home.nutrition, top: top, refresh: { await home.syncAll() })
         }
     }
 }
@@ -210,7 +213,7 @@ struct HealthTab: View {
                 HUDButton(title: "Add lab results", symbol: "plus") { addingLabs = true }
             }
             .padding(.bottom, 2)
-            LocalTilesView(surface: home.health)
+            LocalTilesView(surface: home.health, refresh: { await home.syncAll() })
         }
         .sheet(isPresented: $addingLabs) {
             LabEntryView(
