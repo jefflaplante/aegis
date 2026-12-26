@@ -8,17 +8,16 @@ import os
 import AegisPlugins
 #endif
 
-/// Standalone mode: fuel, reps and vitals inside the app, the on-device
-/// stores beside them, and nothing that reaches a server. One per process,
-/// made at launch (`Standalone.launch`) before anything else, so Health
-/// sync's background wakes and the quick actions find it.
+/// Aegis Health's data and what works on it: fuel, reps and vitals inside
+/// the app, and the on-device stores beside them. Nothing here reaches a
+/// server. One per process, made at launch (`HealthLaunch`) before anything
+/// else, so Health sync's background wakes and the quick actions find it.
 ///
-/// Its files are a folder of their own under Application Support
-/// (`Standalone`, or `Standalone-Sample` for the sample data): the stores
-/// and sync positions of conduit mode are never opened.
+/// Its files are one folder under Application Support: `Health`, or
+/// `Health-Sample` for the sample data.
 @MainActor
-public final class Standalone: ObservableObject {
-    public private(set) static var shared: Standalone?
+public final class HealthHome: ObservableObject {
+    public private(set) static var shared: HealthHome?
 
     /// The sample data, not the owner's.
     public let sample: Bool
@@ -31,7 +30,7 @@ public final class Standalone: ObservableObject {
     /// Why the plugins could not be opened, if they could not.
     @Published public private(set) var problem: String?
 
-    private static let log = Logger(subsystem: "dev.aegis.client", category: "standalone")
+    private static let log = Logger(subsystem: "dev.aegis.client", category: "home")
 
     /// The tiles each tab shows: the plugins' own lists (their READMEs'
     /// entries), without the agent's and the server's tiles.
@@ -42,13 +41,16 @@ public final class Standalone: ObservableObject {
     public static let progressTiles = ["next", "week", "prs", "lift"]
         .map { LocalSurface.TileSpec(plugin: "reps", view: $0) }
 
-    /// Called first thing at launch in standalone mode: points the stores
-    /// at standalone's folder, hands the food log and Health sync their
-    /// in-app ends, and starts opening the plugins.
+    /// The food log's sheet, wherever it was asked for.
+    @Published public var foodLog: FoodLogRequest?
+
+    /// Called first thing at launch: points the stores at their folder, hands
+    /// the food log and Health sync their in-app ends, and starts opening
+    /// the plugins.
     @discardableResult
-    public static func launch(sample: Bool, plugins: LocalPlugins? = nil) -> Standalone {
+    public static func launch(sample: Bool, plugins: LocalPlugins? = nil) -> HealthHome {
         if let shared { return shared }
-        let made = Standalone(sample: sample, plugins: plugins)
+        let made = HealthHome(sample: sample, plugins: plugins)
         shared = made
         return made
     }
@@ -58,7 +60,7 @@ public final class Standalone: ObservableObject {
         let support = (try? FileManager.default.url(
             for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true))
             ?? FileManager.default.temporaryDirectory
-        root = support.appendingPathComponent(sample ? "Standalone-Sample" : "Standalone", isDirectory: true)
+        root = support.appendingPathComponent(sample ? "Health-Sample" : "Health", isDirectory: true)
         StoreRoot.override = root
         let opening = OpeningPlugins(given: given, dataRoot: root.appendingPathComponent("Plugins", isDirectory: true))
         plugins = opening
@@ -70,12 +72,18 @@ public final class Standalone: ObservableObject {
         FoodBridge.shared.makeGateway = { LocalFoodGateway(plugins: opening) }
         FoodBridge.shared.model.inApp = true
         #if os(iOS)
-        // The Home Screen and Lock Screen widgets draw this mode's own
-        // figures, and what is tapped on them (a coffee, a glass of water)
-        // is logged here. Never the sample's, as the conduit demo leaves
-        // the widgets alone too.
-        if !sample { GlanceWriter.shared.follow(food: FoodBridge.shared.model) }
+        // The Home Screen and Lock Screen widgets draw the owner's own
+        // figures, never the sample's; and only the owner is reminded.
+        if !sample {
+            GlanceWriter.shared.follow(food: FoodBridge.shared.model)
+            SupplementReminders.register(also: [WaterNudges.category(FoodBridge.shared.model.waterSettings)])
+        }
         #endif
+        FoodBridge.shared.app = self
+        if FoodBridge.shared.logRequested {
+            FoodBridge.shared.logRequested = false
+            foodLog = FoodLogRequest()
+        }
         timers.onChanged = { [weak self] plugin, views in
             Task { await self?.changed(plugin, views: views) }
         }
@@ -140,6 +148,18 @@ public final class Standalone: ObservableObject {
     private func loadSample() {
         let food = FoodBridge.shared.model
         if food.snapshot.entries.isEmpty { try? FoodDemo.load(into: food.store, queued: true) }
+    }
+}
+
+extension HealthHome: FoodLogPresenter {
+    /// The Home Screen quick action, and a tap on a widget.
+    public func openFoodLog(start: String?, route: String?) {
+        foodLog = FoodLogRequest(start: start, route: route)
+    }
+
+    /// Something was logged outside the sheet (a reminder's button).
+    public func refreshFood() {
+        Task { await syncFood() }
     }
 }
 

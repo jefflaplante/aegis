@@ -1,3 +1,4 @@
+import AegisCore
 import Foundation
 
 /// A routine that someone other than this device changed (the assistant,
@@ -71,7 +72,7 @@ extension Programme {
     static func who(_ by: UpdatedBy) -> String {
         switch by {
         case .device: return "you"
-        case .agent: return "the assistant"
+        case .agent: return HostApp.agent
         case .cli: return "the command line"
         }
     }

@@ -96,7 +96,7 @@ public struct GlanceEmpty: View {
     private let hint: String
     private let family: GlanceFamily
 
-    public init(_ title: String, symbol: String, hint: String = "Open Aegis", family: GlanceFamily) {
+    public init(_ title: String, symbol: String, hint: String, family: GlanceFamily) {
         self.title = title
         self.symbol = symbol
         self.hint = hint

@@ -1,3 +1,4 @@
+import AegisCore
 import Foundation
 
 // A supplement as fuel keeps it: what the label says one serving holds, how
@@ -15,7 +16,7 @@ public enum SupplementSource {
         case "dsld": return "NIH label database"
         case "off": return "Open Food Facts"
         case "label_photo": return "a photo of the label"
-        case "jules": return "the assistant"
+        case "jules": return HostApp.agent
         case "typed": return "typed in"
         default: return nil
         }

@@ -7,7 +7,7 @@ import Foundation
 import XCTest
 
 @MainActor
-final class StandaloneTests: XCTestCase {
+final class LocalTransportTests: XCTestCase {
     func testTheEndpointCallsAsTheOwnersDeviceAndHandsBackData() async throws {
         let fake = FakePlugins()
         fake.answers["sync"] = #"{"ok":true,"data":{"accepted":2}}"#

@@ -6,7 +6,10 @@ Input:  design/avatar-source.png, the avatar on its dark backdrop. It comes
             AEGIS_SNAPSHOT_DIR=out swift test --package-path Packages/AegisShared \
                 --filter AvatarSnapshotTests
         (out/avatar-thinking.png), so the icon is the real avatar.
-Output: the AppIcon sets under Apps/{macOS,iOS,watchOS}/Assets.xcassets.
+Output: the AppIcon sets under Apps/{macOS,iOS,watchOS}/Assets.xcassets,
+        and Aegis Health's under Apps/Health/{iOS,Watch}: the same avatar in
+        green, dimmed, behind a heart with a pulse in it. PROVISIONAL: drawn
+        here to tell the two apps apart until it has an icon of its own.
 
 macOS draws icons as given, so its icon is the artwork inside a rounded
 square with the standard margin. iOS and watchOS mask the icon themselves,
@@ -15,10 +18,11 @@ so theirs is a full square with no transparency.
 Needs Pillow:  pip install pillow
 """
 import json
+import math
 import os
 import sys
 
-from PIL import Image, ImageChops, ImageDraw, ImageFilter
+from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageOps
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SOURCE = os.path.join(ROOT, "design", "avatar-source.png")
@@ -74,6 +78,33 @@ def mac_master():
     return icon
 
 
+def health_artwork(size):
+    """Aegis Health's icon (provisional): the avatar in green behind a heart."""
+    big = size * 2
+    grey = ImageOps.grayscale(artwork(big))
+    back = ImageOps.colorize(grey, (3, 10, 9), (120, 235, 185), mid=(22, 92, 72))
+    back = Image.blend(back, Image.new("RGB", (big, big), (3, 10, 9)), 0.42)
+
+    # The classic heart curve, then the pulse cut through its middle.
+    points = []
+    for step in range(720):
+        t = math.radians(step / 2)
+        x = 16 * math.sin(t) ** 3
+        y = 13 * math.cos(t) - 5 * math.cos(2 * t) - 2 * math.cos(3 * t) - math.cos(4 * t)
+        points.append((big * (0.5 + x * 0.0195), big * (0.485 - y * 0.0195)))
+    heart = Image.new("L", (big, big), 0)
+    ImageDraw.Draw(heart).polygon(points, fill=255)
+    pulse = [(0.14, 0.50), (0.36, 0.50), (0.42, 0.42), (0.49, 0.63), (0.56, 0.34), (0.62, 0.50), (0.86, 0.50)]
+    draw = ImageDraw.Draw(heart)
+    line = [(big * x, big * y) for x, y in pulse]
+    draw.line(line, fill=0, width=int(big * 0.034), joint="curve")
+
+    glow = heart.filter(ImageFilter.GaussianBlur(big * 0.035)).point(lambda v: int(v * 0.55))
+    back.paste((70, 230, 165), (0, 0), glow)
+    back.paste((236, 255, 247), (0, 0), heart)
+    return back.resize((size, size), Image.LANCZOS)
+
+
 def write_set(directory, images, files):
     os.makedirs(directory, exist_ok=True)
     for name, image in files.items():
@@ -114,6 +145,13 @@ def main():
             catalog(platform_dir),
             [{"idiom": "universal", "platform": platform, "size": "1024x1024", "filename": "icon-1024.png"}],
             {"icon-1024.png": square})
+
+    health = health_artwork(1024)
+    for platform_dir, platform in (("Health/iOS", "ios"), ("Health/Watch", "watchos")):
+        write_set(
+            catalog(platform_dir),
+            [{"idiom": "universal", "platform": platform, "size": "1024x1024", "filename": "icon-1024.png"}],
+            {"icon-1024.png": health})
 
     # A copy to look at.
     master.save(os.path.join(ROOT, "design", "icon-macos-preview.png"), optimize=True)

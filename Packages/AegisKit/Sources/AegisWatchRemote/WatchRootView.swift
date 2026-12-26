@@ -1,6 +1,7 @@
 #if os(watchOS)
 import AegisCore
 import AegisDesign
+import AegisWatchKit
 import SwiftUI
 
 /// The whole watch interface: the avatar, one line of status, and the
@@ -21,11 +22,7 @@ public struct WatchRootView: View {
                     // Aegis is a small button, and the cameras wait.
                     if workout.running {
                         WatchLiftingView(workout: workout)
-                        if !model.standalone { talkButton }
-                    } else if model.standalone {
-                        // On its own the iPhone app has no assistant and
-                        // no cameras: the watch waits for a session.
-                        standaloneIdle
+                        talkButton
                     } else {
                         CoreView(phase: model.phase, level: model.level)
                             // Not drawn while the wrist is down or another app
@@ -46,14 +43,14 @@ public struct WatchRootView: View {
                             .foregroundStyle(statusColor)
                             .multilineTextAlignment(.center)
                     }
-                    if let fault = (model.standalone ? nil : model.fault) ?? workout.fault {
+                    if let fault = model.fault ?? workout.fault {
                         Text(fault)
                             .font(.system(size: 13))
                             .foregroundStyle(Palette.crit)
                             .multilineTextAlignment(.center)
                             .fixedSize(horizontal: false, vertical: true)
                     }
-                    if !model.heard.isEmpty, !model.standalone {
+                    if !model.heard.isEmpty {
                         Text(model.heard)
                             .font(.system(size: 13))
                             .foregroundStyle(Palette.dim)
@@ -61,7 +58,7 @@ public struct WatchRootView: View {
                             .multilineTextAlignment(.trailing)
                             .fixedSize(horizontal: false, vertical: true)
                     }
-                    if !model.reply.isEmpty, !model.standalone {
+                    if !model.reply.isEmpty {
                         HStack(alignment: .top, spacing: 6) {
                             Rectangle().fill(Palette.accent.opacity(0.7)).frame(width: 2)
                             Text(model.reply)
@@ -71,7 +68,7 @@ public struct WatchRootView: View {
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                     }
-                    if !model.cameras.isEmpty, !workout.running, !model.standalone {
+                    if !model.cameras.isEmpty, !workout.running {
                         cameraList
                     }
                 }
@@ -81,27 +78,6 @@ public struct WatchRootView: View {
         }
         .sheet(item: $model.openCamera) { camera in
             WatchCameraView(model: model, camera: camera)
-        }
-    }
-
-    /// Standalone, between sessions.
-    private var standaloneIdle: some View {
-        // The core at rest, as in conduit mode, but nothing to tap: there is
-        // no assistant to talk to.
-        VStack(spacing: 8) {
-            CoreView(phase: model.phase, level: model.level)
-                .environment(\.coreViewPaused, scenePhase != .active)
-                .frame(height: 96)
-                .accessibilityHidden(true)
-            Text("TRAINING")
-                .font(.system(size: 10, weight: .medium, design: .monospaced))
-                .tracking(1.2)
-                .foregroundStyle(Palette.dim)
-            Text("Start a session on your iPhone. It shows here while you lift.")
-                .font(.system(size: 14))
-                .foregroundStyle(Palette.text)
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
         }
     }
 

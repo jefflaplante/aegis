@@ -25,9 +25,6 @@ public final class WatchModel: NSObject, ObservableObject {
     @Published public var openCamera: WatchCamera?
     @Published public private(set) var snapshot: Data?
     @Published public private(set) var snapshotFault: String?
-    /// The iPhone app runs on its own, without a server: the watch is
-    /// then only the Training session's screens. Kept between launches.
-    @Published public private(set) var standalone = UserDefaults.standard.string(forKey: WatchLink.modeKey) == "standalone"
     /// Microphone energy while recording, 0...1.
     @Published public private(set) var level: Double = 0
 
@@ -263,28 +260,12 @@ public final class WatchModel: NSObject, ObservableObject {
     }
 }
 
-extension WatchModel {
-    func setMode(_ mode: String) {
-        UserDefaults.standard.set(mode, forKey: WatchLink.modeKey)
-        standalone = mode == "standalone"
-    }
-}
-
 extension WatchModel: WCSessionDelegate {
     public nonisolated func session(
         _ session: WCSession, activationDidCompleteWith activationState: WCSessionActivationState, error: Error?
     ) {
         let reachable = session.isReachable
-        let mode = session.receivedApplicationContext[WatchLink.modeKey] as? String
-        Task { @MainActor in
-            self.setReachable(reachable)
-            if let mode { self.setMode(mode) }
-        }
-    }
-
-    public nonisolated func session(_ session: WCSession, didReceiveApplicationContext context: [String: Any]) {
-        guard let mode = context[WatchLink.modeKey] as? String else { return }
-        Task { @MainActor in self.setMode(mode) }
+        Task { @MainActor in self.setReachable(reachable) }
     }
 
     public nonisolated func sessionReachabilityDidChange(_ session: WCSession) {

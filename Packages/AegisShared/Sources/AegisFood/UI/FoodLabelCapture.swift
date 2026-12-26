@@ -1,3 +1,4 @@
+import AegisCore
 import AegisDesign
 import PhotosUI
 import SwiftUI
@@ -68,7 +69,7 @@ struct FoodLabelCapture: View {
             FField(label: "Barcode digits", placeholder: "0000000000000", text: $digits, keyboard: .digits) { look(digits) }
             FButton("Look up") { look(digits) }.disabled(digits.trimmingCharacters(in: .whitespaces).isEmpty || busy != nil)
         }
-        FNote("Your gateway asks the NIH supplement label database and Open Food Facts for the barcode.", color: Palette.faint)
+        FNote(HostApp.words("Your gateway asks the NIH supplement label database and Open Food Facts for the barcode.", local: "The barcode is looked up in the NIH supplement label database and Open Food Facts. Nothing else is sent."), color: Palette.faint)
     }
 
     private func look(_ code: String) {
@@ -100,7 +101,7 @@ struct FoodLabelCapture: View {
     // MARK: Photo
 
     @ViewBuilder private var photos: some View {
-        FNote("Fill the picture with the Supplement Facts panel. It is read on this device, and only the text goes to your gateway.")
+        FNote(HostApp.words("Fill the picture with the Supplement Facts panel. It is read on this device, and only the text goes to your gateway.", local: "Fill the picture with the Supplement Facts panel. It is read on this iPhone, and nothing is sent."))
         HStack(spacing: 8) {
             #if os(iOS)
             if UIImagePickerController.isSourceTypeAvailable(.camera) {

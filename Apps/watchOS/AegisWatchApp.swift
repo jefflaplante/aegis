@@ -1,4 +1,5 @@
 import AegisWatchKit
+import AegisWatchRemote
 import SwiftUI
 
 @main

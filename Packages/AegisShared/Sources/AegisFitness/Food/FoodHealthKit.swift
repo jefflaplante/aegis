@@ -192,7 +192,10 @@ public enum FoodHealthKit {
             else { continue }
             do {
                 for sample in found.added {
-                    guard let sample = sample as? HKQuantitySample, sample.sourceRevision.source.bundleIdentifier != own
+                    // Not what either Aegis app wrote: with both on one phone,
+                    // a meal logged in one is not the other's vitamins.
+                    guard let sample = sample as? HKQuantitySample, sample.metadata?[idKey] == nil,
+                          !HostApp.isOurs(source: sample.sourceRevision.source.bundleIdentifier, own: own)
                     else { continue }
                     let id = sample.uuid.uuidString.lowercased()
                     try store.send(.intakeExt, id: id, IntakeExt(

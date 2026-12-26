@@ -1,3 +1,4 @@
+import AegisCore
 import AegisDesign
 import SwiftUI
 
@@ -370,7 +371,7 @@ struct FoodScanTab: View {
             FNote("A bottle: pick its kind, give its strength, and the alcohol, energy and usual carbs are worked out.", color: Palette.faint)
         case .offline:
             FRule()
-            FNote("The gateway cannot be reached, so the barcode could not be looked up. Foods you have scanned before are still found.", color: Palette.text)
+            FNote(HostApp.words("The gateway cannot be reached, so the barcode could not be looked up. Foods you have scanned before are still found.", local: "The barcode could not be looked up. That needs the internet. Foods you have scanned before are still found."), color: Palette.text)
         }
     }
 

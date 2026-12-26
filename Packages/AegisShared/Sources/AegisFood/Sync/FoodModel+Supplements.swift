@@ -1,3 +1,4 @@
+import AegisCore
 import Foundation
 
 extension FoodModel {
@@ -10,7 +11,9 @@ extension FoodModel {
         case failed(String)
     }
 
-    static let offline = "The gateway cannot be reached, so this could not be looked up."
+    static var offline: String {
+        HostApp.words("The gateway cannot be reached, so this could not be looked up.", local: "This could not be looked up. That needs the internet.")
+    }
 
     func lookUp(supplement code: String) async -> LabelResult {
         guard let sync = syncer else { return .failed(Self.offline) }
@@ -29,7 +32,7 @@ extension FoodModel {
     /// The figures of a panel read off a photo.
     func read(_ panel: Panel) async -> LabelResult {
         guard let sync = syncer else {
-            return .failed("The gateway cannot be reached. It turns the label into figures, so try again when it can, or type them in.")
+            return .failed(HostApp.words("The gateway cannot be reached. It turns the label into figures, so try again when it can, or type them in.", local: "The label could not be turned into figures. Type them in."))
         }
         do {
             var label = try await sync.label(rows: panel.rows)

@@ -102,7 +102,7 @@ public enum FoodDemo {
     /// Fills an empty store: foods, meals, supplements, three weeks of
     /// log ending at `now` (today stops after lunch), some evenings with
     /// a drink, a target, a phase and a check-in on offer. Nothing is
-    /// left waiting to sync, unless `queued`: standalone's sample data,
+    /// left waiting to sync, unless `queued`: Aegis Health's sample data,
     /// which then goes to fuel in the app at the first sync.
     public static func load(into store: FoodStore, now: Date = Date(), zone: TimeZone = .current, queued: Bool = false) throws {
         let calendar = FoodTime.calendar(zone)
@@ -240,7 +240,7 @@ public enum FoodDemo {
         try store.setState(
             settings: settings, target: was, phase: phase, checkin: checkin,
             expenditure: ExpenditureNow(day: today, kcal: 2723, known: true, provisional: false, held: nil, trendKg: 81.8), room: room)
-        // The demo has no gateway: nothing waits to be sent. Standalone's
+        // The demo has no gateway: nothing waits to be sent. Aegis Health's
         // sample has fuel in the app instead: the settings, the phase and
         // the target go to it as the owner's own changes, so fuel works
         // the targets out from them as it does from the goal screen.

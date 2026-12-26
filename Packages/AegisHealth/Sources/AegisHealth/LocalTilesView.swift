@@ -109,7 +109,7 @@ public struct LocalTilesView: View {
                     }
                 }
             }
-            // The page's margin is its window's (StandaloneRoot).
+            // The page's margin is its window's (HealthRoot).
             .padding(.vertical, 12)
         }
         .task {

@@ -1,3 +1,4 @@
+import AegisCore
 import AegisDesign
 import SwiftUI
 
@@ -36,7 +37,7 @@ public struct CaffeineGlanceView: View {
             // its own to VoiceOver.
             .overlay(alignment: .topTrailing) { if !family.isLockScreen, let action { action } }
         } else {
-            GlanceEmpty("Caffeine", symbol: "cup.and.saucer.fill", family: family)
+            GlanceEmpty("Caffeine", symbol: "cup.and.saucer.fill", hint: "Open \(HostApp.name)", family: family)
         }
     }
 
@@ -150,7 +151,7 @@ public struct MacrosGlanceView: View {
             .accessibilityLabel("Today's food")
             .accessibilityValue(Self.spoken(state))
         } else {
-            GlanceEmpty("Today", symbol: "fork.knife", family: family)
+            GlanceEmpty("Today", symbol: "fork.knife", hint: "Open \(HostApp.name)", family: family)
         }
     }
 
@@ -289,7 +290,7 @@ public struct WaterGlanceView: View {
             .accessibilityValue(Self.spoken(state))
             .overlay(alignment: .topTrailing) { if !family.isLockScreen, let action { action } }
         } else {
-            GlanceEmpty("Water", symbol: "drop.fill", family: family)
+            GlanceEmpty("Water", symbol: "drop.fill", hint: "Open \(HostApp.name)", family: family)
         }
     }
 

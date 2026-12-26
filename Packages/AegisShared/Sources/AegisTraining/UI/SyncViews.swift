@@ -1,3 +1,4 @@
+import AegisCore
 import AegisDesign
 import SwiftUI
 
@@ -162,7 +163,7 @@ struct ConflictCard: View {
     private var explanation: String {
         let who: String
         switch conflict.serverBy {
-        case .agent: who = "the assistant"
+        case .agent: who = HostApp.agent
         case .cli: who = "the command line"
         case .device: who = "another device"
         case nil: who = "the server"

@@ -23,5 +23,12 @@ public enum Attributions {
         text: "Contains data from Open Food Facts, available under the Open Database License (ODbL).",
         link: URL(string: "https://world.openfoodfacts.org")!)
 
-    public static let all = [usda, openFoodFacts]
+    /// Supplement labels looked up by barcode.
+    public static let dsld = Credit(
+        name: "Dietary Supplement Label Database",
+        text: "Supplement labels come from the Dietary Supplement Label Database, National Institutes of Health, "
+            + "Office of Dietary Supplements.",
+        link: URL(string: "https://dsld.od.nih.gov")!)
+
+    public static let all = [usda, openFoodFacts, dsld]
 }

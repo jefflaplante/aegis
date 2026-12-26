@@ -156,12 +156,12 @@ public enum HealthUploadError: Error, Equatable {
 
     public var message: String {
         switch self {
-        case .notConfigured: return "Set the gateway address and token in Config first."
-        case .refused(let reason): return "The server refused the upload: \(reason)"
+        case .notConfigured: return HostApp.words("Set the gateway address and token in Config first.", local: "The health store is not open.")
+        case .refused(let reason): return HostApp.words("The server refused the upload: \(reason)", local: "The readings could not be kept: \(reason)")
         case .notAllowed: return "This token may not upload health data. It needs an owner token, and the gateway's tool policy must allow plugin.vitals.ingest."
         case .noPlugin: return "This gateway takes no health uploads. It needs the vitals plugin with ingest set."
         case .busy: return "The gateway is taking uploads more slowly. The rest follows shortly."
-        case .unreachable(let reason): return "The gateway could not be reached: \(reason)"
+        case .unreachable(let reason): return HostApp.words("The gateway could not be reached: \(reason)", local: "The health store did not answer: \(reason)")
         }
     }
 }

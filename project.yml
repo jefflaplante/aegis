@@ -17,6 +17,8 @@ packages:
     path: Packages/AegisShared
   AegisKit:
     path: Packages/AegisKit
+  AegisHealth:
+    path: Packages/AegisHealth
 settings:
   base:
     SWIFT_VERSION: "5.0"
@@ -239,6 +241,9 @@ targets:
     dependencies:
       - package: AegisShared
         product: AegisWatchKit
+      # Asking the assistant and the cameras: this app's only.
+      - package: AegisKit
+        product: AegisWatchRemote
     info:
       path: Apps/watchOS/Info.plist
       properties:
@@ -270,4 +275,146 @@ targets:
         # Must be prefixed by the iPhone app's bundle identifier.
         PRODUCT_BUNDLE_IDENTIFIER: $(AEGIS_IOS_BUNDLE_PREFIX).ios.watchkitapp
         PRODUCT_NAME: Aegis
+        TARGETED_DEVICE_FAMILY: "4"
+  # Aegis Health: training, nutrition and health on one iPhone, with the
+  # fuel, reps and vitals plugins inside the app (make plugins, make
+  # foods-db). No server, no tailnet, no microphone. It can be installed
+  # beside Aegis: its identifiers, App Group and URL scheme are its own.
+  AegisHealthIOS:
+    type: application
+    platform: iOS
+    scheme: {}
+    sources:
+      - Apps/Health/iOS
+      # The Live Activity's App Intents: the app runs them.
+      - Apps/Shared
+      # The reference foods for the fuel plugin (make foods-db).
+      - path: Packages/AegisHealth/Vendor/foods.db
+        optional: true
+        buildPhase: resources
+    dependencies:
+      - package: AegisHealth
+        product: AegisHealth
+      - target: AegisHealthWatch
+      - target: AegisHealthWidgets
+    info:
+      path: Apps/Health/iOS/Info.plist
+      properties:
+        CFBundleDisplayName: Aegis Health
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        # Read by HostApp (AegisCore): the records are in this app.
+        AegisLocal: true
+        AegisURLScheme: aegishealth
+        AegisAppGroup: group.$(AEGIS_IOS_BUNDLE_PREFIX).health
+        UILaunchScreen: {}
+        # HTTPS only, by the system's and Go's standard TLS: exempt.
+        ITSAppUsesNonExemptEncryption: false
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        NSHealthShareUsageDescription: Aegis Health reads the health categories you switch on, and your heart rate during a Training session, to draw your Health page, your food log and your training log. They stay on this iPhone.
+        NSHealthUpdateUsageDescription: Aegis Health writes the food, drinks and supplements you log to Health when you switch that on, and saves each Training session as a strength workout.
+        NSCameraUsageDescription: Aegis Health uses the camera to scan barcodes and supplement labels for your food log.
+        UIApplicationShortcutItems:
+          - UIApplicationShortcutItemType: dev.aegis.ios.logfood
+            UIApplicationShortcutItemTitle: Log food
+            UIApplicationShortcutItemIconSymbolName: fork.knife
+        NSSupportsLiveActivities: true
+        # A tap on a widget opens the app at aegishealth://widget/<name>.
+        CFBundleURLTypes:
+          - CFBundleURLName: $(AEGIS_IOS_BUNDLE_PREFIX).health.widget
+            CFBundleURLSchemes:
+              - aegishealth
+    entitlements:
+      path: Apps/Health/iOS/AegisHealth.entitlements
+      properties:
+        com.apple.developer.healthkit: true
+        com.apple.developer.healthkit.background-delivery: true
+        com.apple.security.application-groups:
+          - group.$(AEGIS_IOS_BUNDLE_PREFIX).health
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(AEGIS_IOS_BUNDLE_PREFIX).health
+        PRODUCT_NAME: Aegis Health
+        # Not AegisHealth: that is the package's module.
+        PRODUCT_MODULE_NAME: AegisHealthApp
+        TARGETED_DEVICE_FAMILY: "1"
+  AegisHealthWidgets:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Apps/iOSWidgets
+        excludes: [PrivacyInfo.xcprivacy, Info.plist, "*.entitlements"]
+      - Apps/Health/Widgets
+      - Apps/Shared
+    dependencies:
+      - package: AegisShared
+        product: AegisTraining
+      - package: AegisShared
+        product: AegisFood
+      - package: AegisShared
+        product: AegisDesign
+    info:
+      path: Apps/Health/Widgets/Info.plist
+      properties:
+        CFBundleDisplayName: Aegis Health
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        AegisLocal: true
+        AegisURLScheme: aegishealth
+        AegisAppGroup: group.$(AEGIS_IOS_BUNDLE_PREFIX).health
+        ITSAppUsesNonExemptEncryption: false
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    entitlements:
+      path: Apps/Health/Widgets/AegisHealthWidgets.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.$(AEGIS_IOS_BUNDLE_PREFIX).health
+    settings:
+      base:
+        # Must be prefixed by the iPhone app's bundle identifier.
+        PRODUCT_BUNDLE_IDENTIFIER: $(AEGIS_IOS_BUNDLE_PREFIX).health.widgets
+        PRODUCT_NAME: AegisHealthWidgets
+        TARGETED_DEVICE_FAMILY: "1"
+        SKIP_INSTALL: YES
+        ASSETCATALOG_COMPILER_APPICON_NAME: ""
+  # The Training session on the watch: heart rate, the set in hand, the
+  # rest. Nothing to ask and no cameras, so no microphone.
+  AegisHealthWatch:
+    type: application
+    platform: watchOS
+    scheme: {}
+    sources:
+      - Apps/Health/Watch
+      # The Action button.
+      - Apps/watchOS/LiftIntents.swift
+    dependencies:
+      - package: AegisShared
+        product: AegisWatchKit
+    info:
+      path: Apps/Health/Watch/Info.plist
+      properties:
+        CFBundleDisplayName: Aegis Health
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        AegisLocal: true
+        WKApplication: true
+        ITSAppUsesNonExemptEncryption: false
+        WKCompanionAppBundleIdentifier: $(AEGIS_IOS_BUNDLE_PREFIX).health
+        NSHealthShareUsageDescription: Aegis Health reads your heart rate during a Training session and passes it to your iPhone, which keeps it with the session.
+        NSHealthUpdateUsageDescription: Aegis Health saves each Training session to Health as a strength workout, with the heart rate and energy measured during it.
+        WKBackgroundModes:
+          - workout-processing
+    entitlements:
+      path: Apps/Health/Watch/AegisHealthWatch.entitlements
+      properties:
+        com.apple.developer.healthkit: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(AEGIS_IOS_BUNDLE_PREFIX).health.watchkitapp
+        PRODUCT_NAME: Aegis Health
+        PRODUCT_MODULE_NAME: AegisHealthWatchApp
         TARGETED_DEVICE_FAMILY: "4"

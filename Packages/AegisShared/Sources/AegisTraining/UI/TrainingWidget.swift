@@ -42,7 +42,7 @@ public struct TrainingGlanceView: View {
             .accessibilityLabel("Training")
             .accessibilityValue("Next: \(glance.next ?? "no routine in the rotation"). Last session: \(since.lowercased()).")
         } else {
-            GlanceEmpty("Training", symbol: "dumbbell.fill", hint: "Open Training in Aegis", family: family)
+            GlanceEmpty("Training", symbol: "dumbbell.fill", hint: "Open Training in \(HostApp.name)", family: family)
         }
     }
 }

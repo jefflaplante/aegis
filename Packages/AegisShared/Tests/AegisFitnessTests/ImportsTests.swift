@@ -8,6 +8,8 @@ import XCTest
 final class ImportsTests: XCTestCase {
     private static let allowed: Set<String> = [
         "Foundation", "SwiftUI", "Combine", "UIKit", "AppKit", "WidgetKit", "HealthKit", "os", "OSLog",
+        // The answer to a reminder's button (FoodReminderTap); local, no push.
+        "UserNotifications",
         "AegisCore", "AegisDesign", "AegisTraining", "AegisFood", "AegisPlugins",
     ]
 

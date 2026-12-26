@@ -61,7 +61,7 @@ public final class TrainingModel: ObservableObject {
     /// False: this build or this mode has no server to sync with (the
     /// demo, a Mac).
     public var canSync: Bool { sync != nil }
-    /// The sync's other end is reps inside this app (standalone), not a
+    /// The sync's other end is reps inside this app (Aegis Health), not a
     /// server: the pane then names no server, shows no sync line and no
     /// Sync screen, and never asks to choose between two versions.
     public var syncInApp = false

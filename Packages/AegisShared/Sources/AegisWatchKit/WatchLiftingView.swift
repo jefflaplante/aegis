@@ -6,7 +6,7 @@ import WatchKit
 
 /// A Training session on the iPhone, while its workout runs here: the
 /// clock and heart rate, then the rest counting down or the set in hand.
-struct WatchLiftingView: View {
+public struct WatchLiftingView: View {
     @ObservedObject var workout: WatchWorkout
 
     /// The Digital Crown's turn since the set in hand came in: each
@@ -19,7 +19,9 @@ struct WatchLiftingView: View {
     /// Sends the draft once the crown has been still a moment.
     @State private var sendTask: Task<Void, Never>?
 
-    var body: some View {
+    public init(workout: WatchWorkout) { self.workout = workout }
+
+    public var body: some View {
         // Once a second, so the rest gives way to the next set when it ends.
         TimelineView(.periodic(from: .now, by: 1)) { context in
             VStack(spacing: 4) {

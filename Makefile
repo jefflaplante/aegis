@@ -93,7 +93,7 @@ endif
 .PHONY: ios-sim foods-db help deps signing-identity signing-status notary-login dist dmg release-upload release tailnet tailnet-ios plugins no-framework project ios-spec ios-project ios-build ios-install ios-archive ios-ipa testflight build sign run install unquarantine test update clean clean-all
 
 help: ## Show this list
-	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-10s %s\n", $$1, $$2}'
+	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-15s %s\n", $$1, $$2}'
 	@echo
 	@echo "  make                    the same as make build"
 	@echo "  TAILNET=0 make build    build without the embedded tailnet (universal, macOS 14)"
@@ -208,7 +208,7 @@ ios-spec:
 	  if ls -d $(FRAMEWORK)/ios-* >/dev/null 2>&1; then echo "    IPHONEOS_DEPLOYMENT_TARGET: \"18.1\""; fi; \
 	  if [ -n "$(TEAM)" ]; then \
 	    echo "targets:"; \
-	    for target in AegisIOS AegisWatch AegisWidgets; do \
+	    for target in AegisIOS AegisWatch AegisWidgets AegisHealthIOS AegisHealthWatch AegisHealthWidgets; do \
 	      echo "  $$target:"; echo "    settings:"; echo "      base:"; \
 	      echo "        DEVELOPMENT_TEAM: $(TEAM)"; \
 	    done; \
@@ -280,6 +280,37 @@ ios-install: ios-build ## Build, then install on every connected iPhone and iPad
 		echo "       (make ios-project, pick the device, Run): that registers it for signing."; \
 		exit 1; fi; \
 	echo "Installed on $$count device(s). Open Aegis there."
+
+# Aegis Health, the app that needs no server: the plugins are inside it, so
+# it wants their library (make plugins) and the reference foods.
+HEALTH_SIM_APP := $(IOS_DERIVED)/Build/Products/Release-iphonesimulator/Aegis Health.app
+HEALTH_APP := $(IOS_DERIVED)/Build/Products/Release-iphoneos/Aegis Health.app
+# health-app <destination> <built app> <settings>
+define health-app
+	set -o pipefail; xcodebuild build -project Aegis.xcodeproj -scheme AegisHealthIOS -configuration Release \
+		-destination 'generic/platform=$(1)' -derivedDataPath $(IOS_DERIVED) $(3) \
+		MARKETING_VERSION="$(VERSION)" CURRENT_PROJECT_VERSION="$(BUILD_NUMBER)" \
+		-quiet
+	@./scripts/check-tailnet.sh --health "$(2)"
+	@test -f "$(2)/foods.db" || { echo "error: $(2) has no foods.db. Run make foods-db, then build again."; exit 1; }
+	@echo "Built $(2) ($(VERSION), build $(BUILD_NUMBER))"
+endef
+
+.PHONY: health-sim health-unsigned health-build
+# Signed to run locally, which needs no account, so that Apple Health and the
+# App Group work in the simulator.
+health-sim: $(PLUGINS_STAMP) ios-spec ## Build Aegis Health for the simulator
+	$(call health-app,iOS Simulator,$(HEALTH_SIM_APP),CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM=)
+
+health-unsigned: $(PLUGINS_STAMP) ios-spec ## Build Aegis Health for the iPhone, unsigned (a check: it cannot be installed)
+	$(call health-app,iOS,$(HEALTH_APP),CODE_SIGNING_ALLOWED=NO)
+
+# The first signed build registers the app's identifiers and App Group in
+# your Apple developer account (-allowProvisioningUpdates).
+health-build: $(PLUGINS_STAMP) ios-spec ## Build Aegis Health for the iPhone, signed for your team
+	@if ! grep -q DEVELOPMENT_TEAM project.local.yml; then \
+		echo "error: no signing team yet. Pass TEAM=<your team id>."; exit 1; fi
+	$(call health-app,iOS,$(HEALTH_APP),-allowProvisioningUpdates)
 
 foods-db: ## Build the reference foods file Aegis Health ships, once (downloads about 18 MB from USDA; FOOD_ZIPS=dir uses zips already here)
 	./scripts/build-foods-db.sh

@@ -45,9 +45,7 @@ final class SystemNotifier: NSObject, UNUserNotificationCenterDelegate, @uncheck
         completionHandler([.banner, .list, .sound])
     }
 
-    // "Taken" on a supplement reminder records the doses, and a water
-    // reminder's button the water, also when the tap is what started the
-    // app; they are sent when it can be.
+    // A push notification, or a button on a food reminder.
     func userNotificationCenter(
         _ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
         withCompletionHandler completionHandler: @escaping () -> Void
@@ -61,28 +59,6 @@ final class SystemNotifier: NSObject, UNUserNotificationCenterDelegate, @uncheck
             }
             return
         }
-        if let water = WaterNudges.handle(action: response.actionIdentifier) {
-            // "+8 oz" or "+16 oz" on a water reminder: logged on disk at
-            // once, then the model takes it (Apple Health, the next
-            // reminders) and sends it on. The widgets are told before the
-            // system is: the app may be suspended as soon as it is, before
-            // the widgets' own watch on the log gets its turn.
-            Task { @MainActor in
-                let model = FoodBridge.shared.model
-                model.took(water)
-                #if os(iOS)
-                if !FoodBridge.launchedAsDemo { GlanceWriter.shared.write(food: model) }
-                #endif
-                FoodBridge.shared.app?.refreshFood()
-                completionHandler()
-            }
-            return
-        } else if response.actionIdentifier == ReminderPlan.takenAction {
-            SupplementReminders.handle(
-                action: response.actionIdentifier, userInfo: response.notification.request.content.userInfo,
-                delivered: response.notification.date)
-            Task { @MainActor in FoodBridge.shared.app?.refreshFood() }
-        }
-        completionHandler()
+        FoodReminderTap.handle(response, then: completionHandler)
     }
 }

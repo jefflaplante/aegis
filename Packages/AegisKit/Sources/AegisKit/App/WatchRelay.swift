@@ -214,8 +214,6 @@ extension WatchRelay: WCSessionDelegate {
     public nonisolated func session(
         _ session: WCSession, activationDidCompleteWith activationState: WCSessionActivationState, error: Error?
     ) {
-        guard activationState == .activated else { return }
-        try? session.updateApplicationContext([WatchLink.modeKey: "conduit"])
     }
 
     public nonisolated func sessionDidBecomeInactive(_ session: WCSession) {}

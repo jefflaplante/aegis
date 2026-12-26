@@ -15,7 +15,7 @@ import WidgetKit
 /// here, from the widgets' file, so one does not come for water just drunk.
 struct LogWaterGlassIntent: AppIntent {
     static let title: LocalizedStringResource = "Log a glass of water"
-    static let description = IntentDescription("Logs one glass of water now, the size set in Aegis.")
+    static let description = IntentDescription("Logs one glass of water now, the size set in the app.")
 
     func perform() async throws -> some IntentResult {
         let glance = FoodGlance.stored()
@@ -114,6 +114,6 @@ struct LogWaterControl: ControlWidget {
             }
         }
         .displayName("Log water")
-        .description("Logs one glass of water in Aegis.")
+        .description("Logs one glass of water in your food log.")
     }
 }

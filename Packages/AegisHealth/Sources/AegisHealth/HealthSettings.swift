@@ -4,10 +4,10 @@ import AegisFood
 import AegisScene
 import SwiftUI
 
-/// Standalone's Settings: units, Apple Health, the food log's own settings
+/// Settings: units, Apple Health, the food log's own settings
 /// (diet among them), export, the sample data and About.
-struct StandaloneSettings: View {
-    @ObservedObject var standalone: Standalone
+struct HealthSettings: View {
+    @ObservedObject var home: HealthHome
     @ObservedObject var health: HealthSync = .shared
     @ObservedObject var foodHealth: FoodHealthLink = .shared
     @State private var metric = Locale.current.measurementSystem != .us
@@ -56,9 +56,13 @@ struct StandaloneSettings: View {
                 HUDPanel(title: "Sample data", trailing: SampleData.isOn() ? "on" : "off") {
                     HUDSwitch(title: "Show the sample data", isOn: Binding(get: { SampleData.isOn() }, set: { on in
                         SampleData.set(on)
-                        note = "Open Aegis again to see \(on ? "the sample data" : "your own data")."
+                        note = "Close \(HostApp.name) and open it again to see \(on ? "the sample data" : "your own data")."
                     }))
                     self.note("Invented, and kept apart from your own.")
+                }
+                HUDPanel(title: "Privacy") {
+                    self.note("Everything you log is kept on this iPhone. There is no account and no server. Looking up a barcode asks Open Food Facts, and a supplement's also the NIH label database: they get the barcode, nothing else about you.")
+                    HUDButton(title: "Privacy policy", symbol: "arrow.up.right", tint: Theme.dim) { openURL(Self.policy) }
                 }
                 if let note {
                     Text(note).font(Theme.body(12)).foregroundStyle(Theme.warn)
@@ -82,7 +86,7 @@ struct StandaloneSettings: View {
         }
     }
 
-    /// Apple Health, as Config > Health sync has it in conduit mode:
+    /// Apple Health:
     /// the switch, then each category with what it reads.
     private var healthPanel: some View {
         let state = health.status.state
@@ -102,7 +106,7 @@ struct StandaloneSettings: View {
                 .opacity(state.enabled ? 1 : 0.45)
             }
             HUDSwitch(title: "Write what I eat to Apple Health", isOn: Binding(
-                get: { foodHealth.enabled }, set: { foodHealth.setEnabled($0, demo: standalone.sample) }))
+                get: { foodHealth.enabled }, set: { foodHealth.setEnabled($0, demo: home.sample) }))
             note("Also reads the vitamins and minerals other apps write there, and body weight and waist.")
             note("Turning one on opens the iOS permission sheet for just those types.")
         }
@@ -114,6 +118,8 @@ struct StandaloneSettings: View {
             .fixedSize(horizontal: false, vertical: true)
     }
 
+    static let policy = URL(string: "https://code.jefflaplante.com/aegis/privacy.html")!
+
     static var version: String {
         let info = Bundle.main.infoDictionary
         return "\(info?["CFBundleShortVersionString"] as? String ?? "?") (\(info?["CFBundleVersion"] as? String ?? "?"))"
@@ -121,10 +127,10 @@ struct StandaloneSettings: View {
 
     private func setUnits(_ metric: Bool) async {
         let units = JSONValue.string(metric ? "metric" : "us")
-        _ = await standalone.health.call("vitals", "units_set", args: ["units": units])
-        _ = await standalone.health.call("fuel", "settings_set", args: ["units": units])
-        await standalone.changed("vitals", views: Standalone.healthTiles.map(\.view))
-        await standalone.changed("fuel", views: Standalone.nutritionTiles.map(\.view))
+        _ = await home.health.call("vitals", "units_set", args: ["units": units])
+        _ = await home.health.call("fuel", "settings_set", args: ["units": units])
+        await home.changed("vitals", views: HealthHome.healthTiles.map(\.view))
+        await home.changed("fuel", views: HealthHome.nutritionTiles.map(\.view))
     }
 
     /// Each plugin's own export tool, as the owner's device: the file is
@@ -133,7 +139,7 @@ struct StandaloneSettings: View {
         exporting = plugin
         defer { exporting = nil }
         note = nil
-        let endpoint = LocalEndpoint(plugins: standalone.plugins)
+        let endpoint = LocalEndpoint(plugins: home.plugins)
         do {
             let args = try JSONEncoder().encode(JSONValue.object(["format": .string("csv")]))
             let raw = try await endpoint.call(plugin, "export", args: args)

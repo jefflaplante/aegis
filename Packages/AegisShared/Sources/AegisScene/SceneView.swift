@@ -515,26 +515,18 @@ public struct MetricView: View {
 
     private func compact(tint: Color) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            HStack(alignment: .center, spacing: 7) {
-                if RichIcon.symbol(node.string("icon")) != nil {
-                    SceneIcon(name: node.string("icon"), points: 17, tone: Self.iconTone(node))
-                        .frame(width: Theme.scaled(20))
+            // Four to a row on a phone leaves no room for name and value
+            // side by side: the name then goes above, rather than away.
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .center, spacing: 7) {
+                    compactName
+                    Spacer(minLength: 6)
+                    compactValue(tint: tint).layoutPriority(1)
                 }
-                HUDLabel(text: node.string("label") ?? "", color: Theme.dim, size: 11)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-                Spacer(minLength: 6)
-                HStack(alignment: .firstTextBaseline, spacing: 3) {
-                    Text(SceneFormat.metricText(node) ?? "–")
-                        .font(Theme.mono(16))
-                        .foregroundStyle(node.tone == nil ? Theme.text : tint)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.7)
-                    if let unit = node.string("unit") {
-                        Text(unit).font(Theme.label(11)).foregroundStyle(Theme.dim)
-                    }
+                VStack(alignment: .leading, spacing: 2) {
+                    compactName
+                    compactValue(tint: tint)
                 }
-                .layoutPriority(1)
             }
             if let delta = node.string("delta") { deltaLine(delta, tint: tint, size: 10) }
         }
@@ -545,6 +537,31 @@ public struct MetricView: View {
         .frame(maxWidth: Theme.scaled(Self.compactWidth), alignment: .leading)
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
+    }
+
+    private var compactName: some View {
+        HStack(alignment: .center, spacing: 7) {
+            if RichIcon.symbol(node.string("icon")) != nil {
+                SceneIcon(name: node.string("icon"), points: 17, tone: Self.iconTone(node))
+                    .frame(width: Theme.scaled(20))
+            }
+            HUDLabel(text: node.string("label") ?? "", color: Theme.dim, size: 11)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+        }
+    }
+
+    private func compactValue(tint: Color) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 3) {
+            Text(SceneFormat.metricText(node) ?? "–")
+                .font(Theme.mono(16))
+                .foregroundStyle(node.tone == nil ? Theme.text : tint)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+            if let unit = node.string("unit") {
+                Text(unit).font(Theme.label(11)).foregroundStyle(Theme.dim)
+            }
+        }
     }
 }
 

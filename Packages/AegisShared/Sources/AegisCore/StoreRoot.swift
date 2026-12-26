@@ -1,9 +1,9 @@
 import Foundation
 
 /// Where the on-device stores (training, food, the health sync's state)
-/// keep their files: Application Support, or, in standalone mode and in
-/// its sample data, a folder of their own under it, so that a mode never
-/// moves the files or the sync positions of another. Set once at launch,
+/// keep their files: Application Support, or, in Aegis Health, a folder
+/// under it (its sample data another), so that they are kept, saved and
+/// restored as one. Set once at launch,
 /// before any store is opened.
 public enum StoreRoot {
     nonisolated(unsafe) public static var override: URL?

@@ -1,3 +1,4 @@
+import AegisCore
 import AegisDesign
 import SwiftUI
 
@@ -103,7 +104,7 @@ struct FoodWaterSettings: View {
                 }
             }
             FNote(s.nudge
-                ? "The goal is spread evenly from the first time to the last. A reminder comes only when you are half a glass or more behind that pace, and none once the goal is met. Its buttons log water without opening Aegis. iPhone only."
+                ? "The goal is spread evenly from the first time to the last. A reminder comes only when you are half a glass or more behind that pace, and none once the goal is met. Its buttons log water without opening \(HostApp.name). iPhone only."
                 : "No reminders. The widgets and the Log water control still log a glass.", color: Palette.faint)
         }
     }

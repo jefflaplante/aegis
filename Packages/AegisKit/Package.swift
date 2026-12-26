@@ -30,6 +30,11 @@ if hasTailscale {
         : .target(name: "TailscaleKit", condition: .when(platforms: [.macOS])))
 }
 targets.append(.target(name: "AegisKit", dependencies: kitDependencies))
+// The watch app's other half: the avatar, asking a question, the cameras.
+// It records, so it is not in the module Aegis Health's watch app links.
+targets.append(.target(name: "AegisWatchRemote", dependencies: ["AegisCore", "AegisDesign", "AegisWatchKit"].map {
+    .product(name: $0, package: "AegisShared")
+}))
 targets.append(.testTarget(name: "AegisKitTests", dependencies: ["AegisKit"]))
 
 // TailscaleKit itself needs macOS 15.6 (its Mac target's own deployment
@@ -39,12 +44,16 @@ targets.append(.testTarget(name: "AegisKitTests", dependencies: ["AegisKit"]))
 let platforms: [SupportedPlatform] = [
     hasTailscale ? .macOS("15.6") : .macOS(.v14),
     hasTailscaleForIOS ? .iOS("18.1") : .iOS(.v17),
+    .watchOS(.v10),
 ]
 
 let package = Package(
     name: "AegisKit",
     platforms: platforms,
-    products: [.library(name: "AegisKit", targets: ["AegisKit"])],
+    products: [
+        .library(name: "AegisKit", targets: ["AegisKit"]),
+        .library(name: "AegisWatchRemote", targets: ["AegisWatchRemote"]),
+    ],
     dependencies: [.package(path: "../AegisShared")],
     targets: targets,
     swiftLanguageVersions: [.v5]

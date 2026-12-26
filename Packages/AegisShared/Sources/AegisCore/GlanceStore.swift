@@ -12,8 +12,8 @@ import Foundation
 public enum GlanceStore {
     public static let groupKey = "AegisAppGroup"
 
-    /// The URLs a widget opens the app with: `aegis://widget/<name>`.
-    public static let scheme = "aegis"
+    /// The URLs a widget opens the app with: `<the app's scheme>://widget/<name>`.
+    public static var scheme: String { HostApp.urlScheme }
     public static let host = "widget"
 
     public static func url(_ name: String) -> URL? { URL(string: "\(scheme)://\(host)/\(name)") }

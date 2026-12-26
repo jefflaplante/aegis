@@ -13,7 +13,7 @@ public enum ImagePrep {
 
         public var errorDescription: String? {
             switch self {
-            case .unreadable: return "That file is not an image Aegis can read."
+            case .unreadable: return "That file is not an image \(HostApp.name) can read."
             case .tooLarge(let megabytes): return "That image is larger than \(megabytes) MB."
             }
         }

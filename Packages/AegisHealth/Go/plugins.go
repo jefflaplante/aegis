@@ -79,7 +79,7 @@ func openHost(root, foodsDB string) (*inproc.Host, error) {
 	err := errors.Join(
 		h.Register(fuel.New(dir("fuel"), fuel.Options{Version: version("fuel"), RefPath: foodsDB}), dir("fuel")),
 		h.Register(reps.New(dir("reps"), reps.Options{Version: version("reps")}), dir("reps")),
-		h.Register(vitals.New(dir("vitals"), vitals.Options{Version: version("vitals")}), dir("vitals")),
+		h.Register(vitals.New(dir("vitals"), vitals.Options{Version: version("vitals"), AgentName: "The coach"}), dir("vitals")),
 	)
 	if err != nil {
 		h.Close()
@@ -151,7 +151,11 @@ func plugin_view(name, view, reqJSON *C.char) *C.char {
 			}
 		}
 		req.View = C.GoString(view)
-		return h.View(C.GoString(name), req)
+		res, err := h.View(C.GoString(name), req)
+		if err != nil {
+			return nil, err
+		}
+		return inOurWords(res)
 	})
 }
 

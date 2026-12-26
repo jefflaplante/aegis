@@ -1,3 +1,4 @@
+import AegisCore
 import AegisDesign
 import SwiftUI
 
@@ -657,7 +658,7 @@ struct FoodScanArea: View {
                 said = "Put \(hit.name) on the plate. Scan the next one, or tap the barcode icon for search."
                 digits = ""
             case .notFound: missing = code
-            case .offline: said = "The gateway cannot be reached, so the barcode could not be looked up. Foods you have scanned before are still found."
+            case .offline: said = HostApp.words("The gateway cannot be reached, so the barcode could not be looked up. Foods you have scanned before are still found.", local: "The barcode could not be looked up. That needs the internet. Foods you have scanned before are still found.")
             }
         }
     }
