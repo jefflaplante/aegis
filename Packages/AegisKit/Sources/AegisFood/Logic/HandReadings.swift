@@ -29,6 +29,10 @@ public struct HandReading: Codable, Equatable, Identifiable, Sendable {
 
     static let storeKey = "hand_readings"
 
+    /// The reading as fuel takes it.
+    var weight: WeightReading { WeightReading(id: id, at: at, kg: value, source: "manual") }
+    var waist: WaistReading { WaistReading(id: id, at: at, cm: value) }
+
     static func load(_ store: FoodStore) -> [HandReading] {
         guard let text = (try? store.text(storeKey)).flatMap({ $0 }),
             let all = try? JSONDecoder().decode([HandReading].self, from: Data(text.utf8))

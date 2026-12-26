@@ -419,6 +419,340 @@ final class SyncTests: XCTestCase {
     }
 }
 
+/// The phone pointed at another server, or at one put back from a backup.
+final class ServerChangeTests: XCTestCase {
+    private let now = Fixture.at(4, 12)
+    private let saved = Fixture.at(3, 18)
+
+    private func syncer(_ store: FoodStore, _ fake: FakeFuel) -> FoodSync {
+        FoodSync(store: store, gateway: fake, device: "Test phone", zone: Fixture.la)
+    }
+
+    private func fuel(_ id: String?) -> FakeFuel {
+        let fake = FakeFuel()
+        fake.storeID = id
+        fake.strict = true
+        return fake
+    }
+
+    private func dose(_ id: String) -> Dose {
+        Dose(id: id, supplementID: Fixture.d3.id, day: "2026-03-03", slot: "morning", at: "2026-03-03T08:05:00-08:00")
+    }
+
+    private func types(_ fake: FakeFuel, _ request: Int) -> [String] { fake.records(in: request).compactMap { $0["type"] as? String } }
+
+    /// One of each kind, on the phone and on the server it is synced with.
+    private func filled(_ fake: FakeFuel) async throws -> FoodStore {
+        let store = try FoodStore()
+        for food in [Fixture.lentils, Fixture.rice, Fixture.oil] { try store.save(food, now: saved) }
+        try store.save(Fixture.bowl, now: saved)
+        try store.save(Fixture.d3, now: saved, today: "2026-03-03")
+        try store.save([Fixture.entry("e1", day: 3)], now: saved)
+        try store.save([dose("d1")], now: saved)
+        try store.save([Water(id: "w1", day: "2026-03-03", at: "2026-03-03T09:00:00-08:00", ml: 300)], now: saved)
+        try store.save(DayMark(day: "2026-03-03", complete: true), now: saved)
+        let outcome = try await syncer(store, fake).run(now: now)
+        XCTAssertEqual(outcome.refused, [])
+        XCTAssertEqual(try store.outbox(), [])
+        return store
+    }
+
+    private func assertHoldsEverything(_ fake: FakeFuel, file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertTrue(fake.ids("food").isSuperset(of: [Fixture.lentils.id, Fixture.rice.id, Fixture.oil.id]), file: file, line: line)
+        XCTAssertTrue(fake.ids("meal").contains(Fixture.bowl.id), file: file, line: line)
+        XCTAssertTrue(fake.ids("supplement").contains(Fixture.d3.id), file: file, line: line)
+        XCTAssertTrue(fake.ids("entry").contains("e1"), file: file, line: line)
+        XCTAssertTrue(fake.ids("dose").contains("d1"), file: file, line: line)
+        XCTAssertTrue(fake.ids("water").contains("w1"), file: file, line: line)
+        XCTAssertTrue(fake.ids("day").contains("2026-03-03"), file: file, line: line)
+    }
+
+    func testAnEmptyServerIsSentEverything() async throws {
+        let store = try await filled(fuel("a"))
+        let b = fuel("b")
+        let outcome = try await syncer(store, b).run(now: now.addingTimeInterval(60))
+        assertHoldsEverything(b)
+        XCTAssertEqual(outcome.refused, [])
+        XCTAssertEqual(try store.outbox(), [])
+        XCTAssertEqual(try store.seq(), b.seq)
+        XCTAssertEqual(try store.text("fuel_store"), "b")
+
+        // Nothing more to say the next time.
+        let before = b.requests.count
+        let next = try await syncer(store, b).run(now: now.addingTimeInterval(120))
+        XCTAssertEqual(next, FoodSyncOutcome())
+        XCTAssertEqual(b.requests.count, before + 1)
+    }
+
+    func testAServerWithRecordsOfItsOwnSendsThemAndTakesOurs() async throws {
+        let store = try await filled(fuel("a"))
+        let b = fuel("b")
+        try b.put("food", id: Fixture.salmon.id, #"{"id":"\#(Fixture.salmon.id)","name":"Acme salmon fillet","source":"mine","serving":[],"per_100g":{"kcal":200},"flags":[],"confirmed":true,"updated_at":"2026-03-03T09:00:00-08:00"}"#)
+        // The same entry, changed on that server after this phone's copy.
+        try b.put("entry", id: "e1", """
+            {"id":"e1","day":"2026-03-03","at":"2026-03-03T12:00:00+00:00","kind":"quick","name":"Acme soup, theirs",
+             "nutrients":{"kcal":310},"source":"device","updated_at":"2026-03-04T10:00:00+00:00"}
+            """)
+        // Both seqs are below the one the phone had seen of the old server.
+        XCTAssertLessThan(b.seq, try store.seq())
+        let outcome = try await syncer(store, b).run(now: now.addingTimeInterval(60))
+        XCTAssertEqual(outcome.refused, [])
+        assertHoldsEverything(b)
+        let s = try store.snapshot()
+        XCTAssertEqual(s.foods[Fixture.salmon.id]?.name, "Acme salmon fillet")
+        XCTAssertEqual(s.entries.first { $0.id == "e1" }?.name, "Acme soup, theirs")
+        XCTAssertEqual(s.outboxCount, 0)
+    }
+
+    func testAMealGoesAsNewAndCanBeEditedAfterwards() async throws {
+        let a = fuel("a")
+        let store = try await filled(a)
+        for name in ["Acme bowl 2", "Acme bowl 3"] {
+            var meal = try XCTUnwrap(try store.meal(id: Fixture.bowl.id))
+            meal.name = name
+            try store.save(meal, now: saved)
+            _ = try await syncer(store, a).run(now: now)
+        }
+        XCTAssertEqual(try store.meal(id: Fixture.bowl.id)?.rev, 3)
+
+        let b = fuel("b")
+        _ = try await syncer(store, b).run(now: now.addingTimeInterval(60))
+        XCTAssertEqual(b.record("meal", Fixture.bowl.id)?["name"] as? String, "Acme bowl 3")
+        // It is that server's first revision, here too, so an edit made
+        // from it is taken.
+        var meal = try XCTUnwrap(try store.meal(id: Fixture.bowl.id))
+        XCTAssertEqual(meal.rev, 1)
+        meal.name = "Acme bowl 4"
+        try store.save(meal, now: now)
+        let edit = try await syncer(store, b).run(now: now.addingTimeInterval(120))
+        XCTAssertEqual(edit.refused, [])
+        XCTAssertEqual(b.record("meal", Fixture.bowl.id)?["name"] as? String, "Acme bowl 4")
+    }
+
+    func testAMealThatDiffersOnTheNewServerIsRefusedAndTheirsComesDownInTheSameRun() async throws {
+        let store = try await filled(fuel("a"))
+        let b = fuel("b")
+        try b.put("meal", id: Fixture.bowl.id, """
+            {"id":"\(Fixture.bowl.id)","name":"Acme bowl, theirs","rev":2,"items":[],"servings":1,
+             "updated_at":"2026-03-01T09:00:00+00:00","updated_by":"device"}
+            """)
+        let outcome = try await syncer(store, b).run(now: now.addingTimeInterval(60))
+        XCTAssertEqual(outcome.refused.count, 1)
+        XCTAssertEqual(try store.meal(id: Fixture.bowl.id)?.name, "Acme bowl, theirs")
+        XCTAssertEqual(try store.meal(id: Fixture.bowl.id)?.rev, 2)
+        XCTAssertEqual(try store.outbox(), [])
+    }
+
+    func testASupplementKeepsTheDayItsAmountsCountFrom() async throws {
+        let a = fuel("a")
+        let store = try await filled(a)
+        // As fuel gives it back: a second revision, from 1 March.
+        var theirs = try XCTUnwrap(a.record("supplement", Fixture.d3.id))
+        theirs["rev"] = 2
+        theirs["effective_from"] = "2026-03-01"
+        theirs["applies_from"] = nil
+        try a.put("supplement", id: Fixture.d3.id, String(decoding: JSONSerialization.data(withJSONObject: theirs), as: UTF8.self))
+        _ = try await syncer(store, a).run(now: now)
+        XCTAssertNil(try store.supplement(id: Fixture.d3.id)?.appliesFrom)
+
+        let b = fuel("b")
+        _ = try await syncer(store, b).run(now: now.addingTimeInterval(60))
+        let sent = try XCTUnwrap(b.record("supplement", Fixture.d3.id))
+        XCTAssertEqual(sent["applies_from"] as? String, "2026-03-01")
+        for key in Supplement.readOnlyKeys { XCTAssertNil(sent[key], key) }
+    }
+
+    func testTheFirstSyncAfterTheUpdateRecordsTheServerAndSendsNothingAgain() async throws {
+        let a = fuel(nil)
+        let store = try await filled(a)
+        XCTAssertNil(try store.text("fuel_store"))
+        a.storeID = "a"
+        let outcome = try await syncer(store, a).run(now: now.addingTimeInterval(60))
+        XCTAssertEqual(outcome, FoodSyncOutcome())
+        XCTAssertEqual(a.requests.count, 2)
+        XCTAssertEqual(try store.text("fuel_store"), "a")
+        XCTAssertEqual(try store.outbox(), [])
+    }
+
+    func testAServerThatDoesNotNameItsStoreChangesNothing() async throws {
+        let store = try await filled(fuel("a"))
+        try store.setText("hk_anchor_weight", "w")
+        for id in [nil, ""] as [String?] {
+            let old = fuel(id)
+            let outcome = try await syncer(store, old).run(now: now.addingTimeInterval(60))
+            XCTAssertEqual(outcome, FoodSyncOutcome())
+            XCTAssertEqual(old.requests.count, 1)
+            XCTAssertEqual(try store.text("fuel_store"), "a")
+            XCTAssertEqual(try store.text("hk_anchor_weight"), "w")
+        }
+    }
+
+    func testWhatIsQueuedWhileSwitchingArrivesWithNoRefusalShown() async throws {
+        let a = fuel("a")
+        let store = try await filled(a)
+        // Logged offline: a meal, a dose and an entry whose food and
+        // supplement only the old server has.
+        try store.save(Meal(id: Fixture.id(2, 7), name: "Acme rice", items: [MealItem(foodID: Fixture.rice.id, grams: 100)]), now: now)
+        try store.save([dose("d2")], now: now)
+        try store.save([Entry(
+            id: "e2", day: "2026-03-04", at: "2026-03-04T12:00:00+00:00", kind: "food", foodID: Fixture.rice.id, name: "Acme brown rice",
+            nutrients: ["kcal": 130])], now: now)
+        try store.queue(action: "settings_set", args: ["diet": "vegetarian"], now: now)
+        let b = fuel("b")
+        // One more while the first request is on its way.
+        var once = true
+        b.during = {
+            if once { try store.save([Fixture.entry("e3", day: 4)], now: self.now) }
+            once = false
+        }
+        let outcome = try await syncer(store, b).run(now: now.addingTimeInterval(60))
+        XCTAssertEqual(outcome.refused, [])
+        XCTAssertEqual(b.ids("entry"), ["e1", "e2", "e3"])
+        XCTAssertEqual(b.ids("dose"), ["d1", "d2"])
+        XCTAssertEqual(b.ids("meal"), [Fixture.bowl.id, Fixture.id(2, 7)])
+        // The decision ran once.
+        XCTAssertEqual(b.actions.count, 1)
+        XCTAssertEqual(try store.snapshot().outboxCount, 0)
+        XCTAssertEqual(try store.snapshot().entries.count, 3)
+    }
+
+    func testFoodsGoBeforeWhatUsesThemOverSeveralRequests() async throws {
+        let a = fuel("a")
+        let store = try await filled(a)
+        try store.save((0..<700).map { Fixture.entry("n\($0)", day: 3) }, now: saved)
+        _ = try await syncer(store, a).run(now: now)
+        // Saved last, so nothing but the order they are queued in puts it first.
+        for n in 0..<450 { try store.save(Food(id: Fixture.id(1, 100 + n), name: "Acme \(n)", per100g: ["kcal": 1]), now: saved) }
+        try store.save(Meal(id: Fixture.id(2, 7), name: "Acme last", items: [MealItem(foodID: Fixture.id(1, 549), grams: 1)]), now: saved)
+        _ = try await syncer(store, a).run(now: now)
+
+        let b = fuel("b")
+        let outcome = try await syncer(store, b).run(now: now.addingTimeInterval(60))
+        XCTAssertEqual(outcome.refused, [])
+        let order = (1..<b.requests.count).flatMap { types(b, $0) }
+        XCTAssertEqual(order.count, 1160)
+        XCTAssertEqual(Set(order.prefix(453)), ["food"])
+        XCTAssertEqual(Set(order[453..<456]), ["meal", "supplement"])
+        XCTAssertEqual(order.last, "water")
+        XCTAssertEqual(b.ids("entry").count, 701)
+        XCTAssertEqual(try store.outbox(), [])
+    }
+
+    func testARestoredServerIsFilledAgain() async throws {
+        let a = fuel("a")
+        let store = try await filled(a)
+        let restore = a.backup()
+        var meal = try XCTUnwrap(try store.meal(id: Fixture.bowl.id))
+        meal.name = "Acme bowl, after the backup"
+        try store.save(meal, now: now)
+        try store.save(Fixture.salmon, now: now)
+        try store.save([Fixture.entry("e2", day: 4)], now: now)
+        _ = try await syncer(store, a).run(now: now)
+        restore()
+        XCTAssertLessThan(a.seq, try store.seq())
+
+        let outcome = try await syncer(store, a).run(now: now.addingTimeInterval(60))
+        XCTAssertEqual(outcome.refused, [])
+        assertHoldsEverything(a)
+        XCTAssertTrue(a.ids("food").contains(Fixture.salmon.id))
+        XCTAssertTrue(a.ids("entry").contains("e2"))
+        // The backup's older meal does not replace the newer one here.
+        XCTAssertEqual(a.record("meal", Fixture.bowl.id)?["name"] as? String, "Acme bowl, after the backup")
+        XCTAssertEqual(a.record("meal", Fixture.bowl.id)?["rev"] as? Int, 2)
+        XCTAssertEqual(try store.meal(id: Fixture.bowl.id)?.name, "Acme bowl, after the backup")
+        XCTAssertEqual(try store.meal(id: Fixture.bowl.id)?.rev, 2)
+        XCTAssertEqual(try store.outbox(), [])
+        XCTAssertEqual(try store.seq(), a.seq)
+    }
+
+    func testAMealChangedOnARestoredServerSinceIsNotReplaced() async throws {
+        let a = fuel("a")
+        let store = try await filled(a)
+        let restore = a.backup()
+        var meal = try XCTUnwrap(try store.meal(id: Fixture.bowl.id))
+        meal.name = "Acme bowl, after the backup"
+        try store.save(meal, now: saved.addingTimeInterval(60))
+        for n in 0..<5 { try store.save([Fixture.entry("x\(n)", day: 4)], now: saved) }
+        _ = try await syncer(store, a).run(now: now)
+        restore()
+        try a.put("meal", id: Fixture.bowl.id, """
+            {"id":"\(Fixture.bowl.id)","name":"Acme bowl, newest","rev":2,"items":[],"servings":1,
+             "updated_at":"2026-03-04T11:00:00+00:00","updated_by":"device"}
+            """)
+        _ = try await syncer(store, a).run(now: now.addingTimeInterval(60))
+        XCTAssertEqual(a.record("meal", Fixture.bowl.id)?["name"] as? String, "Acme bowl, newest")
+        XCTAssertEqual(try store.meal(id: Fixture.bowl.id)?.name, "Acme bowl, newest")
+    }
+
+    func testReadingsGoAgain() async throws {
+        let a = fuel("a")
+        let store = try await filled(a)
+        try store.setText("hk_anchor_weight", "w")
+        try store.setText("hk_anchor_vitamin_d", "d")
+        try HandReading.save([
+            HandReading(id: "h1", kind: .weight, at: "2026-03-02T07:00:00-08:00", value: 81.5),
+            HandReading(id: "h2", kind: .waist, at: "2026-03-02T07:01:00-08:00", value: 88),
+        ], store)
+        _ = try await syncer(store, a).run(now: now)
+        XCTAssertEqual(try store.text("hk_anchor_weight"), "w")
+        XCTAssertEqual(try store.text("hk_anchor_vitamin_d"), "d")
+        // One from Health still waiting when the server changes.
+        try store.send(.weight, id: "w-1", WeightReading(id: "w-1", at: "2026-03-03T07:00:00-08:00", kg: 81.8), now: now)
+
+        let b = fuel("b")
+        let outcome = try await syncer(store, b).run(now: now.addingTimeInterval(60))
+        XCTAssertEqual(outcome.refused, [])
+        // Health is read from the start again; the typed ones went by themselves.
+        XCTAssertNil(try store.text("hk_anchor_weight"))
+        XCTAssertNil(try store.text("hk_anchor_vitamin_d"))
+        XCTAssertEqual(b.ids("weight"), ["w-1", "h1"])
+        XCTAssertEqual(b.record("weight", "h1")?["source"] as? String, "manual")
+        XCTAssertEqual(b.record("weight", "h1")?["kg"] as? Double, 81.5)
+        XCTAssertEqual(b.record("waist", "h2")?["cm"] as? Double, 88)
+        XCTAssertEqual(HandReading.load(store).count, 2)
+        XCTAssertEqual(try store.outbox(), [])
+    }
+
+    func testAServerThatKeepsChangingIsFollowedOnceInARun() async throws {
+        let store = try await filled(fuel("a"))
+        let b = fuel("b")
+        var n = 0
+        b.during = {
+            n += 1
+            b.storeID = "b\(n)"
+        }
+        _ = try await syncer(store, b).run(now: now.addingTimeInterval(60))
+        XCTAssertEqual(b.requests.count, 2)
+        // Nothing is taken as settled: all of it waits for the next run.
+        XCTAssertEqual(try store.outbox().count, 9)
+        b.during = nil
+        b.storeID = "b"
+        _ = try await syncer(store, b).run(now: now.addingTimeInterval(120))
+        assertHoldsEverything(b)
+        XCTAssertEqual(try store.outbox(), [])
+    }
+
+    func testAChangeCutShortIsFinishedByTheNextRun() async throws {
+        let store = try await filled(fuel("a"))
+        let b = fuel("b")
+        try b.put("entry", id: "e1", """
+            {"id":"e1","day":"2026-03-03","at":"2026-03-03T12:00:00+00:00","kind":"quick","name":"Acme soup, theirs",
+             "nutrients":{"kcal":310},"source":"device","updated_at":"2026-03-04T10:00:00+00:00"}
+            """)
+        // The third request, the one that takes everything, does not get through.
+        b.during = { if b.count == 3 { throw FoodSyncError.offline } }
+        do {
+            _ = try await syncer(store, b).run(now: now.addingTimeInterval(60))
+            XCTFail("the run did not fail")
+        } catch { XCTAssertEqual(error as? FoodSyncError, .offline) }
+        XCTAssertEqual(try store.seq(), 0)
+        b.during = nil
+        _ = try await syncer(store, b).run(now: now.addingTimeInterval(120))
+        XCTAssertEqual(try store.entry(id: "e1")?.name, "Acme soup, theirs")
+        XCTAssertEqual(try store.seq(), b.seq)
+    }
+}
+
 final class LocalSearchTests: XCTestCase {
     private let soup = Meal(id: Fixture.id(2, 2), name: "Acme lentil soup", rev: 1, items: [MealItem(foodID: Fixture.lentils.id, grams: 200)])
     /// Not something a pescatarian eats: here to be flagged.

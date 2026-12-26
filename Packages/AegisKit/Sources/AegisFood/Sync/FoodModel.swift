@@ -747,8 +747,8 @@ public final class FoodModel: ObservableObject {
         r.value = FoodMath.round2(reading.value)
         write {
             switch r.kind {
-            case .weight: try store.send(.weight, id: r.id, WeightReading(id: r.id, at: r.at, kg: r.value, source: "manual"), now: now())
-            case .waist: try store.send(.waist, id: r.id, WaistReading(id: r.id, at: r.at, cm: r.value), now: now())
+            case .weight: try store.send(.weight, id: r.id, r.weight, now: now())
+            case .waist: try store.send(.waist, id: r.id, r.waist, now: now())
             }
             try HandReading.save(handReadings.filter { $0.id != r.id } + [r], store)
         }

@@ -459,6 +459,106 @@ public final class FoodStore: @unchecked Sendable {
         }
     }
 
+    // MARK: Another server
+
+    /// The id of the fuel store last synced with.
+    static let serverKey = "fuel_store"
+    static let refillKey = "fuel_refill"
+    /// Where the Apple Health anchors are kept: this and the kind read.
+    static let anchorPrefix = "hk_anchor_"
+
+    /// How far the exchange with a changed server is. Kept in the store,
+    /// so a sync that is cut short goes on where it was.
+    enum Refill: String {
+        /// Taking what a restored server has, before anything is sent.
+        case pull
+        /// Sending everything. The seq stays 0 until it is all there.
+        case push
+    }
+
+    func refill() throws -> Refill? { try text(Self.refillKey).flatMap(Refill.init) }
+
+    /// The next step of a refill. Each begins at the first change fuel has.
+    func setRefill(_ step: Refill?) throws {
+        try db.write { db in
+            try Self.setText(Self.refillKey, step?.rawValue, db)
+            try Self.setText("seq", "0", db)
+        }
+    }
+
+    /// Another store answers than the one last synced with, or (`restored`)
+    /// the same one put back from a backup: queues everything the phone
+    /// holds, to be sent again, and starts the pull again from nothing.
+    /// `actions` ran in the request that found it out, and are done.
+    func changeServer(to id: String, restored: Bool, actions: [String], now: Date = Date()) throws {
+        try db.write { db in
+            try Self.setText(Self.serverKey, id, db)
+            try Self.setText(Self.refillKey, (restored ? Refill.pull : .push).rawValue, db)
+            try Self.setText("seq", "0", db)
+            for id in actions { try db.execute(sql: "DELETE FROM actions WHERE id = ?", arguments: [id]) }
+
+            // A meal is new to the server: the first revision there, so an
+            // edit made here before its answer comes back starts from that.
+            try db.execute(sql: "UPDATE records SET json = json_set(json, '$.rev', 1) WHERE type = 'meal'")
+            // Where the server has other amounts for a supplement, these
+            // count from the day they did, not from today.
+            try db.execute(sql: """
+                UPDATE records SET json = json_set(json, '$.applies_from', json_extract(json, '$.effective_from'))
+                WHERE type = 'supplement' AND json_extract(json, '$.applies_from') IS NULL
+                AND COALESCE(json_extract(json, '$.effective_from'), '') <> ''
+                """)
+            // Readings are not kept once sent. Those typed in here are
+            // remembered and go again; Apple Health's are read again from
+            // the start, now that the anchors are gone.
+            for reading in try Self.value([HandReading].self, HandReading.storeKey, db) ?? [] {
+                switch reading.kind {
+                case .weight: try Self.put(.weight, reading.id, "", reading.weight, db)
+                case .waist: try Self.put(.waist, reading.id, "", reading.waist, db)
+                }
+                try Self.queue(reading.kind == .weight ? .weight : .waist, reading.id, nil, now, db)
+            }
+            try db.execute(
+                sql: "DELETE FROM kv WHERE substr(key, 1, ?) = ?", arguments: [Self.anchorPrefix.count, Self.anchorPrefix])
+
+            // What others point at goes first, since fuel puts only the
+            // records of one request in order. Water is last: an older fuel
+            // that does not know it leaves it at the front of the queue.
+            let order: [[RecordType]] = [[.food], [.meal, .supplement], [.entry, .dose, .day], [.water]]
+            let mark = FoodID.new().prefix(8)
+            for (rank, types) in order.enumerated() {
+                for type in types {
+                    try db.execute(
+                        sql: """
+                            INSERT INTO outbox (type, record_id, base_rev, queued_at) SELECT type, id, ?, ? FROM records WHERE type = ?
+                            ON CONFLICT (type, record_id) DO UPDATE SET base_rev = excluded.base_rev, queued_at = excluded.queued_at
+                            """, arguments: [type == .meal ? 0 : nil, "\(FoodTime.stamp(now))#\(rank)\(mark)", type.rawValue])
+                }
+            }
+        }
+    }
+
+    /// Makes the phone's meals the revision after the one a restored server
+    /// has. From revision 0 fuel would refuse each meal edited since the
+    /// backup and its older copy would replace the phone's, the only one
+    /// left; this way the edit is kept, and fuel keeps the older copy among
+    /// the meal's revisions. A meal changed on the server after the phone's
+    /// copy is left at 0: it is refused, and the server's comes back.
+    func rebase(meals pulled: [(type: RecordType, id: String, day: String, json: String)]) throws {
+        try db.write { db in
+            for record in pulled where record.type == .meal {
+                guard let theirs = try? JSONDecoder().decode(Meal.self, from: Data(record.json.utf8)),
+                    let ours: Meal = try Self.one(.meal, record.id, db), try Self.isWaiting(.meal, record.id, db)
+                else { continue }
+                if let a = FoodTime.date(stamp: ours.updatedAt), let b = FoodTime.date(stamp: theirs.updatedAt), a < b { continue }
+                try db.execute(
+                    sql: "UPDATE outbox SET base_rev = ? WHERE type = 'meal' AND record_id = ?", arguments: [theirs.rev, record.id])
+                try db.execute(
+                    sql: "UPDATE records SET json = json_set(json, '$.rev', ?) WHERE type = 'meal' AND id = ?",
+                    arguments: [theirs.rev + 1, record.id])
+            }
+        }
+    }
+
     /// Drops entries, doses, water and day marks older than the phone keeps,
     /// except any still waiting to be sent.
     public func prune(today: String) throws {

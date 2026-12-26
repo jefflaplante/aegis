@@ -82,6 +82,8 @@ public struct FoodSync: Sendable {
             var ok: Bool
             var error: String?
         }
+        /// Which store answered. Nil from a fuel that does not say.
+        var store: String?
         var acked: [String]?
         var refused: [Refused]?
         var seq: Int
@@ -115,13 +117,17 @@ public struct FoodSync: Sendable {
 
     /// One full sync: everything waiting goes up, everything changed
     /// elsewhere comes down. Safe to run again after a failure: fuel
-    /// takes a record it already has as no change.
+    /// takes a record it already has as no change. When another server
+    /// answers than the last time, everything the phone holds goes up to it
+    /// and everything it has comes down, in this same run.
     @discardableResult
     public func run(now: Date = Date()) async throws -> FoodSyncOutcome {
         var outcome = FoodSyncOutcome()
         var first = true
-        while true {
-            let waiting = Array(try store.outbox().prefix(Self.batch))
+        var changed = false
+        loop: while true {
+            let refill = try store.refill()
+            let waiting = refill == .pull ? [] : Array(try store.outbox().prefix(Self.batch))
             let actions = first ? try store.actions() : []
             let seq = try store.seq()
             let data = try await gateway.sync(try request(outbox: waiting, actions: actions, seq: seq))
@@ -130,6 +136,24 @@ public struct FoodSync: Sendable {
                 answer = try JSONDecoder().decode(Answer.self, from: data)
             } catch {
                 throw FoodSyncError.refused("The answer from fuel could not be read.")
+            }
+            if let id = answer.store, !id.isEmpty {
+                let known = try store.text(FoodStore.serverKey)
+                if known == nil {
+                    try store.setText(FoodStore.serverKey, id)
+                } else if known != id || answer.seq < seq {
+                    // Another store, or this one from an older backup. Once
+                    // in a run: a server that keeps changing is left, with
+                    // everything still queued, until the next.
+                    if changed { break loop }
+                    changed = true
+                    // What it refused may only want a record it is yet to
+                    // be sent, so that is not told. The decisions did run.
+                    outcome.refused += Self.failed(answer.actions)
+                    try store.changeServer(to: id, restored: known == id, actions: actions.map(\.id), now: now)
+                    first = false
+                    continue
+                }
             }
             // The pull, as raw records.
             var pulled: [(type: RecordType, id: String, day: String, json: String)] = []
@@ -143,19 +167,23 @@ public struct FoodSync: Sendable {
                 }
             }
             try store.apply(pulled: pulled, sent: waiting)
+            if refill == .pull { try store.rebase(meals: pulled) }
             // A fuel from before a kind of record refuses it as unknown.
             // Such records stay queued, to go once fuel is updated; the
             // owner has nothing to fix.
             let held = Self.held(answer.refused ?? [], waiting: waiting)
             let refused = (answer.refused ?? []).filter { !held.contains($0.id) }
             outcome.refused += refused.map { "\($0.id): \($0.reason)" }
-            outcome.refused += (answer.actions ?? []).filter { !$0.ok }.map { $0.error ?? "A change was not taken." }
-            outcome.held += held.count
+            outcome.refused += Self.failed(answer.actions)
+            // They go with every request, so the last one counts them.
+            outcome.held = held.count
             // A refused record may differ from fuel's copy: ask for
-            // everything again next time, so fuel's copy comes back.
+            // everything again next time, so fuel's copy comes back. The
+            // same while a changed server is sent everything: an answer
+            // leaves out what was just sent, even where fuel kept its own.
             try store.settle(
-                sent: waiting.filter { !held.contains($0.recordID) }, actions: actions.map(\.id), seq: refused.isEmpty ? answer.seq : 0,
-                at: now)
+                sent: waiting.filter { !held.contains($0.recordID) }, actions: actions.map(\.id),
+                seq: refused.isEmpty && refill != .push ? answer.seq : 0, at: now)
             try store.setState(
                 settings: answer.settings, target: answer.targets, phase: answer.phase, checkin: answer.checkin,
                 expenditure: answer.expenditure, room: answer.dayRoom)
@@ -163,11 +191,20 @@ public struct FoodSync: Sendable {
             outcome.pulled += pulled.count
             first = false
             let left = try store.outbox().count
-            let more = (answer.more ?? false) || (left > held.count && waiting.count == Self.batch && held.count < waiting.count)
-            if !more { break }
+            let toSend = left > held.count && waiting.count == Self.batch && held.count < waiting.count
+            switch refill {
+            case .pull: if !(answer.more ?? false) { try store.setRefill(.push) }
+            case .push: if !toSend { try store.setRefill(nil) }
+            case nil: if !toSend, !(answer.more ?? false) { break loop }
+            }
         }
         try store.prune(today: FoodTime.day(now, zone: zone))
         return outcome
+    }
+
+    /// Why each decision that did not work out failed.
+    private static func failed(_ actions: [Answer.ActionResult]?) -> [String] {
+        (actions ?? []).filter { !$0.ok }.map { $0.error ?? "A change was not taken." }
     }
 
     /// The ids of the records sent that fuel refused only for not

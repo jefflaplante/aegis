@@ -97,6 +97,12 @@ final class FakeFuel: FoodGateway, @unchecked Sendable {
     private var bodies: [[String: Any]] = []
     private var took: [[String: Any]] = []
 
+    /// The id of this fuel's store. Nil: a fuel that does not name it.
+    var storeID: String? = "fake-fuel"
+    /// True: also refuses a meal without its foods and a dose without its
+    /// supplement, and keeps its own copy of a food, supplement or entry
+    /// that is newer than the one sent, as fuel does.
+    var strict = false
     /// The record types this fuel takes.
     var known: Set<String> = ["food", "meal", "supplement", "entry", "dose", "day", "weight", "waist", "intake_ext", "water"]
     /// True: the gateway cannot be reached.
@@ -123,6 +129,8 @@ final class FakeFuel: FoodGateway, @unchecked Sendable {
 
     var requests: [[String: Any]] { lock.withLock { bodies } }
     var seq: Int { lock.withLock { counter } }
+    /// How many requests came. For `during`, which runs under the lock.
+    var count: Int { bodies.count }
     var actions: [[String: Any]] { lock.withLock { took } }
 
     func record(_ type: String, _ id: String) -> [String: Any]? { lock.withLock { stored[type]?[id]?.object } }
@@ -131,6 +139,44 @@ final class FakeFuel: FoodGateway, @unchecked Sendable {
     func records(in request: Int) -> [[String: Any]] { (requests[request]["records"] as? [[String: Any]]) ?? [] }
 
     func haveSeq(in request: Int) -> Int? { (requests[request]["have"] as? [String: Any])?["seq"] as? Int }
+
+    func ids(_ type: String) -> Set<String> { lock.withLock { Set((stored[type] ?? [:]).keys) } }
+
+    /// What the store holds now, and the store put back to that: a server
+    /// restored from a backup.
+    func backup() -> () -> Void {
+        let (rows, seq) = lock.withLock { (stored, counter) }
+        return { self.lock.withLock { (self.stored, self.counter) = (rows, seq) } }
+    }
+
+    /// Why a strict fuel refuses a record, nil when it does not.
+    private func missing(_ type: String, _ record: [String: Any]) -> String? {
+        if type == "meal" {
+            for item in (record["items"] as? [[String: Any]]) ?? [] {
+                guard let food = item["food_id"] as? String, stored["food"]?[food] == nil else { continue }
+                return "ingredient food \(food) is not in the store: send the food too"
+            }
+        }
+        if type == "dose", let id = record["supplement_id"] as? String, stored["supplement"]?[id] == nil {
+            return "the dose's supplement is not in the store: send the supplement too"
+        }
+        return nil
+    }
+
+    /// Whether fuel's copy was changed after the one sent.
+    private func isNewer(_ have: [String: Any]?, than record: [String: Any]) -> Bool {
+        guard let mine = (have?["updated_at"] as? String).flatMap(FoodTime.date(stamp:)),
+            let theirs = (record["updated_at"] as? String).flatMap(FoodTime.date(stamp:))
+        else { return false }
+        return mine > theirs
+    }
+
+    private static let mealKeys = ["name", "items", "servings", "note", "archived"]
+
+    private func sameMeal(_ a: [String: Any]?, _ b: [String: Any]) -> Bool {
+        guard let a else { return false }
+        return Self.mealKeys.allSatisfy { (a[$0] as? NSObject) == (b[$0] as? NSObject) }
+    }
 
     /// A change made somewhere else (another device, the assistant).
     func put(_ type: String, id: String, _ json: String) throws {
@@ -168,11 +214,30 @@ final class FakeFuel: FoodGateway, @unchecked Sendable {
         var acked: [String] = []
         var refused: [[String: Any]] = []
         var sent: Set<String> = []
-        for var record in (request["records"] as? [[String: Any]]) ?? [] {
+        // fuel stores what others point at first, whatever the order sent.
+        let order = ["food": 0, "meal": 1, "supplement": 1]
+        let records = ((request["records"] as? [[String: Any]]) ?? []).enumerated().sorted {
+            (order[$0.element["type"] as? String ?? ""] ?? 2, $0.offset) < (order[$1.element["type"] as? String ?? ""] ?? 2, $1.offset)
+        }
+        for var record in records.map(\.element) {
             let type = record["type"] as? String ?? ""
             let id = (record["id"] as? String) ?? (record["day"] as? String) ?? ""
             guard known.contains(type) else {
                 refused.append(["id": id, "reason": "unknown record type \"\(type)\""])
+                continue
+            }
+            if type == "meal", sameMeal(stored["meal"]?[id]?.object, record) {
+                acked.append(id)
+                sent.insert("meal:" + id)
+                continue
+            }
+            if strict, let reason = missing(type, record) {
+                refused.append(["id": id, "reason": reason])
+                continue
+            }
+            if strict, ["food", "supplement", "entry"].contains(type), isNewer(stored[type]?[id]?.object, than: record) {
+                acked.append(id)
+                sent.insert(type + ":" + id)
                 continue
             }
             if type == "meal" {
@@ -204,9 +269,10 @@ final class FakeFuel: FoodGateway, @unchecked Sendable {
             for (id, row) in byID where row.seq > have && !sent.contains(type + ":" + id) { pull.append(row) }
         }
         var out: [String: Any] = [
-            "store": "fake-fuel", "acked": acked, "refused": refused, "seq": counter,
+            "acked": acked, "refused": refused, "seq": counter,
             "pull": pull.sorted { $0.seq < $1.seq }.map(\.object), "settings": settings, "actions": results,
         ]
+        if let storeID { out["store"] = storeID }
         if let targets { out["targets"] = targets }
         if let phase { out["phase"] = phase }
         if let checkin { out["checkin"] = checkin }
