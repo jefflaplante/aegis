@@ -315,11 +315,18 @@ health-unsigned: $(PLUGINS_STAMP) ios-spec ## Build Aegis Health for the iPhone,
 	$(call health-app,iOS,$(HEALTH_APP),CODE_SIGNING_ALLOWED=NO)
 
 # The first signed build registers the app's identifiers and App Group in
-# your Apple developer account (-allowProvisioningUpdates).
+# your Apple developer account (-allowProvisioningUpdates). A shell that
+# cannot reach Xcode's sign-in (ssh) passes an App Store Connect API key, as
+# for TestFlight: ASC_KEY_PATH, ASC_KEY_ID and ASC_ISSUER_ID.
+HEALTH_AUTH = $(if $(ASC_KEY_PATH),-authenticationKeyPath "$(abspath $(ASC_KEY_PATH))" -authenticationKeyID "$(ASC_KEY_ID)" -authenticationKeyIssuerID "$(ASC_ISSUER_ID)")
 health-build: $(PLUGINS_STAMP) ios-spec ## Build Aegis Health for the iPhone, signed for your team
 	@if ! grep -q DEVELOPMENT_TEAM project.local.yml; then \
 		echo "error: no signing team yet. Pass TEAM=<your team id>."; exit 1; fi
-	$(call health-app,iOS,$(HEALTH_APP),-allowProvisioningUpdates)
+	@if [ -n "$(ASC_KEY_PATH)$(ASC_KEY_ID)$(ASC_ISSUER_ID)" ]; then \
+		if [ -z "$(ASC_KEY_PATH)" ] || [ -z "$(ASC_KEY_ID)" ] || [ -z "$(ASC_ISSUER_ID)" ]; then \
+			echo "error: ASC_KEY_PATH, ASC_KEY_ID and ASC_ISSUER_ID go together"; exit 1; fi; \
+		[ -f "$(ASC_KEY_PATH)" ] || { echo "error: there is no key at $(ASC_KEY_PATH)"; exit 1; }; fi
+	$(call health-app,iOS,$(HEALTH_APP),-allowProvisioningUpdates $(HEALTH_AUTH))
 
 foods-db: ## Build the reference foods file Aegis Health ships, once (downloads about 18 MB from USDA; FOOD_ZIPS=dir uses zips already here)
 	./scripts/build-foods-db.sh
