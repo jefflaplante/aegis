@@ -119,7 +119,7 @@ struct HealthSettings: View {
             .fixedSize(horizontal: false, vertical: true)
     }
 
-    static let policy = URL(string: "https://code.jefflaplante.com/aegis/privacy.html")!
+    static let policy = URL(string: "https://code.jefflaplante.com/aegis/privacy.html#aegis-health")!
 
     static var version: String {
         let info = Bundle.main.infoDictionary

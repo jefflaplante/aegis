@@ -1,10 +1,13 @@
 # App Store submission
 
-What Aegis needs for App Review, and what to paste where. The full
+What the two apps need for App Review, and what to paste where: Aegis
+Assistant first, then [Aegis Health](#aegis-health). The full
 readiness review (2026-12-18) is a separate document; this file holds what
 stays true between submissions.
 
-## In the repository
+## Aegis Assistant
+
+### In the repository
 
 - Privacy manifests: `Apps/{iOS,macOS,watchOS,iOSWidgets}/PrivacyInfo.xcprivacy`
   (no tracking, no collected data, required-reason APIs: UserDefaults
@@ -21,10 +24,11 @@ stays true between submissions.
   `AegisPrivacy.summary` together.
 - Health sync asks once, before the first upload, where the data goes
   (`HealthSyncView.consentMessage`), as guidelines 5.1.2(i) and 5.1.3 want.
+- The policy page has a section for each app; this app's is the first.
 - Reviewer access: on first launch Config opens with **Try the demo**
   (invented content, nothing sent).
 
-## App Store Connect
+### App Store Connect
 
 Decided by Jeff on 2026-12-18, the store name on 2026-12-25.
 
@@ -74,7 +78,7 @@ demo covers review.
 > short messages (Relay); members are invited by the server's owner, and
 > each can mute another.
 
-## TestFlight
+### TestFlight
 
 Once:
 
@@ -115,9 +119,59 @@ make ios-ipa           # the same without uploading: the .ipa stays in build-ios
 - Push tokens from TestFlight are for Apple's production service, those from
   `make ios-install` for its sandbox.
 
-## Mac
+### Mac
 
 Decided (Jeff, 2026-12-18): iPhone, iPad and Watch go through the App
 Store; the Mac app stays Developer ID (notarized, `make release`), so it
 needs no App Review. Its `com.apple.security.cs.disable-library-validation`
 and sandbox setup stay as they are.
+
+## Aegis Health
+
+A separate app for iPhone and Apple Watch: the training, food and health
+log with everything on the phone. It shares no data with Aegis Assistant.
+Not registered with Apple and not submitted yet.
+
+### In the repository
+
+- Bundle identifiers `<your iOS prefix>.health`, `.health.widgets` and
+  `.health.watchkitapp`; App Group `group.<your iOS prefix>.health`;
+  URL scheme `aegishealth`; the backup file's type
+  `<your iOS prefix>.health.backup` (`.aegishealth`).
+- `make health-sim` (simulator), `make health-unsigned` (device, unsigned,
+  registers nothing) and `make health-build` (signed). **The first signed
+  build registers the identifiers, the App Group and the HealthKit
+  capability** with the developer account.
+- Privacy manifests in `Apps/Health/{iOS,Widgets,Watch}`.
+- Privacy policy: the Aegis Health section of `site/privacy.html`
+  (https://code.jefflaplante.com/aegis/privacy.html#aegis-health), opened
+  from Settings > Privacy. Change it, the Privacy panel and the welcome
+  screen together.
+- The data is excluded from iCloud backups, as guideline 5.1.3(ii) wants of
+  health information; the app says so in Settings > Backup.
+- Reviewer access: **Look at sample data** on the first screen.
+
+### App Store Connect
+
+To be decided by Jeff: the store name (planned: "Aegis Health"), the
+category (Health & Fitness fits), the price.
+
+**App Privacy.** "Data Not Collected": nothing reaches the developer. A
+barcode that is looked up goes to Open Food Facts, or for a supplement also
+to the NIH label database, as a number with no name or identifier.
+
+**Export compliance.** Only the operating system's and the Go standard
+library's HTTPS, which is exempt; `ITSAppUsesNonExemptEncryption` is false.
+
+**Review notes** (paste):
+
+> Aegis Health is a training, food and health log that works entirely on
+> the iPhone. There is no account and no server. Tap **Look at sample
+> data** on the first screen to see it filled with invented content.
+>
+> Health: read only for the categories the user switches on, and kept on
+> the iPhone. Written only for the food log, when the user switches that
+> on, and for a finished workout.
+>
+> The app is not a medical device and gives no diagnosis. Its data is left
+> out of iCloud backups; Settings > Backup makes a file instead.

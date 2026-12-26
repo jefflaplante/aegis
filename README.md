@@ -14,6 +14,7 @@ home device controls, reached privately over an embedded tailnet.
 > seen on a device. See [Verification](#verification) and
 > [Not yet verified on a device](#not-yet-verified-on-a-device).
 
+- [Aegis Health](#aegis-health): the separate app that keeps training, food and health on the phone
 - [Home screen](#home-screen) and [Canvas layout](#canvas-layout): what the agent controls
 - [Home devices](#home-devices): lights, locks, the alarm, thermostats, sensors, scenes and scripts
 - [Household](#household): members, shared notes and lists, relayed messages
@@ -27,9 +28,9 @@ home device controls, reached privately over an embedded tailnet.
 
 ## What it is
 
-- **One codebase, three apps.** Everything lives in the `AegisKit` Swift
-  package; the iOS and watchOS targets are a dozen lines each, and the macOS
-  target adds only its menu commands.
+- **One codebase, three apps.** Everything lives in the `AegisShared` and
+  `AegisKit` Swift packages; the iOS and watchOS targets are a dozen lines
+  each, and the macOS target adds only its menu commands.
 - **A drawn interface.** No stock buttons, toggles, pickers, lists, sheets or
   navigation chrome. Controls are drawn and gesture-driven
   (`UI/Controls.swift`), with accessibility traits added back by hand. Two
@@ -74,6 +75,27 @@ home device controls, reached privately over an embedded tailnet.
   WireGuard via TailscaleKit). No VPN profile, no system VPN slot, and only
   this app's traffic to the gateway uses it. Paired with Conduit's
   `tailnet.only`, the gateway is not reachable from the internet at all.
+
+## Aegis Health
+
+A second app in this repository, for iPhone and Apple Watch: the training,
+food and health log on its own, with everything kept on the phone. It has no
+server, no account and no chat, does not connect to Conduit, and shares no data
+with the client above. The three Conduit plugins behind those pages (reps,
+fuel and vitals) run inside the app as a Go library, each with its database
+on the phone.
+
+- **Shared with the client:** the pages, stores, design and watch workout, in
+  `AegisShared`. `HostApp` says which app the code runs in.
+- **Its own:** `Packages/AegisHealth` (the app, the plugin library and its Go
+  source in `Go/`) and `Apps/Health`.
+- **Data:** kept out of iCloud backups. Settings > Backup saves everything as
+  one `.aegishealth` file, which is not encrypted, and restores from one. A
+  file is checked and opened apart before it replaces anything.
+- **Build:** `make plugins` builds the Go library, `make health-sim` the app
+  for the simulator, `make health-unsigned` for a phone without signing.
+  `make health-build` signs it, which registers its identifiers with your
+  developer account.
 
 ## Home screen
 
@@ -1934,22 +1956,28 @@ What that means in use:
 ## Layout
 
 ```
-Packages/AegisKit/
+Packages/AegisShared/        what Aegis and Aegis Health share
   Sources/AegisCore/     Foundation only: wire protocol, scene model, layout arithmetic, templates, home board and pages,
                          surface reducer, saved views, home devices, members and identity scope, household and relay,
                          thread list, history, memos and live turns (ThreadBoard, ThreadHistory, ThreadMemos, ThreadsLive*),
                          path parser, watch link, and every demo's data
-  Sources/AegisDesign/   palette and the avatar, shared by every app
-  Sources/AegisWatchKit/ the watch app's model and view (AegisCore and AegisDesign only)
+  Sources/AegisDesign/   palette and the avatar
+  Sources/AegisStacks/, AegisScene/   layouts, controls and the scene renderer
+  Sources/AegisTraining/, AegisFood/  the training and food logs: stores, logic, screens, sync
+  Sources/AegisFitness/  what the logs need from the iPhone: Apple Health, scanner, widgets, reminders
+  Sources/AegisWatchKit/ the workout on the watch
+  Tests/                 a test target for each
+Packages/AegisKit/           Aegis, the Conduit client
+  Sources/AegisWatchRemote/ the watch app's conversation
   Sources/AegisKit/
     App/                 AppModel (single source of truth) and its AppModel+<area> extensions, settings, Keychain, watch relay
     Net/                 WebSocket connection, certificate trust, tailnet node, media, status and voice endpoints
     Voice/               microphone, recognition, speech output, wake word
-    UI/                  theme, controls, home screen and pages, canvas window, scene renderer and layouts, chat,
+    UI/                  home screen and pages, canvas window, chat,
                          thread bar and archive, memos, live cards, household, status sheets, menu bar
-  Tests/AegisCoreTests/  unit tests of the core logic
-  Tests/AegisDesignTests/ avatar renders
-Apps/macOS, Apps/iOS, Apps/watchOS   app entry points
+Packages/AegisHealth/        Aegis Health: the app, its plugin host, and the Go library in Go/
+Apps/macOS, Apps/iOS, Apps/watchOS, Apps/iOSWidgets   Aegis's entry points
+Apps/Health              Aegis Health's
 project.yml              XcodeGen spec (the .xcodeproj is generated, not committed)
 scripts/build-tailscalekit.sh
 ```
@@ -2115,7 +2143,9 @@ from your certificates on every build (`make signing-status` shows which).
 | `make notary-login` | Saves the notary service credentials in your keychain (your Apple ID and an app-specific password), once. |
 | `make signing-identity` | Creates a self-signed "Aegis Local Signing" certificate in your login keychain. Only useful without any Apple certificate. |
 | `make unquarantine` | Clears the download flag on a release downloaded from GitHub. |
-| `make test` | Runs the package tests. |
+| `make plugins` | Builds the plugin library that Aegis Health runs (`Packages/AegisHealth/Vendor`). |
+| `make health-sim` / `make health-unsigned` / `make health-build` | Builds Aegis Health for the simulator, for a phone without signing, or signed. |
+| `make test` | Runs the package tests and the Go library's. |
 | `make clean` | Removes `build/`, `build-ios/`, `dist/` and the generated project. Keeps the tailnet framework. |
 | `make clean-all` | `clean`, and removes the tailnet framework too. |
 

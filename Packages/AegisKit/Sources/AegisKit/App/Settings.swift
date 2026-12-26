@@ -188,7 +188,7 @@ public enum Secret: String, Sendable {
 }
 
 public enum Keychain {
-    private static let service = "dev.aegis.client"
+    static let service = "dev.aegis.client"
 
     private static func baseQuery(_ secret: Secret) -> [String: Any] {
         [

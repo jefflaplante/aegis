@@ -4,13 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Aegis privacy policy</title>
-<meta name="description" content="What the Aegis apps do with your data.">
+<meta name="description" content="What Aegis Assistant and Aegis Health do with your data.">
 <link rel="icon" type="image/png" href="img/icon.png">
 <style>
 :root { color-scheme: dark; --void: #04070C; --text: #D9ECF7; --dim: #8198AA; --accent: #5BE1FF; --line: #1D3346; }
 body { margin: 0; background: var(--void); color: var(--text); font: 16px/1.6 -apple-system, "Segoe UI", Roboto, sans-serif; }
 main { max-width: 720px; margin: 0 auto; padding: 48px 24px 80px; }
 h1 { font-size: 28px; margin: 0 0 4px; }
+h3 { font-size: 16px; margin: 24px 0 6px; }
 h2 { font-size: 18px; color: var(--accent); margin: 36px 0 8px; border-top: 1px solid var(--line); padding-top: 20px; }
 p, li { color: var(--text); }
 .dim { color: var(--dim); }
@@ -23,36 +24,64 @@ th { color: var(--dim); font-weight: 500; }
 <body>
 <main>
 <h1>Aegis privacy policy</h1>
-<p class="dim">Applies to Aegis for Mac, iPhone, iPad and Apple Watch. Last updated 18 December 2026.</p>
+<p class="dim">Last updated 25 December 2026.</p>
 
-<p>Aegis is a client for Conduit, an assistant server that you run yourself. Aegis sends what you give it to that server and to nobody else. Its developer receives none of your data: there is no account with us, no analytics, no advertising and no tracking.</p>
+<p>There are two apps. They share no data with each other, and the developer receives none of it from either: there is no account with us, no analytics, no advertising and no tracking.</p>
+<ul>
+<li><a href="#aegis-assistant">Aegis Assistant</a> for Mac, iPhone, iPad and Apple Watch, which is called Aegis on the device: a client for a server that you run yourself.</li>
+<li><a href="#aegis-health">Aegis Health</a> for iPhone and Apple Watch: a training, food and health log that keeps everything on the iPhone.</li>
+</ul>
 
-<h2>Where your data goes</h2>
+<h2 id="aegis-assistant">Aegis Assistant</h2>
+<p>Aegis Assistant is a client for Conduit, an assistant server that you run yourself. It sends what you give it to that server and to nobody else.</p>
+
+<h3>Where your data goes</h3>
 <table>
 <tr><th>Data</th><th>When</th><th>Sent to</th></tr>
 <tr><td>Messages, pictures and files you attach</td><td>When you send them</td><td>Your Conduit server</td></tr>
 <tr><td>Voice</td><td>Only while you hold or tap the microphone control. With On device listening it never leaves the device; with Gateway listening it is sent to be turned into text.</td><td>On device, or your Conduit server</td></tr>
 <tr><td>Apple Health figures (activity, heart, sleep, workouts, body, vitals)</td><td>Only for the categories you switch on in Config &gt; Health sync, on iPhone</td><td>Your Conduit server</td></tr>
-<tr><td>Food, drinks and supplements you log</td><td>When you log them</td><td>Your Conduit server; to Apple Health only if you switch on Food and supplements</td></tr>
-<tr><td>Barcode camera</td><td>While the scanner is open</td><td>Nowhere: the picture stays on the device, only the number is used</td></tr>
+<tr><td>Workouts you log, with your heart rate during them</td><td>When you log them, or when the server can be reached again</td><td>Your Conduit server; to Apple Health when you finish a session</td></tr>
+<tr><td>Food, drinks and supplements you log</td><td>When you log them, or when the server can be reached again</td><td>Your Conduit server; to Apple Health only if you switch on Food and supplements</td></tr>
+<tr><td>Barcode camera</td><td>While the scanner is open</td><td>The picture stays on the device; the number goes to your Conduit server to be looked up</td></tr>
 <tr><td>Microphone or the Mac's own sound for the Ridgeline tile</td><td>While that tile listens</td><td>Nowhere: analysed on the device and dropped, never recorded</td></tr>
 <tr><td>Device name, operating system and network address</td><td>Only with the embedded tailnet switched on</td><td>The tailnet's control server you chose (Tailscale by default, under <a href="https://tailscale.com/privacy-policy">Tailscale's privacy policy</a>)</td></tr>
 </table>
 
-<h2>AI services</h2>
+<h3>AI services</h3>
 <p>Your Conduit server runs an assistant. Depending on how you set it up, it passes what you send it, including Health figures you chose to sync, to an AI model provider such as Anthropic or OpenAI, or to a model on your own hardware. That choice and that provider's terms are yours; Aegis asks before Health data is first sent and says so in Config.</p>
 
-<h2>Apple Health</h2>
+<h3>Apple Health</h3>
 <p>Health data is read only for the categories you switch on and is used only to show your own health and food log back to you. It is never used for advertising, never sold, and never stored in iCloud by Aegis. You can switch any category, or all of health sync, off at any time, and revoke access in iOS Settings &gt; Health &gt; Data Access &amp; Devices.</p>
 
-<h2>On the device</h2>
+<h3>On the device</h3>
 <p>Aegis keeps its settings, a cache of pictures and your training and food logs on the device. The access token for your server is kept in the system Keychain. Diagnostics (how long the app's own work takes) stay on the device and are never sent.</p>
 
-<h2>Deleting your data</h2>
+<h3>Deleting your data</h3>
 <p>Deleting the app deletes everything it keeps on the device. Data on your Conduit server is under your control there; Aegis's developer cannot see or delete it.</p>
 
+<h2 id="aegis-health">Aegis Health</h2>
+<p>Aegis Health keeps your training, food and health log on the iPhone. It has no account and no server, and it does not connect to Conduit.</p>
+
+<h3>Where your data goes</h3>
+<table>
+<tr><th>Data</th><th>When</th><th>Sent to</th></tr>
+<tr><td>Workouts, routines, food, drinks, supplements, weight and lab results you log</td><td>When you log them</td><td>Nowhere: they are kept on the iPhone. To Apple Health, what you eat only if you switch that on, and each finished training session</td></tr>
+<tr><td>Apple Health figures (activity, heart, sleep, workouts, body, vitals)</td><td>Only for the categories you switch on in Settings</td><td>Nowhere: read and kept on the iPhone</td></tr>
+<tr><td>Barcodes you scan</td><td>When the product is not already in your log</td><td>The number alone goes to <a href="https://world.openfoodfacts.org/privacy">Open Food Facts</a>, and a supplement's also to the label database of the US National Institutes of Health. Like any website, they see your network address. The camera's picture stays on the iPhone</td></tr>
+</table>
+
+<h3>Apple Health</h3>
+<p>Health data is used only to show your own health, food and training log back to you. It is never used for advertising, never sold and never stored in iCloud. You can switch any category off at any time, and revoke access in iOS Settings &gt; Health &gt; Data Access &amp; Devices.</p>
+
+<h3>Backups</h3>
+<p>The app keeps its data out of iCloud and computer backups of the iPhone. You can save a backup file yourself and restore from it. The file holds your training, food and health records and is not encrypted. It goes only where you save or send it.</p>
+
+<h3>Deleting your data</h3>
+<p>Deleting the app deletes everything it keeps on the iPhone. Backup files you saved, and what it wrote to Apple Health, stay until you delete them there.</p>
+
 <h2>Children</h2>
-<p>Aegis is not directed at children under 13.</p>
+<p>Neither app is directed at children under 13.</p>
 
 <h2>Contact</h2>
 <p>Questions about this policy: open an issue at <a href="https://github.com/jefflaplante/aegis/issues">github.com/jefflaplante/aegis</a>.</p>
