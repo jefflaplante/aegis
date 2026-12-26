@@ -69,6 +69,10 @@ public final class LocalSurface: ObservableObject {
     /// What this surface tells a plugin it can draw.
     static let supports = ["surface.sheet.v1", "surface.rich.v1", "surface.bars.v1"]
 
+    /// Told after a tap's tool ran, with the plugin: the app's own store of
+    /// its records takes the change over.
+    public var onWrote: ((String) async -> Void)?
+
     private let plugins: LocalPlugins
     private let specs: [TileSpec]
     private var timer: Task<Void, Never>?
@@ -309,6 +313,8 @@ public final class LocalSurface: ObservableObject {
         guard let answer else { return nil }
         var views = answer.changed ?? []
         if !views.contains(tile.view) { views.append(tile.view) }
+        // First, so that no other sync takes the change over unseen.
+        await onWrote?(tile.plugin)
         await changed(tile.plugin, views: views)
         return answer
     }

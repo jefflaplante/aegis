@@ -27,7 +27,7 @@ extension FoodModel {
         let moment = at ?? now()
         let water = Water(id: id ?? FoodID.new(), day: FoodTime.logDay(moment, dayEnd: dayEnd), at: FoodTime.stamp(moment), ml: ml)
         write { try store.save([water], now: now()) }
-        wroteWater(water)
+        toHealth(water)
         syncSoon()
         Task {
             if asks, schedulesReminders, waterSettings.nudge { await Self.askOnce() }
@@ -57,12 +57,12 @@ extension FoodModel {
     /// store on disk): written to Apple Health like the rest.
     public func took(_ water: Water) {
         reload()
-        wroteWater(water)
+        toHealth(water)
         syncSoon()
         Task { await rescheduleReminders() }
     }
 
-    private func wroteWater(_ water: Water) {
+    func toHealth(_ water: Water) {
         guard let health, let at = FoodTime.date(stamp: water.at) else { return }
         Task { await health.write(id: water.id, at: at, nutrients: ["water": water.ml], drinks: nil) }
     }

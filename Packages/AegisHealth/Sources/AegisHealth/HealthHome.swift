@@ -39,13 +39,22 @@ public final class HealthHome: ObservableObject {
     private static let log = Logger(subsystem: "dev.aegis.client", category: "home")
 
     /// The tiles each tab shows: the plugins' own lists (their READMEs'
-    /// entries), without the agent's and the server's tiles.
+    /// entries, and what those leave out because Conduit shows at most 12
+    /// tiles of a plugin). `untiled` names every view not in a list.
     public static let healthTiles = ["today", "sleep", "heart", "activity", "workouts", "body", "vitals", "labs", "trends"]
         .map { LocalSurface.TileSpec(plugin: "vitals", view: $0) }
-    public static let nutritionTiles = ["today", "log", "quicklog", "supplements", "checkin", "trend", "week", "expenditure", "phase", "caffeine", "vitamins"]
+    public static let nutritionTiles = ["today", "log", "quicklog", "water", "supplements", "checkin", "trend", "week", "expenditure", "phase", "caffeine", "vitamins"]
         .map { LocalSurface.TileSpec(plugin: "fuel", view: $0) }
     public static let progressTiles = ["next", "week", "prs", "lift"]
         .map { LocalSurface.TileSpec(plugin: "reps", view: $0) }
+
+    /// The plugins' views that are no tile here, and why. A test holds the
+    /// lists and this one against the plugins' manifests, so that a new
+    /// view is not forgotten.
+    static let untiled = [
+        "fuel.after_drinking": "90 days of drinks beside the scale: little to show for most owners",
+        "vitals.sync": "how collected data is shared; Settings has the categories and the coach's access",
+    ]
 
     /// The food log's sheet, wherever it was asked for.
     @Published public var foodLog: FoodLogRequest?
@@ -97,6 +106,9 @@ public final class HealthHome: ObservableObject {
         if FoodBridge.shared.logRequested {
             FoodBridge.shared.logRequested = false
             foodLog = FoodLogRequest()
+        }
+        for surface in [health, nutrition, progress] {
+            surface.onWrote = { [weak self] plugin in await self?.takeOver(plugin) }
         }
         coach.prepare = { [weak self] in await self?.syncRecords() }
         coach.onChanged = { [weak self] plugin, views in await self?.coachChanged(plugin, views: views) }
@@ -178,12 +190,18 @@ public final class HealthHome: ObservableObject {
     /// The coach changed something: the app's own stores take it over, and
     /// the tiles are drawn again.
     private func coachChanged(_ plugin: String, views: [String]) async {
+        await takeOver(plugin)
+        await changed(plugin, views: views)
+    }
+
+    /// A plugin was written to by a tap on a tile or by the coach: the
+    /// app's own store of its records takes that over.
+    private func takeOver(_ plugin: String) async {
         switch plugin {
-        case "fuel": await syncFood()
+        case "fuel": await FoodBridge.shared.model.takeOver()
         case "reps": _ = await trainingModel().syncNow()
         default: break
         }
-        await changed(plugin, views: views)
     }
 
     // MARK: Backup
@@ -240,7 +258,7 @@ public final class HealthHome: ObservableObject {
 
     /// The food log's waiting changes, to fuel; then fuel's tiles again.
     public func syncFood() async {
-        await FoodBridge.shared.model.sync()
+        await FoodBridge.shared.model.syncAfresh()
         await nutrition.changed("fuel", views: Self.nutritionTiles.map(\.view))
     }
 

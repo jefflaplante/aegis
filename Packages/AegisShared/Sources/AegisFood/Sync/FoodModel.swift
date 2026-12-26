@@ -667,13 +667,7 @@ public final class FoodModel: ObservableObject {
     private func record(_ doses: [Dose]) {
         guard !doses.isEmpty else { return }
         write { try store.save(doses, now: now()) }
-        let byID = snapshot.supplementsByID
-        if let health {
-            for dose in doses {
-                guard let n = byID[dose.supplementID]?.perDose(on: dose.day), !n.isEmpty, let at = FoodTime.date(stamp: dose.at) else { continue }
-                Task { await health.write(id: dose.id, at: at, nutrients: n.finely(dose.count), drinks: nil) }
-            }
-        }
+        for dose in doses { toHealth(dose) }
         syncSoon()
         Task { await rescheduleReminders() }
     }
@@ -989,6 +983,51 @@ public final class FoodModel: ObservableObject {
         }
     }
 
+    /// A sync that starts now: one already under way, which may have
+    /// missed what was just written, is waited for first.
+    public func syncAfresh() async {
+        while syncing { try? await Task.sleep(nanoseconds: 20_000_000) }
+        await sync()
+    }
+
+    /// fuel in this app was written to directly (a tap on a tile, the
+    /// coach). The phone's own log takes that over now, and with it the
+    /// widgets and the reminders; and what is new, changed or removed goes
+    /// to Apple Health as if it had been logged here. Only for `inApp`:
+    /// with a server, the device that logged something writes it.
+    public func takeOver() async {
+        let before = snapshot
+        await syncAfresh()
+        guard inApp, let health else { return }
+        let entries = Dictionary(before.entries.map { ($0.id, $0) }, uniquingKeysWith: { $1 })
+        for entry in snapshot.entries {
+            let old = entries[entry.id]
+            if entry.isDeleted {
+                if let old, !old.isDeleted { Task { await health.remove(id: entry.id) } }
+            } else if old == nil || old?.isDeleted == true || old?.at != entry.at || old?.nutrients != entry.nutrients {
+                toHealth(entry)
+            }
+        }
+        let doses = Dictionary(before.doses.map { ($0.id, $0) }, uniquingKeysWith: { $1 })
+        for dose in snapshot.doses {
+            let old = doses[dose.id]
+            if dose.isDeleted {
+                if let old, !old.isDeleted { Task { await health.remove(id: dose.id) } }
+            } else if old == nil || old?.isDeleted == true || old?.at != dose.at || old?.count != dose.count {
+                toHealth(dose)
+            }
+        }
+        let waters = Dictionary(before.waters.map { ($0.id, $0) }, uniquingKeysWith: { $1 })
+        for water in snapshot.waters {
+            let old = waters[water.id]
+            if water.isDeleted {
+                if let old, !old.isDeleted { Task { await health.remove(id: water.id) } }
+            } else if old == nil || old?.isDeleted == true || old?.at != water.at || old?.ml != water.ml {
+                toHealth(water)
+            }
+        }
+    }
+
     // MARK: Helpers
 
     func write(_ work: () throws -> Void) {
@@ -998,6 +1037,12 @@ public final class FoodModel: ObservableObject {
         } catch {
             problem = "That could not be saved on this phone."
         }
+    }
+
+    private func toHealth(_ dose: Dose) {
+        guard let health, let n = snapshot.supplementsByID[dose.supplementID]?.perDose(on: dose.day), !n.isEmpty,
+              let at = FoodTime.date(stamp: dose.at) else { return }
+        Task { await health.write(id: dose.id, at: at, nutrients: n.finely(dose.count), drinks: nil) }
     }
 
     private func toHealth(_ entry: Entry) {

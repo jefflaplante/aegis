@@ -250,5 +250,92 @@ final class LocalSurfaceTests: XCTestCase {
         XCTAssertTrue(text.contains("Target"), text)
         await host.close()
     }
+
+    /// Conduit's entries stop at 12 tiles a plugin and so left water out;
+    /// the lists here are held against the plugins themselves.
+    func testEveryViewIsATileOrLeftOutForAReason() async throws {
+        struct Answer: Decodable {
+            struct View: Decodable { var name: String; var sheet: Bool? }
+            var views: [View]
+        }
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("tiles-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let host = LocalPluginHost.shared
+        await host.close()
+        try await host.open(dataRoot: root, foodsDB: nil)
+        var known: Set<String> = []
+        for plugin in ["fuel", "reps", "vitals"] {
+            let views = try JSONDecoder().decode(Answer.self, from: await host.manifest(plugin)).views
+            XCTAssertFalse(views.isEmpty)
+            known.formUnion(views.filter { $0.sheet != true }.map { "\(plugin).\($0.name)" })
+        }
+        let tiles = (HealthHome.healthTiles + HealthHome.nutritionTiles + HealthHome.progressTiles).map { "\($0.plugin).\($0.view)" }
+        XCTAssertEqual(tiles.count, Set(tiles).count, "none twice")
+        XCTAssertEqual(known.subtracting(tiles).subtracting(HealthHome.untiled.keys), [], "views without a tile or a reason")
+        XCTAssertEqual(Set(tiles).union(HealthHome.untiled.keys).subtracting(known), [], "tiles the plugins do not have")
+        XCTAssertTrue(tiles.contains("fuel.water"))
+        await host.close()
+    }
+
+    private final class Health: FoodHealth, @unchecked Sendable {
+        private let lock = NSLock()
+        private var kept: [String: Nutrients] = [:]
+        private var writes = 0
+        var now: (kept: [String: Nutrients], writes: Int) { lock.withLock { (kept, writes) } }
+        func write(id: String, at: Date, nutrients: Nutrients, drinks: Double?) async { lock.withLock { kept[id] = nutrients; writes += 1 } }
+        func remove(id: String) async { lock.withLock { kept[id] = nil } }
+    }
+
+    /// The Water tile and the phone's food log are one: a tap on the tile
+    /// reaches the log, its widgets' figures and Apple Health, once; Undo
+    /// takes all of them back; and water logged in the sheet is on the tile.
+    func testTheWaterTileAndTheFoodLogAgree() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("water-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let host = LocalPluginHost.shared
+        await host.close()
+        try await host.open(dataRoot: root, foodsDB: nil)
+        let health = Health()
+        let model = FoodModel(store: try FoodStore(), gateway: LocalFoodGateway(plugins: host), health: health)
+        model.inApp = true
+        await model.sync()
+        let s = LocalSurface(plugins: host, tiles: [.init(plugin: "fuel", view: "water")])
+        s.onWrote = { plugin in if plugin == "fuel" { await model.takeOver() } }
+        await s.start()
+        let tile = "plugin.fuel.water"
+        func text() throws -> String {
+            String(decoding: try JSONEncoder().encode(JSONValue.object(s.tiles[0].root?.raw ?? [:])), as: UTF8.self)
+        }
+        XCTAssertFalse(try text().contains("water.undo"), "nothing to take back yet")
+
+        await s.press(tileID: tile, actionID: "water.glass")
+        XCTAssertNil(s.notice)
+        XCTAssertEqual(model.todayWater, model.waterGlass, accuracy: 0.5)
+        XCTAssertEqual(model.glance().water?.byDay[model.today] ?? 0, model.waterGlass, accuracy: 0.5)
+        try await settle { health.now.writes == 1 }
+        XCTAssertEqual(health.now.kept.values.first?["water"] ?? 0, model.waterGlass, accuracy: 0.5)
+        await model.sync()
+        XCTAssertEqual(health.now.writes, 1, "once")
+
+        await s.press(tileID: tile, actionID: "water.undo")
+        XCTAssertEqual(model.todayWater, 0)
+        try await settle { health.now.kept.isEmpty }
+
+        model.logWater(ml: 300)
+        await model.sync()
+        await s.changed("fuel", views: ["water"])
+        XCTAssertTrue(try text().contains("water.undo"))
+        try await settle { health.now.writes == 2 }
+        await s.press(tileID: tile, actionID: "water.small")
+        XCTAssertGreaterThan(model.todayWater, 500)
+        try await settle { health.now.kept.count == 2 }
+        XCTAssertEqual(health.now.writes, 3, "the sheet's glass is not written again")
+        await host.close()
+    }
+
+    private func settle(_ done: () -> Bool, line: UInt = #line) async throws {
+        for _ in 0..<100 where !done() { try await Task.sleep(nanoseconds: 20_000_000) }
+        XCTAssertTrue(done(), line: line)
+    }
     #endif
 }
