@@ -90,7 +90,7 @@ IOS_BUILD_DEPS :=
 endif
 
 .DEFAULT_GOAL := build
-.PHONY: ios-sim foods-db help deps signing-identity signing-status notary-login dist dmg release-upload release tailnet tailnet-ios plugins no-framework project ios-spec ios-project ios-build ios-install ios-archive ios-ipa testflight build sign run install unquarantine test update clean clean-all
+.PHONY: ios-sim foods-db help deps signing-identity signing-status notary-login dist dmg release-upload release tailnet tailnet-ios plugins no-framework project ios-spec ios-project ios-build ios-unsigned ios-install ios-archive ios-ipa testflight build sign run install unquarantine test update clean clean-all
 
 help: ## Show this list
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-15s %s\n", $$1, $$2}'
@@ -256,6 +256,15 @@ ios-sim: $(IOS_BUILD_DEPS) ios-spec ## Build the iPhone app for the simulator
 		-quiet
 	@if [ "$(TAILNET)" = 1 ]; then ./scripts/check-tailnet.sh "$(IOS_SIM_APP)"; fi
 	@echo "Built $(IOS_SIM_APP) ($(VERSION), build $(BUILD_NUMBER))"
+
+ios-unsigned: $(IOS_BUILD_DEPS) ios-spec ## Build the iPhone app for the iPhone, unsigned (a check: it cannot be installed)
+	set -o pipefail; xcodebuild build -project Aegis.xcodeproj -scheme AegisIOS -configuration Release \
+		-destination 'generic/platform=iOS' -derivedDataPath $(IOS_DERIVED) \
+		CODE_SIGNING_ALLOWED=NO \
+		MARKETING_VERSION="$(VERSION)" CURRENT_PROJECT_VERSION="$(BUILD_NUMBER)" \
+		-quiet
+	@if [ "$(TAILNET)" = 1 ]; then ./scripts/check-tailnet.sh "$(IOS_APP)"; fi
+	@echo "Built $(IOS_APP) ($(VERSION), build $(BUILD_NUMBER))"
 
 ios-install: ios-build ## Build, then install on every connected iPhone and iPad (DEVICE="name or id[,...]")
 	@# Never install an app without the tailnet in it.
