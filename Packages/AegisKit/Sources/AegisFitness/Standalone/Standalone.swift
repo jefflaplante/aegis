@@ -113,24 +113,10 @@ public final class Standalone: ObservableObject {
         await nutrition.changed("fuel", views: Self.nutritionTiles.map(\.view))
     }
 
-    /// The food log's and the training store's sync alone, both ways.
-    public func syncStores() async {
-        guard await (plugins as? OpeningPlugins)?.ready() == nil else { return }
-        await FoodBridge.shared.model.sync()
-        _ = await trainingModel().syncNow()
-    }
-
-    /// Every tile again: a merge may have changed any of them.
-    public func redraw() async {
-        for (plugin, tiles) in [("vitals", Self.healthTiles), ("fuel", Self.nutritionTiles), ("reps", Self.progressTiles)] {
-            await changed(plugin, views: tiles.map(\.view))
-        }
-    }
-
     /// Everything waiting, to the plugins: the food log, the training
-    /// store, Health's new readings. Not while a merge has the stores.
+    /// store, Health's new readings.
     public func syncAll() async {
-        guard !timers.held, await (plugins as? OpeningPlugins)?.ready() == nil else { return }
+        guard await (plugins as? OpeningPlugins)?.ready() == nil else { return }
         #if os(iOS)
         // The widgets' days move on with the clock.
         if !sample { GlanceWriter.shared.write(food: FoodBridge.shared.model) }

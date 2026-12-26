@@ -4,8 +4,7 @@ import AegisFood
 import SwiftUI
 
 /// Standalone's Settings: units, Apple Health, the food log's own settings
-/// (diet among them), export, the sample data, About, and the one entry
-/// that leads to a server.
+/// (diet among them), export, the sample data and About.
 struct StandaloneSettings: View {
     @ObservedObject var standalone: Standalone
     @ObservedObject var health: HealthSync = .shared
@@ -15,7 +14,6 @@ struct StandaloneSettings: View {
     @State private var exported: ExportedFile?
     @State private var exporting: String?
     @State private var note: String?
-    @State private var askServer = false
     @Environment(\.openURL) private var openURL
 
     var body: some View {
@@ -54,9 +52,9 @@ struct StandaloneSettings: View {
                         .buttonStyle(.plain)
                     }
                 }
-                HUDPanel(title: "Sample data", trailing: AppMode.sample() ? "on" : "off") {
-                    HUDSwitch(title: "Show the sample data", isOn: Binding(get: { AppMode.sample() }, set: { on in
-                        AppMode.setSample(on)
+                HUDPanel(title: "Sample data", trailing: SampleData.isOn() ? "on" : "off") {
+                    HUDSwitch(title: "Show the sample data", isOn: Binding(get: { SampleData.isOn() }, set: { on in
+                        SampleData.set(on)
                         note = "Open Aegis again to see \(on ? "the sample data" : "your own data")."
                     }))
                     self.note("Invented, and kept apart from your own.")
@@ -74,14 +72,6 @@ struct StandaloneSettings: View {
                         }
                     }
                 }
-                // The sample is invented: it is never merged.
-                if !standalone.sample, AegisLaunch.hasServer {
-                    MergePanel(mode: .standalone) { MergeSetup.standalone(standalone) }
-                }
-                HUDPanel(title: "Conduit server") {
-                    self.note("Aegis then works with your own Conduit server instead. What is on this iPhone stays here, until you merge it there yourself under Data between modes.")
-                    HUDButton(title: "Connect to a Conduit server", tint: Theme.dim) { askServer = true }
-                }
             }
             .padding(.vertical, 12)
             .environment(\.pressesLetScroll, true)
@@ -89,16 +79,6 @@ struct StandaloneSettings: View {
         .sheet(isPresented: $foodSettings) {
             FoodLogSheet(model: FoodBridge.shared.model, route: .foodSettings, onClose: { foodSettings = false })
         }
-        .decision(askServer ? Decision(
-            id: "standalone.connect", label: "Conduit server", title: "Connect to a Conduit server?",
-            message: "The next time Aegis opens, it asks for your server. Your data on this iPhone is kept for when you come back.",
-            confirmTitle: "Connect",
-            confirm: { _ in
-                askServer = false
-                AppMode.choose(.conduit)
-                note = "Open Aegis again to set up the connection."
-            },
-            cancel: { askServer = false }) : nil)
     }
 
     /// Apple Health, as Config > Health sync has it in conduit mode:

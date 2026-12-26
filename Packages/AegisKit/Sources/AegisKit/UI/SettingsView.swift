@@ -7,7 +7,6 @@ import SwiftUI
 /// Configuration overlay. Secrets are write-only here: a stored token or
 /// auth key is never read back into a field, only replaced.
 struct SettingsView: View {
-    @State private var standaloneChosen = false
     @ObservedObject var model: AppModel
 
     @State private var draft: AppSettings
@@ -238,27 +237,6 @@ struct SettingsView: View {
                     }
                     #endif
 
-                    #if os(iOS)
-                    HUDPanel(title: "On this iPhone alone") {
-                        Text("Aegis can also run without your server: training, nutrition and health kept on this iPhone, with data of its own. What is here for your server is left as it is, and nothing syncs while you try it. Back to your server from its Settings. The two can be merged under Data between modes, when you ask for it.")
-                            .font(Theme.body(11)).foregroundStyle(Theme.dim)
-                            .fixedSize(horizontal: false, vertical: true)
-                        if standaloneChosen {
-                            Text("Close Aegis in the app switcher and open it again.")
-                                .font(Theme.body(11)).foregroundStyle(Theme.warn)
-                        } else {
-                            HUDButton(title: "Use without the server", tint: Theme.dim) {
-                                AppMode.choose(.standalone)
-                                model.stopPush()
-                                standaloneChosen = true
-                            }
-                        }
-                    }
-                    if !model.demoActive, model.isConfigured {
-                        MergePanel(mode: .conduit) { MergeSetup.conduit(model) }
-                    }
-                    #endif
-
                     HUDPanel(title: "Privacy") {
                         Text(AegisPrivacy.summary)
                             .font(Theme.body(11)).foregroundStyle(Theme.dim)
@@ -267,7 +245,7 @@ struct SettingsView: View {
                             .accessibilityHint("Opens the privacy policy in the browser")
                     }
 
-                    // The app bundles the reference foods (foods.db) in either mode.
+                    // The app bundles the reference foods (foods.db).
                     HUDPanel(title: "Food data") {
                         Text(Attributions.usda.text)
                             .font(Theme.body(11)).foregroundStyle(Theme.dim)

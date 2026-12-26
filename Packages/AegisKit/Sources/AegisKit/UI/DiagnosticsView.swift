@@ -57,9 +57,6 @@ struct DiagnosticsView: View {
                             .font(Theme.body(11)).foregroundStyle(Theme.dim)
                     }
                     turnsPanel
-                    #if canImport(AegisPlugins)
-                    LocalPluginsPanel()
-                    #endif
                     HUDButton(title: "Open Config", tint: Theme.dim) {
                         close()
                         model.showSettings = true

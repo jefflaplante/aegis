@@ -7,21 +7,6 @@ import XCTest
 
 @MainActor
 final class StandaloneTests: XCTestCase {
-    private func defaults() -> UserDefaults {
-        let name = "standalone-tests-\(UUID().uuidString)"
-        let made = UserDefaults(suiteName: name)!
-        made.removePersistentDomain(forName: name)
-        return made
-    }
-
-    func testAnAppWithAServerStaysInConduitModeWithoutAsking() {
-        let d = defaults()
-        XCTAssertEqual(AppMode.current(defaults: d, hasServer: true), .conduit)
-        XCTAssertNil(AppMode.current(defaults: d, hasServer: false), "a new app asks")
-        AppMode.choose(.standalone, defaults: d)
-        XCTAssertEqual(AppMode.current(defaults: d, hasServer: true), .standalone, "the choice wins")
-    }
-
     func testTheEndpointCallsAsTheOwnersDeviceAndHandsBackData() async throws {
         let fake = FakePlugins()
         fake.answers["sync"] = #"{"ok":true,"data":{"accepted":2}}"#
