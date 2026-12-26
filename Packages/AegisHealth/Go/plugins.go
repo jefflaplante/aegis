@@ -1,8 +1,8 @@
 package main
 
-// The plugins inside the app: fuel, reps and vitals, linked into the same
-// Go archive as libtailscale (one Go runtime per process) and called from
-// Swift through these exports. Every answer is a C string of JSON that
+// The plugins inside Aegis Health: fuel, reps and vitals in one Go archive,
+// the only Go in the app (one Go runtime per process), called from Swift
+// through these exports. Every answer is a C string of JSON that
 // the caller frees with plugin_free. Nothing here runs on its own: no
 // goroutine is started until Swift calls, and a call returns when it is
 // done.
@@ -23,7 +23,6 @@ import (
 	"fmt"
 	"path/filepath"
 	"runtime/debug"
-	"strings"
 	"sync"
 	"unsafe"
 
@@ -34,36 +33,9 @@ import (
 	vitals "github.com/jefflaplante/vitals/embed"
 )
 
-// memoryLimit is the soft limit of the Go heap of the whole process
-// (plugins and tailnet together), set when the plugins open. The runtime
+// memoryLimit is the soft limit of the Go heap, set when the plugins open. The runtime
 // collects harder as it nears it; it never refuses memory.
 const memoryLimit = 48 << 20
-
-// mergeLimit is that limit while a merge call runs, on the owner's own
-// tap with the app in front. A merge holds both stores' records at once:
-// at two years of data it needs about 90 MB, and under the usual limit
-// the collector took three quarters of its time.
-const mergeLimit = 160 << 20
-
-var merging struct {
-	sync.Mutex
-	calls int
-}
-
-// roomToMerge raises the limit until the returned func is called.
-func roomToMerge() func() {
-	merging.Lock()
-	defer merging.Unlock()
-	merging.calls++
-	debug.SetMemoryLimit(mergeLimit)
-	return func() {
-		merging.Lock()
-		defer merging.Unlock()
-		if merging.calls--; merging.calls == 0 {
-			debug.SetMemoryLimit(memoryLimit)
-		}
-	}
-}
 
 var (
 	hostMu sync.Mutex
@@ -162,9 +134,6 @@ func plugin_call(name, tool, ctxJSON, argsJSON *C.char) *C.char {
 			}
 			args = json.RawMessage(s)
 		}
-		if strings.HasPrefix(C.GoString(tool), "merge_") {
-			defer roomToMerge()()
-		}
 		return h.Call(C.GoString(name), C.GoString(tool), args, cc)
 	})
 }
@@ -247,3 +216,6 @@ func version(name string) string {
 	}
 	return "dev"
 }
+
+// A c-archive is a main package; this never runs.
+func main() {}

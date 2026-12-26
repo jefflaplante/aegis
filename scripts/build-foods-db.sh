@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Builds the reference foods file the app ships (Packages/AegisKit/Vendor/foods.db):
-# the fuel plugin at the version Packages/AegisKit/Go/go.mod pins downloads
+# Builds the reference foods file Aegis Health ships (Packages/AegisHealth/Vendor/foods.db):
+# the fuel plugin at the version Packages/AegisHealth/Go/go.mod pins downloads
 # USDA FoodData Central (Foundation, SR Legacy, survey foods; about 18 MB)
 # and builds its foods.db, then writes the read-only copy an app ships:
 # no Branded set, no caches (`fuel db export-bundle`).
@@ -12,12 +12,12 @@
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
-out="$root/Packages/AegisKit/Vendor/foods.db"
-module="$root/Packages/AegisKit/Go"
+out="$root/Packages/AegisHealth/Vendor/foods.db"
+module="$root/Packages/AegisHealth/Go"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 
-# reps and vitals are private: fetched over SSH, as build-tailscalekit.sh does.
+# reps and vitals are private: fetched over SSH, as build-plugins.sh does.
 export GOPRIVATE="${GOPRIVATE:-github.com/jefflaplante/*}"
 export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=url.git@github.com:.insteadOf GIT_CONFIG_VALUE_0=https://github.com/
 export GOWORK=off

@@ -1,10 +1,9 @@
 #ifndef AEGIS_PLUGINS_C_H
 #define AEGIS_PLUGINS_C_H
 
-/// The plugins (fuel, reps, vitals) inside the app. They are Go, built into
-/// the same archive as the tailnet (Packages/AegisKit/Go) and exported from
-/// TailscaleKit.framework, which is why this module links only where that
-/// framework is. Swift calls them through AegisPlugins.LocalPluginHost.
+/// The plugins (fuel, reps, vitals) inside Aegis Health. They are Go, built
+/// from Packages/AegisHealth/Go into a static library (`make plugins`), the
+/// only Go in the app. Swift calls them through AegisPlugins.LocalPluginHost.
 ///
 /// Every char * returned is JSON (or, from plugins_open, a sentence) that
 /// the caller frees with plugin_free. A call blocks until it is answered:

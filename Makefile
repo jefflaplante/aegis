@@ -26,14 +26,16 @@ FRAMEWORK := Packages/AegisKit/Vendor/TailscaleKit.xcframework
 FRAMEWORK_STAMP := Packages/AegisKit/Vendor/.tailscalekit.stamp
 # Present when the framework also holds the iPhone slices.
 FRAMEWORK_IOS_STAMP := Packages/AegisKit/Vendor/.tailscalekit-ios.stamp
-# What the framework's Go archive is built from: the tailnet's exports and
-# the plugins (fuel, reps, vitals), one module. A change to any rebuilds it.
-GO_MODULE := Packages/AegisKit/Go
-FRAMEWORK_SOURCES := scripts/build-tailscalekit.sh scripts/sync-libtailscale-exports.sh \
-	$(GO_MODULE)/go.mod $(GO_MODULE)/go.sum $(wildcard $(GO_MODULE)/*.go $(GO_MODULE)/*.c $(GO_MODULE)/*.h)
-# The reference foods the app ships (fuel's read-only copy of USDA
+FRAMEWORK_SOURCES := scripts/build-tailscalekit.sh
+# Aegis Health's Go library: the plugins (fuel, reps, vitals), one module.
+# Never in the same app or test process as the tailnet.
+PLUGINS := Packages/AegisHealth/Vendor/AegisPluginsGo.xcframework
+PLUGINS_STAMP := Packages/AegisHealth/Vendor/.plugins.stamp
+GO_MODULE := Packages/AegisHealth/Go
+PLUGINS_SOURCES := scripts/build-plugins.sh $(GO_MODULE)/go.mod $(GO_MODULE)/go.sum $(wildcard $(GO_MODULE)/*.go)
+# The reference foods Aegis Health ships (fuel's read-only copy of USDA
 # FoodData Central): built once by `make foods-db`, never committed.
-FOODS_DB := Packages/AegisKit/Vendor/foods.db
+FOODS_DB := Packages/AegisHealth/Vendor/foods.db
 DERIVED := build
 APP := $(DERIVED)/Build/Products/Release/Aegis.app
 # Where `make install` puts the Mac app: /Applications when this account
@@ -88,7 +90,7 @@ IOS_BUILD_DEPS :=
 endif
 
 .DEFAULT_GOAL := build
-.PHONY: ios-sim foods-db help deps signing-identity signing-status notary-login dist dmg release-upload release tailnet tailnet-ios no-framework project ios-spec ios-project ios-build ios-install ios-archive ios-ipa testflight build sign run install unquarantine test update clean clean-all
+.PHONY: ios-sim foods-db help deps signing-identity signing-status notary-login dist dmg release-upload release tailnet tailnet-ios plugins no-framework project ios-spec ios-project ios-build ios-install ios-archive ios-ipa testflight build sign run install unquarantine test update clean clean-all
 
 help: ## Show this list
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-10s %s\n", $$1, $$2}'
@@ -118,6 +120,13 @@ notary-login: ## Save notary credentials in your keychain, once (for make dist)
 	fi
 
 tailnet: $(FRAMEWORK_STAMP) ## Build the tailnet framework for the Mac (about 5 minutes, once)
+
+plugins: $(PLUGINS_STAMP) ## Build Aegis Health's Go library, the plugins (seconds once Go has its cache)
+
+# Every slice at once, the Mac's for the tests: it takes seconds.
+$(PLUGINS_STAMP): $(PLUGINS_SOURCES)
+	./scripts/build-plugins.sh
+	@touch $@
 
 # One framework holds every slice, and building it replaces it. So once the
 # iPhone slices have been built, a rebuild for the Mac keeps them.
@@ -235,9 +244,8 @@ ios-build: $(IOS_BUILD_DEPS) ios-spec ## Build the iPhone app with the tailnet (
 	@if [ "$(TAILNET)" = 1 ]; then ./scripts/check-tailnet.sh "$(IOS_APP)"; fi
 	@echo "Built $(IOS_APP) ($(VERSION), build $(BUILD_NUMBER))"
 
-# The iPhone app for the simulator, unsigned, with the same tailnet and
-# plugins (the framework's ios-sim slice), for checks no device is needed
-# for: `make ios-sim`, then `xcrun simctl install booted $(IOS_SIM_APP)`.
+# The iPhone app for the simulator, unsigned, with the same tailnet
+# (the framework's ios-sim slice), for checks no device is needed for: `make ios-sim`, then `xcrun simctl install booted $(IOS_SIM_APP)`.
 IOS_SIM_APP := $(IOS_DERIVED)/Build/Products/Release-iphonesimulator/Aegis.app
 
 ios-sim: $(IOS_BUILD_DEPS) ios-spec ## Build the iPhone app for the simulator
@@ -273,7 +281,7 @@ ios-install: ios-build ## Build, then install on every connected iPhone and iPad
 		exit 1; fi; \
 	echo "Installed on $$count device(s). Open Aegis there."
 
-foods-db: ## Build the reference foods file the app ships, once (downloads about 18 MB from USDA; FOOD_ZIPS=dir uses zips already here)
+foods-db: ## Build the reference foods file Aegis Health ships, once (downloads about 18 MB from USDA; FOOD_ZIPS=dir uses zips already here)
 	./scripts/build-foods-db.sh
 
 # TestFlight and the App Store take the same signed archive of the iPhone
@@ -459,12 +467,16 @@ unquarantine: ## Clear the download flag on a downloaded Aegis.app (DOWNLOADED=.
 # Each package is a test process of its own, so the two Go libraries (the
 # tailnet in AegisKit, the plugins in AegisHealth) never share one.
 PACKAGES := AegisShared AegisKit AegisHealth
-.PHONY: $(PACKAGES:%=test-%)
+.PHONY: test-go $(PACKAGES:%=test-%)
 $(PACKAGES:%=test-%): test-%:
 	swift test --package-path Packages/$*
+test-AegisHealth: $(PLUGINS_STAMP)
+
+test-go: ## Run the Go tests of Aegis Health's library
+	cd $(GO_MODULE) && GOWORK=off GOPRIVATE='github.com/jefflaplante/*' go test ./...
 
 test: ## Run the package tests
-	@$(MAKE) --no-print-directory -j$(words $(PACKAGES)) $(PACKAGES:%=test-%)
+	@$(MAKE) --no-print-directory -j4 $(PACKAGES:%=test-%) test-go
 
 update: ## Pull main, then build and open
 	git pull --ff-only
@@ -473,5 +485,5 @@ update: ## Pull main, then build and open
 clean: ## Remove build output (keeps the tailnet framework)
 	rm -rf $(DERIVED) $(IOS_DERIVED) $(DIST) Aegis.xcodeproj $(PACKAGES:%=Packages/%/.build)
 
-clean-all: clean ## Also remove the tailnet framework
-	rm -rf Packages/AegisKit/Vendor
+clean-all: clean ## Also remove the Go libraries and the reference foods
+	rm -rf Packages/AegisKit/Vendor Packages/AegisHealth/Vendor

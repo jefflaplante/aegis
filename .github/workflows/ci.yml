@@ -38,7 +38,8 @@ jobs:
           swift --version
 
       - name: Test
-        run: make test
+        # Aegis Health's tests need its Go library, whose modules are private.
+        run: make -j2 test-AegisShared test-AegisKit
 
       # The steps above compile for the macOS host only. This compiles the
       # same package for iOS so the iOS-only code paths are checked too.
