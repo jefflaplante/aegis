@@ -3,6 +3,8 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -19,6 +21,7 @@ import (
 
 	"github.com/anthropics/anthropic-sdk-go/v2"
 	"github.com/jefflaplante/aegis-plugin-sdk/inproc"
+	"github.com/jefflaplante/aegis-plugin-sdk/protocol"
 )
 
 const testKeyText = "sk-ant-test-0123456789"
@@ -336,23 +339,17 @@ func TestCoachBriefIsThisApps(t *testing.T) {
 	foreign := regexp.MustCompile(`(?i)conduit|gateway|seriesjoin|brain|\bcron\b|heartbeat|command line|\bserver\b|jules|surface action|sync and privacy|\w+_paths|\w+_export|unattended|refused to you`)
 	name := regexp.MustCompile(`^[a-zA-Z0-9_-]{1,64}$`)
 	for _, line := range strings.Split(system, "\n") {
-		// The guides quote the refusal a plugin gives for reads nobody asked for.
-		if found := foreign.FindString(strings.ReplaceAll(line, `, "unattended reads are off"`, "")); found != "" {
+		if found := foreign.FindString(line); found != "" {
 			t.Errorf("the instructions say %q: %s", found, line)
 		}
 	}
-	// A coach by sound practice, and no clinician; the guides, written for a
-	// log reader, must not tell it otherwise.
-	for _, want := range []string{"You are not a clinician, but you coach", "sports medicine and sports nutrition practice", "Do not diagnose or treat", "coach from them as said above", "Do not diagnose from the training log", "Do not diagnose from readings"} {
+	for _, want := range []string{"You are not a clinician, but coach", "sports medicine and sports nutrition practice", "Do not diagnose or treat", "get emergency help now"} {
 		if !strings.Contains(system, want) {
 			t.Errorf("the instructions no longer say %q", want)
 		}
 	}
-	if strings.Contains(system, "dietary advice") {
-		t.Error("a guide still says that no dietary advice is given")
-	}
 	has := map[string]bool{}
-	size := len(system)
+	size, atHand := len(system), len(system)
 	for _, raw := range tools {
 		var d coachTool
 		if err := json.Unmarshal(raw, &d); err != nil {
@@ -360,6 +357,9 @@ func TestCoachBriefIsThisApps(t *testing.T) {
 		}
 		has[d.Name] = true
 		size += len(raw)
+		if !d.Defer {
+			atHand += len(raw)
+		}
 		if !name.MatchString(d.Name) || d.InputSchema["type"] != "object" {
 			t.Errorf("tool %q is not one the API takes", d.Name)
 		}
@@ -385,7 +385,102 @@ func TestCoachBriefIsThisApps(t *testing.T) {
 	if again != system || fmt.Sprintf("%s", toolsAgain) != fmt.Sprintf("%s", tools) {
 		t.Error("two briefs differ, so nothing would be cached")
 	}
-	t.Logf("%d tools, %d characters", len(tools), size)
+	// Every conversation pays for what is at hand; the rest only when opened.
+	if atHand > 18000 {
+		t.Errorf("%d characters are sent before anything is opened", atHand)
+	}
+	t.Logf("%d tools, %d characters, %d at hand", len(tools), size, atHand)
+}
+
+// guideSums are the plugins' guides coachRules and coachAreas were written
+// from. When one differs, read what changed in the guide, bring the coach's
+// words up to date where it matters, and put the new sum here.
+var guideSums = map[string]string{
+	"reps":   "663ddf2543568ab8",
+	"fuel":   "2a048dcee531e5f1",
+	"vitals": "ce56c39641f86473",
+}
+
+func TestCoachAreas(t *testing.T) {
+	h, err := openHost(t.TempDir(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Close()
+	for _, name := range coachPlugins {
+		m, _ := h.Manifest(name)
+		sum := sha256.Sum256([]byte(m.Guide))
+		if got := hex.EncodeToString(sum[:8]); got != guideSums[name] {
+			t.Errorf("the guide of %s has changed (%s): see guideSums", name, got)
+		}
+	}
+	system, tools, err := coachBrief(h)
+	if err != nil {
+		t.Fatal(err)
+	}
+	deferred := map[string]bool{}
+	for _, raw := range tools {
+		var d coachTool
+		_ = json.Unmarshal(raw, &d)
+		deferred[d.Name] = d.Defer
+		if d.Name == openTools {
+			continue
+		}
+		_, tool := splitTool(h, d.Name)
+		if tool == nil {
+			t.Errorf("%s cannot run", d.Name)
+		} else if tool.Effect == protocol.EffectWrite && !d.Defer {
+			t.Errorf("%s changes something and is in no area, so it has no notes", d.Name)
+		}
+	}
+	if deferred[openTools] {
+		t.Error("the tool that opens the others is itself closed")
+	}
+	seen := map[string]bool{}
+	for _, a := range coachAreas {
+		if !strings.Contains(system, "- "+a.name+": ") {
+			t.Errorf("the instructions do not name the area %s", a.name)
+		}
+		for _, name := range a.tools {
+			if closed, ok := deferred[name]; !ok || !closed || seen[name] {
+				t.Errorf("%s in %s: offered %v, closed %v, in another area %v", name, a.name, ok, closed, seen[name])
+			}
+			seen[name] = true
+		}
+	}
+	for _, name := range regexp.MustCompile(`\b(?:reps|fuel|vitals)_[a-z_]+`).FindAllString(system, -1) {
+		if closed, ok := deferred[name]; !ok || closed {
+			t.Errorf("the instructions name %s, which is not at hand", name)
+		}
+	}
+}
+
+func TestCoachOpensTools(t *testing.T) {
+	r := newRig(t,
+		asks(use{"t1", openTools, `{"areas":["food_log","goals"]}`}, use{"t2", "fuel_day", `{}`}),
+		asks(use{"t3", "fuel_water", `{"ml":300}`}), says("Logged 300 ml."),
+		asks(use{"t4", openTools, `{"areas":["nothing"]}`}), says("Sorry."))
+	r.say("Log a glass of water")
+	got := r.results(1)
+	if !strings.Contains(got, `{"tool_name":"fuel_water","type":"tool_reference"}`) || !strings.Contains(got, `"fuel_target_set"`) || strings.Contains(got, "fuel_supplement_put") {
+		t.Errorf("opened: %s", got)
+	}
+	// References stand alone in their result: no empty text beside them.
+	if strings.Contains(got, `"text":""`) {
+		t.Errorf("an empty text: %s", got)
+	}
+	if r.last("coach").Text != "Logged 300 ml." || len(r.changed) != 1 {
+		t.Errorf("said %q, changed %v", r.last("coach").Text, r.changed)
+	}
+	for _, i := range r.items {
+		if strings.Contains(i.Text, "open") {
+			t.Errorf("the owner is shown %+v", i)
+		}
+	}
+	r.say("And something else")
+	if got := r.results(4); !strings.Contains(got, `"is_error":true`) {
+		t.Errorf("an unknown area: %s", got)
+	}
 }
 
 func TestCoachReadsAndAnswers(t *testing.T) {

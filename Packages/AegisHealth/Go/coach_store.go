@@ -44,6 +44,8 @@ type talkFile struct {
 type toolResult struct {
 	Text   string `json:"text"`
 	Failed bool   `json:"failed,omitempty"`
+	// Opened are the tools this result brings in; it has no text then.
+	Opened []string `json:"opened,omitempty"`
 }
 
 // item is one thing in the chat.

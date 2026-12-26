@@ -552,7 +552,16 @@ func (t *talk) finishPending(missing string) {
 		if !ok {
 			r = toolResult{Text: missing, Failed: true}
 		}
-		results = append(results, anthropic.NewToolResultBlock(b.ID, r.Text, r.Failed))
+		result := anthropic.NewToolResultBlock(b.ID, r.Text, r.Failed)
+		if len(r.Opened) > 0 {
+			result.OfToolResult.Content = nil
+			for _, name := range r.Opened {
+				result.OfToolResult.Content = append(result.OfToolResult.Content, anthropic.ToolResultBlockParamContentUnion{
+					OfToolReference: &anthropic.ToolReferenceBlockParam{ToolName: name},
+				})
+			}
+		}
+		results = append(results, result)
 	}
 	if len(results) > 0 {
 		_ = t.message(anthropic.NewUserMessage(results...))
@@ -563,6 +572,9 @@ func (t *talk) finishPending(missing string) {
 // Not under t.mu.
 func (t *talk) tool(ctx context.Context, name string, input json.RawMessage) (toolResult, bool) {
 	fail := func(why string) (toolResult, bool) { return toolResult{Text: why, Failed: true}, true }
+	if name == openTools {
+		return open(input), true // nothing the owner needs to see
+	}
 	h, err := t.host()
 	if err != nil {
 		return fail("The app's data is not open.")
