@@ -14,8 +14,10 @@ public enum CoachHost {
         return await run { coach_open(text) }
     }
 
-    public static func send(_ handle: Int64, text: String, now: String) async -> Data {
-        await run { coach_send(handle, text, now) }
+    /// `photo` is a JPEG that goes with the message.
+    public static func send(_ handle: Int64, text: String, photo: Data?, now: String) async -> Data {
+        let encoded = photo?.base64EncodedString() ?? ""
+        return await run { coach_send(handle, text, encoded, now) }
     }
 
     /// The next event, waiting up to `wait` seconds for one.

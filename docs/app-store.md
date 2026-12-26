@@ -159,12 +159,18 @@ category (Health & Fitness fits), the price.
 **App Privacy.** "Data Not Collected": nothing reaches the developer. A
 barcode that is looked up goes to Open Food Facts, or for a supplement also
 to the NIH label database, as a number with no name or identifier. The
-optional coach sends its questions straight to Anthropic under the user's own
-account and key; the developer gets nothing and has no agreement for it.
+optional coach sends its questions, and a label's photo the user attaches,
+straight to Anthropic under the user's own account and key; the developer gets nothing and has no agreement for it.
 Check this answer against Apple's definition of "collect" when submitting.
 
 **AI consent (guideline 5.1.2(i)).** Before a key can be entered, a screen
 says what is sent and that it goes to Anthropic, and asks for agreement.
+Photos came later: who had agreed before is asked again before the first one
+(`Coach.consentVersion`), and a photo goes only when the user presses Send.
+
+**Microphone and speech.** Asked for at the first tap on the food log's
+microphone. Recognition is on-device only (`requiresOnDeviceRecognition`), and
+no sound is stored or sent.
 
 **Export compliance.** Only the operating system's and the Go standard
 library's HTTPS, which is exempt; `ITSAppUsesNonExemptEncryption` is false.

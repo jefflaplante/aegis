@@ -57,6 +57,9 @@ public final class HealthHome: ObservableObject {
 
     /// The food log's sheet, wherever it was asked for.
     @Published public var foodLog: FoodLogRequest?
+    /// What the coach opens with once the food log's sheet has gone.
+    var coachNext: CoachStart?
+    private let dictation = Dictation()
 
     /// Called first thing at launch: points the stores at their folder, hands
     /// the food log and Health sync their in-app ends, and starts opening
@@ -114,6 +117,18 @@ public final class HealthHome: ObservableObject {
         coach.onChanged = { [weak self] plugin, views in await self?.coachChanged(plugin, views: views) }
         coach.onSwitched = { [weak self] _ in self?.offerCoachOnGoal() }
         offerCoachOnGoal()
+        // A label's photo, to the coach: offered without a key too, and then
+        // the screen that sets the coach up comes first. Sent only from there.
+        FoodBridge.shared.model.askAssistant = (
+            name: { "the coach" },
+            send: { [weak self] photo, request in self?.askCoach(photo: photo, request) }
+        )
+        if !sample {
+            FoodBridge.shared.model.dictation = (
+                start: { [dictation] in try await dictation.start() },
+                stop: { [dictation] in await dictation.stop() }
+            )
+        }
         timers.onChanged = { [weak self] plugin, views in
             Task { await self?.changed(plugin, views: views) }
         }
@@ -179,6 +194,13 @@ public final class HealthHome: ObservableObject {
         FoodBridge.shared.model.askCoach = { [coach] close in
             AnyView(CoachSheet(coach: coach, start: CoachStart(question: CoachStart.target), onClose: close))
         }
+    }
+
+    /// Closes the food log, and leaves the photo with its request in the
+    /// coach's message box, where the owner sends it.
+    private func askCoach(photo: Data, _ request: String) {
+        coachNext = CoachStart(question: request, photo: photo)
+        foodLog = nil
     }
 
     /// What was just logged, to the plugins, so that the coach reads it.
@@ -313,7 +335,7 @@ extension HealthHome: FoodLogPresenter {
 private struct NoCoach: CoachEngine {
     private let no = Data(#"{"ok":false,"error":"this build has no plugins"}"#.utf8)
     func open(_ request: Data) async -> Data { no }
-    func send(_ handle: Int64, text: String, now: String) async -> Data { no }
+    func send(_ handle: Int64, text: String, photo: Data?, now: String) async -> Data { no }
     func next(_ handle: Int64, wait: TimeInterval) async -> Data { no }
     func decide(_ handle: Int64, item: String, accept: Bool) async -> Data { no }
     func undo(_ handle: Int64, item: String) async -> Data { no }

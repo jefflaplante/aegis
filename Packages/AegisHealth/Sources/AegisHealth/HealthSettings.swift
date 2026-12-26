@@ -71,7 +71,7 @@ struct HealthSettings: View {
                     self.note("Invented, and kept apart from your own.")
                 }
                 HUDPanel(title: "Privacy") {
-                    self.note("Everything you log is kept on this iPhone. There is no account and no server. Looking up a barcode asks Open Food Facts, and a supplement's also the NIH label database: they get the barcode, nothing else about you. The coach, if you turn it on, sends Anthropic your questions and the records it reads to answer them, under your own account.")
+                    self.note("Everything you log is kept on this iPhone. There is no account and no server. Looking up a barcode asks Open Food Facts, and a supplement's also the NIH label database: they get the barcode, nothing else about you. The coach, if you turn it on, sends Anthropic your questions, the label photos you send with them and the records it reads to answer, under your own account. Speech in the food log is turned to text on this iPhone, and the sound is not kept.")
                     HUDButton(title: "Privacy policy", symbol: "arrow.up.right", tint: Theme.dim) { openURL(Self.policy) }
                 }
                 if let note {

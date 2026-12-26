@@ -84,9 +84,12 @@ struct CoachPanel: View {
 /// Turning it on: first what is sent and to whom, then the key. Nothing
 /// has gone to Anthropic before the owner agrees.
 struct CoachSetup: View {
+    static let photoNeedsIt = "The coach reads the label's photo. It is Claude, on your own Anthropic API key, so it has to be set up first. The photo is sent only when you send it, on the next screen."
     static let works = "Anthropic takes this key. Whether the account has credit shows with the first question."
 
     @ObservedObject var coach: Coach
+    /// What it was opened for, when not from Settings.
+    var why: String?
     let onClose: () -> Void
     @State private var agreed = false
     @State private var key = ""
@@ -95,7 +98,7 @@ struct CoachSetup: View {
     @Environment(\.openURL) private var openURL
 
     static let sent = [
-        "What you write to the coach.",
+        "What you write to the coach, and a photo of a label if you send one. The place and time it was taken are left out.",
         "What it reads to answer you: your training log and routines, your food, drink, water and supplement log, your targets, and your weight trend.",
         "Health figures and lab results only from the categories you open to it. All of them start closed.",
     ]
@@ -110,6 +113,7 @@ struct CoachSetup: View {
                         Spacer()
                         HUDButton(title: "Cancel", tint: Theme.dim, action: onClose)
                     }
+                    if let why { text(why) }
                     if agreed { keyPanel } else { consent }
                 }
                 .padding(18)

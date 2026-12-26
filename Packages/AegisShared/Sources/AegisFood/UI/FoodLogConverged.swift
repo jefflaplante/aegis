@@ -714,6 +714,7 @@ struct FoodLogMain: View {
     @Binding var quickText: String
     var focus: FocusState<Bool>.Binding
     @State private var listening = false
+    @State private var shown = false
     /// The result the arrow keys are on. On the Mac the first is on from
     /// the start, so Return takes it; elsewhere only once an arrow is used.
     @State private var highlight: Int?
@@ -764,6 +765,12 @@ struct FoodLogMain: View {
             // A line of the whole plate is read here; only a name is searched.
             model.search(LineReader.isLine(t) ? "" : t)
             highlight = Self.startsHighlighted ? 0 : nil
+        }
+        .onAppear { shown = true }
+        .onDisappear {
+            // Left while it listens: the microphone goes off.
+            shown = false
+            if listening { mic() }
         }
     }
 
@@ -820,9 +827,12 @@ struct FoodLogMain: View {
             Task {
                 do {
                     try await dictation.start()
+                    // Left while the permission was asked for.
+                    guard shown else { return _ = await dictation.stop() }
                     listening = true
                 } catch {
-                    model.problem = "The microphone could not be used. Speech needs the microphone and speech recognition allowed in Settings."
+                    model.problem = (error as? LocalizedError)?.errorDescription
+                        ?? "The microphone could not be used. Speech needs the microphone and speech recognition allowed in Settings."
                 }
             }
         }

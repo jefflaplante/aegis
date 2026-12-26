@@ -51,9 +51,10 @@ char *plugins_check(const char *data_root, const char *foods_db);
 /// base_url}. The answer has its handle, items, used and state.
 char *coach_open(const char *request);
 
-/// Sends a message; "" goes on with a turn that broke off. now is the date
-/// and time as the phone shows them.
-char *coach_send(long long handle, const char *text, const char *now);
+/// Sends a message; "" goes on with a turn that broke off. photo is a JPEG
+/// in base64 to go with it, or "". now is the date and time as the phone
+/// shows them.
+char *coach_send(long long handle, const char *text, const char *photo, const char *now);
 
 /// The next event, waiting up to wait_ms for it ({"type": "none"}).
 char *coach_next(long long handle, int wait_ms);

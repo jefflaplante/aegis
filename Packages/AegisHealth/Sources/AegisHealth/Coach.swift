@@ -30,6 +30,8 @@ final class Coach: ObservableObject {
             + [("labs", "Labs", "Results you have added and confirmed")]
 
     @Published private(set) var isOn = false
+    /// Agreed that photos go to Anthropic too.
+    @Published private(set) var photosAgreed = false
     @Published var model: Model { didSet { defaults.set(model.rawValue, forKey: Self.modelKey) } }
     @Published private(set) var levels: [String: Level] = [:]
     @Published private(set) var drinks = true
@@ -37,8 +39,9 @@ final class Coach: ObservableObject {
     @Published var problem: String?
 
     /// Agreed to on the screen that says what is sent. A new wording of what
-    /// is sent has a new number and asks again.
-    static let consentVersion = 1
+    /// is sent has a new number and asks again. 2 added photos: who agreed
+    /// to 1 keeps the coach, and is asked before the first photo.
+    static let consentVersion = 2
     static let consentKey = "aegis.coach.consent"
     static let modelKey = "aegis.coach.model"
 
@@ -65,6 +68,7 @@ final class Coach: ObservableObject {
         model = defaults.string(forKey: Self.modelKey).flatMap(Model.init) ?? .opus
         if consented {
             isOn = keys.read() != nil
+            photosAgreed = defaults.integer(forKey: Self.consentKey) >= 2
         } else {
             // The Keychain outlives the app: one that was deleted and
             // installed again starts without the coach.
@@ -72,7 +76,13 @@ final class Coach: ObservableObject {
         }
     }
 
-    private var consented: Bool { defaults.integer(forKey: Self.consentKey) == Self.consentVersion }
+    private var consented: Bool { (1...Self.consentVersion).contains(defaults.integer(forKey: Self.consentKey)) }
+
+    func agreeToPhotos() {
+        guard isOn else { return }
+        defaults.set(Self.consentVersion, forKey: Self.consentKey)
+        photosAgreed = true
+    }
 
     /// In the simulator a test can stand in for Anthropic, on this Mac.
     static var base: String {
@@ -91,6 +101,7 @@ final class Coach: ObservableObject {
         defaults.set(Self.consentVersion, forKey: Self.consentKey)
         defaults.set(UUID().uuidString, forKey: Self.turnKey)
         isOn = true
+        photosAgreed = true
         onSwitched(true)
         return true
     }
@@ -121,6 +132,7 @@ final class Coach: ObservableObject {
         let gone = keys.write(nil)
         defaults.removeObject(forKey: Self.consentKey)
         isOn = false
+        photosAgreed = false
         onSwitched(false)
         for folder in folders { try? FileManager.default.removeItem(at: folder) }
         talks = []
@@ -283,16 +295,24 @@ final class CoachChat: ObservableObject {
         if open { await self.open() }
     }
 
-    func send(_ text: String) async {
-        guard let handle, !busy else { return }
+    /// False when it was not sent.
+    @discardableResult
+    func send(_ text: String, photo: Data? = nil) async -> Bool {
+        guard let handle, !busy, photo == nil || coach.photosAgreed else { return false }
         state = "thinking"
         problem = nil
         await coach.prepare()
-        let answer = CoachAnswer.read(await coach.engine.send(handle, text: text, now: Self.now()))
+        let answer = CoachAnswer.read(await coach.engine.send(handle, text: text, photo: photo, now: Self.now()))
         if !answer.ok {
             problem = answer.error
             state = "idle"
         }
+        return answer.ok
+    }
+
+    /// The photo that was sent with a message.
+    func photo(_ item: CoachItem) -> Data? {
+        item.photo.flatMap { try? Data(contentsOf: coach.folder.appendingPathComponent(($0 as NSString).lastPathComponent)) }
     }
 
     /// Goes on with a turn that broke off.

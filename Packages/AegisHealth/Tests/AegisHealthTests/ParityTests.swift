@@ -57,10 +57,8 @@ final class ParityTests: XCTestCase {
 
     /// What only one app has, and on purpose. Everything else is a gap.
     private static let onlyAegis: Set<String> = [
-        // The microphone: Aegis Health has none. The local network: no server.
-        "dictation", "NSMicrophoneUsageDescription", "NSSpeechRecognitionUsageDescription", "NSLocalNetworkUsageDescription",
-        // A label's photo goes to the assistant's conversation; the coach takes text.
-        "askAssistant",
+        // The local network: Aegis Health has no server.
+        "NSLocalNetworkUsageDescription",
     ]
     private static let onlyAegisHealth: Set<String> = ["askCoach"]
 

@@ -31,13 +31,24 @@ struct HealthRoot: View {
         .tint(Theme.accent)
         .preferredColorScheme(.dark)
         .modifier(DecisionHost())
-        .sheet(item: $home.foodLog, onDismiss: { Task { await home.syncFood() } }) { request in
+        .sheet(item: $home.foodLog, onDismiss: {
+            if let next = home.coachNext {
+                home.coachNext = nil
+                asking = next
+            }
+            Task { await home.syncFood() }
+        }) { request in
             FoodLogSheet(
                 model: FoodBridge.shared.model, start: request.start.flatMap(FoodLogTab.init(rawValue:)),
                 route: request.route.flatMap(FoodDemoRoute.init(rawValue:)), onClose: { home.foodLog = nil })
         }
         .sheet(item: $asking) { start in
-            CoachSheet(coach: coach, start: start, onClose: { asking = nil })
+            if coach.isOn {
+                CoachSheet(coach: coach, start: start, onClose: { asking = nil })
+            } else {
+                // Once it is on, the conversation takes this place.
+                CoachSetup(coach: coach, why: CoachSetup.photoNeedsIt) { if !coach.isOn { asking = nil } }
+            }
         }
         .onOpenURL { url in
             // A Home Screen or Lock Screen widget: its own page.

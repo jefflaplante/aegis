@@ -165,7 +165,8 @@ struct FoodLabelCapture: View {
     }
 }
 
-/// Hands the photo to the owner's assistant, in the conversation.
+/// Hands the photo to the owner's assistant (in Aegis Health, the coach),
+/// in the conversation.
 struct FoodAskAssistant: View {
     @ObservedObject var model: FoodModel
     let photo: Data?
@@ -173,7 +174,9 @@ struct FoodAskAssistant: View {
     var body: some View {
         if let photo, let ask = model.askAssistant {
             FButton("Ask \(ask.name()) instead", wide: true) { ask.send(photo, "Add this supplement from the label") }
-            FNote("Sends the photo to the conversation. What \(ask.name()) makes of it waits here for you to confirm.")
+            FNote(HostApp.words(
+                "Sends the photo to the conversation. What \(ask.name()) makes of it waits here for you to confirm.",
+                local: "Opens \(ask.name()), which needs your own Anthropic API key, with the photo. It goes to Anthropic only when you send it there. What \(ask.name()) adds waits here for you to confirm."))
         }
     }
 }

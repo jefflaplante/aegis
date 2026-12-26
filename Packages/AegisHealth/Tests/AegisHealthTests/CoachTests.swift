@@ -1,5 +1,6 @@
 @testable import AegisHealth
 import Foundation
+import ImageIO
 import XCTest
 #if canImport(AegisPlugins)
 import AegisPlugins
@@ -27,7 +28,10 @@ private final class FakeCoach: CoachEngine, @unchecked Sendable {
     }
 
     func open(_ request: Data) async -> Data { note("open " + String(decoding: request, as: UTF8.self), openAnswer) }
-    func send(_ handle: Int64, text: String, now: String) async -> Data { note("send \(handle) \(text)") }
+    func send(_ handle: Int64, text: String, photo: Data?, now: String) async -> Data {
+        note("send \(handle) \(text)" + (photo.map { " +\($0.count)" } ?? ""), sendAnswer)
+    }
+    var sendAnswer = #"{"ok":true}"#
     func next(_ handle: Int64, wait: TimeInterval) async -> Data {
         if let event = lock.withLock({ waiting.isEmpty ? nil : waiting.removeFirst() }) { return Data(event.utf8) }
         try? await Task.sleep(nanoseconds: 5_000_000)
@@ -181,6 +185,93 @@ final class CoachTests: XCTestCase {
         XCTAssertEqual(engine.calls.last, "close")
     }
 
+    /// Who turned the coach on before it could take photos keeps it, key and
+    /// all, and is asked before the first one goes.
+    func testPhotosNeedTheirOwnAgreement() async throws {
+        keys.key = "sk-mine"
+        defaults.set(1, forKey: Coach.consentKey)
+        defaults.set("turn", forKey: Coach.turnKey)
+        let coach = coach()
+        XCTAssertTrue(coach.isOn)
+        XCTAssertEqual(keys.key, "sk-mine")
+        XCTAssertFalse(coach.photosAgreed)
+        let chat = CoachChat(coach: coach)
+        await chat.open()
+        let early = await chat.send("Add it", photo: Data([1, 2, 3]))
+        XCTAssertFalse(early)
+        XCTAssertFalse(engine.calls.contains { $0.hasPrefix("send") })
+        coach.agreeToPhotos()
+        XCTAssertTrue(self.coach().photosAgreed, "kept over a launch")
+        engine.sendAnswer = #"{"ok":false,"error":"the photo is too large"}"#
+        let refused = await chat.send("Add it", photo: Data([1, 2, 3]))
+        XCTAssertFalse(refused)
+        XCTAssertEqual(chat.problem, "the photo is too large")
+        engine.sendAnswer = #"{"ok":true}"#
+        let sent = await chat.send("Add it", photo: Data([1, 2, 3]))
+        XCTAssertTrue(sent)
+        XCTAssertEqual(engine.calls.last, "send 7 Add it +3")
+        await chat.close()
+        await coach.turnOff()
+        XCTAssertFalse(coach.photosAgreed)
+        coach.agreeToPhotos()
+        XCTAssertFalse(coach.photosAgreed, "nothing to agree to while it is off")
+        XCTAssertTrue(coach.turnOn(key: "sk-new"))
+        XCTAssertTrue(coach.photosAgreed, "the screen before the key says so")
+    }
+
+    func testAPhotoIsMadeSmallAndSaysNothingOfWhereItWasTaken() throws {
+        let space = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
+        let context = try XCTUnwrap(CGContext(
+            data: nil, width: 4000, height: 3000, bitsPerComponent: 8, bytesPerRow: 0, space: space,
+            bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+        context.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1))
+        context.fill(CGRect(x: 0, y: 0, width: 4000, height: 3000))
+        let taken = NSMutableData()
+        let to = try XCTUnwrap(CGImageDestinationCreateWithData(taken, "public.jpeg" as CFString, 1, nil))
+        CGImageDestinationAddImage(to, try XCTUnwrap(context.makeImage()), [
+            kCGImagePropertyOrientation: 6,
+            kCGImagePropertyGPSDictionary: [kCGImagePropertyGPSLatitude: 10.5, kCGImagePropertyGPSLatitudeRef: "N"],
+            kCGImagePropertyExifDictionary: [kCGImagePropertyExifDateTimeOriginal: "2026:01:01 10:00:00"],
+        ] as CFDictionary)
+        XCTAssertTrue(CGImageDestinationFinalize(to))
+        func properties(_ data: Data) throws -> [CFString: Any] {
+            let source = try XCTUnwrap(CGImageSourceCreateWithData(data as CFData, nil))
+            return try XCTUnwrap(CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any])
+        }
+        XCTAssertNotNil(try properties(taken as Data)[kCGImagePropertyGPSDictionary], "the test's photo has a place")
+        let ready = try XCTUnwrap(CoachPhoto.ready(taken as Data))
+        let said = try properties(ready)
+        XCTAssertNil(said[kCGImagePropertyGPSDictionary])
+        XCTAssertNil((said[kCGImagePropertyExifDictionary] as? [CFString: Any])?[kCGImagePropertyExifDateTimeOriginal])
+        XCTAssertEqual(said[kCGImagePropertyPixelWidth] as? Int, 1176, "upright")
+        XCTAssertEqual(said[kCGImagePropertyPixelHeight] as? Int, 1568)
+        XCTAssertEqual(ready.prefix(3), Data([0xFF, 0xD8, 0xFF]))
+        XCTAssertLessThan(ready.count, CoachPhoto.most)
+        XCTAssertNil(CoachPhoto.ready(Data("no picture".utf8)))
+    }
+
+    /// Refused, the box says so and is typed in; nothing is opened, and
+    /// speech is not asked for when the microphone was refused.
+    func testDictationRefused() async {
+        let dictation = Dictation()
+        var asked: [String] = []
+        dictation.mayListen = { asked.append("microphone"); return false }
+        dictation.mayRecognise = { asked.append("speech"); return false }
+        func why() async -> String? {
+            do { try await dictation.start() } catch { return (error as? LocalizedError)?.errorDescription }
+            return nil
+        }
+        let microphone = await why()
+        XCTAssertTrue(microphone?.contains("microphone is off") ?? false)
+        XCTAssertEqual(asked, ["microphone"])
+        dictation.mayListen = { true }
+        let speech = await why()
+        XCTAssertTrue(speech?.contains("Speech recognition is off") ?? false)
+        XCTAssertFalse(dictation.isListening)
+        let said = await dictation.stop()
+        XCTAssertNil(said)
+    }
+
     func testTheKeptConversations() async throws {
         let coach = coach()
         await coach.loadTalks()
@@ -214,7 +305,7 @@ final class CoachHostTests: XCTestCase {
         let opened = CoachAnswer.read(await CoachHost.open(request))
         XCTAssertNil(opened.error)
         let handle = try XCTUnwrap(opened.handle)
-        let sent = CoachAnswer.read(await CoachHost.send(handle, text: "Hello", now: "today"))
+        let sent = CoachAnswer.read(await CoachHost.send(handle, text: "Hello", photo: nil, now: "today"))
         XCTAssertTrue(sent.ok)
         var items: [CoachItem] = []
         var state = ""

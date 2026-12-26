@@ -98,11 +98,12 @@ func coach_open(request *C.char) *C.char {
 }
 
 // coach_send sends the owner's message; an empty one goes on with a turn
-// that broke off. now is the date and time as the phone shows them.
+// that broke off. photo is a JPEG in base64 to go with it, or empty. now is
+// the date and time as the phone shows them.
 //
 //export coach_send
-func coach_send(handle C.longlong, text, now *C.char) *C.char {
-	return onTalk(handle, func(t *talk) error { return t.send(C.GoString(text), C.GoString(now)) })
+func coach_send(handle C.longlong, text, photo, now *C.char) *C.char {
+	return onTalk(handle, func(t *talk) error { return t.send(C.GoString(text), C.GoString(photo), C.GoString(now)) })
 }
 
 // coach_next is the next thing to show, waiting up to wait_ms for it.

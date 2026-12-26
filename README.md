@@ -101,8 +101,14 @@ own Anthropic API key.
   and reads and writes through the plugins' own tools: health categories
   start closed, a routine change can be undone, and a target, phase or
   check-in needs a tap on its card. The key is in the Keychain, conversations
-  are on the phone, and neither is in a backup. In the simulator,
+  are on the phone, and neither is in a backup. A supplement label's photo can
+  be sent to it from the food log: scaled down, without its metadata, kept as
+  a file beside the conversation, and only when the owner presses Send. In the
+  simulator,
   `AEGIS_COACH_URL` points it at a stand-in for Anthropic on this Mac.
+- **Microphone:** only while the food log's box listens, with recognition
+  required to stay on the phone (`Dictation.swift`); no sound is kept. Refused,
+  the box is typed in.
 - **Build:** `make plugins` builds the Go library, `make health-sim` the app
   for the simulator, `make health-unsigned` for a phone without signing.
   `make health-build` signs it, which registers its identifiers with your

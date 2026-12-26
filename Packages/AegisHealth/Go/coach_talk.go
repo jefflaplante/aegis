@@ -245,9 +245,9 @@ func (t *talk) owes() bool {
 }
 
 // send begins a turn with the owner's message; with an empty one it goes
-// on with a turn that broke off. now is the date and time as the phone
-// says them.
-func (t *talk) send(text, now string) error {
+// on with a turn that broke off. photo is a JPEG in base64 that goes with
+// the message, or "". now is the date and time as the phone says them.
+func (t *talk) send(text, photo, now string) error {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	switch {
@@ -257,15 +257,23 @@ func (t *talk) send(text, now string) error {
 		return errors.New("the coach is still answering")
 	}
 	if text = strings.TrimSpace(text); text != "" {
+		blocks := []anthropic.ContentBlockParamUnion{anthropic.NewTextBlock("Sent " + now + ".")}
+		name := ""
+		if photo != "" {
+			var err error
+			if name, err = t.file.addPhoto(t.dir, photo); err != nil {
+				return err
+			}
+			blocks = append(blocks, anthropic.NewImageBlockBase64("image/jpeg", photoMark+name))
+		}
 		t.file.Turn = len(t.file.Messages)
-		err := t.message(anthropic.NewUserMessage(anthropic.NewTextBlock("Sent "+now+"."), anthropic.NewTextBlock(text)))
-		if err != nil {
+		if err := t.message(anthropic.NewUserMessage(append(blocks, anthropic.NewTextBlock(text))...)); err != nil {
 			return err
 		}
 		if t.file.Title == "" {
 			t.file.Title = clipped(strings.Join(strings.Fields(text), " "), 60)
 		}
-		t.put(item{ID: t.itemID(), Kind: "you", Text: text})
+		t.put(item{ID: t.itemID(), Kind: "you", Text: text, Photo: name})
 	} else if !t.owes() {
 		return errors.New("there is nothing to go on with")
 	}
@@ -339,7 +347,7 @@ func (t *talk) run(ctx context.Context, done chan struct{}) {
 // request is the conversation as the API takes it. System and tools come
 // first and never change, so they are read from the cache; the second
 // breakpoint moves with the conversation.
-func (t *talk) request() anthropic.MessageNewParams {
+func (t *talk) request() (anthropic.MessageNewParams, error) {
 	p := anthropic.MessageNewParams{
 		Model:     anthropic.Model(t.file.Model),
 		MaxTokens: coachMaxTokens,
@@ -354,9 +362,13 @@ func (t *talk) request() anthropic.MessageNewParams {
 		p.Tools = append(p.Tools, param.Override[anthropic.ToolUnionParam](raw))
 	}
 	for _, raw := range t.file.Messages {
-		p.Messages = append(p.Messages, param.Override[anthropic.MessageParam](raw))
+		whole, err := t.file.whole(t.dir, raw)
+		if err != nil {
+			return p, err
+		}
+		p.Messages = append(p.Messages, param.Override[anthropic.MessageParam](whole))
 	}
-	return p
+	return p, nil
 }
 
 // reply asks for one reply and shows its text as it comes. One that breaks
@@ -364,8 +376,11 @@ func (t *talk) request() anthropic.MessageNewParams {
 // before a reply begins. Not under t.mu.
 func (t *talk) reply(ctx context.Context) (*anthropic.Message, error) {
 	t.mu.Lock()
-	params := t.request()
+	params, err := t.request()
 	t.mu.Unlock()
+	if err != nil {
+		return nil, err
+	}
 	for try := 0; ; try++ {
 		message, began, err := t.stream(ctx, params)
 		if err == nil || ctx.Err() != nil {
@@ -831,6 +846,9 @@ func explain(err error) (string, bool) {
 	if !errors.As(err, &api) {
 		if errors.Is(err, errBroken) {
 			return "The reply broke off.", true
+		}
+		if errors.Is(err, errNoPhoto) {
+			return "A photo of this conversation is gone from the iPhone, so it cannot go on. Start a new one.", false
 		}
 		return "Anthropic could not be reached. Check the connection.", true
 	}

@@ -8,6 +8,8 @@ struct CoachStart: Identifiable {
     let id = UUID()
     var talk = ""
     var question: String?
+    /// Goes with the question, once the owner sends them.
+    var photo: Data?
 
     static let week = "Look at my last seven days: training, food against my target, weight trend, and the health figures you may read. What stands out, and what would you change next week?"
     static let target = "Why did my target change? Say what it was, what it is now, and which figures moved it."
@@ -37,6 +39,7 @@ struct CoachSheet: View {
 
     @StateObject private var chat: CoachChat
     @State private var draft = ""
+    @State private var photo: Data?
     @State private var listing = false
     @State private var access = false
     @FocusState private var typing: Bool
@@ -74,7 +77,13 @@ struct CoachSheet: View {
         .tint(Theme.accent)
         .preferredColorScheme(.dark)
         .sheet(isPresented: $access) { CoachAccess(coach: coach) { access = false } }
-        .task { await chat.open(start.talk, ask: start.question) }
+        .task {
+            guard let given = start.photo else { return await chat.open(start.talk, ask: start.question) }
+            draft = start.question ?? ""
+            photo = await Task.detached { CoachPhoto.ready(given) }.value
+            await chat.open(start.talk)
+            if photo == nil, chat.problem == nil { chat.problem = "That photo could not be read." }
+        }
         .onDisappear { Task { [chat] in await chat.close() } }
     }
 
@@ -138,6 +147,32 @@ struct CoachSheet: View {
     }
 
     private var compose: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if let photo { attached(photo) }
+            composeLine
+        }
+        .padding(14)
+    }
+
+    /// The photo that waits to be sent, and what sending it means.
+    private func attached(_ data: Data) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .top, spacing: 8) {
+                CoachPhotoView(load: { data }, height: 90)
+                Text("This photo goes to Anthropic with your message, on your account. It is kept in this conversation until you delete it.")
+                    .font(Theme.body(12)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+                HUDIconButton(symbol: "xmark", label: "Remove the photo") { photo = nil }
+            }
+            if !coach.photosAgreed {
+                Text("Photos are new. When you turned the coach on, it could send only text.")
+                    .font(Theme.body(12)).foregroundStyle(Theme.text).fixedSize(horizontal: false, vertical: true)
+                HUDButton(title: "I agree to send photos", symbol: "checkmark", prominent: true) { coach.agreeToPhotos() }
+            }
+        }
+    }
+
+    private var composeLine: some View {
         HStack(alignment: .bottom, spacing: 8) {
             TextField("Ask the coach", text: $draft, axis: .vertical)
                 .textFieldStyle(.plain)
@@ -152,18 +187,27 @@ struct CoachSheet: View {
             if chat.state == "thinking" || chat.state == "waiting" {
                 HUDIconButton(symbol: "stop.fill", label: "Stop", tint: Theme.warn) { Task { await chat.stop() } }
             } else {
-                HUDIconButton(symbol: "arrow.up", label: "Send", tint: Theme.accent, lit: !draft.isEmpty, action: send)
+                HUDIconButton(symbol: "arrow.up", label: "Send", tint: Theme.accent, lit: !draft.isEmpty && maySend, action: send)
+                    .disabled(!maySend)
             }
         }
-        .padding(14)
     }
+
+    private var maySend: Bool { photo == nil || coach.photosAgreed }
 
     private func send() {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty, !chat.busy, chat.state != "closed" else { return }
+        guard !text.isEmpty, !chat.busy, chat.state != "closed", maySend else { return }
+        let sent = photo
         draft = ""
+        photo = nil
         typing = false
-        Task { await chat.send(text) }
+        Task {
+            guard await !chat.send(text, photo: sent), sent != nil else { return }
+            // Not sent: back in the box, with the reason above it.
+            if draft.isEmpty { draft = text }
+            photo = sent
+        }
     }
 }
 
@@ -188,15 +232,19 @@ private struct CoachItemView: View {
     var body: some View {
         switch item.kind {
         case .you:
-            Text(item.text)
-                .font(Theme.body(13)).foregroundStyle(Theme.text)
-                .textSelection(.enabled)
+            VStack(alignment: .trailing, spacing: 6) {
+                if item.photo != nil { CoachPhotoView(load: { chat.photo(item) }) }
+                Text(item.text)
+                    .font(Theme.body(13)).foregroundStyle(Theme.text)
+                    .textSelection(.enabled)
+            }
                 .padding(10)
                 .background(ChamferedRect(cut: 7).fill(Theme.accent.opacity(0.14)))
                 .overlay(ChamferedRect(cut: 7).strokeBorder(Theme.accent.opacity(0.4), lineWidth: 1))
                 .frame(maxWidth: .infinity, alignment: .trailing)
                 .padding(.leading, 40)
-                .accessibilityLabel("You: \(item.text)")
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(item.photo == nil ? "You: \(item.text)" : "You, with a photo: \(item.text)")
         case .coach:
             MarkdownView(text: item.text)
                 .textSelection(.enabled)

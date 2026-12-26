@@ -8,7 +8,7 @@ import AegisPlugins
 /// library, or a test's own.
 protocol CoachEngine: Sendable {
     func open(_ request: Data) async -> Data
-    func send(_ handle: Int64, text: String, now: String) async -> Data
+    func send(_ handle: Int64, text: String, photo: Data?, now: String) async -> Data
     func next(_ handle: Int64, wait: TimeInterval) async -> Data
     func decide(_ handle: Int64, item: String, accept: Bool) async -> Data
     func undo(_ handle: Int64, item: String) async -> Data
@@ -22,7 +22,9 @@ protocol CoachEngine: Sendable {
 #if canImport(AegisPlugins)
 struct GoCoach: CoachEngine {
     func open(_ request: Data) async -> Data { await CoachHost.open(request) }
-    func send(_ handle: Int64, text: String, now: String) async -> Data { await CoachHost.send(handle, text: text, now: now) }
+    func send(_ handle: Int64, text: String, photo: Data?, now: String) async -> Data {
+        await CoachHost.send(handle, text: text, photo: photo, now: now)
+    }
     func next(_ handle: Int64, wait: TimeInterval) async -> Data { await CoachHost.next(handle, wait: wait) }
     func decide(_ handle: Int64, item: String, accept: Bool) async -> Data { await CoachHost.decide(handle, item: item, accept: accept) }
     func undo(_ handle: Int64, item: String) async -> Data { await CoachHost.undo(handle, item: item) }
@@ -84,6 +86,8 @@ struct CoachItem: Decodable, Equatable, Identifiable, Sendable {
     var id: String
     var kind: Kind
     var text: String
+    /// The file of a photo sent with it, in the conversations' folder.
+    var photo: String?
     var plugin: String?
     var failed: Bool?
     var lines: [String]?
