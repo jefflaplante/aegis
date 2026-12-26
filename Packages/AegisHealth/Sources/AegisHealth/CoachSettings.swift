@@ -23,14 +23,27 @@ struct CoachPanel: View {
         .sheet(isPresented: $access) { CoachAccess(coach: coach) { access = false } }
     }
 
+    /// Worked out from the coach's instructions and tools, Anthropic's list
+    /// prices (`prices` in coach_store.go) and assumed use: 2, 5 and 14 chats
+    /// a week of 2, 3 and 5 questions. Work it out again when those change.
+    static let costs = """
+    Anthropic bills your account for what you use. Rough cost a month, at its prices of December 2026:
+    • 2 short chats a week: Sonnet $1, Opus $2
+    • 5 chats a week: Sonnet $4, Opus $8
+    • 2 long chats a day: Sonnet $25, Opus $50
+    Long conversations and questions about long periods cost more.
+    """
+
     @ViewBuilder private var off: some View {
         note("Optional. Ask Claude about your training, food and weight, with your own Anthropic API key. Without it nothing here changes, and nothing is sent to Anthropic.")
+        note(Self.costs)
         HUDButton(title: "Set up the coach", symbol: "text.bubble") { settingUp = true }
     }
 
     @ViewBuilder private var on: some View {
         HUDSegments(options: Coach.Model.allCases.map { ($0, $0.title) }, selection: $coach.model, verbatim: true)
-        note("For new conversations. Sonnet costs about half as much. Each conversation shows what it has used and an estimate of the cost; Anthropic bills your account.")
+        note("The model is for new conversations. Each conversation shows what it has used and an estimate of its cost.")
+        note(Self.costs)
         HUDButton(title: "What the coach may read", symbol: "eye", tint: Theme.dim) { access = true }
         HStack(spacing: 8) {
             HUDButton(title: testing ? "Testing" : "Test key", symbol: "key", tint: Theme.dim, enabled: !testing) { Task { await test() } }
