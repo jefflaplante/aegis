@@ -1,4 +1,5 @@
 import AegisCore
+import AegisScene
 import SwiftUI
 
 /// How far down the home screen's clock reaches, in window (global)

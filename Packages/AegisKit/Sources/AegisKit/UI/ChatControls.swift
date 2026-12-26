@@ -1,5 +1,6 @@
 import AegisCore
 import AegisDesign
+import AegisScene
 import SwiftUI
 
 /// A small text control in the session bar: a label that lights up under

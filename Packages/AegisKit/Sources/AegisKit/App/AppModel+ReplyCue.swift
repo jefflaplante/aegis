@@ -1,5 +1,6 @@
 import AegisCore
 import AVFoundation
+import AegisScene
 import Foundation
 
 /// The window's edge lighting up once for a reply.

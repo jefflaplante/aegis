@@ -1,4 +1,5 @@
 import AegisCore
+import AegisScene
 import SwiftUI
 
 // What every drawing of a home device has in common, whatever its style

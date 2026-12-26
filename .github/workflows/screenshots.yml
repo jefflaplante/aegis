@@ -27,7 +27,7 @@ jobs:
       - name: Avatar renders
         run: |
           mkdir -p shots
-          AEGIS_SNAPSHOT_DIR="$PWD/shots" swift test --package-path Packages/AegisKit --filter AvatarSnapshotTests 2>&1 | tail -n 15
+          AEGIS_SNAPSHOT_DIR="$PWD/shots" swift test --package-path Packages/AegisShared --filter AvatarSnapshotTests 2>&1 | tail -n 15
 
       - name: Generate project
         run: |

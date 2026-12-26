@@ -1,5 +1,6 @@
 import AegisCore
 import AegisDesign
+import AegisScene
 import SwiftUI
 
 /// The Ridgeline tile: stacked spectrum lines that flow back from the

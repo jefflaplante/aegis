@@ -1,4 +1,5 @@
 import AegisCore
+import AegisScene
 import Foundation
 
 /// The requests paged history and memos wait on, and the lines typed here

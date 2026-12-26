@@ -1,4 +1,5 @@
 #if os(macOS)
+import AegisScene
 import AudioToolbox
 import CoreAudio
 import Foundation

@@ -1,4 +1,5 @@
 import AegisCore
+import AegisScene
 import Foundation
 
 /// The pictures this device has fetched from the gateway, by media id

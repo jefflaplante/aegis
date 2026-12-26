@@ -1,4 +1,5 @@
 import AegisCore
+import AegisScene
 import Foundation
 import SwiftUI
 import UniformTypeIdentifiers

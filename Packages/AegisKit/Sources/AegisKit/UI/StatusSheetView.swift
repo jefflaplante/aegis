@@ -1,4 +1,5 @@
 import AegisCore
+import AegisScene
 import SwiftUI
 
 /// Which connection's details are open: the gateway's or the tailnet's.

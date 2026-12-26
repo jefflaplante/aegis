@@ -1,3 +1,4 @@
+import AegisScene
 import Foundation
 
 /// One thread's conversation rows, published apart from `AppModel` the way

@@ -1,5 +1,6 @@
 import AegisDesign
 import AegisCore
+import AegisScene
 import SwiftUI
 
 // The pieces of an entity row: a switch, a level slider, compact buttons,

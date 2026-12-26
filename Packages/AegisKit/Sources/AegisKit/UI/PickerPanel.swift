@@ -1,4 +1,5 @@
 import AegisDesign
+import AegisScene
 import SwiftUI
 
 /// The frame of a list laid over the window (saved views, a thread's

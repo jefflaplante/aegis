@@ -1,4 +1,5 @@
 import AegisCore
+import AegisScene
 import SwiftUI
 
 /// What the agent asked the user to look at: one panel in the middle of

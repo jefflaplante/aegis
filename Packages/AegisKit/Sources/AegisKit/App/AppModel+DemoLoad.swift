@@ -1,4 +1,5 @@
 import AegisCore
+import AegisScene
 import Foundation
 
 /// The demo under load (`--demo-load` beside `--demo`): a canvas and a home

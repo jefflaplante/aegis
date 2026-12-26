@@ -1,4 +1,5 @@
 import AegisCore
+import AegisScene
 import Foundation
 
 /// Thread sync Phase 3 (`threads.live.v1`, AegisCore ThreadsLive): another

@@ -1,5 +1,6 @@
 import AegisCore
 import AegisDesign
+import AegisScene
 import SwiftUI
 
 /// Config > Health sync (iPhone). What is sent, when it last went, and

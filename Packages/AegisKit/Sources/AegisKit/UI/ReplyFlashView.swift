@@ -1,4 +1,5 @@
 import AegisCore
+import AegisScene
 import SwiftUI
 
 /// The window's edge lighting up when a reply arrives: once, in the accent

@@ -1,4 +1,5 @@
 import AegisCore
+import AegisScene
 import CryptoKit
 import Foundation
 import Security

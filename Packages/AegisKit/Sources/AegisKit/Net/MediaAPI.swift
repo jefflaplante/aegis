@@ -1,4 +1,5 @@
 import AegisCore
+import AegisScene
 import Foundation
 
 public enum MediaAPIError: LocalizedError {
@@ -24,20 +25,13 @@ public enum MediaAPIError: LocalizedError {
     }
 }
 
-/// When a picture that could not be fetched is asked for again. A tile
-/// kept from the last run is drawn before the connection is up, and its
-/// pictures used to fail there for good.
-public enum MediaRetry {
-    /// Seconds before each further try, while the picture is on screen.
-    public static let waits: [Double] = [1, 2, 4, 8, 15, 30, 60]
-
-    /// Whether asking again can help: not when the gateway has answered
-    /// that it will not serve this picture.
-    public static func worthwhile(after error: Error) -> Bool {
-        switch error {
-        case MediaAPIError.badID, MediaAPIError.badEndpoint: return false
-        case MediaAPIError.http(let code): return code == 0 || code == 408 || code == 429 || code >= 500
-        default: return true // not connected yet, or the network failed
+extension MediaAPIError: MediaRetryAdvice {
+    /// Not when the gateway has answered that it will not serve this picture.
+    public var askAgain: Bool {
+        switch self {
+        case .badID, .badEndpoint: return false
+        case .http(let code): return code == 0 || code == 408 || code == 429 || code >= 500
+        case .notConnected: return true
         }
     }
 }

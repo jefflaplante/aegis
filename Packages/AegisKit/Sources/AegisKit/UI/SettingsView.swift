@@ -1,6 +1,7 @@
 import AegisCore
 import AegisDesign
 import AegisFitness
+import AegisScene
 import AegisTraining
 import SwiftUI
 
@@ -243,14 +244,6 @@ struct SettingsView: View {
                             .fixedSize(horizontal: false, vertical: true)
                         HUDButton(title: "Privacy policy", tint: Theme.dim) { openURL(AegisPrivacy.policyURL) }
                             .accessibilityHint("Opens the privacy policy in the browser")
-                    }
-
-                    // The app bundles the reference foods (foods.db).
-                    HUDPanel(title: "Food data") {
-                        Text(Attributions.usda.text)
-                            .font(Theme.body(11)).foregroundStyle(Theme.dim)
-                            .fixedSize(horizontal: false, vertical: true)
-                        HUDButton(title: Attributions.usda.name, tint: Theme.dim) { openURL(Attributions.usda.link) }
                     }
 
                     HUDPanel(title: "Diagnostics") {

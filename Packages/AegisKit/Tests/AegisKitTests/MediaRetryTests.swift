@@ -1,3 +1,4 @@
+@testable import AegisScene
 import XCTest
 @testable import AegisKit
 

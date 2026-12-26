@@ -1,5 +1,6 @@
 import AegisCore
 import Accessibility
+import AegisScene
 import SwiftUI
 
 /// The Canvas control in the home screen's header. A tap opens the canvas

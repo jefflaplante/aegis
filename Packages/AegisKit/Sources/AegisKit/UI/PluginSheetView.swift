@@ -1,4 +1,5 @@
 import AegisCore
+import AegisScene
 import SwiftUI
 
 // The sheet a plugin draws for one of its tile's rows (`surface.sheet.v1`,

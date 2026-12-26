@@ -1,5 +1,6 @@
 #if os(macOS)
 import Accelerate
+import AegisScene
 import CoreAudio
 import Foundation
 

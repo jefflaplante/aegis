@@ -3,6 +3,7 @@ import Accelerate
 import AegisCore
 import AegisDesign
 import AVFoundation
+import AegisScene
 import Foundation
 #if os(macOS)
 import CoreAudio

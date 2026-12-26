@@ -1,5 +1,6 @@
 #if os(macOS)
 @testable import AegisCore
+@testable import AegisScene
 import AppKit
 import AVFoundation
 import SwiftUI

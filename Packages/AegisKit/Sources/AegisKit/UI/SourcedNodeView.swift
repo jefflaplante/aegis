@@ -1,4 +1,5 @@
 import AegisCore
+import AegisScene
 import SwiftUI
 
 // A `metric`, `gauge` or `spark` node bound to a home device through

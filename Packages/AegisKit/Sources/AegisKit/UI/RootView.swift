@@ -1,5 +1,6 @@
 import AegisCore
 import AegisDesign
+import AegisScene
 import AegisTraining
 import SwiftUI
 

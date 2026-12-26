@@ -1,4 +1,5 @@
 import AegisCore
+import AegisScene
 import Foundation
 
 /// What happens around a lost connection.

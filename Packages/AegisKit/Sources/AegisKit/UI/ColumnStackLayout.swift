@@ -1,4 +1,5 @@
 import AegisCore
+import AegisScene
 import SwiftUI
 
 /// Columns of tiles, each a stack of tiles at their own height

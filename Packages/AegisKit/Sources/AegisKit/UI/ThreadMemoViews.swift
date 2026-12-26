@@ -1,4 +1,5 @@
 import AegisCore
+import AegisScene
 import SwiftUI
 
 /// Memos in the archive view: listed newest change first, searchable, and

@@ -1,4 +1,5 @@
 import AegisCore
+import AegisScene
 import SwiftUI
 
 // The `camera` node: one camera's current picture, fetched from the gateway

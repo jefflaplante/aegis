@@ -1,4 +1,5 @@
 import AegisCore
+import AegisScene
 import SwiftUI
 
 // The card a tile or a pill opens when it is held: one device, its value

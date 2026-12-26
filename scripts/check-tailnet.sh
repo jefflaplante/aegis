@@ -40,14 +40,6 @@ if [ -z "$problem" ]; then
         esac
     done
 fi
-if [ -z "$problem" ]; then
-    used="$(nm -u "$binary")"
-    case "$used" in
-        *_plugin_call*) ;;
-        *) problem="its program does not call the plugins (AegisPlugins was left out)" ;;
-    esac
-fi
-
 if [ -n "$problem" ]; then
     echo "error: $app was built without the embedded tailnet or the plugins: $problem." >&2
     echo "       Do not install it. The framework must be at" >&2

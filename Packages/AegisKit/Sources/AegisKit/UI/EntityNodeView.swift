@@ -1,4 +1,5 @@
 import AegisCore
+import AegisScene
 import SwiftUI
 
 // The `entity` node: one home device as a row of symbol, name, state and
@@ -17,54 +18,6 @@ extension EnvironmentValues {
     var entityModel: AppModel? {
         get { self[EntityModelKey.self] }
         set { self[EntityModelKey.self] = newValue }
-    }
-}
-
-/// The entity nodes around a node, as its container knows them: how many
-/// share it, in how many columns, and the height the container is held to.
-/// `style: "auto"` picks from it and from the width the node is offered.
-struct EntityCrowd: Equatable {
-    var count = 1
-    var columns = 1
-    var height: CGFloat?
-
-    /// What a container node gives its children. Nil for a node that is
-    /// not a container.
-    init?(container node: SceneNode) {
-        guard ["stack", "grid", "panel"].contains(node.type) else { return nil }
-        count = max(1, node.children.filter { $0.type == EntityNodeSpec.nodeType }.count)
-        if node.type == "grid" {
-            columns = max(1, Int(node.number("columns") ?? 1))
-        } else if node.type == "stack", node.string("axis") == "h" {
-            columns = count
-        }
-        height = node.number("height").map { CGFloat($0) }
-    }
-
-    init() {}
-}
-
-private struct EntityCrowdKey: EnvironmentKey {
-    static let defaultValue = EntityCrowd()
-}
-
-extension EnvironmentValues {
-    var entityCrowd: EntityCrowd {
-        get { self[EntityCrowdKey.self] }
-        set { self[EntityCrowdKey.self] = newValue }
-    }
-}
-
-/// A container tells the entity nodes in it how crowded it is.
-struct EntityCrowdModifier: ViewModifier {
-    let node: SceneNode
-
-    func body(content: Content) -> some View {
-        if let crowd = EntityCrowd(container: node) {
-            content.environment(\.entityCrowd, crowd)
-        } else {
-            content
-        }
     }
 }
 

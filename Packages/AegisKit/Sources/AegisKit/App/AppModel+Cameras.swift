@@ -1,4 +1,5 @@
 import AegisCore
+import AegisScene
 import Foundation
 
 /// What camera tiles watch: whether the gateway has cameras and what they

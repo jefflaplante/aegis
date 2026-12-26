@@ -1,5 +1,6 @@
 #if os(macOS)
 import AegisCore
+import AegisScene
 import AppKit
 import Combine
 import SwiftUI

@@ -3,6 +3,7 @@ import AegisCore
 import AegisDesign
 import AVFoundation
 #if os(macOS)
+@testable import AegisScene
 import CoreAudio
 #endif
 import XCTest

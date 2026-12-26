@@ -1,4 +1,5 @@
 import AegisCore
+@testable import AegisScene
 import XCTest
 @testable import AegisKit
 #if canImport(AppKit)

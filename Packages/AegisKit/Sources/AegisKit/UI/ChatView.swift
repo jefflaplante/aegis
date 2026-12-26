@@ -1,4 +1,5 @@
 import AegisCore
+import AegisScene
 import PhotosUI
 import SwiftUI
 import UniformTypeIdentifiers

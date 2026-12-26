@@ -1,4 +1,5 @@
 import AegisCore
+import AegisScene
 import CoreGraphics
 import Foundation
 import ImageIO

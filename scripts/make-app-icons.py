@@ -3,7 +3,7 @@
 
 Input:  design/avatar-source.png, the avatar on its dark backdrop. It comes
         from the app's own renderer:
-            AEGIS_SNAPSHOT_DIR=out swift test --package-path Packages/AegisKit \
+            AEGIS_SNAPSHOT_DIR=out swift test --package-path Packages/AegisShared \
                 --filter AvatarSnapshotTests
         (out/avatar-thinking.png), so the icon is the real avatar.
 Output: the AppIcon sets under Apps/{macOS,iOS,watchOS}/Assets.xcassets.

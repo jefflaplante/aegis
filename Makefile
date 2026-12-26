@@ -250,11 +250,8 @@ ios-sim: $(IOS_BUILD_DEPS) ios-spec ## Build the iPhone app for the simulator
 	@echo "Built $(IOS_SIM_APP) ($(VERSION), build $(BUILD_NUMBER))"
 
 ios-install: ios-build ## Build, then install on every connected iPhone and iPad (DEVICE="name or id[,...]")
-	@# Never install an app without the tailnet and the plugins in it.
+	@# Never install an app without the tailnet in it.
 	@if [ "$(TAILNET)" = 1 ]; then ./scripts/check-tailnet.sh "$(IOS_APP)" >/dev/null; fi
-	@# Nor without the reference foods (make foods-db, then build again).
-	@if [ "$(TAILNET)" = 1 ] && [ ! -f "$(IOS_APP)/foods.db" ]; then \
-		echo "error: $(IOS_APP) has no foods.db. Run make foods-db, then make ios-install again."; exit 1; fi
 	@list="$$(mktemp)"; targets="$$(mktemp)"; trap 'rm -f "$$list" "$$targets"' EXIT; \
 	xcrun devicectl list devices --json-output "$$list" >/dev/null 2>&1 || true; \
 	if ! /usr/bin/python3 scripts/pick-ios-device.py "$$list" "$$DEVICE" > "$$targets"; then \
@@ -300,8 +297,6 @@ ios-archive: $(IOS_BUILD_DEPS) ios-spec ## Archive the iPhone app for TestFlight
 		MARKETING_VERSION="$(VERSION)" CURRENT_PROJECT_VERSION="$(BUILD_NUMBER)" \
 		-quiet
 	./scripts/check-tailnet.sh "$(IOS_ARCHIVED_APP)"
-	@if grep -q 'Vendor/foods\.db' project.yml && [ ! -f "$(IOS_ARCHIVED_APP)/foods.db" ]; then \
-		echo "error: the archive has no foods.db. Run make foods-db, then this again."; exit 1; fi
 	@echo "Archived $(IOS_ARCHIVE)"
 
 ios-ipa: ios-archive ## Sign the archive for the App Store and keep the .ipa here (sends nothing)
@@ -461,15 +456,22 @@ unquarantine: ## Clear the download flag on a downloaded Aegis.app (DOWNLOADED=.
 	xattr -dr com.apple.quarantine "$(DOWNLOADED)"
 	@echo "Cleared the download flag on $(DOWNLOADED)"
 
+# Each package is a test process of its own, so the two Go libraries (the
+# tailnet in AegisKit, the plugins in AegisHealth) never share one.
+PACKAGES := AegisShared AegisKit AegisHealth
+.PHONY: $(PACKAGES:%=test-%)
+$(PACKAGES:%=test-%): test-%:
+	swift test --package-path Packages/$*
+
 test: ## Run the package tests
-	swift test --package-path Packages/AegisKit
+	@$(MAKE) --no-print-directory -j$(words $(PACKAGES)) $(PACKAGES:%=test-%)
 
 update: ## Pull main, then build and open
 	git pull --ff-only
 	$(MAKE) run
 
 clean: ## Remove build output (keeps the tailnet framework)
-	rm -rf $(DERIVED) $(IOS_DERIVED) $(DIST) Aegis.xcodeproj Packages/AegisKit/.build
+	rm -rf $(DERIVED) $(IOS_DERIVED) $(DIST) Aegis.xcodeproj $(PACKAGES:%=Packages/%/.build)
 
 clean-all: clean ## Also remove the tailnet framework
 	rm -rf Packages/AegisKit/Vendor

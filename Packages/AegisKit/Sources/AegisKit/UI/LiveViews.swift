@@ -1,5 +1,6 @@
 import AegisDesign
 import AegisCore
+import AegisScene
 import SwiftUI
 
 /// Above the message box (threads.live.v1): which device a turn shown here

@@ -12,6 +12,9 @@ options:
     watchOS: "10.0"
   createIntermediateGroups: true
 packages:
+  # What both apps share; no Go library in it.
+  AegisShared:
+    path: Packages/AegisShared
   AegisKit:
     path: Packages/AegisKit
 settings:
@@ -41,10 +44,6 @@ targets:
     scheme: {}
     sources:
       - Apps/macOS
-      # The reference foods for the fuel plugin inside the app (make foods-db).
-      - path: Packages/AegisKit/Vendor/foods.db
-        optional: true
-        buildPhase: resources
     dependencies:
       - package: AegisKit
         product: AegisKit
@@ -103,10 +102,6 @@ targets:
       - Apps/iOS
       # The Live Activity's App Intents: the app runs them.
       - Apps/Shared
-      # The reference foods for the fuel plugin inside the app (make foods-db).
-      - path: Packages/AegisKit/Vendor/foods.db
-        optional: true
-        buildPhase: resources
     dependencies:
       - package: AegisKit
         product: AegisKit
@@ -149,7 +144,7 @@ targets:
         NSHealthUpdateUsageDescription: Aegis writes the food, drinks and supplements you log to Health when you switch that on, and saves each Training session as a strength workout.
         NSCameraUsageDescription: Aegis uses the camera to scan barcodes and supplement labels for your food log.
         # The Home Screen quick action that opens the food log sheet
-        # (FoodShortcut in AegisKit).
+        # (FoodShortcut in AegisFitness).
         UIApplicationShortcutItems:
           - UIApplicationShortcutItemType: dev.aegis.ios.logfood
             UIApplicationShortcutItemTitle: Log food
@@ -202,11 +197,11 @@ targets:
       # The Live Activity's App Intents: the extension draws their buttons.
       - Apps/Shared
     dependencies:
-      - package: AegisKit
+      - package: AegisShared
         product: AegisTraining
-      - package: AegisKit
+      - package: AegisShared
         product: AegisFood
-      - package: AegisKit
+      - package: AegisShared
         product: AegisDesign
     info:
       path: Apps/iOSWidgets/Info.plist
@@ -242,7 +237,7 @@ targets:
     sources:
       - Apps/watchOS
     dependencies:
-      - package: AegisKit
+      - package: AegisShared
         product: AegisWatchKit
     info:
       path: Apps/watchOS/Info.plist

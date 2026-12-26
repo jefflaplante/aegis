@@ -1,4 +1,5 @@
 import AegisCore
+import AegisScene
 import SwiftUI
 
 // The household space and relay notices (AppModel+Household). Everything

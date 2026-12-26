@@ -1,4 +1,5 @@
 import AegisCore
+import AegisScene
 import Foundation
 
 /// Paged history (`thread_history`) for synced threads. The newest page

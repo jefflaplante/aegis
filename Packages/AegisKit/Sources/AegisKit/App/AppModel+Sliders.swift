@@ -14,7 +14,7 @@ extension AppModel {
     /// Let go again before the last value was answered, the new one waits
     /// and is sent when the answer arrives, so the gateway is never asked
     /// twice at once for one slider and the last value wins.
-    func setSlider(widgetID: String, nodeID: String, value: Double) -> Bool {
+    public func setSlider(widgetID: String, nodeID: String, value: Double) -> Bool {
         guard connection == .online, let gateway else {
             showTileNotice("Not connected. Nothing was sent", on: widgetID)
             return false

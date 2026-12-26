@@ -1,4 +1,5 @@
 import AegisCore
+import AegisScene
 import SwiftUI
 
 /// What can be done to a thread from its chip: the list a held chip opens

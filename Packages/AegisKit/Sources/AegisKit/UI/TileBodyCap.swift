@@ -1,4 +1,5 @@
 import AegisCore
+import AegisScene
 import SwiftUI
 
 /// A home tile's body held to a height (`TileHeight`): what is beyond it

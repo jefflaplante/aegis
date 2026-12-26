@@ -4,8 +4,8 @@ build/
 DerivedData/
 *.xcodeproj
 xcuserdata/
-Packages/AegisKit/Vendor/
-Packages/AegisKit/.swiftpm/
+Packages/*/Vendor/
+Packages/*/.swiftpm/
 Apps/macOS/Info.plist
 Apps/macOS/Aegis.entitlements
 Apps/iOS/Info.plist

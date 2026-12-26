@@ -1,5 +1,6 @@
 import AegisCore
 import AegisDesign
+import AegisScene
 import Foundation
 
 /// What the avatar shows (AegisCore `Presence` decides; this gathers the

@@ -1,6 +1,7 @@
 import AegisCore
 import AegisDesign
 import AegisFood
+import AegisScene
 import AegisTraining
 import AVFoundation
 import Combine
@@ -517,6 +518,7 @@ public final class AppModel: ObservableObject {
     /// `token`: the gateway token as the Keychain holds it now. Handed in
     /// so a test makes a model without reading the Keychain.
     init(store: SettingsStore, token: String?) {
+        SceneNodeDrawing.registerHome()
         self.store = store
         let loaded = store.load()
         self.settings = loaded

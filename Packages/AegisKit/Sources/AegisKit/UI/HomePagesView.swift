@@ -1,5 +1,6 @@
 import AegisCore
 import Accessibility
+import AegisScene
 import SwiftUI
 
 /// The row of home pages above the tiles: each page's number and name, the

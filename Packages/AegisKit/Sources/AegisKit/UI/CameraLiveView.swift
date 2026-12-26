@@ -1,4 +1,5 @@
 import AegisCore
+import AegisScene
 import SwiftUI
 
 /// A camera's live view, over the whole window. Opened by a tap on a

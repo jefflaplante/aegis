@@ -1,3 +1,4 @@
+import AegisScene
 import SwiftUI
 
 /// One status badge of the phone's header.

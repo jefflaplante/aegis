@@ -1,4 +1,5 @@
 import AegisCore
+import AegisScene
 import SwiftUI
 
 /// The page wheel's state (see `HomePageWheel` in AegisCore): closed,

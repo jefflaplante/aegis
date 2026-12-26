@@ -1,4 +1,5 @@
 import AegisCore
+import AegisScene
 import Foundation
 
 /// The home devices the app shows, published apart from `AppModel` so a

@@ -1,6 +1,7 @@
 #if os(macOS)
 @testable import AegisCore
 import AegisDesign
+@testable import AegisScene
 import AppKit
 import SwiftUI
 import XCTest
@@ -20,7 +21,8 @@ final class JournalSnapshotTests: XCTestCase {
 
         // The core tests' fixture, read where it lies in the source tree.
         let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("AegisCoreTests/Fixtures/list_journal.json")
+            .deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("AegisShared/Tests/AegisCoreTests/Fixtures/list_journal.json")
         let node = try XCTUnwrap(SceneNode(try JSONDecoder().decode(JSONValue.self, from: Data(contentsOf: url))))
         // The second row waits on "tomorrow": its bullet is that action's.
         let states: [String: ListItemState] = ["e2": ListItemState(pending: "tomorrow")]

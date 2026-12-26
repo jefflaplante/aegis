@@ -1,4 +1,5 @@
 import AegisCore
+import AegisScene
 import Foundation
 #if os(macOS)
 import AppKit
