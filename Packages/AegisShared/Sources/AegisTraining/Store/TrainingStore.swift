@@ -47,6 +47,51 @@ public final class TrainingStore: @unchecked Sendable {
 
     // MARK: Schema
 
+    /// A copy of the store as one transaction sees it, in a file of its own.
+    public func snapshot(to url: URL) throws {
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try db.vacuum(into: url.path)
+    }
+
+    /// How many rows each table has.
+    public func counts() throws -> [String: Int] { try Self.counts(db) }
+
+    private static func counts(_ db: DatabaseQueue) throws -> [String: Int] {
+        try db.read { db in
+            var out: [String: Int] = [:]
+            for table in try String.fetchAll(db, sql: "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'") {
+                out[table] = try Int.fetchOne(db, sql: "SELECT count(*) FROM \"\(table)\"")
+            }
+            return out
+        }
+    }
+
+    /// For tests: as if a later version had been here.
+    func pretendNewer() throws {
+        try db.write { try $0.execute(sql: "INSERT INTO grdb_migrations (identifier) VALUES ('9999 later')") }
+    }
+
+    /// Tries a file that is not the open store: whole, one of these, not
+    /// from a newer version, and brought up to date. Its counts.
+    public static func examine(_ url: URL) throws -> [String: Int] {
+        do {
+            let db = try DatabaseQueue(path: url.path)
+            let (whole, ours, newer) = try db.read { db in
+                (try String.fetchOne(db, sql: "PRAGMA integrity_check(1)") == "ok",
+                 try db.tableExists("grdb_migrations"),
+                 try migrator.hasBeenSuperseded(db))
+            }
+            guard whole, ours else { throw StoreFileError.damaged }
+            guard !newer else { throw StoreFileError.newer }
+            try migrator.migrate(db)
+            let counts = try counts(db)
+            try db.close()
+            return counts
+        } catch let error as DatabaseError {
+            throw error.resultCode == .SQLITE_FULL ? error as Error : StoreFileError.damaged
+        }
+    }
+
     /// One migration per change, never edited once shipped.
     static var migrator: DatabaseMigrator {
         var migrator = DatabaseMigrator()

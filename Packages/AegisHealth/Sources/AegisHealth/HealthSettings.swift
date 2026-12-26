@@ -28,6 +28,7 @@ struct HealthSettings: View {
                     }
                 }
                 healthPanel
+                BackupPanel(home: home)
                 HUDPanel(title: "Export") {
                     note("Each as a CSV file, to save or send from the share sheet.")
                     HStack(spacing: 8) {

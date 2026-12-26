@@ -12,10 +12,12 @@ public actor LocalPluginHost {
     public enum Failure: Error, CustomStringConvertible {
         case notOpen
         case open(String)
+        case store(String)
         public var description: String {
             switch self {
             case .notOpen: return "the plugins are not open"
             case .open(let why): return "the plugins did not open: \(why)"
+            case .store(let why): return why
             }
         }
     }
@@ -80,6 +82,38 @@ public actor LocalPluginHost {
         guard opened else { throw Failure.notOpen }
         let req = String(decoding: request, as: UTF8.self)
         return await run { Self.take(plugin_view(plugin, view, req)) }
+    }
+
+    /// A consistent copy of each open store, in `<dest>/<plugin>/<plugin>.db`.
+    public func snapshot(to dest: URL) async throws -> [String: [String: Int]] {
+        guard opened else { throw Failure.notOpen }
+        let path = dest.path
+        return try Self.counts(await run { Self.take(plugins_snapshot(path)) })
+    }
+
+    /// How many rows each table of the open stores has.
+    public func counts() async throws -> [String: [String: Int]] {
+        guard opened else { throw Failure.notOpen }
+        return try Self.counts(await run { Self.take(plugins_counts()) })
+    }
+
+    /// Tries stores under another folder: whole, and the plugins open and
+    /// answer from them. The open stores are not touched.
+    public func check(_ root: URL, foodsDB: URL?) async throws -> [String: [String: Int]] {
+        let path = root.path, foods = foodsDB?.path ?? ""
+        return try Self.counts(await run { Self.take(plugins_check(path, foods)) })
+    }
+
+    private struct Counted: Decodable {
+        var ok: Bool
+        var error: String?
+        var counts: [String: [String: Int]]?
+    }
+
+    private static func counts(_ answer: Data) throws -> [String: [String: Int]] {
+        let said = try JSONDecoder().decode(Counted.self, from: answer)
+        guard said.ok, let counts = said.counts else { throw Failure.store(said.error ?? "no answer") }
+        return counts
     }
 
     private nonisolated func run<T: Sendable>(_ work: @escaping @Sendable () -> T) async -> T {

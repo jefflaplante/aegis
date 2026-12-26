@@ -9,6 +9,7 @@ require (
 	github.com/jefflaplante/fuel v0.6.2-0.20261225055036-1bb62e16f7a6
 	github.com/jefflaplante/reps v0.5.1-0.20261225034304-fd6666b2bf3c
 	github.com/jefflaplante/vitals v0.3.2-0.20261225055036-2e5667c7d21c
+	modernc.org/sqlite v1.64.0
 )
 
 require (
@@ -22,5 +23,4 @@ require (
 	modernc.org/libc v1.80.1 // indirect
 	modernc.org/mathutil v1.7.1 // indirect
 	modernc.org/memory v1.12.1 // indirect
-	modernc.org/sqlite v1.64.0 // indirect
 )

@@ -38,8 +38,9 @@ import (
 const memoryLimit = 48 << 20
 
 var (
-	hostMu sync.Mutex
-	host   *inproc.Host
+	hostMu   sync.Mutex
+	host     *inproc.Host
+	hostRoot string // where the open stores are
 )
 
 // plugins_open registers the plugins, each with its store in
@@ -68,7 +69,7 @@ func plugins_open(dataRoot, foodsDB *C.char) (out *C.char) {
 	if err != nil {
 		return C.CString(err.Error())
 	}
-	host = h
+	host, hostRoot = h, root
 	return nil
 }
 

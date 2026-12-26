@@ -3,11 +3,16 @@ import AegisDesign
 import AegisScene
 import SwiftUI
 
-/// The first launch: what the app is, where the data stays, and two ways
+/// The first launch: what the app is, where the data stays, and the ways
 /// to begin.
 struct WelcomeView: View {
+    let backup: HealthBackup
     /// Begin, with the sample data or without.
     let begin: (Bool) -> Void
+    /// Begin with the data of a file that was tried and chosen.
+    let restored: () -> Void
+
+    @State private var restoring = false
 
     var body: some View {
         ZStack {
@@ -26,6 +31,7 @@ struct WelcomeView: View {
                     VStack(alignment: .leading, spacing: 10) {
                         HUDButton(title: "Start", symbol: "arrow.right", prominent: true) { begin(false) }
                         HUDButton(title: "Look at sample data", symbol: "eye", tint: Theme.dim) { begin(true) }
+                        HUDButton(title: "Restore from a file", symbol: "arrow.counterclockwise", tint: Theme.dim) { restoring = true }
                         Text("The sample is invented and kept apart. Settings switches back to your own data.")
                             .font(Theme.body(11)).foregroundStyle(Theme.dim)
                             .fixedSize(horizontal: false, vertical: true)
@@ -39,6 +45,12 @@ struct WelcomeView: View {
         }
         .tint(Theme.accent)
         .preferredColorScheme(.dark)
+        .sheet(isPresented: $restoring) {
+            RestoreSheet(backup: backup, now: { nil }) {
+                restoring = false
+                restored()
+            } onClose: { restoring = false }
+        }
     }
 
     private func line(_ symbol: String, _ title: String, _ text: String) -> some View {

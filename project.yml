@@ -322,6 +322,13 @@ targets:
             UIApplicationShortcutItemTitle: Log food
             UIApplicationShortcutItemIconSymbolName: fork.knife
         NSSupportsLiveActivities: true
+        # The backup file (BackupFile), so that Files knows its name and icon.
+        UTExportedTypeDeclarations:
+          - UTTypeIdentifier: $(AEGIS_IOS_BUNDLE_PREFIX).health.backup
+            UTTypeDescription: Aegis Health backup
+            UTTypeConformsTo: [public.data]
+            UTTypeTagSpecification:
+              public.filename-extension: [aegishealth]
         # A tap on a widget opens the app at aegishealth://widget/<name>.
         CFBundleURLTypes:
           - CFBundleURLName: $(AEGIS_IOS_BUNDLE_PREFIX).health.widget

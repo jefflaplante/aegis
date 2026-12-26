@@ -19,26 +19,7 @@ struct HealthRoot: View {
     var body: some View {
         ZStack {
             Backdrop()
-            VStack(spacing: 10) {
-                header
-                if let problem = home.problem {
-                    HUDPanel(title: "Not done", tint: Theme.warn) {
-                        Text(problem).font(Theme.body(12)).foregroundStyle(Theme.text)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-                Group {
-                    switch section {
-                    case .training: TrainingTab(home: home)
-                    case .nutrition: NutritionTab(home: home)
-                    case .health: HealthTab(home: home)
-                    case .settings: HealthSettings(home: home)
-                    }
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-            }
-            .padding(.horizontal, 14)
-            .padding(.top, 4)
+            if home.restarting { RestartCover() } else { page }
         }
         .tint(Theme.accent)
         .preferredColorScheme(.dark)
@@ -59,7 +40,9 @@ struct HealthRoot: View {
         .onChange(of: phase) { _, now in
             // Back in front: what is waiting goes to the plugins, and the
             // timers run while the app does.
+            guard !home.restarting else { return }
             if now == .active {
+                home.checkBackup()
                 home.timers.start()
                 Task { await home.syncAll() }
             } else if now == .background {
@@ -70,6 +53,35 @@ struct HealthRoot: View {
             home.timers.start()
             await home.syncAll()
         }
+    }
+
+    private var page: some View {
+        VStack(spacing: 10) {
+            header
+            if let problem = home.problem {
+                HUDPanel(title: "Not done", tint: Theme.warn) {
+                    Text(problem).font(Theme.body(12)).foregroundStyle(Theme.text)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            if home.backupDue, section != .settings {
+                BackupLine(onOpen: { section = .settings }, onLater: {
+                    BackupReminder().putOff()
+                    home.checkBackup()
+                })
+            }
+            Group {
+                switch section {
+                case .training: TrainingTab(home: home)
+                case .nutrition: NutritionTab(home: home)
+                case .health: HealthTab(home: home)
+                case .settings: HealthSettings(home: home)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        }
+        .padding(.horizontal, 14)
+        .padding(.top, 4)
     }
 
     /// The name and the date, what is shown in words, and the icons that

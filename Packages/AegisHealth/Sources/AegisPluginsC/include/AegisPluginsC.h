@@ -27,6 +27,18 @@ char *plugin_call(const char *name, const char *tool, const char *ctx_json, cons
 /// Draws a view. req_json is a ViewRequest. The answer is a ViewResult.
 char *plugin_view(const char *name, const char *view, const char *req_json);
 
+/// Copies each open store, as one transaction saw it, to
+/// <dest>/<name>/<name>.db. {"ok": true, "counts": {store: {table: rows}}}.
+char *plugins_snapshot(const char *dest);
+
+/// The rows in each table of the open stores, as plugins_snapshot has them.
+char *plugins_counts(void);
+
+/// Tries stores that are not the open ones: whole, and the plugins open
+/// them (an older one is brought up to date) and answer. Leaves nothing
+/// open. The answer is as plugins_snapshot's.
+char *plugins_check(const char *data_root, const char *foods_db);
+
 /// Frees an answer.
 void plugin_free(char *p);
 

@@ -47,10 +47,21 @@ public enum GlanceStore {
         if (try? Data(contentsOf: file)) == data { return false }
         do {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            // Aegis Health keeps its data out of the iPhone's own backups.
+            if HostApp.isLocal { leaveOutOfBackups(directory) }
             try data.write(to: file, options: .atomic)
             return true
         } catch {
             return false
         }
+    }
+
+    /// Marks a folder, with all it will ever hold, as not for iCloud and
+    /// computer backups.
+    public static func leaveOutOfBackups(_ folder: URL) {
+        var folder = folder
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try? folder.setResourceValues(values)
     }
 }

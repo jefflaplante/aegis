@@ -22,6 +22,7 @@ public final class HealthHome: ObservableObject {
     /// The sample data, not the owner's.
     public let sample: Bool
     public let root: URL
+    let folders: DataFolders
     public let plugins: LocalPlugins
     public let health: LocalSurface
     public let nutrition: LocalSurface
@@ -29,6 +30,9 @@ public final class HealthHome: ObservableObject {
     public let timers: LocalTimers
     /// Why the plugins could not be opened, if they could not.
     @Published public private(set) var problem: String?
+    /// A restore was confirmed: the app is to be closed and opened again.
+    @Published private(set) var restarting = false
+    @Published private(set) var backupDue = false
 
     private static let log = Logger(subsystem: "dev.aegis.client", category: "home")
 
@@ -57,10 +61,13 @@ public final class HealthHome: ObservableObject {
 
     init(sample: Bool, plugins given: LocalPlugins?) {
         self.sample = sample
-        let support = (try? FileManager.default.url(
-            for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true))
-            ?? FileManager.default.temporaryDirectory
-        root = support.appendingPathComponent(sample ? "Health-Sample" : "Health", isDirectory: true)
+        let folders = DataFolders.standard()
+        self.folders = folders
+        root = sample ? folders.sample : folders.live
+        try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        folders.leaveOutOfBackups()
+        // The widgets' files, in the App Group.
+        if let glances = GlanceStore.directory { GlanceStore.leaveOutOfBackups(glances) }
         StoreRoot.override = root
         let opening = OpeningPlugins(given: given, dataRoot: root.appendingPathComponent("Plugins", isDirectory: true))
         plugins = opening
@@ -88,10 +95,61 @@ public final class HealthHome: ObservableObject {
             Task { await self?.changed(plugin, views: views) }
         }
         Task { [weak self] in
-            if let failure = await opening.ready() { self?.problem = failure }
+            let failure = await opening.ready()
+            if !sample, folders.isTrying {
+                // The first launch after a restore: the old set goes once
+                // the new one has opened, and comes back if it did not.
+                let well = failure == nil && Self.ownStoresOpen()
+                folders.opened(well)
+                if !well {
+                    self?.problem = "The restored data could not be opened. Close \(HostApp.name) and open it again: your data from before the restore comes back."
+                    return
+                }
+            }
+            if let failure { self?.problem = failure }
         }
+        checkBackup()
         if sample { loadSample() }
     }
+
+    private static func ownStoresOpen() -> Bool {
+        do {
+            _ = try TrainingStore(url: TrainingStore.defaultURL())
+            _ = try FoodStore(url: FoodStore.defaultURL())
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    // MARK: Backup
+
+    var backup: HealthBackup { HealthBackup(folders: folders, stores: Self.stores) }
+
+    static var stores: any PluginStores {
+        #if canImport(AegisPlugins)
+        LocalPluginHost.shared
+        #else
+        NoStores()
+        #endif
+    }
+
+    func makeBackup() async throws -> URL {
+        if let failure = await (plugins as? OpeningPlugins)?.ready() { throw BackupFile.Failure.other(failure) }
+        return try await backup.make(
+            training: trainingModel().store, food: FoodBridge.shared.model.store, app: HealthSettings.version)
+    }
+
+    func recordCounts() async throws -> RecordCounts {
+        try await backup.counts(training: trainingModel().store, food: FoodBridge.shared.model.store)
+    }
+
+    func restartToRestore() {
+        timers.stop()
+        restarting = true
+    }
+
+    func checkBackup() { backupDue = !sample && BackupReminder().isDue() }
 
     /// Starts Health sync with its uploads to vitals in the app. With the
     /// sample, every category is on and the readings are invented.
@@ -162,6 +220,14 @@ extension HealthHome: FoodLogPresenter {
         Task { await syncFood() }
     }
 }
+
+#if !canImport(AegisPlugins)
+private struct NoStores: PluginStores {
+    func snapshot(to dest: URL) async throws -> [String: [String: Int]] { throw BackupFile.Failure.other("this build has no plugins") }
+    func counts() async throws -> [String: [String: Int]] { throw BackupFile.Failure.other("this build has no plugins") }
+    func check(_ root: URL, foodsDB: URL?) async throws -> [String: [String: Int]] { throw BackupFile.Failure.other("this build has no plugins") }
+}
+#endif
 
 /// The plugins, opened once on first use: every call waits for the open.
 final class OpeningPlugins: LocalPlugins, @unchecked Sendable {
