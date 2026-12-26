@@ -341,6 +341,16 @@ func TestCoachBriefIsThisApps(t *testing.T) {
 			t.Errorf("the instructions say %q: %s", found, line)
 		}
 	}
+	// A coach by sound practice, and no clinician; the guides, written for a
+	// log reader, must not tell it otherwise.
+	for _, want := range []string{"You are not a clinician, but you coach", "sports medicine and sports nutrition practice", "Do not diagnose or treat", "coach from them as said above", "Do not diagnose from the training log", "Do not diagnose from readings"} {
+		if !strings.Contains(system, want) {
+			t.Errorf("the instructions no longer say %q", want)
+		}
+	}
+	if strings.Contains(system, "dietary advice") {
+		t.Error("a guide still says that no dietary advice is given")
+	}
 	has := map[string]bool{}
 	size := len(system)
 	for _, raw := range tools {

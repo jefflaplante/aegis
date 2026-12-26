@@ -7,9 +7,8 @@ Input:  design/avatar-source.png, the avatar on its dark backdrop. It comes
                 --filter AvatarSnapshotTests
         (out/avatar-thinking.png), so the icon is the real avatar.
 Output: the AppIcon sets under Apps/{macOS,iOS,watchOS}/Assets.xcassets,
-        and Aegis Health's under Apps/Health/{iOS,Watch}: the same avatar in
-        green, dimmed, behind a heart with a pulse in it. PROVISIONAL: drawn
-        here to tell the two apps apart until it has an icon of its own.
+        and Aegis Health's under Apps/Health/{iOS,Watch}: the same avatar,
+        dimmed, behind a dumbbell.
 
 macOS draws icons as given, so its icon is the artwork inside a rounded
 square with the standard margin. iOS and watchOS mask the icon themselves,
@@ -18,11 +17,10 @@ so theirs is a full square with no transparency.
 Needs Pillow:  pip install pillow
 """
 import json
-import math
 import os
 import sys
 
-from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageOps
+from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SOURCE = os.path.join(ROOT, "design", "avatar-source.png")
@@ -79,29 +77,37 @@ def mac_master():
 
 
 def health_artwork(size):
-    """Aegis Health's icon (provisional): the avatar in green behind a heart."""
+    """Aegis Health's icon: the same avatar, dimmed, behind a dumbbell.
+
+    The dumbbell is drawn here: Apple's licence keeps SF Symbols, which the
+    app uses for Training, out of app icons.
+    """
     big = size * 2
-    grey = ImageOps.grayscale(artwork(big))
-    back = ImageOps.colorize(grey, (3, 10, 9), (120, 235, 185), mid=(22, 92, 72))
-    back = Image.blend(back, Image.new("RGB", (big, big), (3, 10, 9)), 0.42)
+    night = (5, 7, 18)
+    # Darker, and red and green more than blue: grey lines would look dusty.
+    dim = [channel.point(lambda v, k=k: int(v * k)) for channel, k in zip(artwork(big).split(), (0.42, 0.46, 0.64))]
+    back = Image.merge("RGB", dim)
 
-    # The classic heart curve, then the pulse cut through its middle.
-    points = []
-    for step in range(720):
-        t = math.radians(step / 2)
-        x = 16 * math.sin(t) ** 3
-        y = 13 * math.cos(t) - 5 * math.cos(2 * t) - 2 * math.cos(3 * t) - math.cos(4 * t)
-        points.append((big * (0.5 + x * 0.0195), big * (0.485 - y * 0.0195)))
-    heart = Image.new("L", (big, big), 0)
-    ImageDraw.Draw(heart).polygon(points, fill=255)
-    pulse = [(0.14, 0.50), (0.36, 0.50), (0.42, 0.42), (0.49, 0.63), (0.56, 0.34), (0.62, 0.50), (0.86, 0.50)]
-    draw = ImageDraw.Draw(heart)
-    line = [(big * x, big * y) for x, y in pulse]
-    draw.line(line, fill=0, width=int(big * 0.034), joint="curve")
+    # The bar, then on each side a tall plate and a shorter one outside it.
+    bell = Image.new("L", (big, big), 0)
+    draw = ImageDraw.Draw(bell)
 
-    glow = heart.filter(ImageFilter.GaussianBlur(big * 0.035)).point(lambda v: int(v * 0.55))
-    back.paste((70, 230, 165), (0, 0), glow)
-    back.paste((236, 255, 247), (0, 0), heart)
+    def bar(x0, x1, half, radius):
+        draw.rounded_rectangle(
+            (big * x0, big * (0.5 - half), big * x1, big * (0.5 + half)), radius=big * radius, fill=255)
+
+    bar(0.12, 0.88, 0.030, 0.030)
+    for side in (-1, 1):
+        for near, far, half in ((0.150, 0.236, 0.205), (0.254, 0.326, 0.135)):
+            a, b = sorted((0.5 + side * near, 0.5 + side * far))
+            bar(a, b, half, 0.030)
+
+    # A dark halo parts it from the avatar's lines, then a glow in its blue.
+    halo = bell.filter(ImageFilter.GaussianBlur(big * 0.045)).point(lambda v: int(v * 0.80))
+    back.paste(night, (0, 0), halo)
+    glow = bell.filter(ImageFilter.GaussianBlur(big * 0.022)).point(lambda v: int(v * 0.50))
+    back.paste((110, 135, 255), (0, 0), glow)
+    back.paste((240, 243, 255), (0, 0), bell)
     return back.resize((size, size), Image.LANCZOS)
 
 
