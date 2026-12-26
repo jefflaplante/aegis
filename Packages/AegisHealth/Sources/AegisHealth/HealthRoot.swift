@@ -13,8 +13,15 @@ import UIKit
 /// page under it inside the same margin. No system tab bar.
 struct HealthRoot: View {
     @ObservedObject var home: HealthHome
+    @ObservedObject private var coach: Coach
     @Environment(\.scenePhase) private var phase
     @State private var section: HealthSection = .training
+    @State private var asking: CoachStart?
+
+    init(home: HealthHome) {
+        self.home = home
+        coach = home.coach
+    }
 
     var body: some View {
         ZStack {
@@ -28,6 +35,9 @@ struct HealthRoot: View {
             FoodLogSheet(
                 model: FoodBridge.shared.model, start: request.start.flatMap(FoodLogTab.init(rawValue:)),
                 route: request.route.flatMap(FoodDemoRoute.init(rawValue:)), onClose: { home.foodLog = nil })
+        }
+        .sheet(item: $asking) { start in
+            CoachSheet(coach: coach, start: start, onClose: { asking = nil })
         }
         .onOpenURL { url in
             // A Home Screen or Lock Screen widget: its own page.
@@ -72,8 +82,8 @@ struct HealthRoot: View {
             }
             Group {
                 switch section {
-                case .training: TrainingTab(home: home)
-                case .nutrition: NutritionTab(home: home)
+                case .training: TrainingTab(home: home, top: weekCard)
+                case .nutrition: NutritionTab(home: home, top: weekCard)
                 case .health: HealthTab(home: home)
                 case .settings: HealthSettings(home: home)
                 }
@@ -84,34 +94,44 @@ struct HealthRoot: View {
         .padding(.top, 4)
     }
 
+    private var weekCard: AnyView? {
+        guard coach.isOn else { return nil }
+        return AnyView(CoachWeekCard(coach: coach) { asking = CoachStart(question: CoachStart.week) })
+    }
+
     /// The name and the date, what is shown in words, and the icons that
     /// choose it.
     private var header: some View {
         HStack(spacing: 10) {
             VStack(alignment: .leading, spacing: 4) {
                 HUDLabel(text: HostApp.name, color: Theme.text, size: 13)
-                    .fixedSize()
+                    .lineLimit(1).minimumScaleFactor(0.6)
                 HStack(spacing: 6) {
                     Rectangle().fill(Theme.accent).frame(width: 3, height: 10)
                     HUDLabel(text: home.sample ? "\(section.title) \u{00B7} sample data" : section.title, color: Theme.accent, size: 9)
-                        .fixedSize()
+                        .lineLimit(1).minimumScaleFactor(0.6)
                     if !home.sample {
                         Ticking(every: 60) { now in
                             HUDLabel(
                                 text: now.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())
                                     .replacingOccurrences(of: ",", with: ""),
                                 color: Theme.dim, size: 9)
-                                .fixedSize()
+                                .lineLimit(1).minimumScaleFactor(0.6)
                         }
                     }
                 }
             }
             Spacer(minLength: 4)
             HStack(spacing: 0) {
+                if coach.isOn {
+                    PhoneHeaderIcon(symbol: "text.bubble", label: "Coach") { asking = CoachStart() }
+                }
                 ForEach(HealthSection.allCases, id: \.self) { item in
                     PhoneHeaderIcon(symbol: item.symbol, label: item.title, lit: section == item) { section = item }
                 }
             }
+            // With the coach's there are five: the words give way.
+            .layoutPriority(1)
             // The icons' touch areas reach into the margin.
             .padding(.trailing, -8)
         }
@@ -145,6 +165,7 @@ enum HealthSection: CaseIterable {
 /// The gym logger, and the progress reps draws from it.
 struct TrainingTab: View {
     let home: HealthHome
+    var top: AnyView?
     @State private var showing = 0
 
     var body: some View {
@@ -154,7 +175,7 @@ struct TrainingTab: View {
             if showing == 0 {
                 TrainingPane(model: home.trainingModel())
             } else {
-                LocalTilesView(surface: home.progress)
+                LocalTilesView(surface: home.progress, top: top)
             }
         }
     }
@@ -163,6 +184,7 @@ struct TrainingTab: View {
 /// fuel's tiles, and the food log over them.
 struct NutritionTab: View {
     let home: HealthHome
+    var top: AnyView?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -171,7 +193,7 @@ struct NutritionTab: View {
                 HUDButton(title: "Log food", symbol: "plus", prominent: true) { home.foodLog = FoodLogRequest() }
             }
             .padding(.bottom, 2)
-            LocalTilesView(surface: home.nutrition)
+            LocalTilesView(surface: home.nutrition, top: top)
         }
     }
 }

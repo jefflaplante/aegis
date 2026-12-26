@@ -1,0 +1,301 @@
+import AegisCore
+import AegisDesign
+import AegisScene
+import SwiftUI
+
+/// What opens the chat: a kept conversation, or a question for a new one.
+struct CoachStart: Identifiable {
+    let id = UUID()
+    var talk = ""
+    var question: String?
+
+    static let week = "Look at my last seven days: training, food against my target, weight trend, and the health figures you may read. What stands out, and what would you change next week?"
+    static let target = "Why did my target change? Say what it was, what it is now, and which figures moved it."
+}
+
+/// Asks about the week when it is tapped, and never by itself.
+struct CoachWeekCard: View {
+    @ObservedObject var coach: Coach
+    let ask: () -> Void
+
+    var body: some View {
+        if coach.isOn {
+            HUDPanel(title: "Coach") {
+                Text("Your training, food and weight of the last seven days, looked at together.")
+                    .font(Theme.body(12)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
+                HUDButton(title: "Ask the coach about this week", symbol: "text.bubble", action: ask)
+            }
+        }
+    }
+}
+
+/// The chat.
+struct CoachSheet: View {
+    @ObservedObject var coach: Coach
+    let start: CoachStart
+    let onClose: () -> Void
+
+    @StateObject private var chat: CoachChat
+    @State private var draft = ""
+    @State private var listing = false
+    @State private var access = false
+    @FocusState private var typing: Bool
+
+    init(coach: Coach, start: CoachStart, onClose: @escaping () -> Void) {
+        self.coach = coach
+        self.start = start
+        self.onClose = onClose
+        _chat = StateObject(wrappedValue: CoachChat(coach: coach))
+    }
+
+    var body: some View {
+        ZStack {
+            Backdrop()
+            VStack(spacing: 0) {
+                header
+                if listing {
+                    CoachTalksView(
+                        coach: coach,
+                        onOpen: { id in
+                            listing = false
+                            Task { await chat.open(id) }
+                        },
+                        onDelete: { id in Task { await chat.delete(id) } })
+                } else {
+                    thread
+                    if let problem = chat.problem {
+                        Text(problem).font(Theme.body(12)).foregroundStyle(Theme.warn)
+                            .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 14).padding(.bottom, 6)
+                    }
+                    compose
+                }
+            }
+        }
+        .tint(Theme.accent)
+        .preferredColorScheme(.dark)
+        .sheet(isPresented: $access) { CoachAccess(coach: coach) { access = false } }
+        .task { await chat.open(start.talk, ask: start.question) }
+        .onDisappear { Task { [chat] in await chat.close() } }
+    }
+
+    private var header: some View {
+        HStack(spacing: 8) {
+            VStack(alignment: .leading, spacing: 4) {
+                HUDLabel(text: "Coach", color: Theme.text, size: 13)
+                if !listing, chat.used.tokens > 0 {
+                    Text(chat.used.words).font(Theme.mono(10)).foregroundStyle(Theme.dim)
+                        .accessibilityLabel("This conversation: \(chat.used.words)")
+                }
+            }
+            Spacer()
+            HUDIconButton(symbol: "clock.arrow.circlepath", label: "Conversations", lit: listing) { listing.toggle() }
+            HUDIconButton(symbol: "square.and.pencil", label: "New conversation") {
+                listing = false
+                Task { await chat.open() }
+            }
+            HUDIconButton(symbol: "xmark", label: "Close", action: onClose)
+        }
+        .padding(14)
+    }
+
+    private var thread: some View {
+        ScrollViewReader { reader in
+            ScrollView(.vertical, showsIndicators: false) {
+                LazyVStack(alignment: .leading, spacing: 12) {
+                    if chat.items.isEmpty, chat.state == "idle" { opening }
+                    ForEach(chat.items) { item in
+                        CoachItemView(item: item, chat: chat) { access = true }
+                    }
+                    if chat.state == "thinking" { CoachThinking() }
+                    if chat.state == "stuck" {
+                        HUDButton(title: "Try again", symbol: "arrow.clockwise") { Task { await chat.tryAgain() } }
+                    }
+                    Color.clear.frame(height: 1).id("end")
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+            }
+            .scrollDismissesKeyboard(.interactively)
+            .defaultScrollAnchor(.bottom)
+            .onChange(of: chat.items) { _, _ in reader.scrollTo("end", anchor: .bottom) }
+            .onChange(of: chat.state) { _, _ in reader.scrollTo("end", anchor: .bottom) }
+            .onChange(of: typing) { _, _ in
+                // Once the keyboard has come or gone.
+                Task {
+                    try? await Task.sleep(nanoseconds: 400_000_000)
+                    withAnimation { reader.scrollTo("end", anchor: .bottom) }
+                }
+            }
+        }
+    }
+
+    private var opening: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Ask about your training, food or weight, or have a routine changed or a meal logged. What you ask and what the coach reads for it go to Anthropic, on your account.")
+                .font(Theme.body(13)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
+            HUDButton(title: "This week", symbol: "calendar") { Task { await chat.send(CoachStart.week) } }
+        }
+    }
+
+    private var compose: some View {
+        HStack(alignment: .bottom, spacing: 8) {
+            TextField("Ask the coach", text: $draft, axis: .vertical)
+                .textFieldStyle(.plain)
+                .font(Theme.body(14))
+                .foregroundStyle(Theme.text)
+                .lineLimit(1...5)
+                .focused($typing)
+                .padding(10)
+                .frame(minHeight: Theme.minTarget)
+                .background(ChamferedRect(cut: 6).fill(Theme.void.opacity(0.6)))
+                .overlay(ChamferedRect(cut: 6).strokeBorder(typing ? Theme.accent.opacity(0.85) : Theme.line, lineWidth: 1))
+            if chat.state == "thinking" || chat.state == "waiting" {
+                HUDIconButton(symbol: "stop.fill", label: "Stop", tint: Theme.warn) { Task { await chat.stop() } }
+            } else {
+                HUDIconButton(symbol: "arrow.up", label: "Send", tint: Theme.accent, lit: !draft.isEmpty, action: send)
+            }
+        }
+        .padding(14)
+    }
+
+    private func send() {
+        let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, !chat.busy, chat.state != "closed" else { return }
+        draft = ""
+        typing = false
+        Task { await chat.send(text) }
+    }
+}
+
+/// The coach is reading or writing. Its reasoning is not shown, so this is
+/// what says it is at work.
+private struct CoachThinking: View {
+    var body: some View {
+        HStack(spacing: 8) {
+            ProgressView().controlSize(.small)
+            Text("Working on it").font(Theme.body(12)).foregroundStyle(Theme.dim)
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// One thing in the chat.
+private struct CoachItemView: View {
+    let item: CoachItem
+    let chat: CoachChat
+    let onAccess: () -> Void
+
+    var body: some View {
+        switch item.kind {
+        case .you:
+            Text(item.text)
+                .font(Theme.body(13)).foregroundStyle(Theme.text)
+                .textSelection(.enabled)
+                .padding(10)
+                .background(ChamferedRect(cut: 7).fill(Theme.accent.opacity(0.14)))
+                .overlay(ChamferedRect(cut: 7).strokeBorder(Theme.accent.opacity(0.4), lineWidth: 1))
+                .frame(maxWidth: .infinity, alignment: .trailing)
+                .padding(.leading, 40)
+                .accessibilityLabel("You: \(item.text)")
+        case .coach:
+            MarkdownView(text: item.text)
+                .textSelection(.enabled)
+        case .tool:
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 6) {
+                    Image(systemName: item.failed == true ? "xmark.circle" : "checkmark.circle")
+                        .accessibilityHidden(true)
+                    Text(item.failed == true ? "\(item.text) (not done)" : item.text)
+                }
+                .font(Theme.mono(11))
+                .foregroundStyle(item.failed == true ? Theme.warn : Theme.dim)
+                if item.failed == true, item.plugin == "vitals" {
+                    HUDButton(title: "What the coach may read", symbol: "eye", tint: Theme.dim, action: onAccess)
+                }
+                if let undo = item.undo {
+                    if undo.done == true {
+                        Text("Undone: \(undo.name)").font(Theme.body(12)).foregroundStyle(Theme.dim)
+                    } else {
+                        HUDButton(title: "Undo: \(undo.name)", symbol: "arrow.uturn.backward", tint: Theme.warn) {
+                            Task { await chat.undo(item) }
+                        }
+                    }
+                }
+            }
+        case .card:
+            CoachCardView(item: item, chat: chat)
+        case .note:
+            Text(item.text).font(Theme.body(12)).foregroundStyle(Theme.warn)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
+/// Something the coach proposes: what it says is what Accept does.
+private struct CoachCardView: View {
+    let item: CoachItem
+    let chat: CoachChat
+
+    var body: some View {
+        HUDPanel(title: "The coach proposes", trailing: said, tint: item.state == "waiting" ? Theme.accent : Theme.dim) {
+            Text(item.text).font(Theme.body(14)).foregroundStyle(Theme.text)
+            ForEach(Array((item.lines ?? []).enumerated()), id: \.offset) { _, line in
+                Text(line).font(Theme.body(13)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
+            }
+            if item.state == "waiting" {
+                HStack(spacing: 8) {
+                    HUDButton(title: "Accept", symbol: "checkmark", prominent: true) { Task { await chat.decide(item, accept: true) } }
+                    HUDButton(title: "Decline", tint: Theme.dim) { Task { await chat.decide(item, accept: false) } }
+                }
+            }
+        }
+    }
+
+    private var said: String? {
+        switch item.state {
+        case "accepted": "accepted"
+        case "declined": "not accepted"
+        case "failed": "not done"
+        default: nil
+        }
+    }
+}
+
+/// The kept conversations: open one, or delete it.
+struct CoachTalksView: View {
+    @ObservedObject var coach: Coach
+    let onOpen: (String) -> Void
+    let onDelete: (String) -> Void
+    @State private var deleting: String?
+
+    var body: some View {
+        ScrollView(.vertical, showsIndicators: false) {
+            VStack(alignment: .leading, spacing: 10) {
+                if coach.talks.isEmpty {
+                    Text("No conversations yet.").font(Theme.body(13)).foregroundStyle(Theme.dim)
+                }
+                ForEach(coach.talks) { talk in
+                    HUDPanel(title: talk.when?.formatted(date: .abbreviated, time: .shortened) ?? "Conversation", trailing: talk.used.cost) {
+                        Text(talk.title).font(Theme.body(13)).foregroundStyle(Theme.text).lineLimit(2)
+                        HStack(spacing: 8) {
+                            if deleting == talk.id {
+                                HUDButton(title: "Delete it", tint: Theme.warn) {
+                                    deleting = nil
+                                    onDelete(talk.id)
+                                }
+                                HUDButton(title: "Keep", tint: Theme.dim) { deleting = nil }
+                            } else {
+                                HUDButton(title: "Open", symbol: "text.bubble") { onOpen(talk.id) }
+                                HUDButton(title: "Delete", symbol: "trash", tint: Theme.dim) { deleting = talk.id }
+                            }
+                        }
+                    }
+                }
+                Text("They are kept on this iPhone only, and are in no backup, the app's own file included.")
+                    .font(Theme.body(11)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(14)
+        }
+        .task { await coach.loadTalks() }
+    }
+}

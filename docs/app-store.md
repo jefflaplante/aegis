@@ -129,7 +129,7 @@ and sandbox setup stay as they are.
 ## Aegis Health
 
 A separate app for iPhone and Apple Watch: the training, food and health
-log with everything on the phone. It shares no data with Aegis Assistant.
+log with its data on the phone. It shares no data with Aegis Assistant.
 Not registered with Apple and not submitted yet.
 
 ### In the repository
@@ -158,20 +158,31 @@ category (Health & Fitness fits), the price.
 
 **App Privacy.** "Data Not Collected": nothing reaches the developer. A
 barcode that is looked up goes to Open Food Facts, or for a supplement also
-to the NIH label database, as a number with no name or identifier.
+to the NIH label database, as a number with no name or identifier. The
+optional coach sends its questions straight to Anthropic under the user's own
+account and key; the developer gets nothing and has no agreement for it.
+Check this answer against Apple's definition of "collect" when submitting.
+
+**AI consent (guideline 5.1.2(i)).** Before a key can be entered, a screen
+says what is sent and that it goes to Anthropic, and asks for agreement.
 
 **Export compliance.** Only the operating system's and the Go standard
 library's HTTPS, which is exempt; `ITSAppUsesNonExemptEncryption` is false.
 
 **Review notes** (paste):
 
-> Aegis Health is a training, food and health log that works entirely on
+> Aegis Health is a training, food and health log that keeps its data on
 > the iPhone. There is no account and no server. Tap **Look at sample
 > data** on the first screen to see it filled with invented content.
 >
 > Health: read only for the categories the user switches on, and kept on
-> the iPhone. Written only for the food log, when the user switches that
+> the iPhone; the coach reads only the categories opened to it. Written only for the food log, when the user switches that
 > on, and for a finished workout.
+>
+> Coach (optional, Settings > Coach): questions about the user's own log,
+> answered by Anthropic's Claude with the user's own API key. A consent
+> screen comes first. Without a key the app is complete and contacts no AI
+> service.
 >
 > The app is not a medical device and gives no diagnosis. Its data is left
 > out of iCloud backups; Settings > Backup makes a file instead.

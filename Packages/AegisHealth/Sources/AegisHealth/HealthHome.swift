@@ -4,6 +4,7 @@ import AegisFood
 import AegisTraining
 import Foundation
 import os
+import SwiftUI
 #if canImport(AegisPlugins)
 import AegisPlugins
 #endif
@@ -28,6 +29,7 @@ public final class HealthHome: ObservableObject {
     public let nutrition: LocalSurface
     public let progress: LocalSurface
     public let timers: LocalTimers
+    let coach: Coach
     /// Why the plugins could not be opened, if they could not.
     @Published public private(set) var problem: String?
     /// A restore was confirmed: the app is to be closed and opened again.
@@ -75,6 +77,11 @@ public final class HealthHome: ObservableObject {
         nutrition = LocalSurface(plugins: opening, tiles: Self.nutritionTiles)
         progress = LocalSurface(plugins: opening, tiles: Self.progressTiles)
         timers = LocalTimers(plugins: opening)
+        coach = Coach(
+            engine: Self.coachEngine, keys: KeychainCoachKey(), plugins: opening,
+            folder: sample ? folders.coachSample : folders.coach,
+            also: [sample ? folders.coach : folders.coachSample])
+        if !sample, folders.isTrying { coach.storeWasReplaced() }
         FitnessHooks.sampleHealth = sample
         FoodBridge.shared.makeGateway = { LocalFoodGateway(plugins: opening) }
         FoodBridge.shared.model.inApp = true
@@ -91,6 +98,10 @@ public final class HealthHome: ObservableObject {
             FoodBridge.shared.logRequested = false
             foodLog = FoodLogRequest()
         }
+        coach.prepare = { [weak self] in await self?.syncRecords() }
+        coach.onChanged = { [weak self] plugin, views in await self?.coachChanged(plugin, views: views) }
+        coach.onSwitched = { [weak self] _ in self?.offerCoachOnGoal() }
+        offerCoachOnGoal()
         timers.onChanged = { [weak self] plugin, views in
             Task { await self?.changed(plugin, views: views) }
         }
@@ -106,10 +117,25 @@ public final class HealthHome: ObservableObject {
                     return
                 }
             }
-            if let failure { self?.problem = failure }
+            if let failure { self?.problem = failure } else if !sample { await self?.beginFood() }
         }
         checkBackup()
         if sample { loadSample() }
+    }
+
+    /// fuel begins with its author's diet; a new owner of this app has none
+    /// until they choose one.
+    private func beginFood() async {
+        struct Status: Decodable {
+            struct Kept: Decodable { var seq: Int }
+            var data: Kept
+        }
+        let owner = Data(#"{"origin":"device","principal":"owner"}"#.utf8)
+        guard let raw = try? await plugins.call("fuel", "status", context: owner, args: Data("{}".utf8)),
+            let status = try? JSONDecoder().decode(Status.self, from: raw), status.data.seq == 0
+        else { return }
+        _ = try? await plugins.call("fuel", "settings_set", context: owner, args: Data(#"{"diet":"none"}"#.utf8))
+        await syncFood()
     }
 
     private static func ownStoresOpen() -> Bool {
@@ -120,6 +146,44 @@ public final class HealthHome: ObservableObject {
         } catch {
             return false
         }
+    }
+
+    // MARK: Coach
+
+    static var coachEngine: any CoachEngine {
+        #if canImport(AegisPlugins)
+        GoCoach()
+        #else
+        NoCoach()
+        #endif
+    }
+
+    /// The food log's goal screen asks the coach only while there is one.
+    private func offerCoachOnGoal() {
+        guard coach.isOn else {
+            FoodBridge.shared.model.askCoach = nil
+            return
+        }
+        FoodBridge.shared.model.askCoach = { [coach] close in
+            AnyView(CoachSheet(coach: coach, start: CoachStart(question: CoachStart.target), onClose: close))
+        }
+    }
+
+    /// What was just logged, to the plugins, so that the coach reads it.
+    func syncRecords() async {
+        await FoodBridge.shared.model.sync()
+        if let training { _ = await training.syncNow() }
+    }
+
+    /// The coach changed something: the app's own stores take it over, and
+    /// the tiles are drawn again.
+    private func coachChanged(_ plugin: String, views: [String]) async {
+        switch plugin {
+        case "fuel": await syncFood()
+        case "reps": _ = await trainingModel().syncNow()
+        default: break
+        }
+        await changed(plugin, views: views)
     }
 
     // MARK: Backup
@@ -222,6 +286,20 @@ extension HealthHome: FoodLogPresenter {
 }
 
 #if !canImport(AegisPlugins)
+private struct NoCoach: CoachEngine {
+    private let no = Data(#"{"ok":false,"error":"this build has no plugins"}"#.utf8)
+    func open(_ request: Data) async -> Data { no }
+    func send(_ handle: Int64, text: String, now: String) async -> Data { no }
+    func next(_ handle: Int64, wait: TimeInterval) async -> Data { no }
+    func decide(_ handle: Int64, item: String, accept: Bool) async -> Data { no }
+    func undo(_ handle: Int64, item: String) async -> Data { no }
+    func stop(_ handle: Int64) async -> Data { no }
+    func close(_ handle: Int64) async {}
+    func list(_ folder: String) async -> Data { no }
+    func delete(_ folder: String, id: String) async -> Data { no }
+    func testKey(_ key: String, model: String, base: String) async -> Data { no }
+}
+
 private struct NoStores: PluginStores {
     func snapshot(to dest: URL) async throws -> [String: [String: Int]] { throw BackupFile.Failure.other("this build has no plugins") }
     func counts() async throws -> [String: [String: Int]] { throw BackupFile.Failure.other("this build has no plugins") }

@@ -1,0 +1,237 @@
+import AegisCore
+import AegisDesign
+import AegisScene
+import SwiftUI
+
+/// Settings, Coach: off with what it is, or on with the key, the model,
+/// what it may read, and the way to turn it off.
+struct CoachPanel: View {
+    @ObservedObject var coach: Coach
+    @State private var settingUp = false
+    @State private var access = false
+    @State private var ending = false
+    @State private var newKey: String?
+    @State private var tested: (ok: Bool, words: String)?
+    @State private var testing = false
+
+    var body: some View {
+        HUDPanel(title: "Coach", trailing: coach.isOn ? "on" : "off") {
+            if coach.isOn { on } else { off }
+            if let problem = coach.problem { warn(problem) }
+        }
+        .sheet(isPresented: $settingUp) { CoachSetup(coach: coach) { settingUp = false } }
+        .sheet(isPresented: $access) { CoachAccess(coach: coach) { access = false } }
+    }
+
+    @ViewBuilder private var off: some View {
+        note("Optional. Ask Claude about your training, food and weight, with your own Anthropic API key. Without it nothing here changes, and nothing is sent to Anthropic.")
+        HUDButton(title: "Set up the coach", symbol: "text.bubble") { settingUp = true }
+    }
+
+    @ViewBuilder private var on: some View {
+        HUDSegments(options: Coach.Model.allCases.map { ($0, $0.title) }, selection: $coach.model, verbatim: true)
+        note("For new conversations. Sonnet costs about half as much. Each conversation shows what it has used and an estimate of the cost; Anthropic bills your account.")
+        HUDButton(title: "What the coach may read", symbol: "eye", tint: Theme.dim) { access = true }
+        HStack(spacing: 8) {
+            HUDButton(title: testing ? "Testing" : "Test key", symbol: "key", tint: Theme.dim, enabled: !testing) { Task { await test() } }
+            HUDButton(title: "Replace key", tint: Theme.dim) { newKey = newKey == nil ? "" : nil }
+        }
+        if let key = newKey {
+            HUDField(label: "New key", placeholder: "sk-ant-", text: Binding(get: { key }, set: { newKey = $0 }), secure: true)
+            HUDButton(title: "Keep this key", symbol: "checkmark", enabled: !key.isEmpty) {
+                if coach.set(key: key) {
+                    newKey = nil
+                    Task { await test() }
+                }
+            }
+        }
+        if let tested {
+            Text(tested.words).font(Theme.body(12)).foregroundStyle(tested.ok ? Theme.text : Theme.warn)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        if ending {
+            warn("This deletes the key and every conversation from this iPhone, and closes your health categories to the coach. What you logged stays.")
+            HStack(spacing: 8) {
+                HUDButton(title: "Turn it off", tint: Theme.warn) {
+                    ending = false
+                    tested = nil
+                    newKey = nil
+                    Task { await coach.turnOff() }
+                }
+                HUDButton(title: "Cancel", tint: Theme.dim) { ending = false }
+            }
+        } else {
+            HUDButton(title: "Turn the coach off", symbol: "xmark", tint: Theme.dim) { ending = true }
+        }
+    }
+
+    private func test() async {
+        testing = true
+        defer { testing = false }
+        let why = await coach.test()
+        tested = (why == nil, why ?? CoachSetup.works)
+    }
+
+    private func note(_ text: String) -> some View {
+        Text(text).font(Theme.body(11)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func warn(_ text: String) -> some View {
+        Text(text).font(Theme.body(12)).foregroundStyle(Theme.warn).fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// Turning it on: first what is sent and to whom, then the key. Nothing
+/// has gone to Anthropic before the owner agrees.
+struct CoachSetup: View {
+    static let works = "Anthropic takes this key. Whether the account has credit shows with the first question."
+
+    @ObservedObject var coach: Coach
+    let onClose: () -> Void
+    @State private var agreed = false
+    @State private var key = ""
+    @State private var testing = false
+    @State private var tested: (ok: Bool, words: String)?
+    @Environment(\.openURL) private var openURL
+
+    static let sent = [
+        "What you write to the coach.",
+        "What it reads to answer you: your training log and routines, your food, drink, water and supplement log, your targets, and your weight trend.",
+        "Health figures and lab results only from the categories you open to it. All of them start closed.",
+    ]
+
+    var body: some View {
+        ZStack {
+            Backdrop()
+            ScrollView(.vertical, showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 14) {
+                    HStack {
+                        HUDLabel(text: "Set up the coach", color: Theme.text, size: 13)
+                        Spacer()
+                        HUDButton(title: "Cancel", tint: Theme.dim, action: onClose)
+                    }
+                    if agreed { keyPanel } else { consent }
+                }
+                .padding(18)
+            }
+        }
+        .tint(Theme.accent)
+        .preferredColorScheme(.dark)
+    }
+
+    @ViewBuilder private var consent: some View {
+        HUDPanel(title: "What is sent") {
+            text("The coach is Claude, made by Anthropic. When you ask it something, this iPhone sends to Anthropic:")
+            ForEach(Self.sent, id: \.self) { line in
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Rectangle().fill(Theme.accent).frame(width: 5, height: 5).accessibilityHidden(true)
+                    text(line)
+                }
+            }
+            text("A question sends the whole conversation again. Nothing is sent unless you ask something.")
+        }
+        HUDPanel(title: "Who gets it") {
+            text("It goes straight to Anthropic, under your own Anthropic account, and to nobody else. Anthropic's terms for that account say how long it is kept and what it is used for. Claude Opus 5.6 needs an account that lets Anthropic keep requests for 30 days.")
+            text("Anthropic bills your account for each question.")
+            HUDButton(title: "Anthropic's privacy policy", symbol: "arrow.up.right", tint: Theme.dim) {
+                openURL(URL(string: "https://www.anthropic.com/legal/privacy")!)
+            }
+        }
+        HUDPanel(title: "What it is not") {
+            text("It is not a doctor, and it can be wrong. It can log food and change routines when you ask. A target, a phase or a check-in changes only when you accept it on a card.")
+        }
+        HUDButton(title: "I agree, go on", symbol: "arrow.right", prominent: true) { agreed = true }
+    }
+
+    @ViewBuilder private var keyPanel: some View {
+        HUDPanel(title: "Your Anthropic API key") {
+            text("Make one in the Claude Console and paste it here. A Claude subscription is not a key. It is kept in this iPhone's Keychain, and is never in a backup, an export or a log.")
+            HUDButton(title: "Open the Claude Console", symbol: "arrow.up.right", tint: Theme.dim) {
+                openURL(URL(string: "https://platform.claude.com/settings/keys")!)
+            }
+            HUDField(label: "Key", placeholder: "sk-ant-", text: $key, secure: true)
+            HStack(spacing: 8) {
+                HUDButton(title: testing ? "Testing" : "Test key", symbol: "key", tint: Theme.dim, enabled: !testing && !key.isEmpty) {
+                    Task { await test() }
+                }
+                HUDButton(title: "Turn on", symbol: "checkmark", prominent: !key.isEmpty, enabled: !key.isEmpty) {
+                    if coach.turnOn(key: key) {
+                        key = ""
+                        onClose()
+                    }
+                }
+            }
+            if let tested {
+                Text(tested.words).font(Theme.body(12)).foregroundStyle(tested.ok ? Theme.text : Theme.warn)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if let problem = coach.problem {
+                Text(problem).font(Theme.body(12)).foregroundStyle(Theme.warn)
+            }
+        }
+    }
+
+    private func test() async {
+        testing = true
+        defer { testing = false }
+        let why = await coach.test(key: key)
+        tested = (why == nil, why ?? Self.works)
+    }
+
+    private func text(_ words: String) -> some View {
+        Text(words).font(Theme.body(13)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// What the coach may read of health, category by category.
+struct CoachAccess: View {
+    @ObservedObject var coach: Coach
+    let onClose: () -> Void
+
+    var body: some View {
+        ZStack {
+            Backdrop()
+            ScrollView(.vertical, showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 14) {
+                    HStack {
+                        HUDLabel(text: "What the coach may read", color: Theme.text, size: 13)
+                        Spacer()
+                        HUDButton(title: "Done", tint: Theme.dim, action: onClose)
+                    }
+                    HUDPanel(title: "Health") {
+                        text("Closed: the coach cannot read it. Daily: a figure a day, and for labs the latest results and their history. All: also by the hour, single readings and whole lab reports.")
+                        ForEach(Coach.categories, id: \.id) { category in
+                            VStack(alignment: .leading, spacing: 6) {
+                                HUDLabel(text: category.title, color: Theme.text, size: 11)
+                                text(category.summary)
+                                HUDSegments(
+                                    options: [(Coach.Level.off, "Closed"), (.summary, "Daily"), (.detail, "All")],
+                                    selection: Binding(
+                                        get: { coach.levels[category.id] ?? .off },
+                                        set: { level in Task { await coach.setLevel(category.id, level) } }))
+                            }
+                        }
+                    }
+                    HUDPanel(title: "Food log") {
+                        HUDSwitch(title: "Drinks with alcohol", isOn: Binding(
+                            get: { coach.drinks }, set: { on in Task { await coach.setDrinks(on) } }))
+                        text("Off, the coach reads your food log without them.")
+                    }
+                    text("Training, food and weight trend are always open to the coach while it is on. A figure it has read stays in that conversation until you delete the conversation.")
+                    if let problem = coach.problem {
+                        Text(problem).font(Theme.body(12)).foregroundStyle(Theme.warn)
+                    }
+                }
+                .padding(18)
+                .environment(\.pressesLetScroll, true)
+            }
+        }
+        .tint(Theme.accent)
+        .preferredColorScheme(.dark)
+        .task { await coach.loadAccess() }
+    }
+
+    private func text(_ words: String) -> some View {
+        Text(words).font(Theme.body(11)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
+    }
+}

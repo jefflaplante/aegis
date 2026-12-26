@@ -24,7 +24,7 @@ struct WelcomeView: View {
                     line("fork.knife", "Nutrition", "Food, water, caffeine and supplements, and a target that follows your weight.")
                     line("heart.fill", "Health", "Sleep, heart, activity and lab results, drawn from Apple Health.")
                     HUDPanel(title: "On this iPhone only") {
-                        Text("No account and no server. What you log stays on this iPhone and is not in your iCloud backup, so save a backup file now and then.")
+                        Text("No account and no server. What you log stays on this iPhone and is not in your iCloud backup, so save a backup file now and then. An optional coach, off until you set it up with your own Anthropic key, sends Anthropic what you ask it.")
                             .font(Theme.body(13)).foregroundStyle(Theme.dim)
                             .fixedSize(horizontal: false, vertical: true)
                     }

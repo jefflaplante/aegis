@@ -28,6 +28,16 @@ public actor LocalPluginHost {
     private var opened = false
     /// The folder the stores are open in.
     private var openRoot = ""
+    /// The time zone the plugins were told.
+    private var zone = ""
+
+    /// Go cannot find out the phone's zone on iOS, and it changes on a trip.
+    private func tellZone() {
+        let now = TimeZone.autoupdatingCurrent
+        guard now.identifier != zone else { return }
+        zone = now.identifier
+        plugins_set_zone(zone, Int32(now.secondsFromGMT()))
+    }
 
     public init() {}
 
@@ -41,6 +51,7 @@ public actor LocalPluginHost {
             if openRoot == root { return }
             await close()
         }
+        tellZone()
         let foods = foodsDB?.path ?? ""
         let error: String? = await run {
             guard let out = plugins_open(root, foods) else { return nil }
@@ -71,6 +82,7 @@ public actor LocalPluginHost {
     /// least), `args` the arguments as JSON. The answer is a CallResult.
     public func call(_ plugin: String, _ tool: String, context: [String: Any], args: Data? = nil) async throws -> Data {
         guard opened else { throw Failure.notOpen }
+        tellZone()
         let ctx = String(decoding: try JSONSerialization.data(withJSONObject: context), as: UTF8.self)
         let argText = args.map { String(decoding: $0, as: UTF8.self) } ?? ""
         return await run { Self.take(plugin_call(plugin, tool, ctx, argText)) }
@@ -80,6 +92,7 @@ public actor LocalPluginHost {
     /// from `view`). The answer is a ViewResult.
     public func view(_ plugin: String, _ view: String, request: Data) async throws -> Data {
         guard opened else { throw Failure.notOpen }
+        tellZone()
         let req = String(decoding: request, as: UTF8.self)
         return await run { Self.take(plugin_view(plugin, view, req)) }
     }

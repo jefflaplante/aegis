@@ -14,6 +14,10 @@
 /// reason. Again after success: a no-op.
 char *plugins_open(const char *data_root, const char *foods_db);
 
+/// The phone's time zone, by name, with its seconds from UTC for a name Go
+/// does not know. Before plugins_open, and when the zone changes.
+void plugins_set_zone(const char *name, int offset);
+
 /// Closes the stores.
 void plugins_close(void);
 
@@ -38,6 +42,40 @@ char *plugins_counts(void);
 /// them (an older one is brought up to date) and answer. Leaves nothing
 /// open. The answer is as plugins_snapshot's.
 char *plugins_check(const char *data_root, const char *foods_db);
+
+/// The coach: conversations about the data in the open stores, on the
+/// owner's own Anthropic key. Only coach_send and coach_test_key reach
+/// Anthropic. Each answer is JSON, {"ok": false, "error": ...} for a failure.
+
+/// Opens a conversation, or begins one when id is "": {dir, id, model, key,
+/// base_url}. The answer has its handle, items, used and state.
+char *coach_open(const char *request);
+
+/// Sends a message; "" goes on with a turn that broke off. now is the date
+/// and time as the phone shows them.
+char *coach_send(long long handle, const char *text, const char *now);
+
+/// The next event, waiting up to wait_ms for it ({"type": "none"}).
+char *coach_next(long long handle, int wait_ms);
+
+/// Answers a card.
+char *coach_decide(long long handle, const char *item, int accept);
+
+/// Takes back a routine change.
+char *coach_undo(long long handle, const char *item);
+
+/// Stops the reply that is being made, and waits for it to end.
+char *coach_stop(long long handle);
+
+/// Ends a conversation's work. It stays on the phone.
+void coach_close(long long handle);
+
+/// The kept conversations, newest first; deleting one.
+char *coach_list(const char *dir);
+char *coach_delete(const char *dir, const char *id);
+
+/// Whether Anthropic takes the key. Costs nothing.
+char *coach_test_key(const char *key, const char *model, const char *base_url);
 
 /// Frees an answer.
 void plugin_free(char *p);

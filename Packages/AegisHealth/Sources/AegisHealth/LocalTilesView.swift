@@ -88,10 +88,13 @@ struct LocalTileScene: View {
 /// sheet over them when a row or button opens one.
 public struct LocalTilesView: View {
     @ObservedObject var surface: LocalSurface
+    /// Above the tiles, scrolling with them.
+    private let top: AnyView?
     @State private var target: LocalSceneTarget
 
-    public init(surface: LocalSurface) {
+    public init(surface: LocalSurface, top: AnyView? = nil) {
         self.surface = surface
+        self.top = top
         _target = State(initialValue: LocalSceneTarget(surface: surface))
     }
 
@@ -103,6 +106,7 @@ public struct LocalTilesView: View {
                         Text(notice).font(Theme.body(12)).foregroundStyle(Theme.text)
                     }
                 }
+                if let top { top }
                 ForEach(surface.tiles) { tile in
                     HUDPanel(title: tile.title, detail: tile.detail) {
                         LocalTileScene(tile: tile, target: target, busy: surface.busy)

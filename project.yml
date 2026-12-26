@@ -314,7 +314,7 @@ targets:
           - UIInterfaceOrientationPortrait
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
-        NSHealthShareUsageDescription: Aegis Health reads the health categories you switch on, and your heart rate during a Training session, to draw your Health page, your food log and your training log. They stay on this iPhone.
+        NSHealthShareUsageDescription: Aegis Health reads the health categories you switch on, and your heart rate during a Training session, to draw your Health page, your food log and your training log. They stay on this iPhone, unless you turn on the coach and open a category to it.
         NSHealthUpdateUsageDescription: Aegis Health writes the food, drinks and supplements you log to Health when you switch that on, and saves each Training session as a strength workout.
         NSCameraUsageDescription: Aegis Health uses the camera to scan barcodes and supplement labels for your food log.
         UIApplicationShortcutItems:

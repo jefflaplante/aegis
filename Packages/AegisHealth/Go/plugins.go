@@ -5,7 +5,7 @@ package main
 // through these exports. Every answer is a C string of JSON that
 // the caller frees with plugin_free. Nothing here runs on its own: no
 // goroutine is started until Swift calls, and a call returns when it is
-// done.
+// done. (The coach's replies are the one exception: coach.go.)
 //
 // The JSON is protocol 1's, as Conduit sends and reads it: a CallContext
 // and arguments in, a CallResult or a ViewResult out. A failure the caller

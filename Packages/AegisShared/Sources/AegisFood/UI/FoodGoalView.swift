@@ -15,6 +15,7 @@ public struct FoodGoalView: View {
     @State private var sent = false
     @State private var style: String
     @State private var ending = false
+    @State private var asking = false
 
     private static let rates = [0.25, 0.4, 0.5, 0.75, 1.0]
     private static let kinds = ["cut", "maintain", "bulk", "recomp"]
@@ -197,6 +198,10 @@ public struct FoodGoalView: View {
                             label: "Rest day carbs", value: FoodFormat.whole(t.carbsRestG ?? t.carbs(atKcal: rest)), unit: "g",
                             tint: FMacroTint.carbs, size: 17)
                     }
+                }
+                if let coach = model.askCoach {
+                    FButton("Why did my target change?", wide: true) { asking = true }
+                        .sheet(isPresented: $asking) { coach { asking = false } }
                 }
             } else {
                 FNote("No target yet. A phase works one out, or set one by hand.")

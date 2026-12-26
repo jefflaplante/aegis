@@ -36,6 +36,10 @@ struct DataFolders {
     /// The restored set could not be opened: the next launch goes back.
     private var goBack: URL { folder("Health-Go-Back") }
     private var refused: URL { folder("Health-Refused") }
+    /// The coach's conversations: beside the data, so a restore leaves them,
+    /// and in no backup file. Made when there is a first one.
+    var coach: URL { folder("Health-Coach") }
+    var coachSample: URL { folder("Health-Coach-Sample") }
     private var trash: URL { folder("Health-Trash") }
 
     private func folder(_ name: String) -> URL { base.appendingPathComponent(name, isDirectory: true) }
@@ -85,7 +89,7 @@ struct DataFolders {
 
     func leaveOutOfBackups() {
         try? FileManager.default.createDirectory(at: live, withIntermediateDirectories: true)
-        for url in [live, sample, checking, incoming, previous, refused, trash] where exists(url) { GlanceStore.leaveOutOfBackups(url) }
+        for url in [live, sample, checking, incoming, previous, refused, trash, coach, coachSample] where exists(url) { GlanceStore.leaveOutOfBackups(url) }
     }
 
     /// The owner has confirmed the set in `checking`. After this it is what

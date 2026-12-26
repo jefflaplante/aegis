@@ -80,10 +80,11 @@ home device controls, reached privately over an embedded tailnet.
 
 A second app in this repository, for iPhone and Apple Watch: the training,
 food and health log on its own, with everything kept on the phone. It has no
-server, no account and no chat, does not connect to Conduit, and shares no data
+server and no account, does not connect to Conduit, and shares no data
 with the client above. The three Conduit plugins behind those pages (reps,
 fuel and vitals) run inside the app as a Go library, each with its database
-on the phone.
+on the phone. An optional coach answers questions about them on the owner's
+own Anthropic API key.
 
 - **Shared with the client:** the pages, stores, design and watch workout, in
   `AegisShared`. `HostApp` says which app the code runs in.
@@ -92,6 +93,13 @@ on the phone.
 - **Data:** kept out of iCloud backups. Settings > Backup saves everything as
   one `.aegishealth` file, which is not encrypted, and restores from one. A
   file is checked and opened apart before it replaces anything.
+- **Coach:** off until the owner has read what is sent and pasted a key
+  (Settings > Coach). The loop is in Go (`Go/coach*.go`, the Anthropic Go SDK)
+  and reads and writes through the plugins' own tools: health categories
+  start closed, a routine change can be undone, and a target, phase or
+  check-in needs a tap on its card. The key is in the Keychain, conversations
+  are on the phone, and neither is in a backup. In the simulator,
+  `AEGIS_COACH_URL` points it at a stand-in for Anthropic on this Mac.
 - **Build:** `make plugins` builds the Go library, `make health-sim` the app
   for the simulator, `make health-unsigned` for a phone without signing.
   `make health-build` signs it, which registers its identifiers with your

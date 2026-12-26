@@ -30,6 +30,9 @@ public final class FoodModel: ObservableObject {
     /// conversation, and what the assistant is called. The app fills it
     /// in; nil where a photo cannot be sent.
     public var askAssistant: (name: @MainActor () -> String, send: @MainActor (_ photo: Data, _ request: String) -> Void)?
+    /// The coach's sheet, asked why the target changed; it is given what
+    /// closes it. The app fills it in while there is a coach.
+    public var askCoach: (@MainActor (_ close: @escaping () -> Void) -> AnyView)?
     public var health: FoodHealth?
     /// Whether reminders are scheduled with the system. Off in the demo
     /// and in tests.
