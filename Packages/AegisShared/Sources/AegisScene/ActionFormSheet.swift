@@ -41,6 +41,8 @@ struct ActionFormSheet: View {
             set: { values[field.name] = $0 })
     }
 
+    @State private var room: CGFloat = .infinity
+
     private var filled: [String: String] { ask.form.start.merging(values) { _, typed in typed } }
 
     var body: some View {
@@ -50,20 +52,30 @@ struct ActionFormSheet: View {
                 .font(Theme.display(15))
                 .foregroundStyle(Theme.text)
                 .accessibilityAddTraits(.isHeader)
-            ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    ForEach(ask.form.fields) { field in
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text(verbatim: field.label.capitals)
-                                .font(Theme.mono(10))
-                                .foregroundStyle(Theme.dim)
-                            control(field)
+            ScrollViewReader { scroll in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 16) {
+                        ForEach(ask.form.fields) { field in
+                            VStack(alignment: .leading, spacing: 6) {
+                                Text(verbatim: field.label.capitals)
+                                    .font(Theme.mono(10))
+                                    .foregroundStyle(Theme.dim)
+                                control(field)
+                            }
+                            .id(field.name)
                         }
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .scrollBounceBehavior(.basedOnSize)
+                // The keyboard covers the end of a long box, and the box
+                // does not know: its last line is written out of sight.
+                .onGeometryChange(for: CGFloat.self, of: \.size.height) { height in
+                    room = height
+                    reveal(scroll)
+                }
+                .onChange(of: focus) { reveal(scroll) }
             }
-            .scrollBounceBehavior(.basedOnSize)
             if unanswered {
                 Text("This was sent before, and no answer came back. Check whether it went out before you send it again.")
                     .font(Theme.body(12))
@@ -98,6 +110,16 @@ struct ActionFormSheet: View {
         .onChange(of: values) {
             guard let draftKey, !settled else { return }
             FormDrafts.shared.keep(filled, for: draftKey)
+        }
+    }
+
+    /// Brings the whole of a long box that is being written in into view.
+    private func reveal(_ scroll: ScrollViewProxy) {
+        guard let field = ask.form.fields.first(where: { $0.name == focus }), field.long else { return }
+        // Once the keyboard and the box have their new sizes.
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(350))
+            withAnimation { scroll.scrollTo(field.name, anchor: .bottom) }
         }
     }
 
@@ -138,7 +160,7 @@ struct ActionFormSheet: View {
         case .choice:
             FormChips(label: field.label, options: field.options, value: value(field))
         case .text where field.long:
-            FormLongField(field: field, text: value(field), focus: $focus)
+            FormLongField(field: field, text: value(field), focus: $focus, room: room)
         case .text:
             TextField("", text: value(field), prompt: Text(verbatim: field.placeholder ?? "").foregroundStyle(Theme.faint))
                 .textFieldStyle(.plain)
@@ -162,6 +184,8 @@ private struct FormLongField: View {
     let field: ActionForm.Field
     @Binding var text: String
     let focus: FocusState<String?>.Binding
+    /// How much of the form shows at once: all of the box fits in it.
+    let room: CGFloat
 
     var body: some View {
         let over = text.unicodeScalars.count - ActionForm.maxLongText
@@ -173,7 +197,7 @@ private struct FormLongField: View {
                 .focused(focus, equals: field.name)
                 .padding(.horizontal, 6)
                 .padding(.vertical, 6)
-                .frame(height: Theme.scaled(240))
+                .frame(height: min(Theme.scaled(240), max(96, room - 28)))
                 .overlay(alignment: .topLeading) {
                     if text.isEmpty, let placeholder = field.placeholder {
                         Text(verbatim: placeholder)
