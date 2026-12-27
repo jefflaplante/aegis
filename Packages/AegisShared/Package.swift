@@ -20,6 +20,8 @@ import PackageDescription
 // AegisFitness:  Apple Health (reading, sync engine wiring, food writes),
 //                the iPhone workout, the Home Screen widgets' files and the
 //                food log's bridge. It sends nothing itself.
+// AegisFocus:    the focus timer (engine, store, Live Activity). Aegis
+//                Assistant's only; Aegis Health does not link it.
 // AegisWatchKit: the watch app.
 // AegisStacks:   the stacks of this process's threads, for the hang
 //                watchdog. C: see its header.
@@ -36,6 +38,7 @@ let package = Package(
         .library(name: "AegisFood", targets: ["AegisFood"]),
         .library(name: "AegisFitness", targets: ["AegisFitness"]),
         .library(name: "AegisSettings", targets: ["AegisSettings"]),
+        .library(name: "AegisFocus", targets: ["AegisFocus"]),
         .library(name: "AegisWatchKit", targets: ["AegisWatchKit"]),
     ],
     dependencies: [
@@ -51,6 +54,7 @@ let package = Package(
         .target(name: "AegisFood", dependencies: ["AegisCore", "AegisDesign", grdb]),
         .target(name: "AegisFitness", dependencies: ["AegisCore", "AegisDesign", "AegisTraining", "AegisFood"]),
         .target(name: "AegisSettings", dependencies: ["AegisCore", "AegisScene", "AegisTraining", "AegisFitness"]),
+        .target(name: "AegisFocus", dependencies: ["AegisDesign"]),
         .target(name: "AegisWatchKit", dependencies: ["AegisCore", "AegisDesign"]),
         .testTarget(name: "AegisCoreTests", dependencies: ["AegisCore"], resources: [.copy("Fixtures")]),
         .testTarget(name: "AegisDesignTests", dependencies: ["AegisDesign"]),
@@ -58,6 +62,7 @@ let package = Package(
         .testTarget(name: "AegisTrainingTests", dependencies: ["AegisTraining"]),
         .testTarget(name: "AegisFoodTests", dependencies: ["AegisFood"]),
         .testTarget(name: "AegisFitnessTests", dependencies: ["AegisFitness"]),
+        .testTarget(name: "AegisFocusTests", dependencies: ["AegisFocus"]),
     ],
     swiftLanguageVersions: [.v5]
 )
