@@ -119,6 +119,18 @@ final class PhoneHeaderTests: XCTestCase {
         }
     }
 
+    /// Online on the tailnet, as most days are: the two badges stand beside
+    /// each other and the header is as low as with one of them. (A 375 pt
+    /// phone has no room for both.)
+    func testTheTwoUsualBadgesShareARow() {
+        let tailnet = PhoneBadge(id: "tailnet", label: "Tailnet", color: Theme.accent, opens: .tailnet)
+        for screen: CGFloat in [390, 393, 402, 420, 430, 440] {
+            let one = layOut([.gateway(.online)], name: "Aegis", screen: screen)
+            let two = layOut([.gateway(.online), tailnet], name: "Aegis", screen: screen)
+            XCTAssertEqual(two.row.height, one.row.height, accuracy: 0.5, "\(screen)")
+        }
+    }
+
     /// PNG files of the header (AEGIS_SNAPSHOT_DIR).
     func testRenderTheHeader() throws {
         guard let directory = ProcessInfo.processInfo.environment["AEGIS_SNAPSHOT_DIR"], !directory.isEmpty else {
@@ -129,6 +141,14 @@ final class PhoneHeaderTests: XCTestCase {
         TextSize.rearranges = true
         for (name, size) in [("default", DynamicTypeSize.large), ("largest", .accessibility5)] {
             TextSize.follow(size)
+            for screen in [390.0, 402.0, 440.0] {
+                let both = row([.gateway(.online), PhoneBadge(id: "tailnet", label: "Tailnet", color: Theme.accent, opens: .tailnet)],
+                               name: "Aegis", focus: FocusModel(store: FocusStore(defaults: nil)), report: { _ in })
+                    .padding(.horizontal, Self.margin).padding(.vertical, 8)
+                    .frame(width: screen).background(Theme.void)
+                try FocusTimerUITests.write(both, to: URL(fileURLWithPath: directory)
+                    .appendingPathComponent("header-both-\(Int(screen))-\(name).png"))
+            }
             for screen in [320.0, 402.0] {
                 for state in ["ready", "running", "paused", "done"] {
                     let focus = FocusModel(store: FocusStore(defaults: nil))

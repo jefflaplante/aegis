@@ -79,8 +79,9 @@ struct PhoneHeaderRow<Avatar: View, Icons: View>: View {
 
     /// The badges, then what the avatar is doing in words when there is
     /// room. The words go first; then the badges say it shorter; then they
-    /// go one under the other, in smaller letters where they must, and one too
-    /// long even so is cut short.
+    /// draw closer, in slightly smaller letters where they must; then they go
+    /// one under the other, smaller still, and one too long even so is cut
+    /// short.
     private var status: some View {
         ViewThatFits(in: .horizontal) {
             HStack(spacing: 8) {
@@ -91,6 +92,7 @@ struct PhoneHeaderRow<Avatar: View, Icons: View>: View {
             }
             HStack(spacing: 8) { pills(short: false) }
             HStack(spacing: 8) { pills(short: true) }
+            Squeezed(least: 0.87) { HStack(spacing: 4) { pills(short: true, tight: true) } }
             VStack(alignment: .leading, spacing: 8) { pills(short: true, tight: true) }
         }
     }
@@ -117,5 +119,23 @@ struct PhoneHeaderRow<Avatar: View, Icons: View>: View {
                 pill
             }
         }
+    }
+}
+
+/// Says it needs only `least` of its content's width, and gives the content
+/// what there is: `ViewThatFits` then takes a row that fits once its letters
+/// shrink a little, which by itself it never does.
+private struct Squeezed: Layout {
+    let least: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let content = subviews.first else { return .zero }
+        let whole = content.sizeThatFits(.unspecified)
+        guard let width = proposal.width else { return CGSize(width: whole.width * least, height: whole.height) }
+        return content.sizeThatFits(ProposedViewSize(width: min(width, whole.width), height: proposal.height))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
     }
 }
