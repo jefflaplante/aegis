@@ -67,6 +67,8 @@ home device controls, reached privately over an embedded tailnet.
   assistant replies, different when it is waiting on you; on the Mac the
   menu bar conversation can open by itself
   ([When a reply arrives](#when-a-reply-arrives)).
+- **A focus timer.** Focus and breaks by the pomodoro method, in the header,
+  the Dynamic Island and the Mac's menu bar ([Focus timer](#focus-timer)).
 - **Hybrid voice.** Speech recognition and speech output each run on-device
   or on the gateway, chosen in Configuration. On-device recognition is
   strict: if the system cannot keep audio on the device for the current
@@ -1927,6 +1929,30 @@ Aegis sits in the menu bar and keeps running when its window is closed.
   is working, and a struck-through shield when not connected.
 - **Open Aegis** brings the window back, opening a new one if it was closed.
 
+## Focus timer
+
+The timer icon in the header (on an iPad and a Mac, in the window's upper
+right corner) opens a small timer: 25 minutes of focus, a break of 5, and
+after every fourth focus a long one of 15. The gear in it changes the lengths
+and switches the sound off. Nothing starts by itself: when time is up you
+start the break, add five minutes or stop. Each device has a timer of its own,
+kept across launches, and nothing about it is sent to the gateway. The count
+of sessions begins again each day.
+
+- **iPhone.** While it runs or is paused, the time left is in the Dynamic
+  Island and on the Lock Screen, with Pause and Stop. On iOS 26 and later an
+  alarm says that time is up, also with the app closed or the iPhone
+  silenced; iOS asks for permission at the first start. On an earlier iOS,
+  without that permission or with the sound off, a notification does, with
+  the same two answers: start the next phase, or stop.
+- **Mac.** The timer has a menu bar item of its own, beside Aegis's. Click it
+  for the timer, right-click for Start or Pause, Reset, Skip and Show Aegis.
+  When time is up a panel opens under it and stays until you answer; it does
+  not take the keyboard from what you are doing. Config > Focus timer takes
+  the item out of the menu bar; a notification then says when time is up, as
+  it does when the menu bar has no room for the item. File > Start Focus
+  Timer (Shift-Command-F) starts and pauses it too.
+
 ## The watch app
 
 Tap the avatar, speak, tap again. The watch shows the reply and speaks it.
@@ -1983,6 +2009,7 @@ Packages/AegisShared/        what Aegis and Aegis Health share
   Sources/AegisTraining/, AegisFood/  the training and food logs: stores, logic, screens, sync
   Sources/AegisFitness/  what the logs need from the iPhone: Apple Health, scanner, widgets, reminders
   Sources/AegisSettings/ the settings panels both apps show
+  Sources/AegisFocus/    the focus timer: its rules, tape and Live Activity
   Sources/AegisWatchKit/ the workout on the watch
   Tests/                 a test target for each
 Packages/AegisKit/           Aegis, the Conduit client
@@ -1993,8 +2020,10 @@ Packages/AegisKit/           Aegis, the Conduit client
     Voice/               microphone, recognition, speech output, wake word
     UI/                  home screen and pages, canvas window, chat,
                          thread bar and archive, memos, live cards, household, status sheets, menu bar
+    Focus/               the focus timer's face, menu bar item, alarm and notification
 Packages/AegisHealth/        Aegis Health: the app, its plugin host, and the Go library in Go/
 Apps/macOS, Apps/iOS, Apps/watchOS, Apps/iOSWidgets   Aegis's entry points
+Apps/Focus, Apps/FocusWidget   the focus timer's buttons and Live Activity
 Apps/Health              Aegis Health's
 project.yml              XcodeGen spec (the .xcodeproj is generated, not committed)
 scripts/build-tailscalekit.sh
