@@ -1935,9 +1935,18 @@ The timer icon in the header (on an iPad and a Mac, in the window's upper
 right corner) opens a small timer: 25 minutes of focus, a break of 5, and
 after every fourth focus a long one of 15. The gear in it changes the lengths
 and switches the sound off. Nothing starts by itself: when time is up you
-start the break, add five minutes or stop. Each device has a timer of its own,
-kept across launches, and nothing about it is sent to the gateway. The count
-of sessions begins again each day.
+start the break, add five minutes or stop. The count of sessions begins again
+each day.
+
+Your devices share one timer where the gateway offers it (`focus.v1` in
+Conduit): start it on the Mac and pause it on the iPhone. The three lengths
+and the day's sessions are shared too; the sound and the menu bar item are
+each device's own. The device you used last is the one that rings, the other
+shows the end silently, and an answer on either is the answer. If nobody
+answers on the Mac, the iPhone says so after 20 seconds. Without a
+connection, or with an older gateway, each device's timer goes on by itself
+("Not synced" behind the gear), and they agree again on reconnecting: the
+later action wins, and no session is lost or counted twice.
 
 - **iPhone.** While it runs or is paused, the time left is in the Dynamic
   Island and on the Lock Screen, with Pause and Stop. On iOS 26 and later an
@@ -1952,6 +1961,16 @@ of sessions begins again each day.
   the item out of the menu bar; a notification then says when time is up, as
   it does when the menu bar has no room for the item. File > Start Focus
   Timer (Shift-Command-F) starts and pauses it too.
+
+While the iPhone's app is not open, the gateway keeps its Lock Screen right
+through Apple's push service (Conduit's docs/push.md). Two things follow from
+how iOS works. An alarm the iPhone set is taken back by a background push
+when you change the timer on the Mac; iOS may delay or drop such a push, and
+gives none to an app you swiped away, so the old alarm can then still ring.
+And macOS shows the iPhone's Live Activities in the menu bar, so the timer
+can be there twice: Aegis cannot see or remove that one, but you can, in
+System Settings > Menu Bar > Live Activities (macOS 27.3 or later), by
+turning Aegis off.
 
 ## The watch app
 
@@ -2020,7 +2039,8 @@ Packages/AegisKit/           Aegis, the Conduit client
     Voice/               microphone, recognition, speech output, wake word
     UI/                  home screen and pages, canvas window, chat,
                          thread bar and archive, memos, live cards, household, status sheets, menu bar
-    Focus/               the focus timer's face, menu bar item, alarm and notification
+    Focus/               the focus timer's face, menu bar item, alarm and notification, and FocusSync,
+                         which shares it over the gateway
 Packages/AegisHealth/        Aegis Health: the app, its plugin host, and the Go library in Go/
 Apps/macOS, Apps/iOS, Apps/watchOS, Apps/iOSWidgets   Aegis's entry points
 Apps/Focus, Apps/FocusWidget   the focus timer's buttons and Live Activity

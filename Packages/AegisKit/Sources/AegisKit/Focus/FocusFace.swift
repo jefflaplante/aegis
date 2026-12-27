@@ -336,6 +336,11 @@ private struct FocusLengths: View {
                     .font(Theme.body(11)).foregroundStyle(Theme.dim)
                     .fixedSize(horizontal: false, vertical: true)
             }
+            if let note = focus.syncNote {
+                Text(note)
+                    .font(Theme.body(11)).foregroundStyle(Theme.dim)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 

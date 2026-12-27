@@ -11,6 +11,7 @@ final class HelloBox: @unchecked Sendable {
 
     private var liveDeclared = false
     private var pushDeclared = false
+    private var focusDeclared = false
 
     var value: HelloSignature? {
         get { lock.lock(); defer { lock.unlock() }; return signature }
@@ -21,6 +22,12 @@ final class HelloBox: @unchecked Sendable {
     var push: Bool {
         get { lock.lock(); defer { lock.unlock() }; return pushDeclared }
         set { lock.lock(); pushDeclared = newValue; lock.unlock() }
+    }
+
+    /// The hello asked for focus.v1.
+    var focus: Bool {
+        get { lock.lock(); defer { lock.unlock() }; return focusDeclared }
+        set { lock.lock(); focusDeclared = newValue; lock.unlock() }
     }
 
     /// The hello asked for threads.live.v1.

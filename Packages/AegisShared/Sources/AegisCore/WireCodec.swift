@@ -18,7 +18,8 @@ extension Inbound {
         case .gatewayInfo, .clientCall, .entityState, .entityResult, .surfaceViews, .surfaceViewShown, .system,
              .healthCheck, .unknown, .sharedItems, .sharedItem, .sharedResult, .sharedChanged, .relayNotice, .relayMutes,
              .threadOp, .threadAck, .threadArchived, .threadSettings, .threadHistory, .threadMessageGet, .threadMemos,
-             .threadMemoGet, .surfaceItemResult, .surfaceAck, .surfaceSheet, .surfaceRefreshed, .pushResult, .pushResolved:
+             .threadMemoGet, .surfaceItemResult, .surfaceAck, .surfaceSheet, .surfaceRefreshed, .pushResult, .pushResolved,
+             .focusState, .focusResult:
             return nil
         }
     }
@@ -96,6 +97,8 @@ public enum WireCodec {
             case "approval_resolved": inbound = .approvalResolved(try ApprovalResolvedIn(from: decoder))
             case "push_result": inbound = .pushResult(try PushResultIn(from: decoder))
             case "push_resolved": inbound = .pushResolved(try PushResolvedIn(from: decoder))
+            case "focus_state": inbound = .focusState(try FocusSnapshot(from: decoder))
+            case "focus_result": inbound = .focusResult(try FocusResultIn(from: decoder))
             case "system": inbound = .system(content ?? "")
             case "health_check": inbound = .healthCheck
             default: inbound = .unknown(type)

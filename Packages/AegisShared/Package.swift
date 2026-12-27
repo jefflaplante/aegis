@@ -62,7 +62,7 @@ let package = Package(
         .testTarget(name: "AegisTrainingTests", dependencies: ["AegisTraining"]),
         .testTarget(name: "AegisFoodTests", dependencies: ["AegisFood"]),
         .testTarget(name: "AegisFitnessTests", dependencies: ["AegisFitness"]),
-        .testTarget(name: "AegisFocusTests", dependencies: ["AegisFocus"]),
+        .testTarget(name: "AegisFocusTests", dependencies: ["AegisFocus"], resources: [.copy("Fixtures")]),
     ],
     swiftLanguageVersions: [.v5]
 )

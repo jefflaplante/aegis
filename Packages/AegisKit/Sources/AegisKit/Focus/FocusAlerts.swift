@@ -41,11 +41,12 @@ final class FocusAlerts: FocusSurface {
     /// The system will say it, or has.
     private(set) var armed = false
 
-    func focusChanged(_ timer: FocusTimer, settings: FocusSettings) {
+    func focusChanged(_ timer: FocusTimer, settings: FocusSettings, rings: Bool) {
         // Over: the alarm is ringing, or about to. It is taken away by the
         // answer, not by the end.
-        guard !timer.isDone else { return }
-        let next = timer.endsAt.map { Wanted(timer: timer.finished(), endsAt: $0, sound: settings.sound) }
+        guard !timer.isDone || !rings else { return }
+        // Another device that controls the timer rings itself.
+        let next = !rings ? nil : timer.endsAt.map { Wanted(timer: timer.finished(), endsAt: $0, sound: settings.sound) }
         guard next != wanted || next == nil else { return }
         wanted = next
         let previous = chain

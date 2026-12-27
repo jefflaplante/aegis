@@ -254,6 +254,15 @@ extension AppModel {
         }
     }
 
+    /// The gateway, reached while the app is not in front: a button outside
+    /// the app or a push woke it, and a socket from before it was suspended
+    /// may be dead though it says it is online.
+    func wakeConnection(timeout: TimeInterval) async -> Bool {
+        guard isConfigured, !demoMode else { return false }
+        if connection != .idle { await settleReturn(stuck: false) }
+        return await ensureOnline(timeout: timeout)
+    }
+
     /// Gives the attempt through the surviving node its deadline.
     private func watchSurvivingNode() {
         guard let stamp = returnedAt else { return }

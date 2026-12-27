@@ -94,6 +94,8 @@ extension AppModel {
         if householdTake(frame) { return }
         // Push registration answers and taps (AppModel+Push).
         if pushTake(frame) { return }
+        // The shared focus timer (AppModel+Focus).
+        if focusTake(frame) { return }
         // The answer to a button on a plugin's tile is said on the tile.
         if pluginButtonTake(frame) { return }
         guard let target = Threads.route(

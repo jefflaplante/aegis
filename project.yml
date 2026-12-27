@@ -161,10 +161,13 @@ targets:
         # Asked at the focus timer's first start (FocusAlerts). Without this
         # key the system sets no alarm.
         NSAlarmKitUsageDescription: Aegis rings when a focus or a break of the focus timer is over, also with the app closed or the iPhone silenced.
-        # No UIBackgroundModes for the workout session a Training session
-        # runs on this iPhone (PhoneWorkout): "workout-processing" is for the
-        # watch app only, and App Store Connect rejects an iPhone app that
-        # lists it (error 90112).
+        # A push wakes the app when another device changed the focus timer
+        # (FocusSync), so an alarm set here can go. Nothing for the workout
+        # session a Training session runs on this iPhone (PhoneWorkout):
+        # "workout-processing" is for the watch app only, and App Store
+        # Connect rejects an iPhone app that lists it (error 90112).
+        UIBackgroundModes:
+          - remote-notification
         # Where the app leaves what the Home Screen and Lock Screen
         # widgets draw from (GlanceStore in AegisCore). The same name is
         # in the widget extension's Info.plist and in both entitlements.

@@ -496,6 +496,9 @@ public enum Inbound: Equatable, Sendable {
     /// test, and what a tapped notification is about. Belong to no session.
     case pushResult(PushResultIn)
     case pushResolved(PushResolvedIn)
+    /// The shared focus timer (Focus.swift). Belongs to no session.
+    case focusState(FocusSnapshot)
+    case focusResult(FocusResultIn)
     /// Plain notices such as "Gateway is restarting".
     case system(String)
     case healthCheck

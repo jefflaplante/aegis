@@ -263,10 +263,10 @@ public final class FocusMenuBar: NSObject, NSPopoverDelegate {
 
     private func timeIsUp(_ timer: FocusTimer) {
         // Found long after the end (the Mac was asleep, the app not
-        // running): shown, without the sound.
+        // running), or another device's to ring: shown, without the sound.
         var fresh = false
         if case .done(let end) = timer.state { fresh = Date().timeIntervalSince(end) < 60 }
-        if fresh, focus.settings.sound { FocusSetup.playEnd() }
+        if fresh, focus.rings, focus.settings.sound { FocusSetup.playEnd() }
         popover?.performClose(nil)
 
         let window = item?.button?.window

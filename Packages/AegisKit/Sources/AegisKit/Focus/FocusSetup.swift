@@ -24,16 +24,24 @@ enum FocusSetup {
         let arguments = ProcessInfo.processInfo.arguments
         let demo = arguments.contains("--demo")
         if demo, let state = FocusDemo.current { focus.show(state.timer(settings: focus.settings, now: Date())) }
+        if !demo { FocusSync.shared.begin() }
         #if os(iOS)
         let alerts = FocusAlerts.shared
         if !demo || FocusDemo.current != nil {
-            focus.attach(FocusActivityController())
+            let activity = FocusActivityController(defaults: focus.store.defaults)
+            if !demo {
+                activity.onPushed = { FocusSync.shared.glimpsed($0) }
+                activity.onToken = { FocusSync.shared.token(starts: $0, $1) }
+            }
+            // What a push made of it, before the app writes its own.
+            activity.follow()
+            focus.attach(activity)
             focus.attach(alerts)
         }
         // The alarm or the notification makes the sound. With neither
         // allowed, the app does while it is in front.
         focus.onDone = { [weak focus] _ in
-            guard focus?.settings.sound == true, !alerts.armed, UIApplication.shared.applicationState == .active else { return }
+            guard let focus, focus.rings, focus.settings.sound, !alerts.armed, UIApplication.shared.applicationState == .active else { return }
             playEnd()
         }
         let back = UIApplication.willEnterForegroundNotification

@@ -331,6 +331,8 @@ public final class AppModel: ObservableObject {
     /// observers that report the app coming to the front.
     var pushRegistrar = PushRegistrar()
     var pushConnection: ObjectIdentifier?
+    /// The connection the focus timer was tied to (AppModel+Focus).
+    var focusConnection: ObjectIdentifier?
     @Published var pushStatus: String?
     @Published var pushAuthorized: Bool?
     var pushRequests: Set<String> = []
@@ -817,6 +819,9 @@ public final class AppModel: ObservableObject {
                 capabilities = PushNegotiation.capabilities(capabilities, supports: info?.supports)
                 #endif
                 declared.push = capabilities.contains(Capability.pushV1)
+                // So is focus.v1 (AppModel+Focus).
+                capabilities = FocusNegotiation.capabilities(capabilities, supports: info?.supports)
+                declared.focus = capabilities.contains(Capability.focusV1)
                 return ClientHello(
                     client: clientName, version: clientVersion,
                     capabilities: capabilities,
@@ -881,6 +886,7 @@ public final class AppModel: ObservableObject {
         connectionToken = nil
         busy = false
         connection = .idle
+        focusWentOffline()
         entitiesWentOffline()
     }
 
@@ -924,6 +930,7 @@ public final class AppModel: ObservableObject {
                 // until then (or without one) the device's own list.
                 threadSyncCameOnline()
             } else {
+                focusWentOffline()
                 entitiesWentOffline()
                 // A view being opened gets no answer now.
                 savedViewsWentOffline()
@@ -961,6 +968,7 @@ public final class AppModel: ObservableObject {
             adoptAccess(info)
             // Push registration and presence (AppModel+Push).
             pushConnected()
+            focusConnected()
             if !info.assistantName.isEmpty, info.assistantName != assistantName {
                 assistantName = info.assistantName
                 refreshWake() // the default wake phrase follows the name
@@ -1131,7 +1139,7 @@ public final class AppModel: ObservableObject {
              .threadMemoGet, .threadMessage, .approvalResolved:
             break // taken before routing (AppModel+ThreadSync)
 
-        case .pushResult, .pushResolved:
+        case .pushResult, .pushResolved, .focusState, .focusResult:
             break // taken before routing (AppModel+Push)
 
         case .healthCheck, .unknown:

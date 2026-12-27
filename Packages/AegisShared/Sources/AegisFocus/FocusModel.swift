@@ -5,9 +5,10 @@ import Foundation
 public struct FocusStore {
     static let timerKey = "aegis.focus.timer.v1"
     static let settingsKey = "aegis.focus.settings.v1"
+    static let awayKey = "aegis.focus.rings-elsewhere.v1"
 
     /// Nil keeps nothing (the demo).
-    let defaults: UserDefaults?
+    public let defaults: UserDefaults?
 
     public init(defaults: UserDefaults?) { self.defaults = defaults }
 
@@ -25,6 +26,18 @@ public struct FocusStore {
     func timer(_ settings: FocusSettings) -> FocusTimer { read(Self.timerKey) ?? FocusTimer(settings: settings) }
     func save(_ settings: FocusSettings) { write(settings, Self.settingsKey) }
     func save(_ timer: FocusTimer) { write(timer, Self.timerKey) }
+    func rings() -> Bool { defaults?.bool(forKey: Self.awayKey) != true }
+    func save(rings: Bool) { defaults?.set(!rings, forKey: Self.awayKey) }
+
+    /// The app's own. The demo keeps nothing, and a run against a test
+    /// gateway keeps its timer apart from the person's.
+    public static func standard(_ arguments: [String] = ProcessInfo.processInfo.arguments) -> FocusStore {
+        if arguments.contains("--demo") { return FocusStore(defaults: nil) }
+        if arguments.contains(where: { $0.hasPrefix("--test-gateway=") }) {
+            return FocusStore(defaults: UserDefaults(suiteName: "aegis.test-gateway"))
+        }
+        return FocusStore(defaults: .standard)
+    }
 }
 
 /// Something outside the timer's own views that follows it: the Live
@@ -32,19 +45,20 @@ public struct FocusStore {
 @MainActor
 public protocol FocusSurface: AnyObject {
     /// The timer changed (not for each second that passes), or the app was
-    /// just started.
-    func focusChanged(_ timer: FocusTimer, settings: FocusSettings)
+    /// just started. `rings`: this device says when time is up.
+    func focusChanged(_ timer: FocusTimer, settings: FocusSettings, rings: Bool)
     /// Returns once what was asked for is done: a button outside the app
     /// may have woken it for this only.
     func settled() async
 }
 
-/// This device's focus timer. Nothing of it is sent anywhere.
+/// The focus timer. It works by itself; where a gateway shares it between
+/// the person's devices, FocusSync (AegisKit) hears of each edit (`onEdit`)
+/// and brings in what another device did (`adopt`).
 @MainActor
 public final class FocusModel: ObservableObject {
     /// The app's one timer.
-    public static let shared = FocusModel(store: FocusStore(
-        defaults: ProcessInfo.processInfo.arguments.contains("--demo") ? nil : .standard))
+    public static let shared = FocusModel(store: .standard())
 
     @Published public private(set) var timer: FocusTimer
     @Published public private(set) var settings: FocusSettings
@@ -53,8 +67,16 @@ public final class FocusModel: ObservableObject {
     /// to have passed when it came back.
     public var onDone: ((FocusTimer) -> Void)?
 
-    private let store: FocusStore
-    private let clock: () -> Date
+    /// This device controlled the timer last, so it is the one to ring. The
+    /// person's other devices show the end silently.
+    public private(set) var rings: Bool
+    /// The person did something here.
+    public var onEdit: ((FocusAct) -> Void)?
+    /// Said behind the gear while the timer is not shared as it could be.
+    @Published public var syncNote: String?
+
+    public let store: FocusStore
+    public let clock: () -> Date
     private var surfaces: [FocusSurface] = []
     private var end: Task<Void, Never>?
 
@@ -66,6 +88,7 @@ public final class FocusModel: ObservableObject {
         timer.settle(at: clock())
         self.settings = settings
         self.timer = timer
+        rings = store.rings()
         store.save(timer)
         waitForEnd()
     }
@@ -74,7 +97,7 @@ public final class FocusModel: ObservableObject {
     /// launch left behind is put right.
     public func attach(_ surface: FocusSurface) {
         surfaces.append(surface)
-        surface.focusChanged(timer, settings: settings)
+        surface.focusChanged(timer, settings: settings, rings: rings)
     }
 
     // MARK: Actions
@@ -83,27 +106,48 @@ public final class FocusModel: ObservableObject {
         if timer.isDone {
             startNext()
         } else {
-            change { $0.isRunning ? $0.pause(at: $1) : $0.start(at: $1) }
+            change(timer.isRunning ? .pause : .start) { $0.isRunning ? $0.pause(at: $1) : $0.start(at: $1) }
         }
     }
 
-    public func reset() { change { [settings] in $0.reset(at: $1, settings: settings) } }
-    public func skip() { change { [settings] in $0.skip(at: $1, settings: settings) } }
-    public func startNext() { change { [settings] in $0.startNext(at: $1, settings: settings) } }
-    public func extend() { change { $0.extend(at: $1) } }
-    public func stop() { change { [settings] in $0.stop(at: $1, settings: settings) } }
-    public func select(_ phase: FocusPhase) { change { [settings] timer, _ in timer.select(phase, settings: settings) } }
+    public func reset() { change(.reset) { [settings] in $0.reset(at: $1, settings: settings) } }
+    public func skip() { change(.skip) { [settings] in $0.skip(at: $1, settings: settings) } }
+    public func startNext() { change(.next) { [settings] in $0.startNext(at: $1, settings: settings) } }
+    public func extend() { change(.extend) { $0.extend(at: $1) } }
+    public func stop() { change(.stop) { [settings] in $0.stop(at: $1, settings: settings) } }
+    public func select(_ phase: FocusPhase) { change(.select(phase)) { [settings] timer, _ in timer.select(phase, settings: settings) } }
 
     public func update(_ settings: FocusSettings) {
         guard settings != self.settings else { return }
+        // The switches are this device's own; only lengths are shared.
+        let shared = settings.withLengths(of: self.settings) != settings
         self.settings = settings
         store.save(settings)
-        change(always: true) { timer, _ in timer.apply(settings) }
+        change(shared ? .lengths : nil, always: true) { timer, _ in timer.apply(settings) }
+    }
+
+    /// Takes over what another device made of the timer. No edit is
+    /// reported, and an end this device has seen already is not said again.
+    public func adopt(_ timer: FocusTimer, lengths: FocusSettings, rings: Bool) {
+        var next = timer
+        next.settle(at: clock())
+        let settings = self.settings.withLengths(of: lengths)
+        guard next != self.timer || settings != self.settings || rings != self.rings else { return }
+        if settings != self.settings {
+            self.settings = settings
+            store.save(settings)
+        }
+        commit(next, rings: rings)
+    }
+
+    /// Another device controls the timer now, whatever it made of it.
+    public func hush() {
+        if rings { commit(timer, rings: false) }
     }
 
     /// Looks at the clock again: the app came to the front, or the end is
     /// due.
-    public func refresh() { change { $0.settle(at: $1) } }
+    public func refresh() { change(nil) { $0.settle(at: $1) } }
 
     /// Every surface has caught up.
     public func settled() async {
@@ -113,18 +157,30 @@ public final class FocusModel: ObservableObject {
     /// The demo's states, for screenshots.
     public func show(_ timer: FocusTimer) {
         guard store.defaults == nil else { return }
-        change { shown, _ in shown = timer }
+        change(nil) { shown, _ in shown = timer }
     }
 
-    private func change(always: Bool = false, _ work: (inout FocusTimer, Date) -> Void) {
-        var next = timer
-        work(&next, clock())
+    private func change(_ edit: FocusEdit?, always: Bool = false, _ work: (inout FocusTimer, Date) -> Void) {
+        let now = clock()
+        var settled = timer
+        settled.settle(at: now)
+        var next = settled
+        work(&next, now)
         guard next != timer || always else { return }
+        // A pause pressed as the time ran out did nothing.
+        let act = next != settled || always ? edit.map { FocusAct($0, in: settled.phase, at: now) } : nil
+        commit(next, rings: act != nil || rings)
+        if let act { onEdit?(act) }
+    }
+
+    private func commit(_ next: FocusTimer, rings: Bool) {
         let finished = next.isDone && !timer.isDone
+        self.rings = rings
         timer = next
         store.save(next)
+        store.save(rings: rings)
         waitForEnd()
-        for surface in surfaces { surface.focusChanged(next, settings: settings) }
+        for surface in surfaces { surface.focusChanged(next, settings: settings, rings: rings) }
         if finished { onDone?(next) }
     }
 

@@ -22,3 +22,14 @@
 
 "PUSH_TEST_TITLE" = "Aegis";
 "PUSH_TEST_BODY" = "Test notification from your gateway. Push works.";
+
+/* The focus timer's Live Activity, when another device started it or left
+   its end unanswered. The activity itself shows the time. */
+"PUSH_FOCUS_START_TITLE" = "Focus timer";
+"PUSH_FOCUS_START_BODY" = "Started on another device.";
+
+"PUSH_FOCUS_DONE_TITLE" = "Focus done";
+"PUSH_FOCUS_DONE_BODY" = "Time is up.";
+
+"PUSH_FOCUS_BREAK_DONE_TITLE" = "Break over";
+"PUSH_FOCUS_BREAK_DONE_BODY" = "Time is up.";

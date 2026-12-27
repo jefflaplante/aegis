@@ -27,6 +27,23 @@ public final class AegisAppDelegate: NSObject, UIApplicationDelegate {
         Task { @MainActor in PushBridge.shared.failed(error) }
     }
 
+    /// A background push: the focus timer moved on another device, and an
+    /// alarm set here may have to go (FocusSync).
+    public func application(
+        _ application: UIApplication, didReceiveRemoteNotification userInfo: [AnyHashable: Any],
+        fetchCompletionHandler completionHandler: @escaping (UIBackgroundFetchResult) -> Void
+    ) {
+        guard let rev = FocusWake.revision(userInfo) else {
+            completionHandler(.noData)
+            return
+        }
+        Task { @MainActor in
+            AegisLaunch.start()
+            let news = await FocusSync.shared.woken(rev: rev)
+            completionHandler(news ? .newData : .noData)
+        }
+    }
+
     public func application(
         _ application: UIApplication, configurationForConnecting connectingSceneSession: UISceneSession,
         options: UIScene.ConnectionOptions

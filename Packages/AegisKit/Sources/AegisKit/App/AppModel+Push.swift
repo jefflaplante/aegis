@@ -1,4 +1,5 @@
 import AegisCore
+import AegisFocus
 import Foundation
 import UserNotifications
 #if os(iOS)
@@ -58,6 +59,14 @@ enum PushInstall {
     /// Read once and held: what this process registered is what it takes
     /// back, also when the Keychain could not keep it.
     static let id: String = {
+        // A test run does not touch the Keychain (TestGateway).
+        if TestGateway.current != nil {
+            let kept = FocusStore.standard().defaults, key = "aegis.test.install"
+            if let saved = kept?.string(forKey: key) { return saved }
+            let made = PushInstallID.make()
+            kept?.set(made, forKey: key)
+            return made
+        }
         if let saved = Keychain.read(.pushInstallID), PushInstallID.isValid(saved) { return saved }
         let made = PushInstallID.make()
         Keychain.write(.pushInstallID, made)
@@ -145,7 +154,7 @@ extension AppModel {
     }
 
     #if os(iOS)
-    private static func embeddedProfile() -> Data? {
+    static func embeddedProfile() -> Data? {
         guard let url = Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision") else { return nil }
         return try? Data(contentsOf: url)
     }

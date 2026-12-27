@@ -5,7 +5,7 @@ import XCTest
 final class FocusModelTests: XCTestCase {
     private final class Surface: FocusSurface {
         var seen: [FocusTimer] = []
-        func focusChanged(_ timer: FocusTimer, settings: FocusSettings) { seen.append(timer) }
+        func focusChanged(_ timer: FocusTimer, settings: FocusSettings, rings: Bool) { seen.append(timer) }
         func settled() async {}
     }
 

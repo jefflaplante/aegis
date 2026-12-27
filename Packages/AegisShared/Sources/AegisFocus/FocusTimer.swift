@@ -19,8 +19,8 @@ public enum FocusPhase: String, Codable, CaseIterable, Sendable, Hashable {
     public var shortName: String { self == .longBreak ? "Long" : name }
 }
 
-/// How long each phase is and whether the end makes a sound. This device's
-/// own setting.
+/// How long each phase is, which the person's devices share, and this
+/// device's own two switches.
 public struct FocusSettings: Codable, Equatable, Sendable {
     public var focusMinutes = 25
     public var breakMinutes = 5
@@ -76,6 +76,32 @@ public struct FocusSettings: Codable, Equatable, Sendable {
     }
 
     public func length(_ phase: FocusPhase) -> TimeInterval { TimeInterval(self[phase] * 60) }
+
+    /// These switches with the lengths of `other`.
+    public func withLengths(of other: FocusSettings) -> FocusSettings {
+        var settings = self
+        for phase in FocusPhase.allCases { settings[phase] = other[phase] }
+        return settings
+    }
+}
+
+/// What a person did to the timer.
+public enum FocusEdit: Codable, Equatable, Sendable {
+    case start, pause, reset, skip, next, extend, stop, select(FocusPhase), lengths
+}
+
+/// An edit, the phase it was made in and when: enough to do it again on the
+/// state another device left meanwhile.
+public struct FocusAct: Codable, Equatable, Sendable {
+    public var edit: FocusEdit
+    public var phase: FocusPhase
+    public var at: Date
+
+    public init(_ edit: FocusEdit, in phase: FocusPhase, at: Date) {
+        self.edit = edit
+        self.phase = phase
+        self.at = at
+    }
 }
 
 /// The focus timer: a phase, its length, how far along it is, and how many
@@ -115,6 +141,19 @@ public struct FocusTimer: Codable, Equatable, Sendable {
     public init(settings: FocusSettings = FocusSettings()) {
         length = settings.length(.focus)
         span = length
+    }
+
+    /// The timer as another device, or an earlier launch, left it.
+    public init(
+        phase: FocusPhase, state: State, length: TimeInterval, span: TimeInterval, completed: Int, day: Date?, counted: Bool
+    ) {
+        self.phase = phase
+        self.state = state
+        self.length = length
+        self.span = span
+        self.completed = completed
+        self.day = day
+        self.counted = counted
     }
 
     // MARK: Reading
@@ -185,7 +224,9 @@ public struct FocusTimer: Codable, Equatable, Sendable {
     }
 
     private mutating func turnDay(to now: Date, _ calendar: Calendar) {
-        if let day, calendar.isDate(day, inSameDayAs: now) { return }
+        // A day ahead is another device's, in a time zone further east: the
+        // count is not begun again here and there in turn.
+        if let day, calendar.isDate(day, inSameDayAs: now) || (day > now && day.timeIntervalSince(now) < 90_000) { return }
         if day != nil { completed = 0 }
         day = calendar.startOfDay(for: now)
     }
@@ -257,6 +298,48 @@ public struct FocusTimer: Codable, Equatable, Sendable {
     public mutating func apply(_ settings: FocusSettings) {
         guard state == .ready else { return }
         enter(phase, settings)
+    }
+
+    /// Does again what was done on another state of the timer. False, and
+    /// nothing changed, where it makes no sense here: the break was started
+    /// already, or the phase it was about is over.
+    public mutating func replay(_ act: FocusAct, settings: FocusSettings, calendar: Calendar = .current) -> Bool {
+        var timer = self
+        timer.settle(at: act.at, calendar: calendar)
+        let before = timer
+        switch act.edit {
+        case .start: if !timer.isDone { timer.start(at: act.at, calendar: calendar) }
+        case .pause: timer.pause(at: act.at, calendar: calendar)
+        case .extend where timer.phase == act.phase: timer.extend(at: act.at, calendar: calendar)
+        case .reset where timer.phase == act.phase: timer.reset(at: act.at, settings: settings, calendar: calendar)
+        case .skip where timer.phase == act.phase: timer.skip(at: act.at, settings: settings, calendar: calendar)
+        case .next where timer.phase == act.phase && timer.isDone:
+            timer.startNext(at: act.at, settings: settings, calendar: calendar)
+        case .next where timer.phase != act.phase && timer.state == .ready: timer.start(at: act.at, calendar: calendar)
+        case .extend, .reset, .skip, .next: return false
+        case .stop: timer.stop(at: act.at, settings: settings, calendar: calendar)
+        case .select(let phase):
+            guard timer.state == .ready else { return false }
+            timer.select(phase, settings: settings)
+        case .lengths: timer.apply(settings)
+        }
+        switch act.edit {
+        // Done already, or nothing to pause.
+        case .start, .pause, .extend: guard timer != before else { return false }
+        default: break
+        }
+        self = timer
+        return true
+    }
+
+    /// The larger count of the same day, or the later day's.
+    public mutating func keepCount(of other: FocusTimer, calendar: Calendar = .current) {
+        guard let theirs = other.day else { return }
+        guard let day, calendar.isDate(day, inSameDayAs: theirs) else {
+            if day.map({ $0 < theirs }) ?? true { (day, completed) = (theirs, other.completed) }
+            return
+        }
+        completed = max(completed, other.completed)
     }
 
     private mutating func enter(_ phase: FocusPhase, _ settings: FocusSettings) {

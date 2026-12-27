@@ -25,6 +25,11 @@ public enum AegisLaunch {
         if let model { return model }
         let made = AppModel()
         model = made
+        #if os(iOS)
+        // A button of the focus timer's Live Activity or alarm, or a push,
+        // may have started the app in the background.
+        FocusSync.shared.bring = { [weak made] in await made?.wakeConnection(timeout: 25) ?? false }
+        #endif
         return made
     }
 }
