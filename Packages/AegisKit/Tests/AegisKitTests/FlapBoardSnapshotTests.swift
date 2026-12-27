@@ -188,8 +188,8 @@ final class FlapBoardTests: XCTestCase {
             ["to": "sam@acme.example", "cc": "", "subject": "Thursday", "text": "Hi Sam,\n\nThursday at 2 works.\n\nOwner"], for: "mail")
         for (name, key) in [("empty", "none"), ("unanswered", "mail")] {
             let sheet = ActionFormSheet(ask: ActionFormAsk(id: name, form: mail, title: "New message", button: "Send", draftKey: key) { _ in })
-                .frame(width: 560, height: 620)
-            try writeHosted(sheet, size: CGSize(width: 560, height: 620), wait: 0.5, to: out.appendingPathComponent("mail-form-\(name).png"))
+                .frame(width: 560, height: 660)
+            try writeHosted(sheet, size: CGSize(width: 560, height: 660), wait: 0.5, to: out.appendingPathComponent("mail-form-\(name).png"))
         }
         FormDrafts.shared.drop("mail")
     }

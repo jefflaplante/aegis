@@ -72,21 +72,17 @@ struct ActionFormSheet: View {
             }
             HStack(spacing: 10) {
                 Spacer(minLength: 0)
-                HUDButton(title: "Cancel", tint: Theme.dim) {
-                    settled = true
-                    if let draftKey { FormDrafts.shared.drop(draftKey) }
-                    dismiss()
-                }
-                    .keyboardShortcut(.cancelAction)
-                HUDButton(title: ask.button, prominent: true, enabled: ready != nil) {
-                    guard let ready else { return }
-                    settled = true
-                    if let draftKey { FormDrafts.shared.submitted(filled, for: draftKey) }
-                    dismiss()
-                    ask.submit(ready)
-                }
-                // Return in the address line of a mail must not send it.
-                .keyboardShortcut(long ? KeyboardShortcut(.return, modifiers: .command) : .defaultAction)
+                HUDButton(title: "Cancel", tint: Theme.dim, action: cancel)
+                    .background(Button("Cancel", action: cancel).keyboardShortcut(.cancelAction).opacity(0).accessibilityHidden(true))
+                HUDButton(title: ask.button, prominent: true, enabled: ready != nil, action: submit)
+                    // A key needs a real button behind the drawn one. Return
+                    // in the address line of a mail must not send it.
+                    .background(
+                        Button(ask.button, action: submit)
+                            .keyboardShortcut(long ? KeyboardShortcut(.return, modifiers: .command) : .defaultAction)
+                            .disabled(ready == nil)
+                            .opacity(0)
+                            .accessibilityHidden(true))
             }
         }
         .padding(20)
@@ -105,8 +101,22 @@ struct ActionFormSheet: View {
         }
     }
 
+    private func cancel() {
+        settled = true
+        if let draftKey { FormDrafts.shared.drop(draftKey) }
+        dismiss()
+    }
+
+    private func submit() {
+        guard !settled, let ready = ask.form.clean(filled) else { return }
+        settled = true
+        if let draftKey { FormDrafts.shared.submitted(filled, for: draftKey) }
+        dismiss()
+        ask.submit(ready)
+    }
+
     #if os(macOS)
-    private static let longHeight: CGFloat? = 480
+    private static let longHeight: CGFloat? = 620
     #else
     private static let longHeight: CGFloat? = nil
     #endif
@@ -130,7 +140,7 @@ struct ActionFormSheet: View {
         case .text where field.long:
             FormLongField(field: field, text: value(field), focus: $focus)
         case .text:
-            TextField(field.placeholder ?? field.label, text: value(field))
+            TextField("", text: value(field), prompt: Text(verbatim: field.placeholder ?? "").foregroundStyle(Theme.faint))
                 .textFieldStyle(.plain)
                 .font(Theme.body(14))
                 .foregroundStyle(Theme.text)
