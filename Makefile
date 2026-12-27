@@ -358,8 +358,33 @@ ios-ipa: ios-archive ## Sign the archive for the App Store and keep the .ipa her
 	./scripts/export-ios-archive.sh export "$(IOS_ARCHIVE)" "$(TEAM)" "$(IOS_EXPORT)"
 	@echo "Wrote $(IOS_EXPORT)"
 
+# Aegis Health, the same way: its own app record, no tailnet inside.
+HEALTH_ARCHIVE := $(IOS_DERIVED)/testflight/AegisHealth-$(VERSION)-$(BUILD_NUMBER).xcarchive
+HEALTH_ARCHIVED_APP := $(HEALTH_ARCHIVE)/Products/Applications/Aegis Health.app
+HEALTH_EXPORT := $(IOS_DERIVED)/testflight/AegisHealth-$(VERSION)-$(BUILD_NUMBER)
+
+.PHONY: health-archive health-ipa health-testflight
+health-archive: $(PLUGINS_STAMP) ios-spec ## Archive Aegis Health for TestFlight (sends nothing)
+	@if ! grep -q DEVELOPMENT_TEAM project.local.yml; then \
+		echo "error: no signing team yet. Pass TEAM=<your team id>."; exit 1; fi
+	@if [ -n "$$(git status --porcelain)" ]; then \
+		echo "error: there are uncommitted changes. A TestFlight build is made from a commit."; exit 1; fi
+	set -o pipefail; xcodebuild archive -project Aegis.xcodeproj -scheme AegisHealthIOS -configuration Release \
+		-destination 'generic/platform=iOS' -derivedDataPath $(IOS_DERIVED) -archivePath "$(HEALTH_ARCHIVE)" \
+		-allowProvisioningUpdates $(HEALTH_AUTH) \
+		MARKETING_VERSION="$(VERSION)" CURRENT_PROJECT_VERSION="$(BUILD_NUMBER)" \
+		-quiet
+	./scripts/check-tailnet.sh --health "$(HEALTH_ARCHIVED_APP)"
+	@test -f "$(HEALTH_ARCHIVED_APP)/foods.db" || { echo "error: the archive has no foods.db. Run make foods-db, then archive again."; exit 1; }
+	@echo "Archived $(HEALTH_ARCHIVE)"
+
+health-ipa: health-archive ## Sign the Aegis Health archive for the App Store and keep the .ipa here (sends nothing)
+	PROFILE_LABEL="Aegis Health App Store" ./scripts/export-ios-archive.sh export "$(HEALTH_ARCHIVE)" "$(TEAM)" "$(HEALTH_EXPORT)"
+	@echo "Wrote $(HEALTH_EXPORT)"
+
 # TestFlight builds come from main only: checked before the archive, so a
-# feature branch fails at once (make ios-ipa works from any commit).
+# feature branch fails at once (make ios-ipa and make health-ipa work from
+# any commit).
 .PHONY: testflight-from-main
 testflight-from-main:
 	@git fetch --quiet origin main
@@ -369,6 +394,10 @@ testflight-from-main:
 testflight: testflight-from-main ios-archive ## Archive the iPhone app from main and send it to TestFlight
 	./scripts/export-ios-archive.sh upload "$(IOS_ARCHIVE)" "$(TEAM)" "$(IOS_EXPORT)"
 	@echo "Sent $(VERSION) build $(BUILD_NUMBER). App Store Connect processes it before testers see it."
+
+health-testflight: testflight-from-main health-archive ## Archive Aegis Health from main and send it to TestFlight
+	PROFILE_LABEL="Aegis Health App Store" ./scripts/export-ios-archive.sh upload "$(HEALTH_ARCHIVE)" "$(TEAM)" "$(HEALTH_EXPORT)"
+	@echo "Sent Aegis Health $(VERSION) build $(BUILD_NUMBER). App Store Connect processes it before testers see it."
 
 tailnet-ios: ## Build the tailnet framework for Mac and iPhone (the phone app then needs iOS 18.1)
 	PLATFORMS="macos ios ios-sim" ./scripts/build-tailscalekit.sh
