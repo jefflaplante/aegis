@@ -7,11 +7,8 @@ import SwiftUI
 // not import, so the few it needs are drawn here from the shared palette.
 
 public enum TrainingStyle {
-    /// Multiplier on every font size, set by the app from the user's
-    /// text-size choice before the pane is built.
-    public static var textScale: CGFloat = 1
-
-    static func scaled(_ length: CGFloat) -> CGFloat { length * textScale }
+    /// A length that grows with the text, as every font here does.
+    static func scaled(_ length: CGFloat) -> CGFloat { TextSize.scaled(length) }
 
     static func label(_ size: CGFloat = 10) -> Font {
         .system(size: scaled(size), weight: .medium, design: .monospaced)
@@ -26,7 +23,7 @@ public enum TrainingStyle {
     }
 
     static func display(_ size: CGFloat = 30) -> Font {
-        .system(size: scaled(size), weight: .light, design: .rounded)
+        .system(size: TextSize.figure(size), weight: .light, design: .rounded)
     }
 
     static func heading(_ size: CGFloat = 18) -> Font {
@@ -174,7 +171,8 @@ struct TLabel: View {
             .font(TrainingStyle.label(size))
             .tracking(1.6)
             .foregroundStyle(color)
-            .lineLimit(1)
+            .lineLimit(TextSize.lines(for: text))
+            .minimumScaleFactor(TextSize.stacks ? 0.7 : 1)
     }
 }
 
@@ -199,7 +197,7 @@ struct TPanel<Content: View>: View {
                     }
                     if let title { TLabel(title, color: tint.opacity(0.9)).accessibilityAddTraits(.isHeader) }
                     Spacer(minLength: 8)
-                    if let trailing { TLabel(trailing, color: Palette.faint, size: 9) }
+                    if let trailing { TLabel(trailing, color: Palette.faint, size: 9).multilineTextAlignment(TextSize.trailing) }
                 }
             }
             content()
@@ -275,8 +273,8 @@ struct TButton: View {
                 Text(title.uppercased())
                     .font(TrainingStyle.label(big ? 15 : 11))
                     .tracking(1.8)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
+                    .lineLimit(TextSize.lines(for: title))
+                    .minimumScaleFactor(TextSize.stacks ? 0.6 : 0.8)
             }
                 .padding(.horizontal, big ? 20 : 14)
                 .padding(.vertical, big ? 16 : 9)
@@ -355,7 +353,7 @@ struct TChip: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
                 .padding(.horizontal, 4)
-                .frame(maxWidth: .infinity, minHeight: 36)
+                .frame(maxWidth: .infinity, minHeight: TrainingStyle.scaled(36))
                 .foregroundStyle(selected ? Palette.void : Palette.dim)
                 .background(Chamfer(cut: 5).fill(selected ? tint : tint.opacity(0.04)))
                 .overlay(Chamfer(cut: 5).strokeBorder(selected ? tint : Palette.line, lineWidth: 1))
@@ -397,13 +395,13 @@ struct TSwitch: View {
                         .overlay(Chamfer(cut: 4).strokeBorder(isOn ? Palette.accent.opacity(0.7) : Palette.line, lineWidth: 1))
                     Chamfer(cut: 3)
                         .fill(isOn ? Palette.accent : Palette.ghost)
-                        .frame(width: 18, height: 12)
+                        .frame(width: TrainingStyle.scaled(18), height: 12)
                         .padding(3)
                 }
-                .frame(width: 44, height: 18)
+                .frame(width: TrainingStyle.scaled(44), height: TrainingStyle.scaled(18))
                 .animation(.spring(response: 0.25, dampingFraction: 0.8), value: isOn)
             }
-            .frame(minHeight: TrainingStyle.minTarget)
+            .padding(.vertical, TextSize.rowPadding).frame(minHeight: TrainingStyle.minTarget)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -476,25 +474,25 @@ struct TRow: View {
                 if let icon { TIconTile(symbol: icon, tint: iconTint) }
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 6) {
-                        Text(title).font(TrainingStyle.body(14)).foregroundStyle(tint).lineLimit(1)
+                        Text(title).font(TrainingStyle.body(14)).foregroundStyle(tint).lineLimit(TextSize.lines)
                         if let badge { TBadge(badge, tint: badgeTint, icon: badgeIcon) }
                     }
                     if let detail {
-                        Text(detail).font(TrainingStyle.mono(11)).foregroundStyle(Palette.dim).lineLimit(1)
+                        Text(detail).font(TrainingStyle.mono(11)).foregroundStyle(Palette.dim).lineLimit(TextSize.lines)
                     }
                 }
                 Spacer(minLength: 8)
                 if let value {
-                    Text(value).font(TrainingStyle.mono(12)).foregroundStyle(valueTint).lineLimit(1)
+                    Text(value).font(TrainingStyle.mono(12)).foregroundStyle(valueTint).lineLimit(TextSize.lines)
                 }
                 if chevron {
                     Image(systemName: "chevron.right")
-                        .font(.system(size: 11, weight: .semibold))
+                        .font(.system(size: TrainingStyle.scaled(11), weight: .semibold))
                         .foregroundStyle(Palette.faint)
                         .accessibilityHidden(true)
                 }
             }
-            .frame(minHeight: TrainingStyle.minTarget)
+            .padding(.vertical, TextSize.rowPadding).frame(minHeight: TrainingStyle.minTarget)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -572,7 +570,7 @@ struct TBadge: View {
             if let icon {
                 Image(systemName: icon).font(TrainingStyle.icon(8)).accessibilityHidden(true)
             }
-            Text(text.uppercased()).font(TrainingStyle.label(9)).tracking(1).lineLimit(1)
+            Text(text.uppercased()).font(TrainingStyle.label(9)).tracking(1).lineLimit(TextSize.lines)
         }
         .foregroundStyle(tint)
         .padding(.horizontal, 5)
@@ -595,7 +593,7 @@ struct TFigure: View {
     var body: some View {
         HStack(spacing: 4) {
             Image(systemName: symbol).font(TrainingStyle.icon(size - 2)).accessibilityHidden(true)
-            Text(text).font(TrainingStyle.mono(size)).monospacedDigit().lineLimit(1)
+            Text(text).font(TrainingStyle.mono(size)).monospacedDigit().lineLimit(TextSize.lines)
         }
         .foregroundStyle(tint)
     }
@@ -630,11 +628,11 @@ struct TScreenHeader<Trailing: View>: View {
         HStack(spacing: 10) {
             Button(action: onBack) {
                 HStack(spacing: 6) {
-                    Image(systemName: "chevron.left").font(.system(size: 12, weight: .semibold))
+                    Image(systemName: "chevron.left").font(.system(size: TrainingStyle.scaled(12), weight: .semibold))
                     TLabel(backLabel, color: Palette.accent, size: 11)
                 }
                 .foregroundStyle(Palette.accent)
-                .frame(minHeight: TrainingStyle.minTarget)
+                .padding(.vertical, TextSize.rowPadding).frame(minHeight: TrainingStyle.minTarget)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -648,7 +646,7 @@ struct TScreenHeader<Trailing: View>: View {
 
 /// Keeps the title in the middle when nothing is at the far end.
 struct THeaderSpacer: View {
-    var body: some View { Color.clear.frame(width: 44, height: 1) }
+    var body: some View { Color.clear.frame(width: TrainingStyle.scaled(44), height: 1) }
 }
 
 extension TScreenHeader where Trailing == THeaderSpacer {

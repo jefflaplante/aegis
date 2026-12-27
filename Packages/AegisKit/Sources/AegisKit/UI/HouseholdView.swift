@@ -1,4 +1,5 @@
 import AegisCore
+import AegisDesign
 import AegisScene
 import SwiftUI
 
@@ -125,7 +126,7 @@ struct HouseholdSheetView: View {
                     Text(verbatim: byline)
                         .font(Theme.body(11))
                         .foregroundStyle(Theme.dim)
-                        .lineLimit(1)
+                        .lineLimit(TextSize.lines)
                     if !preview.isEmpty {
                         Text(verbatim: preview)
                             .font(Theme.body(12))

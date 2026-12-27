@@ -26,7 +26,7 @@ struct FoodWaterRow: View {
             HStack(spacing: 8) {
                 VStack(alignment: .leading, spacing: 3) {
                     FBar(fraction: state.share, tint: state.met ? Palette.ok : WaterGlanceView.tint)
-                    Text(WaterGlanceView.pace(state)).font(FoodStyle.mono(9)).foregroundStyle(Palette.faint).lineLimit(1)
+                    Text(WaterGlanceView.pace(state)).font(FoodStyle.mono(9)).foregroundStyle(Palette.faint).lineLimit(TextSize.lines)
                 }
                 FButton(WaterFormat.add(s.smallMl, metric: s.metric), tint: WaterGlanceView.tint) {
                     model.logWater(ml: s.smallMl, asks: true)

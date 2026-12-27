@@ -1,3 +1,4 @@
+import AegisDesign
 import AegisCore
 import SwiftUI
 
@@ -106,7 +107,7 @@ struct RingsView: View {
                             Text(SceneFormat.number(ring.value)).font(Theme.display(22)).foregroundStyle(tint).monospacedDigit()
                             Text(ring.against).font(Theme.mono(11)).foregroundStyle(Theme.dim)
                         }
-                        .lineLimit(1)
+                        .lineLimit(TextSize.lines)
                     }
                 }
             }
@@ -150,7 +151,7 @@ struct SpansView: View {
                 HStack(spacing: 0) {
                     ForEach(Array(spec.ticks.enumerated()), id: \.offset) { index, tick in
                         if index > 0 { Spacer(minLength: 2) }
-                        Text(tick).font(Theme.mono(9)).foregroundStyle(Theme.faint).lineLimit(1)
+                        Text(tick).font(Theme.mono(9)).foregroundStyle(Theme.faint).lineLimit(TextSize.lines)
                     }
                     if spec.ticks.count == 1 { Spacer(minLength: 0) }
                 }

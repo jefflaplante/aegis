@@ -107,7 +107,7 @@ struct FoodBodyView: View {
                 .disabled(editing != nil)
                 HStack(alignment: .bottom, spacing: 8) {
                     FField(label: kind == .weight ? "Weight" : "Waist", placeholder: kind == .weight ? "80.0" : "85", text: $typed, keyboard: .decimal)
-                        .frame(width: 140)
+                        .frame(width: FoodStyle.scaled(140))
                     Text(unit).font(FoodStyle.mono(12)).foregroundStyle(Palette.dim).padding(.bottom, 12)
                     Spacer()
                 }

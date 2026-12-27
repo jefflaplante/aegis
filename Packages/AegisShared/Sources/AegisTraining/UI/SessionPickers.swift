@@ -68,13 +68,13 @@ struct SetRow: View {
                 }
                 // The state in a mark as well as a colour.
                 Image(systemName: state == .done ? "checkmark" : (state == .current ? "arrowtriangle.left.fill" : "circle"))
-                    .font(.system(size: state == .planned ? 7 : 10, weight: .bold))
+                    .font(.system(size: TrainingStyle.scaled(state == .planned ? 7 : 10), weight: .bold))
                     .foregroundStyle(tint)
-                    .frame(width: 16)
+                    .frame(width: TrainingStyle.scaled(16))
                     .accessibilityHidden(true)
             }
             .padding(.horizontal, 8)
-            .frame(minHeight: 32)
+            .frame(minHeight: TrainingStyle.scaled(32))
             .background(Chamfer(cut: 6).fill(state == .current ? TrainingTint.load.opacity(0.08) : Color.clear))
             .overlay(Chamfer(cut: 6).strokeBorder(state == .current ? TrainingTint.load.opacity(0.5) : Color.clear, lineWidth: 1))
             .contentShape(Rectangle())
@@ -125,7 +125,7 @@ struct ExercisePicker: View {
                         .padding(.top, found.isEmpty ? 0 : 10)
                     if found.isEmpty, standard.isEmpty {
                         Text("No exercise matches.").font(TrainingStyle.body(12)).foregroundStyle(Palette.dim)
-                            .frame(maxWidth: .infinity, minHeight: 60)
+                            .frame(maxWidth: .infinity, minHeight: TrainingStyle.scaled(60))
                     }
                 }
             }

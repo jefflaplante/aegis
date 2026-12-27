@@ -172,7 +172,7 @@ struct FMealSuggestions: View {
                             } else {
                                 Text("\(suggestion.name), \(suggestion.amount)")
                                     .font(FoodStyle.body(13)).foregroundStyle(Palette.text).lineLimit(1).minimumScaleFactor(0.8)
-                                Text(suggestion.reason).font(FoodStyle.mono(11)).foregroundStyle(Palette.dim).lineLimit(1)
+                                Text(suggestion.reason).font(FoodStyle.mono(11)).foregroundStyle(Palette.dim).lineLimit(TextSize.lines)
                             }
                         }
                         Spacer(minLength: 6)
@@ -211,9 +211,9 @@ struct FMealTargets: View {
                     FLabel("\(part) share \(FoodFormat.whole(plan.budget.kcal)) kcal", color: Palette.faint, size: 9)
                     Spacer(minLength: 6)
                     Image(systemName: open ? "chevron.up" : "chevron.down")
-                        .font(.system(size: 10, weight: .semibold)).foregroundStyle(Palette.faint)
+                        .font(.system(size: FoodStyle.scaled(10), weight: .semibold)).foregroundStyle(Palette.faint)
                 }
-                .frame(minHeight: 28)
+                .frame(minHeight: FoodStyle.scaled(28))
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)

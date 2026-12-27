@@ -68,7 +68,7 @@ public struct RootView: View {
     /// The interface is rebuilt when this changes: fonts are sized when a
     /// view is built, and View > Refresh Tiles asks for a clean redraw.
     static func buildIdentity(_ model: AppModel) -> String {
-        "\(model.textScale)-\(model.displayGeneration)"
+        "\(model.textScale)-\(TextSize.system)-\(model.displayGeneration)"
     }
 }
 

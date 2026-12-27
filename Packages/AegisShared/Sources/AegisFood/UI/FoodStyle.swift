@@ -11,15 +11,12 @@ import SwiftUI
 // `FMacroTint`). A figure past its target reads exactly like one short of it.
 
 public enum FoodStyle {
-    /// Multiplier on every font size, set by the app from the user's
-    /// text-size choice before the sheet is built.
-    public static var textScale: CGFloat = 1
-
-    static func scaled(_ length: CGFloat) -> CGFloat { length * textScale }
+    /// A length that grows with the text, as every font here does.
+    static func scaled(_ length: CGFloat) -> CGFloat { TextSize.scaled(length) }
     static func label(_ size: CGFloat = 10) -> Font { .system(size: scaled(size), weight: .medium, design: .monospaced) }
     static func body(_ size: CGFloat = 13) -> Font { .system(size: scaled(size), weight: .regular, design: .default) }
     static func mono(_ size: CGFloat = 12) -> Font { .system(size: scaled(size), weight: .regular, design: .monospaced) }
-    static func display(_ size: CGFloat = 30) -> Font { .system(size: scaled(size), weight: .light, design: .rounded) }
+    static func display(_ size: CGFloat = 30) -> Font { .system(size: TextSize.figure(size), weight: .light, design: .rounded) }
 
     #if os(iOS)
     static let minTarget: CGFloat = 44
@@ -54,9 +51,9 @@ enum FoodUI {
 
     /// "P 30  C 45  F 12", each in its own colour.
     static func macroFigures(_ n: Nutrients) -> Text {
-        Text("P \(FoodFormat.whole(n.protein))").foregroundColor(FMacroTint.protein)
-            + Text("  C \(FoodFormat.whole(n.carbs))").foregroundColor(FMacroTint.carbs)
-            + Text("  F \(FoodFormat.whole(n.fat))").foregroundColor(FMacroTint.fat)
+        Text("P\u{00A0}\(FoodFormat.whole(n.protein))").foregroundColor(FMacroTint.protein)
+            + Text("  C\u{00A0}\(FoodFormat.whole(n.carbs))").foregroundColor(FMacroTint.carbs)
+            + Text("  F\u{00A0}\(FoodFormat.whole(n.fat))").foregroundColor(FMacroTint.fat)
     }
 
     /// An entry's figures in colour. A drink says its alcohol where food
@@ -211,7 +208,8 @@ struct FLabel: View {
     }
 
     var body: some View {
-        Text(text.capitals).font(FoodStyle.label(size)).tracking(1.6).foregroundStyle(color).lineLimit(1)
+        Text(text.capitals).font(FoodStyle.label(size)).tracking(1.6).foregroundStyle(color)
+            .lineLimit(TextSize.lines(for: text)).minimumScaleFactor(TextSize.stacks ? 0.7 : 1)
     }
 }
 
@@ -249,7 +247,7 @@ struct FPanel<Content: View>: View {
                     }
                     if let title { FLabel(title, color: tint.opacity(0.9)) }
                     Spacer(minLength: 8)
-                    if let trailing { FLabel(trailing, color: Palette.faint, size: 9) }
+                    if let trailing { FLabel(trailing, color: Palette.faint, size: 9).multilineTextAlignment(TextSize.trailing) }
                 }
             }
             content()
@@ -303,7 +301,7 @@ struct FButton: View {
     var body: some View {
         Button(action: action) {
             Text(title.capitals)
-                .font(FoodStyle.label(11)).tracking(1.6).lineLimit(1).minimumScaleFactor(0.7)
+                .font(FoodStyle.label(11)).tracking(1.6).lineLimit(TextSize.lines(for: title)).minimumScaleFactor(0.7)
                 .padding(.horizontal, 12).padding(.vertical, 9)
                 .frame(maxWidth: wide ? .infinity : nil, minHeight: FoodStyle.minTarget)
         }
@@ -355,7 +353,7 @@ struct FChip: View {
                 Text(text).font(FoodStyle.label(symbol == nil ? 11 : 9)).lineLimit(1).minimumScaleFactor(0.6)
             }
             .padding(.horizontal, 4)
-            .frame(maxWidth: .infinity, minHeight: symbol == nil ? 36 : 46)
+            .frame(maxWidth: .infinity, minHeight: FoodStyle.scaled(symbol == nil ? 36 : 46))
             .foregroundStyle(selected ? Palette.void : (symbol == nil ? Palette.dim : tint.opacity(0.85)))
             .background(FChamfer(cut: 5).fill(selected ? tint : tint.opacity(0.04)))
             .overlay(FChamfer(cut: 5).strokeBorder(selected ? tint : Palette.line, lineWidth: 1))
@@ -403,12 +401,12 @@ struct FSwitch: View {
                     FChamfer(cut: 4)
                         .fill(isOn ? Palette.accent.opacity(0.16) : Palette.deep)
                         .overlay(FChamfer(cut: 4).strokeBorder(isOn ? Palette.accent.opacity(0.7) : Palette.line, lineWidth: 1))
-                    FChamfer(cut: 3).fill(isOn ? Palette.accent : Palette.ghost).frame(width: 18, height: 12).padding(3)
+                    FChamfer(cut: 3).fill(isOn ? Palette.accent : Palette.ghost).frame(width: FoodStyle.scaled(18), height: 12).padding(3)
                 }
-                .frame(width: 44, height: 18)
+                .frame(width: FoodStyle.scaled(44), height: FoodStyle.scaled(18))
                 .animation(.spring(response: 0.25, dampingFraction: 0.8), value: isOn)
             }
-            .frame(minHeight: FoodStyle.minTarget)
+            .padding(.vertical, TextSize.rowPadding).frame(minHeight: FoodStyle.minTarget)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -523,26 +521,32 @@ struct FRow: View {
         HStack(spacing: 10) {
             if let symbol { FSymbol(symbol, tint: tint) }
             VStack(alignment: .leading, spacing: 3) {
-                Text(title).font(FoodStyle.body(14)).foregroundStyle(Palette.text).lineLimit(2).multilineTextAlignment(.leading)
+                Text(title).font(FoodStyle.body(14)).foregroundStyle(Palette.text).lineLimit(TextSize.stacks ? 4 : 2).multilineTextAlignment(.leading)
                 if let detail {
-                    Text(detail).font(FoodStyle.mono(11)).foregroundStyle(Palette.dim).lineLimit(2).multilineTextAlignment(.leading)
+                    Text(detail).font(FoodStyle.mono(11)).foregroundStyle(Palette.dim).lineLimit(TextSize.stacks ? 4 : 2).multilineTextAlignment(.leading)
                 }
+                // Beside a long title it would leave neither room.
+                if TextSize.stacks, let value { valueText(value) }
                 if let figures {
-                    figures.font(FoodStyle.mono(11)).lineLimit(1).minimumScaleFactor(0.75)
+                    figures.font(FoodStyle.mono(11)).lineLimit(TextSize.lines).minimumScaleFactor(0.75)
                 }
             }
             Spacer(minLength: 8)
-            if let value { Text(value).font(FoodStyle.mono(12)).foregroundStyle(valueTint).lineLimit(1) }
+            if !TextSize.stacks, let value { valueText(value) }
             if chevron {
-                Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold)).foregroundStyle(Palette.faint)
+                Image(systemName: "chevron.right").font(.system(size: FoodStyle.scaled(11), weight: .semibold)).foregroundStyle(Palette.faint)
                     .accessibilityHidden(true)
             }
         }
         // Three lines need air above and below the rules.
         .padding(.vertical, figures == nil ? 0 : 5)
-        .frame(minHeight: FoodStyle.minTarget)
+        .padding(.vertical, TextSize.rowPadding).frame(minHeight: FoodStyle.minTarget)
         .contentShape(Rectangle())
         .opacity(enabled ? 1 : 0.4)
+    }
+
+    private func valueText(_ value: String) -> some View {
+        Text(value).font(FoodStyle.mono(12)).foregroundStyle(valueTint).lineLimit(TextSize.lines)
     }
 }
 
@@ -580,7 +584,7 @@ struct FBadge: View {
     }
 
     var body: some View {
-        Text(text.capitals).font(FoodStyle.label(8)).tracking(1.2).lineLimit(1)
+        Text(text.capitals).font(FoodStyle.label(8)).tracking(1.2).lineLimit(TextSize.lines)
             .foregroundStyle(tint)
             .padding(.horizontal, 6).padding(.vertical, 3)
             .background(FChamfer(cut: 3).fill(tint.opacity(0.10)))
@@ -601,7 +605,8 @@ struct FFigure: View {
             FLabel(label, size: 9)
             HStack(alignment: .firstTextBaseline, spacing: 3) {
                 Text(value).font(FoodStyle.display(size)).foregroundStyle(tint).monospacedDigit().lineLimit(1).minimumScaleFactor(0.6)
-                if let unit { Text(unit).font(FoodStyle.mono(10)).foregroundStyle(Palette.dim).lineLimit(1) }
+                    .layoutPriority(TextSize.stacks ? 1 : 0)
+                if let unit { Text(unit).font(FoodStyle.mono(10)).foregroundStyle(Palette.dim).lineLimit(1).minimumScaleFactor(TextSize.stacks ? 0.4 : 1) }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -628,7 +633,7 @@ struct FAddLabel: View {
                 .accessibilityHidden(true)
             FLabel(title, color: tint, size: 11)
         }
-        .frame(maxWidth: .infinity, minHeight: FoodStyle.minTarget)
+        .padding(.vertical, TextSize.rowPadding).frame(maxWidth: .infinity, minHeight: FoodStyle.minTarget)
         .background(FChamfer(cut: 7).fill(tint.opacity(0.05)))
         .overlay(FChamfer(cut: 7).strokeBorder(tint.opacity(0.5), lineWidth: 1))
         .contentShape(Rectangle())
@@ -754,7 +759,7 @@ struct FScreen<Content: View>: View {
     private var header: some View {
         HStack(spacing: 10) {
             if root {
-                Color.clear.frame(width: 64, height: 1)
+                Color.clear.frame(width: FoodStyle.scaled(64), height: 1)
             } else {
                 Button { dismiss() } label: {
                     HStack(spacing: 6) {
@@ -762,7 +767,7 @@ struct FScreen<Content: View>: View {
                         FLabel("Back", color: Palette.accent, size: 11)
                     }
                     .foregroundStyle(Palette.accent)
-                    .frame(minWidth: 64, minHeight: FoodStyle.minTarget, alignment: .leading)
+                    .frame(minWidth: FoodStyle.scaled(64), minHeight: FoodStyle.minTarget, alignment: .leading)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -770,13 +775,14 @@ struct FScreen<Content: View>: View {
                 .keyboardShortcut(.cancelAction)
             }
             Spacer(minLength: 8)
-            FLabel(title, color: Palette.text, size: 12)
+            FLabel(title, color: Palette.text, size: 12).layoutPriority(1)
             Spacer(minLength: 8)
             if root {
-                FButton("Done") { if let close { close() } else { dismiss() } }.frame(minWidth: 64, alignment: .trailing)
+                FButton("Done") { if let close { close() } else { dismiss() } }.frame(minWidth: FoodStyle.scaled(64), alignment: .trailing)
                     .keyboardShortcut(.cancelAction)
             } else {
-                Color.clear.frame(width: 64, height: 1)
+                // In large text a long title needs this room.
+                Color.clear.frame(width: TextSize.stacks ? 0 : FoodStyle.scaled(64), height: 1)
             }
         }
         .padding(.horizontal, 14)
@@ -796,20 +802,35 @@ struct FTimeStepper: View {
     var label = "Time"
 
     var body: some View {
-        HStack(spacing: 6) {
-            if showsDay {
-                FIconButton(symbol: "chevron.left", label: "\(label), a day earlier", size: 32) { move(days: -1) }
-                Text(date.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()))
-                    .font(FoodStyle.mono(12)).foregroundStyle(Palette.text).frame(minWidth: 84)
-                FIconButton(symbol: "chevron.right", label: "\(label), a day later", size: 32) { move(days: 1) }
-                Spacer(minLength: 4)
+        if showsDay, TextSize.stacks {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 6) { dayStep }
+                HStack(spacing: 6) { timeStep }
             }
-            FIconButton(symbol: "minus", label: "\(label), \(step) minutes earlier", size: 32) { move(minutes: -step) }
-            Text(date.formatted(date: .omitted, time: .shortened))
-                .font(FoodStyle.mono(13)).foregroundStyle(Palette.text).frame(minWidth: 72)
-                .accessibilityLabel("\(label) \(date.formatted(date: .omitted, time: .shortened))")
-            FIconButton(symbol: "plus", label: "\(label), \(step) minutes later", size: 32) { move(minutes: step) }
+        } else {
+            HStack(spacing: 6) {
+                if showsDay {
+                    dayStep
+                    Spacer(minLength: 4)
+                }
+                timeStep
+            }
         }
+    }
+
+    @ViewBuilder private var dayStep: some View {
+        FIconButton(symbol: "chevron.left", label: "\(label), a day earlier", size: 32) { move(days: -1) }
+        Text(date.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()))
+            .font(FoodStyle.mono(12)).foregroundStyle(Palette.text).frame(minWidth: FoodStyle.scaled(84))
+        FIconButton(symbol: "chevron.right", label: "\(label), a day later", size: 32) { move(days: 1) }
+    }
+
+    @ViewBuilder private var timeStep: some View {
+        FIconButton(symbol: "minus", label: "\(label), \(step) minutes earlier", size: 32) { move(minutes: -step) }
+        Text(date.formatted(date: .omitted, time: .shortened))
+            .font(FoodStyle.mono(13)).foregroundStyle(Palette.text).frame(minWidth: FoodStyle.scaled(72))
+            .accessibilityLabel("\(label) \(date.formatted(date: .omitted, time: .shortened))")
+        FIconButton(symbol: "plus", label: "\(label), \(step) minutes later", size: 32) { move(minutes: step) }
     }
 
     private func move(minutes: Int) {

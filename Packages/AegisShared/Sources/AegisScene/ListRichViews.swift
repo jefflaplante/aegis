@@ -1,3 +1,4 @@
+import AegisDesign
 import AegisCore
 import SwiftUI
 
@@ -22,7 +23,7 @@ struct ListLeadColumn: View {
             }
             .font(Theme.mono(12))
             .monospacedDigit()
-            .lineLimit(1)
+            .lineLimit(TextSize.lines)
             .fixedSize()
             .accessibilityHidden(true)
     }
@@ -71,7 +72,7 @@ struct ListValueColumn: View {
                     .foregroundStyle(Theme.dim)
             }
         }
-        .lineLimit(1)
+        .lineLimit(TextSize.lines)
         .fixedSize()
     }
 }

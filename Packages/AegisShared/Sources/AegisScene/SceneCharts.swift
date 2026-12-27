@@ -1,3 +1,4 @@
+import AegisDesign
 import AegisCore
 import SwiftUI
 
@@ -123,7 +124,7 @@ struct ChartView: View {
         let low = rich.hasBars ? min(0, range.low) : range.low
         let high = range.high
         // Where the axis labels stand, and what lines up under them.
-        let gutter: CGFloat = rich.axis ? 40 : 0
+        let gutter: CGFloat = rich.axis ? Theme.scaled(34) + 6 : 0
 
         VStack(alignment: .leading, spacing: 8) {
             if rich.legend || node.string("title") != nil {
@@ -149,7 +150,8 @@ struct ChartView: View {
                         Spacer()
                         Text(sceneNumber(low)).font(Theme.mono(9)).foregroundStyle(Theme.faint)
                     }
-                    .frame(width: 34)
+                    .lineLimit(1).minimumScaleFactor(0.7)
+                    .frame(width: gutter - 6)
                 }
                 Canvas { context, size in
                     let rect = CGRect(origin: .zero, size: size).insetBy(dx: 1, dy: 4)
@@ -292,10 +294,10 @@ struct ChartView: View {
                 HStack {
                     ForEach(Array(thinned(labels).enumerated()), id: \.offset) { index, label in
                         if index > 0 { Spacer(minLength: 2) }
-                        Text(label).font(Theme.mono(9)).foregroundStyle(Theme.faint).lineLimit(1)
+                        Text(label).font(Theme.mono(9)).foregroundStyle(Theme.faint).lineLimit(TextSize.lines)
                     }
                 }
-                .padding(.leading, 40)
+                .padding(.leading, Theme.scaled(34) + 6)
             }
         }
         .accessibilityElement(children: .ignore)

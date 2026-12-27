@@ -1,3 +1,4 @@
+import AegisDesign
 import AegisCore
 import SwiftUI
 
@@ -123,7 +124,7 @@ struct PlayheadBar: View {
         let fraction = playhead.fraction(at: now)
         VStack(alignment: .leading, spacing: 5) {
             if let label, !label.isEmpty {
-                Text(label).font(Theme.body(12)).foregroundStyle(Theme.text).lineLimit(1)
+                Text(label).font(Theme.body(12)).foregroundStyle(Theme.text).lineLimit(TextSize.lines)
             }
             GeometryReader { geometry in
                 ZStack(alignment: .leading) {
@@ -142,7 +143,7 @@ struct PlayheadBar: View {
             .font(Theme.mono(10))
             .monospacedDigit()
             .foregroundStyle(Theme.dim)
-            .lineLimit(1)
+            .lineLimit(TextSize.lines)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .ignore)

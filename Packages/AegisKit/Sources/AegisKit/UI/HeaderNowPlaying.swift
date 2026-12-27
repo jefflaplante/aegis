@@ -67,7 +67,7 @@ struct NowPlayingStrip: View {
                 }
             } label: {
                 Image(systemName: playing ? "pause.fill" : "play.fill")
-                    .font(.system(size: 10, weight: .semibold))
+                    .font(.system(size: Theme.scaled(10), weight: .semibold))
                     .foregroundStyle(Theme.accent)
                     .frame(width: 18, height: 18)
                     .contentShape(Rectangle())

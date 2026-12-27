@@ -43,7 +43,7 @@ struct FoodPlateView: View {
                     Text("Undo").font(FoodStyle.body(14).weight(.medium))
                 }
                 .foregroundStyle(Palette.text)
-                .padding(.horizontal, 12).frame(height: 40)
+                .padding(.horizontal, 12).frame(height: FoodStyle.scaled(40))
                 .overlay(Rectangle().strokeBorder(Palette.line, lineWidth: 1))
                 .contentShape(Rectangle())
             }
@@ -75,9 +75,9 @@ struct FoodPlateView: View {
                     Spacer()
                     if !folded { Text("count each in its own unit").font(FoodStyle.body(11)).foregroundStyle(Palette.faint) }
                     Image(systemName: folded ? "chevron.up" : "chevron.down")
-                        .font(.system(size: 11, weight: .semibold)).foregroundStyle(Palette.faint)
+                        .font(.system(size: FoodStyle.scaled(11), weight: .semibold)).foregroundStyle(Palette.faint)
                 }
-                .frame(minHeight: 24)
+                .frame(minHeight: FoodStyle.scaled(24))
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -105,49 +105,14 @@ struct FoodPlateView: View {
                 }
             }
             totals(total)
-            HStack(spacing: 8) {
-                Button { showsTime.toggle() } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: "clock").font(.system(size: FoodStyle.scaled(14)))
-                        Text(at.map { $0.formatted(date: .omitted, time: .shortened) } ?? (model.amending ? FoodUI.day(model.targetDay) : "Now"))
-                            .font(FoodStyle.body(14).weight(.medium)).lineLimit(1)
-                    }
-                    .foregroundStyle(showsTime || at != nil ? Palette.accent : Palette.dim)
-                    .padding(.horizontal, 12).frame(height: 48)
-                    .overlay(FChamfer(cut: 6).strokeBorder(Palette.line, lineWidth: 1))
-                    .contentShape(Rectangle())
+            if TextSize.stacks {
+                HStack(spacing: 8) { tools }
+                log(n)
+            } else {
+                HStack(spacing: 8) {
+                    tools
+                    log(n)
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Eaten at")
-                .accessibilityValue(at.map { $0.formatted(date: .abbreviated, time: .shortened) } ?? "now")
-                square("square.and.arrow.down", label: "Save the plate as a meal") {
-                    mealName = ""
-                    naming = true
-                }
-                if model.mealPlan(at: at) != nil {
-                    square("chart.pie", label: showsFit ? "Hide how the plate fits this meal" : "How the plate fits this meal", on: showsFit) {
-                        showsFit.toggle()
-                    }
-                }
-                Button {
-                    model.logPlate(at: at)
-                    at = nil
-                    open = []
-                    showsTime = false
-                } label: {
-                    HStack(spacing: 8) {
-                        Image(systemName: "checkmark").font(.system(size: FoodStyle.scaled(15), weight: .bold))
-                        Text(n == 1 ? "Log 1 item" : "Log all \(n)").font(FoodStyle.body(16).weight(.semibold)).lineLimit(1)
-                    }
-                    .foregroundStyle(Palette.void)
-                    .frame(maxWidth: .infinity, minHeight: 48)
-                    .background(FChamfer(cut: 6).fill(Palette.accent))
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                // Command-Return from anywhere in the sheet, the search box too.
-                .keyboardShortcut(.return, modifiers: .command)
-                .help("Log the plate (⌘↩)")
             }
             if let savedMeal { FNote("Saved \(savedMeal) to your meals.", color: Palette.text) }
         }
@@ -168,10 +133,63 @@ struct FoodPlateView: View {
         .onChange(of: model.plate.count) { _, _ in savedMeal = nil }
     }
 
+    /// When it was eaten, save as a meal, how it fits.
+    @ViewBuilder private var tools: some View {
+        Button { showsTime.toggle() } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "clock").font(.system(size: FoodStyle.scaled(14)))
+                Text(at.map { $0.formatted(date: .omitted, time: .shortened) } ?? (model.amending ? FoodUI.day(model.targetDay) : "Now"))
+                    .font(FoodStyle.body(14).weight(.medium)).lineLimit(1)
+            }
+            .foregroundStyle(showsTime || at != nil ? Palette.accent : Palette.dim)
+            .padding(.horizontal, 12).frame(height: Self.bar)
+            .overlay(FChamfer(cut: 6).strokeBorder(Palette.line, lineWidth: 1))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Eaten at")
+        .accessibilityValue(at.map { $0.formatted(date: .abbreviated, time: .shortened) } ?? "now")
+        square("square.and.arrow.down", label: "Save the plate as a meal") {
+            mealName = ""
+            naming = true
+        }
+        if model.mealPlan(at: at) != nil {
+            square("chart.pie", label: showsFit ? "Hide how the plate fits this meal" : "How the plate fits this meal", on: showsFit) {
+                showsFit.toggle()
+            }
+        }
+    }
+
+    private func log(_ n: Int) -> some View {
+        Button {
+            model.logPlate(at: at)
+            at = nil
+            open = []
+            showsTime = false
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: "checkmark").font(.system(size: FoodStyle.scaled(15), weight: .bold))
+                Text(n == 1 ? "Log 1 item" : "Log all \(n)").font(FoodStyle.body(16).weight(.semibold)).lineLimit(1)
+            }
+            .foregroundStyle(Palette.void)
+            .frame(maxWidth: .infinity, minHeight: Self.bar)
+            .background(FChamfer(cut: 6).fill(Palette.accent))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        // Command-Return from anywhere in the sheet, the search box too.
+        .keyboardShortcut(.return, modifiers: .command)
+        .help("Log the plate (⌘↩)")
+    }
+
+    /// The height of the bottom row: in large text, not all of the text's
+    /// growth, so that the food above keeps some room over the keyboard.
+    private static var bar: CGFloat { 48 * min(TextSize.scale, 1.15) }
+
     private func square(_ symbol: String, label: String, on: Bool = false, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol).font(.system(size: FoodStyle.scaled(15))).foregroundStyle(on ? Palette.accent : Palette.dim)
-                .frame(width: 48, height: 48)
+                .frame(width: Self.bar, height: Self.bar)
                 .overlay(FChamfer(cut: 6).strokeBorder(on ? Palette.accent : Palette.line, lineWidth: 1))
                 .contentShape(Rectangle())
         }
@@ -205,9 +223,9 @@ struct FoodPlateView: View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
                 Image(systemName: FoodPickLook.symbol(item)).font(.system(size: FoodStyle.scaled(14))).foregroundStyle(FoodPickLook.tint(item))
-                    .frame(width: 16)
+                    .frame(width: FoodStyle.scaled(16))
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(item.name).font(FoodStyle.body(15)).foregroundStyle(Palette.text).lineLimit(1)
+                    Text(item.name).font(FoodStyle.body(15)).foregroundStyle(Palette.text).lineLimit(TextSize.lines)
                     if item.isChanged(foods: foods) { FLabel("changed for this entry", color: Palette.text, size: 9) }
                 }
                 Spacer(minLength: 6)
@@ -218,22 +236,22 @@ struct FoodPlateView: View {
                     model.plate.removeAll { $0.id == item.id }
                 } label: {
                     Image(systemName: "xmark").font(.system(size: FoodStyle.scaled(11), weight: .semibold)).foregroundStyle(Palette.faint)
-                        .frame(width: 32, height: 32).contentShape(Rectangle())
+                        .frame(width: FoodStyle.scaled(32), height: FoodStyle.scaled(32)).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Take \(item.name) off the plate")
             }
             if let amount {
-                HStack(spacing: 6) {
+                RowOrColumn(spacing: 6) {
                     stepper(item, amount: amount)
-                    Spacer(minLength: 4)
+                    if !TextSize.stacks { Spacer(minLength: 4) }
                     if case .meal = item.what {
                         Button {
                             if open.contains(item.id) { open.remove(item.id) } else { open.insert(item.id) }
                         } label: {
                             Text(open.contains(item.id) ? "hide" : "ingredients").font(FoodStyle.mono(12))
                                 .foregroundStyle(open.contains(item.id) ? Palette.accent : Palette.dim)
-                                .padding(.horizontal, 8).frame(height: 30)
+                                .padding(.horizontal, 8).frame(height: FoodStyle.scaled(30))
                                 .overlay(Rectangle().strokeBorder(Palette.line, lineWidth: 1))
                                 .contentShape(Rectangle())
                         }
@@ -260,7 +278,7 @@ struct FoodPlateView: View {
                 Text(FoodUnits.format(amount.quantity)).font(FoodStyle.mono(14).weight(.medium)).foregroundStyle(Palette.text)
                 Text(FoodUnits.name(amount.unit, amount.quantity)).font(FoodStyle.mono(11)).foregroundStyle(Palette.dim)
             }
-            .frame(minWidth: 96)
+            .frame(minWidth: FoodStyle.scaled(96))
             .accessibilityElement(children: .combine)
             stepButton("plus", label: "More \(item.name)") { change(item.id) { FoodUnits.step($0, by: 1, foods: model.snapshot.foods) } }
         }
@@ -269,7 +287,7 @@ struct FoodPlateView: View {
     private func stepButton(_ symbol: String, label: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol).font(.system(size: FoodStyle.scaled(12), weight: .medium)).foregroundStyle(Palette.text)
-                .frame(width: 36, height: 34)
+                .frame(width: FoodStyle.scaled(36), height: FoodStyle.scaled(34))
                 .overlay(Rectangle().strokeBorder(Palette.line, lineWidth: 1))
                 .contentShape(Rectangle())
         }
@@ -288,7 +306,7 @@ struct FoodPlateView: View {
                 } label: {
                     Text(unit.name).font(FoodStyle.mono(12).weight(.medium)).lineLimit(1)
                         .foregroundStyle(on ? Palette.void : Palette.dim)
-                        .padding(.horizontal, 8).frame(minWidth: 34, minHeight: 30)
+                        .padding(.horizontal, 8).frame(minWidth: FoodStyle.scaled(34), minHeight: FoodStyle.scaled(30))
                         .background(on ? Palette.accent : Color.clear)
                         .overlay(Rectangle().strokeBorder(on ? Palette.accent : Palette.line, lineWidth: 1))
                         .contentShape(Rectangle())
@@ -304,7 +322,7 @@ struct FoodPlateView: View {
         VStack(spacing: 4) {
             ForEach(parts, id: \.foodID) { part in
                 HStack(spacing: 8) {
-                    Text(part.name).font(FoodStyle.body(12)).foregroundStyle(Palette.dim).lineLimit(1)
+                    Text(part.name).font(FoodStyle.body(12)).foregroundStyle(Palette.dim).lineLimit(TextSize.lines)
                     Spacer(minLength: 6)
                     FNumberField(
                         value: Binding(
@@ -316,7 +334,7 @@ struct FoodPlateView: View {
                             }),
                         unit: "g"
                     )
-                    .frame(width: 88)
+                    .frame(width: FoodStyle.scaled(88))
                     FIconButton(symbol: "minus", label: "Leave \(part.name) out this once", size: 32) {
                         change(item.id) { Plate.override($0, foodID: part.foodID, grams: 0, foods: foods) }
                     }

@@ -124,12 +124,12 @@ struct TrainingHomeView: View {
                             // Items of a superset share a bar.
                             Rectangle()
                                 .fill(item.group?.isEmpty == false ? TrainingTint.rest : Color.clear)
-                                .frame(width: 2, height: 14)
+                                .frame(width: 2, height: TrainingStyle.scaled(14))
                             Text(model.snapshot.exerciseName(item.exerciseID))
-                                .font(TrainingStyle.body(13)).foregroundStyle(Palette.text).lineLimit(1)
+                                .font(TrainingStyle.body(13)).foregroundStyle(Palette.text).lineLimit(TextSize.lines)
                             Spacer(minLength: 8)
                             Text(Self.planned(item)).font(TrainingStyle.mono(12)).foregroundStyle(TrainingTint.load.opacity(0.9))
-                                .lineLimit(1)
+                                .lineLimit(TextSize.lines).multilineTextAlignment(TextSize.trailing)
                             if let raise = item.raised { RaisedBadge(raise: raise) }
                         }
                         .accessibilityElement(children: .combine)
@@ -274,7 +274,7 @@ struct TrainingHomeView: View {
                     .fixedSize(horizontal: false, vertical: true)
                 if model.canSync {
                     Spacer(minLength: 4)
-                    Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold)).foregroundStyle(Palette.faint)
+                    Image(systemName: "chevron.right").font(.system(size: TrainingStyle.scaled(10), weight: .semibold)).foregroundStyle(Palette.faint)
                         .accessibilityHidden(true)
                 }
             }
@@ -302,17 +302,17 @@ struct PRRow: View {
                 TIconTile(symbol: TrainingIcon.record, tint: TrainingTint.record)
                 VStack(alignment: .leading, spacing: 3) {
                     if showName {
-                        Text(name).font(TrainingStyle.body(13)).foregroundStyle(Palette.text).lineLimit(1)
+                        Text(name).font(TrainingStyle.body(13)).foregroundStyle(Palette.text).lineLimit(TextSize.lines)
                     }
                     TLabel(pr.kind.label, size: 9)
                 }
                 Spacer(minLength: 8)
                 VStack(alignment: .trailing, spacing: 3) {
-                    Text(pr.text).font(TrainingStyle.mono(13)).foregroundStyle(TrainingTint.record).lineLimit(1)
+                    Text(pr.text).font(TrainingStyle.mono(13)).foregroundStyle(TrainingTint.record).lineLimit(1).fixedSize()
                     Text(Fmt.day(pr.at)).font(TrainingStyle.mono(10)).foregroundStyle(Palette.faint)
                 }
             }
-            .frame(minHeight: TrainingStyle.minTarget)
+            .padding(.vertical, TextSize.rowPadding).frame(minHeight: TrainingStyle.minTarget)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

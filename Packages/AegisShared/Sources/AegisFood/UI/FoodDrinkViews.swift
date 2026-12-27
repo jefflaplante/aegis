@@ -49,7 +49,7 @@ struct FoodDrinksPanel: View {
                         more: "Log one more \(drink.entry.name) now", canLess: !drink.today.isEmpty, width: 24,
                         onLess: { model.oneLess(drink) }, onMore: { model.oneMore(drink) })
                 }
-                .frame(minHeight: FoodStyle.minTarget)
+                .padding(.vertical, TextSize.rowPadding).frame(minHeight: FoodStyle.minTarget)
                 .padding(.vertical, 2)
                 .accessibilityElement(children: .contain)
                 .accessibilityLabel("\(drink.entry.name), \(drink.today.count) today")
@@ -112,7 +112,7 @@ struct FoodDrinkBuilder: View {
                         }))
                 if byWeight {
                     FNumberField(label: "By weight (g)", value: Binding(get: { draft.grams ?? 0 }, set: { draft.grams = $0 }), unit: "g")
-                        .frame(width: 160, alignment: .leading)
+                        .frame(width: FoodStyle.scaled(160), alignment: .leading)
                     FNote("The reading of a scale, with the glass's own weight taken off.", color: Palette.faint)
                 } else {
                     FLabel("Glass", size: 9)
@@ -121,12 +121,12 @@ struct FoodDrinkBuilder: View {
                             FChip(text: glass.label.capitals, selected: draft.ml == glass.ml) { draft.ml = glass.ml }
                         }
                     }
-                    FNumberField(label: "Or an amount", value: $draft.ml, unit: "ml").frame(width: 160, alignment: .leading)
+                    FNumberField(label: "Or an amount", value: $draft.ml, unit: "ml").frame(width: FoodStyle.scaled(160), alignment: .leading)
                 }
                 FLabel("Strength, % alcohol by volume", size: 9)
                 HStack(spacing: 8) {
                     FIconButton(symbol: "minus", label: "Less strong", size: 40) { step(-1) }
-                    FNumberField(value: $draft.abv, unit: "%").frame(width: 96)
+                    FNumberField(value: $draft.abv, unit: "%").frame(width: FoodStyle.scaled(96))
                     FIconButton(symbol: "plus", label: "Stronger", size: 40) { step(1) }
                     Spacer(minLength: 0)
                 }

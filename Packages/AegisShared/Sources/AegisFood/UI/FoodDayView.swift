@@ -132,7 +132,7 @@ struct FoodDayView: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(entry.name).font(FoodStyle.body(14)).foregroundStyle(Palette.text).lineLimit(2)
                     (Text("\(FoodUI.clock(entry.at))  ").foregroundColor(Palette.dim) + FoodUI.figures(entry))
-                        .font(FoodStyle.mono(11)).lineLimit(1).minimumScaleFactor(0.8)
+                        .font(FoodStyle.mono(11)).lineLimit(TextSize.lines).minimumScaleFactor(0.8)
                 }
                 Spacer(minLength: 6)
                 FIconButton(
@@ -204,7 +204,7 @@ struct FoodDayView: View {
             }
             if editing == entry.id {
                 HStack(spacing: 8) {
-                    FNumberField(value: $amount, unit: was.unit).frame(width: 110)
+                    FNumberField(value: $amount, unit: was.unit).frame(width: FoodStyle.scaled(110))
                     FButton("Set", wide: true) {
                         if amount > 0, was.value > 0 { model.setAmount(entry, factor: amount / was.value) }
                         editing = nil

@@ -292,7 +292,7 @@ struct FoodDueRow: View {
                 }
                 Spacer(minLength: 8)
             }
-            .frame(minHeight: FoodStyle.minTarget)
+            .padding(.vertical, TextSize.rowPadding).frame(minHeight: FoodStyle.minTarget)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -376,7 +376,7 @@ struct FoodAlcoholLine: View {
                 FLabel("Alcohol", size: 9)
                 Spacer()
                 Text(FoodUI.alcohol(alcohol, stdDrinkG: stdDrinkG)).font(FoodStyle.mono(11)).foregroundStyle(Palette.dim)
-                    .lineLimit(1).minimumScaleFactor(0.8)
+                    .lineLimit(TextSize.lines).minimumScaleFactor(0.8)
             }
             if let took = FoodUI.took(room) { FNote(took, color: Palette.faint) }
         }

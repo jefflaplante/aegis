@@ -73,7 +73,7 @@ struct KeypadSheet: View {
                             Text(Fmt.number(chip.value)).font(TrainingStyle.mono(14)).foregroundStyle(Palette.text)
                             if !chip.label.isEmpty { TLabel(chip.label, size: 8) }
                         }
-                        .frame(maxWidth: .infinity, minHeight: TrainingStyle.minTarget)
+                        .padding(.vertical, TextSize.rowPadding).frame(maxWidth: .infinity, minHeight: TrainingStyle.minTarget)
                         .background(Chamfer(cut: 5).fill(TrainingTint.load.opacity(0.05)))
                         .overlay(Chamfer(cut: 5).strokeBorder(Palette.line, lineWidth: 1))
                         .contentShape(Rectangle())
@@ -141,14 +141,14 @@ struct KeypadSheet: View {
         return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) {
             ForEach(Array(keys.enumerated()), id: \.offset) { _, key in
                 if key.isEmpty {
-                    Color.clear.frame(height: 54)
+                    Color.clear.frame(height: TrainingStyle.scaled(54))
                 } else {
                     Button { press(key) } label: {
                         Text(key == "⌫" ? "" : key)
                             .font(TrainingStyle.display(28))
                             .foregroundStyle(Palette.text)
-                            .overlay { if key == "⌫" { Image(systemName: "delete.left").font(.system(size: 20)) } }
-                            .frame(maxWidth: .infinity, minHeight: 54)
+                            .overlay { if key == "⌫" { Image(systemName: "delete.left").font(.system(size: TrainingStyle.scaled(20))) } }
+                            .frame(maxWidth: .infinity, minHeight: TrainingStyle.scaled(54))
                             .background(Chamfer(cut: 7).fill(Palette.void.opacity(0.6)))
                             .overlay(Chamfer(cut: 7).strokeBorder(Palette.line, lineWidth: 1))
                             .contentShape(Rectangle())
@@ -189,7 +189,7 @@ struct PlateSheet: View {
                     Text(Fmt.number(set.weight)).font(TrainingStyle.display(52)).foregroundStyle(Palette.text).monospacedDigit()
                     Text(set.unit.rawValue).font(TrainingStyle.mono(15)).foregroundStyle(Palette.dim)
                     Spacer()
-                    Text(exercise.name).font(TrainingStyle.body(13)).foregroundStyle(Palette.dim).lineLimit(1)
+                    Text(exercise.name).font(TrainingStyle.body(13)).foregroundStyle(Palette.dim).lineLimit(TextSize.lines)
                 }
                 if let load = Plates.load(total: set.weight, bar: bar, unit: set.unit) {
                     PlateBarView(load: load, height: 96)
@@ -336,9 +336,9 @@ struct ChangePlanSheet: View {
                             HStack(spacing: 10) {
                                 TIconTile(symbol: TrainingIcon.equipment(alternative.exercise.equipment), tint: TrainingTint.load)
                                 VStack(alignment: .leading, spacing: 3) {
-                                    Text(alternative.exercise.name).font(TrainingStyle.body(14)).foregroundStyle(Palette.text).lineLimit(1)
+                                    Text(alternative.exercise.name).font(TrainingStyle.body(14)).foregroundStyle(Palette.text).lineLimit(TextSize.lines)
                                     Text("\(alternative.exercise.equipment.label) · \(alternative.weightLine)")
-                                        .font(TrainingStyle.mono(11)).foregroundStyle(Palette.dim).lineLimit(1)
+                                        .font(TrainingStyle.mono(11)).foregroundStyle(Palette.dim).lineLimit(TextSize.lines)
                                 }
                                 Spacer(minLength: 6)
                                 TButton("Swap", tint: TrainingTint.load, icon: "arrow.left.arrow.right") {
@@ -347,7 +347,7 @@ struct ChangePlanSheet: View {
                                 }
                                 .accessibilityLabel("Swap for \(alternative.exercise.name), \(alternative.weightLine)")
                             }
-                            .frame(minHeight: TrainingStyle.minTarget)
+                            .padding(.vertical, TextSize.rowPadding).frame(minHeight: TrainingStyle.minTarget)
                         }
                     }
                 }
@@ -376,7 +376,7 @@ struct ChangePlanSheet: View {
                             }
                             .foregroundStyle(Palette.text)
                             .padding(.horizontal, 10)
-                            .frame(minHeight: TrainingStyle.minTarget)
+                            .padding(.vertical, TextSize.rowPadding).frame(minHeight: TrainingStyle.minTarget)
                             .background(Chamfer(cut: 5).fill(TrainingTint.load.opacity(0.05)))
                             .overlay(Chamfer(cut: 5).strokeBorder(Palette.line, lineWidth: 1))
                             .contentShape(Rectangle())
@@ -422,8 +422,8 @@ struct ChangePlanSheet: View {
         HStack(spacing: 8) {
             TIconTile(symbol: TrainingIcon.equipment(exercise.equipment), tint: badge ? TrainingTint.yours : Palette.dim)
             VStack(alignment: .leading, spacing: 3) {
-                Text(exercise.name).font(TrainingStyle.body(14)).foregroundStyle(Palette.text).lineLimit(1)
-                Text(detail).font(TrainingStyle.mono(10)).foregroundStyle(Palette.dim).lineLimit(1)
+                Text(exercise.name).font(TrainingStyle.body(14)).foregroundStyle(Palette.text).lineLimit(TextSize.lines)
+                Text(detail).font(TrainingStyle.mono(10)).foregroundStyle(Palette.dim).lineLimit(TextSize.lines)
             }
             Spacer(minLength: 4)
             TButton("Do now", tint: TrainingTint.load) {
@@ -441,7 +441,7 @@ struct ChangePlanSheet: View {
             }
             .accessibilityLabel("Add \(exercise.name) at the end")
         }
-        .frame(minHeight: TrainingStyle.minTarget)
+        .padding(.vertical, TextSize.rowPadding).frame(minHeight: TrainingStyle.minTarget)
     }
 
     /// A line with numbers: the rows it reads as, then do them now or add
@@ -463,7 +463,7 @@ struct ChangePlanSheet: View {
                         Spacer()
                         Text(row.figures).font(TrainingStyle.mono(14)).foregroundStyle(TrainingTint.load)
                     }
-                    .frame(minHeight: TrainingStyle.minTarget)
+                    .padding(.vertical, TextSize.rowPadding).frame(minHeight: TrainingStyle.minTarget)
                     .accessibilityElement(children: .combine)
                 }
             }

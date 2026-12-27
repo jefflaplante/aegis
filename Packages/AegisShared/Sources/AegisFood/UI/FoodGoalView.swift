@@ -47,7 +47,7 @@ public struct FoodGoalView: View {
             FPanel(title: model.snapshot.phase == nil ? "Start a phase" : "Change the phase", symbol: "slider.horizontal.3") {
                 FSegments(options: Self.kinds.map { (value: $0, label: $0) }, selection: $kind)
                 HStack(alignment: .bottom, spacing: 8) {
-                    FField(label: "Goal weight", placeholder: "none", text: $goal, keyboard: .decimal).frame(width: 140)
+                    FField(label: "Goal weight", placeholder: "none", text: $goal, keyboard: .decimal).frame(width: FoodStyle.scaled(140))
                     Text(unit).font(FoodStyle.mono(12)).foregroundStyle(Palette.dim).padding(.bottom, 12)
                 }
                 if moves {
@@ -60,7 +60,7 @@ public struct FoodGoalView: View {
                 HStack(spacing: 8) {
                     FIconButton(symbol: "minus", label: "Less protein") { proteinPerKg = max(1.2, ((proteinPerKg - 0.1) * 10).rounded() / 10) }
                     Text(String(format: "%.1f", proteinPerKg)).font(FoodStyle.display(22)).foregroundStyle(FMacroTint.protein).monospacedDigit()
-                        .frame(width: 60)
+                        .frame(width: FoodStyle.scaled(60))
                     FIconButton(symbol: "plus", label: "More protein") { proteinPerKg = min(2.4, ((proteinPerKg + 0.1) * 10).rounded() / 10) }
                     Spacer(minLength: 8)
                     Text(proteinG.map { "\(FoodFormat.whole($0)) g a day" } ?? "needs a weight").font(FoodStyle.mono(12))

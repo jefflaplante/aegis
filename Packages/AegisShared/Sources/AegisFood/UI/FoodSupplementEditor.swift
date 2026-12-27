@@ -151,11 +151,11 @@ struct FoodSupplementEditor: View {
         FPanel(title: "Serving and dose", symbol: "circle.grid.2x1", tint: Palette.blue) {
             HStack(alignment: .bottom, spacing: 8) {
                 FField(label: "A serving on the label", placeholder: "2 capsules", text: $draft.servingLabel)
-                FField(label: "Units", placeholder: "2", text: $draft.servingUnits, keyboard: .decimal).frame(width: 72)
+                FField(label: "Units", placeholder: "2", text: $draft.servingUnits, keyboard: .decimal).frame(width: FoodStyle.scaled(72))
             }
             HStack(alignment: .bottom, spacing: 8) {
                 FField(label: "What you take at a time", placeholder: "1 capsule", text: $draft.doseLabel)
-                FField(label: "Units", placeholder: "1", text: $draft.doseUnits, keyboard: .decimal).frame(width: 72)
+                FField(label: "Units", placeholder: "1", text: $draft.doseUnits, keyboard: .decimal).frame(width: FoodStyle.scaled(72))
             }
             FNote("Units are capsules, scoops or drops. Taking 1 of a serving of 2 counts half of what the label lists.")
         }
@@ -167,7 +167,7 @@ struct FoodSupplementEditor: View {
             ForEach(draft.keys, id: \.self) { key in nutrient(key) }
             Button { adding.toggle() } label: {
                 FLabel(adding ? "Close the list" : "Add a nutrient", color: Palette.accent, size: 11)
-                    .frame(maxWidth: .infinity, minHeight: FoodStyle.minTarget)
+                    .padding(.vertical, TextSize.rowPadding).frame(maxWidth: .infinity, minHeight: FoodStyle.minTarget)
                     .overlay(FChamfer(cut: 7).strokeBorder(Palette.accent.opacity(0.5), lineWidth: 1))
                     .contentShape(Rectangle())
             }
@@ -201,10 +201,10 @@ struct FoodSupplementEditor: View {
             }
             Spacer(minLength: 8)
             FField(label: "", text: Binding(get: { draft.amounts[key] ?? "" }, set: { draft.amounts[key] = $0 }), keyboard: .decimal)
-                .frame(width: 96)
+                .frame(width: FoodStyle.scaled(96))
                 .accessibilityLabel(title)
             Text(FoodUI.unit(info?.unit ?? "")).font(FoodStyle.mono(10)).foregroundStyle(Palette.dim)
-                .frame(width: 30, alignment: .leading)
+                .frame(width: FoodStyle.scaled(30), alignment: .leading)
             FIconButton(symbol: "minus", label: "Remove \(title)", size: 32) { draft.remove(key) }
         }
     }
@@ -222,7 +222,7 @@ struct FoodSupplementEditor: View {
                         Spacer(minLength: 8)
                         Text(FoodUI.unit(info.unit)).font(FoodStyle.mono(10)).foregroundStyle(Palette.dim)
                     }
-                    .frame(minHeight: 36)
+                    .frame(minHeight: FoodStyle.scaled(36))
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -276,7 +276,7 @@ struct FoodSupplementEditor: View {
                 case .day:
                     HStack(spacing: 6) {
                         FIconButton(symbol: "chevron.left", label: "A day earlier", size: 32) { move(-1) }
-                        Text(FoodUI.day(draft.fromDay)).font(FoodStyle.mono(12)).foregroundStyle(Palette.text).frame(minWidth: 110)
+                        Text(FoodUI.day(draft.fromDay)).font(FoodStyle.mono(12)).foregroundStyle(Palette.text).frame(minWidth: FoodStyle.scaled(110))
                         FIconButton(symbol: "chevron.right", label: "A day later", size: 32) { move(1) }
                             .disabled(draft.fromDay >= model.today)
                     }
@@ -374,7 +374,7 @@ struct FoodLabelReview: View {
             if !rest.isEmpty {
                 Button { showsAll.toggle() } label: {
                     FLabel(showsAll ? "Hide the rows that read cleanly" : "Show the \(rest.count) that read cleanly", color: Palette.accent, size: 10)
-                        .frame(maxWidth: .infinity, minHeight: FoodStyle.minTarget, alignment: .leading)
+                        .padding(.vertical, TextSize.rowPadding).frame(maxWidth: .infinity, minHeight: FoodStyle.minTarget, alignment: .leading)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)

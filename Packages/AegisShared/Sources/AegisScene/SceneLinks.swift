@@ -1,3 +1,4 @@
+import AegisDesign
 import AegisCore
 import SwiftUI
 
@@ -94,7 +95,7 @@ struct LinkNodeView: View {
                     Text(detail)
                         .font(Theme.mono(10))
                         .foregroundStyle(Theme.dim)
-                        .lineLimit(1)
+                        .lineLimit(TextSize.lines)
                 }
             }
             Spacer(minLength: 4)
