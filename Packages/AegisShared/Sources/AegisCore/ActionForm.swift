@@ -7,16 +7,29 @@ import Foundation
 // a row's action, `surface_board_action` for a button under a board's
 // compose field. The gateway checks every value again.
 
+extension Capability {
+    /// This client draws a form's text field of several lines
+    /// (`multiline`) and one for e-mail addresses (`content: "email"`), and
+    /// puts the form's `submit` on its button. A client that does not say
+    /// so is sent the field as one line, and no `submit`.
+    public static let surfaceFormsV1 = "surface.forms.v1"
+}
+
 public struct ActionForm: Equatable, Sendable {
     public static let maxFields = 6
     public static let maxOptions = 8
+    /// The longest text of a field of several lines, in Unicode scalars,
+    /// as the gateway counts it.
+    public static let maxLongText = 10_000
+    /// The longest `submit` the gateway sends.
+    static let maxSubmit = 24
 
     public enum Kind: String, Sendable {
         /// A time of day, sent as 24-hour HH:MM.
         case time
         /// One of the field's options, sent as its value.
         case choice
-        /// A line of text.
+        /// A line of text, or several when the field is `long`.
         case text
     }
 
@@ -40,11 +53,15 @@ public struct ActionForm: Equatable, Sendable {
         public var placeholder: String?
         /// A text field that may be left empty.
         public var optional: Bool
+        /// A text field of several lines: its line breaks are kept.
+        public var long: Bool
+        /// A text field for e-mail addresses, separated by commas.
+        public var email: Bool
         public var id: String { name }
 
         public init(
             name: String, label: String, kind: Kind, options: [Option] = [], initial: String? = nil,
-            placeholder: String? = nil, optional: Bool = false
+            placeholder: String? = nil, optional: Bool = false, long: Bool = false, email: Bool = false
         ) {
             self.name = name
             self.label = label
@@ -53,6 +70,8 @@ public struct ActionForm: Equatable, Sendable {
             self.initial = initial
             self.placeholder = placeholder
             self.optional = optional
+            self.long = long
+            self.email = email
         }
 
         /// The value as the gateway takes it, or nil when it would refuse it.
@@ -64,7 +83,7 @@ public struct ActionForm: Equatable, Sendable {
                 return options.contains { $0.value == value } ? value : nil
             case .text:
                 if value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return optional ? "" : nil }
-                return ListInput.clean(value)
+                return long ? ActionForm.cleanLong(value) : ListInput.clean(value)
             }
         }
 
@@ -81,10 +100,16 @@ public struct ActionForm: Equatable, Sendable {
 
     public var title: String?
     public var fields: [Field]
+    /// What the button that sends the form says, when the form says.
+    public var submit: String?
 
-    public init(title: String? = nil, fields: [Field]) {
+    /// Whether something longer than a line is written in it.
+    public var isLong: Bool { fields.contains(where: \.long) }
+
+    public init(title: String? = nil, fields: [Field], submit: String? = nil) {
         self.title = title
         self.fields = fields
+        self.submit = submit
     }
 
     /// Nil when there is no form, or none of its fields can be shown. A
@@ -106,15 +131,20 @@ public struct ActionForm: Equatable, Sendable {
             if kind == .choice, options.isEmpty { return nil }
             var optional = false
             if case .bool(let flag)? = field["optional"] { optional = flag }
+            var long = false
+            if kind == .text, case .bool(let flag)? = field["multiline"] { long = flag }
+            let email = kind == .text && !long && field["content"]?.stringValue == "email"
             let label = field["label"]?.stringValue ?? ""
             let placeholder = field["placeholder"]?.stringValue
             fields.append(Field(
                 name: name, label: label.isEmpty ? name : label, kind: kind, options: options,
                 initial: field["default"]?.stringValue, placeholder: placeholder?.isEmpty == false ? placeholder : nil,
-                optional: optional))
+                optional: optional, long: long, email: email))
         }
         let title = object["title"]?.stringValue
         self.title = title?.isEmpty == false ? title : nil
+        let submit = object["submit"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        self.submit = submit.isEmpty ? nil : String(submit.prefix(Self.maxSubmit))
         self.fields = fields
     }
 
@@ -132,6 +162,34 @@ public struct ActionForm: Equatable, Sendable {
             out[field.name] = value
         }
         return out
+    }
+
+    /// A text of several lines as the gateway will read it: line breaks
+    /// and tabs stay, control and invisible format characters go, the ends
+    /// are trimmed. Nil when nothing is left or it is too long.
+    public static func cleanLong(_ text: String) -> String? {
+        var scalars = String.UnicodeScalarView()
+        var afterReturn = false
+        for scalar in text.unicodeScalars {
+            defer { afterReturn = scalar == "\r" }
+            switch scalar {
+            case "\n":
+                if !afterReturn { scalars.append("\n") }
+            case "\r", "\u{2028}", "\u{2029}":
+                scalars.append("\n")
+            case "\t", "\u{200D}":
+                scalars.append(scalar)
+            case "\u{FFFD}":
+                continue
+            default:
+                let category = scalar.properties.generalCategory
+                if category == .control || category == .format { continue }
+                scalars.append(scalar)
+            }
+        }
+        let cleaned = String(scalars).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleaned.isEmpty, cleaned.unicodeScalars.count <= maxLongText else { return nil }
+        return cleaned
     }
 
     /// The minutes since midnight of a 24-hour HH:MM, or nil.

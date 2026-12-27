@@ -1462,7 +1462,10 @@ public final class AppModel: ObservableObject {
     /// the tap itself and the button is busy until it has.
     public func activate(actionID: String, widgetID: String?, plugin: Bool = false, form: [String: String]? = nil) {
         guard connection == .online else {
-            if plugin, let widgetID { showTileNotice("Not connected. Nothing was sent", on: widgetID) }
+            if plugin, let widgetID {
+                FormDrafts.shared.refused(PluginButtons.key(widgetID: widgetID, actionID: actionID))
+                showTileNotice("Not connected. Nothing was sent", on: widgetID)
+            }
             return
         }
         let requestID = "act_\(UUID().uuidString)"

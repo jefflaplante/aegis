@@ -248,7 +248,8 @@ struct FlapComposeView: View {
     private func proceed(_ action: FlapComposeSpec.Action) {
         if let fields = action.form {
             form = ActionFormAsk(
-                id: "\(key)/\(action.id)", form: fields, title: action.label, button: action.label
+                id: "\(key)/\(action.id)", form: fields, title: action.label,
+                button: fields.submit ?? action.label
             ) { values in send(action, form: values) }
         } else {
             send(action, form: nil)

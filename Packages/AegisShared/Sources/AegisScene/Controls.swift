@@ -297,7 +297,8 @@ public struct HUDButton: View {
                 .tracking(1.8)
                 .modifier(WholeWords(text: title))
         }
-            .foregroundStyle(prominent ? Theme.void : tint.opacity(enabled ? 1 : 0.35))
+            // One that is off is an outline, however prominent it is when on.
+            .foregroundStyle(prominent && enabled ? Theme.void : tint.opacity(enabled ? 1 : 0.35))
             // Under a finger the label brightens with the frame.
             .brightness(pressed && !prominent ? 0.25 : 0)
             .padding(.horizontal, 16)
@@ -306,7 +307,7 @@ public struct HUDButton: View {
             .background(
                 // Touched, the button fills with its own colour and glows.
                 ChamferedRect(cut: 7)
-                    .fill(prominent ? tint : tint.opacity(pressed ? 0.5 : (lit ? 0.18 : 0.06)))
+                    .fill(prominent && enabled ? tint : tint.opacity(pressed ? 0.5 : (lit && enabled ? 0.18 : 0.06)))
                     .brightness(pressed && prominent ? 0.18 : 0)
             )
             .overlay(

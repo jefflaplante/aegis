@@ -741,7 +741,8 @@ struct ListNodeView: View {
     private func askForm(_ action: ListAction, on item: ListItem) {
         guard let form = action.form else { return }
         formAsk = ActionFormAsk(
-            id: "\(nodeID ?? ""):\(item.id)/\(action.id)", form: form, title: action.label, button: action.label
+            id: "\(nodeID ?? ""):\(item.id)/\(action.id)", form: form, title: action.label,
+            button: form.submit ?? action.label
         ) { values in
             proceed(action, on: item, option: nil, form: values)
         }
