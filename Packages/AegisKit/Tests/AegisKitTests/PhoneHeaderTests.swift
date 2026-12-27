@@ -1,6 +1,7 @@
 #if os(macOS)
 @testable import AegisScene
 import AppKit
+import AegisFocus
 import SwiftUI
 import XCTest
 @testable import AegisCore
@@ -35,7 +36,10 @@ final class PhoneHeaderTests: XCTestCase {
 
     private final class Found { var row = CGRect.zero; var icons = CGRect.zero }
 
-    private func layOut(_ badges: [PhoneBadge], name: String, screen: CGFloat) -> Found {
+    private func layOut(
+        _ badges: [PhoneBadge], name: String, screen: CGFloat, focus given: FocusModel? = nil
+    ) -> Found {
+        let focus = given ?? FocusModel(store: FocusStore(defaults: nil))
         let found = Found()
         func report(_ keep: @escaping (CGRect) -> Void) -> some View {
             GeometryReader { proxy in
@@ -49,9 +53,10 @@ final class PhoneHeaderTests: XCTestCase {
             Color.clear.frame(width: 48, height: 48)
         } icons: {
             HStack(spacing: 0) {
-                PhoneHeaderIcon(symbol: "dumbbell.fill", label: "Training") {}
-                PhoneHeaderIcon(symbol: "bolt.fill", label: "Activity") {}
-                PhoneHeaderIcon(symbol: "gearshape.fill", label: "Config") {}
+                FocusHeaderIcon(focus: focus, open: false, width: InterfaceView.phoneIconWidth) {}
+                PhoneHeaderIcon(symbol: "dumbbell.fill", label: "Training", width: InterfaceView.phoneIconWidth) {}
+                PhoneHeaderIcon(symbol: "bolt.fill", label: "Activity", width: InterfaceView.phoneIconWidth) {}
+                PhoneHeaderIcon(symbol: "gearshape.fill", label: "Config", width: InterfaceView.phoneIconWidth) {}
             }
             .background(report { found.icons = $0 })
             .padding(.trailing, -8)
@@ -79,12 +84,26 @@ final class PhoneHeaderTests: XCTestCase {
                             let at = "\(badges.map(\.label)), \(name), \(Int(screen)) pt at \(scale)"
                             XCTAssertGreaterThan(found.row.width, 0, at)
                             XCTAssertLessThanOrEqual(found.row.width, screen - 2 * Self.margin + 0.5, at)
-                            XCTAssertEqual(found.icons.width, 132, accuracy: 0.5, at)
+                            XCTAssertEqual(found.icons.width, 160, accuracy: 0.5, at)
                             XCTAssertLessThanOrEqual(found.icons.maxX, screen - Self.margin + 8.5, at)
                         }
                     }
                 }
             }
+        }
+    }
+
+    /// The timer's icon is as wide with a run in it, long or short.
+    func testTheHeaderStandsStillWhateverTheTimerDoes() {
+        for state in ["ready", "running", "paused", "break", "done"] {
+            let focus = FocusModel(store: FocusStore(defaults: nil))
+            var settings = focus.settings
+            settings.focusMinutes = 180
+            focus.update(settings)
+            focus.show(FocusDemo.parse(["--demo", "--demo-focus=\(state)"])!.timer(settings: settings, now: Date()))
+            let found = layOut([.gateway(.online)], name: "Aegis", screen: 320, focus: focus)
+            XCTAssertEqual(found.icons.width, 160, accuracy: 0.5, state)
+            XCTAssertLessThanOrEqual(found.row.width, 320 - 2 * Self.margin + 0.5, state)
         }
     }
 

@@ -1,5 +1,6 @@
 import AegisCore
 import AegisDesign
+import AegisFocus
 import AegisScene
 import AegisTraining
 import SwiftUI
@@ -208,6 +209,8 @@ struct InterfaceView: View {
         .modifier(DecisionHost())
         // The food log sheet (AppModel+Food), from the store on this device.
         .modifier(FoodLogHost(model: model))
+        // The focus timer's face, from the header or the corner.
+        .modifier(FocusHost(model: model))
         #if os(iOS)
         // A tap on a Home Screen or Lock Screen widget.
         .onOpenURL { url in
@@ -289,6 +292,8 @@ struct InterfaceView: View {
                 if let flag = arguments.first(where: { $0.hasPrefix("--demo-food") }) {
                     model.openDemoFood(flag.split(separator: "=").dropFirst().first.map(String.init))
                 }
+                // --demo-focus: the focus timer (FocusDemo has the states).
+                if let demo = FocusDemo.current, demo.open { model.focusOpen = true }
                 // --demo-widgets: the demo's figures on the Home Screen
                 // and Lock Screen widgets.
                 if arguments.contains("--demo-widgets") { model.writeDemoWidgets() }
@@ -557,6 +562,10 @@ struct InterfaceView: View {
         }
     }
 
+    /// Four icons share the corner: a little narrower than a finger's 44
+    /// points, and as tall.
+    static let phoneIconWidth: CGFloat = 40
+
     /// The header on a phone, one row: the avatar (a tap opens the
     /// conversation), the name and the date, the state in a line that
     /// opens the gateway details, and the corner icons.
@@ -568,14 +577,16 @@ struct InterfaceView: View {
             phoneAvatar
         } icons: {
             if !model.kiosk {
+                let width = Self.phoneIconWidth
                 HStack(spacing: 0) {
-                    PhoneHeaderIcon(symbol: "dumbbell.fill", label: "Training", lit: pane == .training) {
+                    FocusHeaderIcon(focus: .shared, open: model.focusOpen, width: width) { model.focusOpen.toggle() }
+                    PhoneHeaderIcon(symbol: "dumbbell.fill", label: "Training", lit: pane == .training, width: width) {
                         toggleTraining()
                     }
                     PhoneHeaderIcon(
-                        symbol: "bolt.fill", label: "Activity", lit: pane == .activity
+                        symbol: "bolt.fill", label: "Activity", lit: pane == .activity, width: width
                     ) { toggleNarrowActivity() }
-                    PhoneHeaderIcon(symbol: "gearshape.fill", label: "Config") { model.showSettings = true }
+                    PhoneHeaderIcon(symbol: "gearshape.fill", label: "Config", width: width) { model.showSettings = true }
                 }
                 // The icons' touch areas reach into the margin.
                 .padding(.trailing, -8)
@@ -849,10 +860,11 @@ struct InterfaceView: View {
     }
     #endif
 
-    /// Config (a gear) and Activity (a bolt): the window's upper right
-    /// corner. Not on a wall display.
+    /// The focus timer, Activity (a bolt) and Config (a gear): the window's
+    /// upper right corner. Not on a wall display.
     private func cornerControls(activityShown: Bool, toggleActivity: @escaping () -> Void) -> some View {
         HStack(spacing: 6) {
+            FocusCornerButton(focus: .shared, open: model.focusOpen) { model.focusOpen.toggle() }
             HUDIconButton(
                 symbol: "bolt.fill",
                 label: activityShown ? "Hide Activity (Shift-Command-A)" : "Show Activity (Shift-Command-A)",
@@ -945,9 +957,15 @@ struct MenuBarInstaller: View {
     var body: some View {
         Color.clear
             .onAppear {
-                guard !ProcessInfo.processInfo.arguments.contains("--demo") else { return }
                 let open = openWindow
+                guard !ProcessInfo.processInfo.arguments.contains("--demo") else {
+                    // The demo has no menu bar item, but --demo-focus is
+                    // there to show the timer's.
+                    if FocusDemo.current != nil { FocusMenuBar.shared.install { open(id: "main") } }
+                    return
+                }
                 MenuBarController.shared.install(model: model) { open(id: "main") }
+                FocusMenuBar.shared.install { MenuBarController.shared.showMainWindow() }
             }
     }
 }

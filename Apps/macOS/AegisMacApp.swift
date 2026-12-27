@@ -51,6 +51,8 @@ struct AegisMacApp: App {
                 ThreadCommands(model: model)
                 Divider()
                 FoodCommands(model: model)
+                Divider()
+                FocusCommands()
             }
             CommandGroup(after: .toolbar) { ViewCommands(model: model) }
         }

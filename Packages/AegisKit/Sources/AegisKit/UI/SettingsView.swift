@@ -1,5 +1,6 @@
 import AegisCore
 import AegisDesign
+import AegisFocus
 import AegisFitness
 import AegisScene
 import AegisTraining
@@ -13,6 +14,10 @@ struct SettingsView: View {
     @State private var draft: AppSettings
     /// Stored at once, outside the draft: see the Avatar panel.
     @AppStorage("aegis.avatar.canvas") private var canvasAvatar = false
+    #if os(macOS)
+    /// Stored at once too.
+    @ObservedObject private var focus = FocusModel.shared
+    #endif
     @State private var token = ""
     @State private var authKey = ""
     @Environment(\.openURL) private var openURL
@@ -166,6 +171,21 @@ struct SettingsView: View {
                             .font(Theme.body(11)).foregroundStyle(Theme.dim)
                             .fixedSize(horizontal: false, vertical: true)
                     }
+
+                    #if os(macOS)
+                    HUDPanel(title: "Focus timer") {
+                        HUDSwitch(title: "Show the focus timer in the menu bar", isOn: Binding(
+                            get: { focus.settings.showsInMenuBar },
+                            set: { on in
+                                var settings = focus.settings
+                                settings.showsInMenuBar = on
+                                focus.update(settings)
+                            }))
+                        Text("Without it, a notification says when time is up. It applies at once and is not part of what Save stores.")
+                            .font(Theme.body(11)).foregroundStyle(Theme.dim)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    #endif
 
                     HUDPanel(title: "Split-flap boards") {
                         HUDSwitch(title: "Play the sound of the flaps", isOn: $draft.flapSound)

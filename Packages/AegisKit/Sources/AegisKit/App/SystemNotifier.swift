@@ -45,7 +45,7 @@ final class SystemNotifier: NSObject, UNUserNotificationCenterDelegate, @uncheck
         completionHandler([.banner, .list, .sound])
     }
 
-    // A push notification, or a button on a food reminder.
+    // A push notification, the focus timer's, or a button on a food reminder.
     func userNotificationCenter(
         _ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
         withCompletionHandler completionHandler: @escaping () -> Void
@@ -59,6 +59,8 @@ final class SystemNotifier: NSObject, UNUserNotificationCenterDelegate, @uncheck
             }
             return
         }
+        // The focus timer's end, or one of its two answers.
+        if FocusNotes.handle(response, then: completionHandler) { return }
         FoodReminderTap.handle(response, then: completionHandler)
     }
 }

@@ -190,35 +190,35 @@ public enum Haptics {
 
 /// A small square button that shows only a symbol: the corner controls.
 /// The label is what assistive technology reads and what the pointer shows.
-public struct HUDIconButton: View {
-    let symbol: String
+public struct HUDIconButton<Mark: View>: View {
     let label: String
     var tint: Color = Theme.dim
     var lit = false
     let action: () -> Void
+    let mark: Mark
 
     @State private var pressed = false
     @State private var hovering = false
 
+    /// With a mark of its own in place of a symbol: the button is as wide
+    /// as the mark, and no narrower than one with a symbol.
     public init(
-        symbol: String, label: String, tint: Color = Theme.dim, lit: Bool = false,
-        action: @escaping () -> Void
+        label: String, tint: Color = Theme.dim, lit: Bool = false, action: @escaping () -> Void,
+        @ViewBuilder mark: () -> Mark
     ) {
-        self.symbol = symbol
         self.label = label
         self.tint = tint
         self.lit = lit
         self.action = action
+        self.mark = mark()
     }
 
     public var body: some View {
         let on = pressed || hovering || lit
-        Image(systemName: symbol)
-            .font(.system(size: Theme.scaled(12), weight: .semibold))
+        mark
             .foregroundStyle(tint)
-            .frame(
-                width: max(Theme.minTarget, Theme.scaled(30)),
-                height: max(Theme.minTarget, Theme.scaled(24)))
+            .frame(minWidth: max(Theme.minTarget, Theme.scaled(30)))
+            .frame(height: max(Theme.minTarget, Theme.scaled(24)))
             .brightness(pressed ? 0.25 : 0)
             .background(ChamferedRect(cut: 6).fill(tint.opacity(pressed ? 0.5 : (on ? 0.18 : 0.06))))
             .overlay(ChamferedRect(cut: 6).strokeBorder(tint.opacity(on ? 0.9 : 0.45), lineWidth: pressed ? 1.5 : 1))
@@ -233,6 +233,29 @@ public struct HUDIconButton: View {
             .accessibilityLabel(label)
             .accessibilityAddTraits(.isButton)
             .accessibilityAction { action() }
+    }
+}
+
+/// An icon button's symbol.
+public struct HUDIconSymbol: View {
+    let name: String
+
+    public init(name: String) { self.name = name }
+
+    public var body: some View {
+        // No wider for a wide symbol: the buttons of a row are alike.
+        Image(systemName: name)
+            .font(.system(size: Theme.scaled(12), weight: .semibold))
+            .frame(width: max(Theme.minTarget, Theme.scaled(30)))
+    }
+}
+
+extension HUDIconButton where Mark == HUDIconSymbol {
+    public init(
+        symbol: String, label: String, tint: Color = Theme.dim, lit: Bool = false,
+        action: @escaping () -> Void
+    ) {
+        self.init(label: label, tint: tint, lit: lit, action: action) { HUDIconSymbol(name: symbol) }
     }
 }
 

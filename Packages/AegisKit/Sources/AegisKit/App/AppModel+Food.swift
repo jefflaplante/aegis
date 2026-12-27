@@ -142,6 +142,8 @@ extension AppModel {
         switch GlanceStore.name(in: url) {
         case "training": return true
         case "caffeine", "food", "water": openFoodLog()
+        // The focus timer's Live Activity.
+        case "focus": focusOpen = true
         default: break
         }
         return false

@@ -368,6 +368,7 @@ public final class AppModel: ObservableObject {
             if showSettings, showDiagnostics { showDiagnostics = false }
             if showSettings, showHealthSync { showHealthSync = false }
             if showSettings, showLabEntry { showLabEntry = false }
+            if showSettings, focusOpen { focusOpen = false }
         }
     }
     /// Config > Health sync (HealthSyncView), on an iPhone.
@@ -376,6 +377,8 @@ public final class AppModel: ObservableObject {
     @Published public var showLabEntry = false
     /// The app's own measurements (DiagnosticsView), opened from Config.
     @Published public var showDiagnostics = false
+    /// The focus timer's face (FocusHost).
+    @Published public var focusOpen = false
     /// The connection details opened from a status badge, if any.
     @Published public var statusSheet: StatusSheet?
     /// What the agent asked the user to look at (see AppModel+Device),

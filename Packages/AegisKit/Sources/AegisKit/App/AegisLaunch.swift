@@ -6,7 +6,8 @@ import SwiftUI
 /// What the iPhone app does first, before anything else: the app model,
 /// then Health sync's uploads to the server, in the order the app always
 /// started them (the watch may have woken the app in the background to ask
-/// something, and a HealthKit wake is delivered only to observers that are
+/// something, a button of the focus timer's Live Activity or alarm wants the
+/// timer, and a HealthKit wake is delivered only to observers that are
 /// in place).
 @MainActor
 public enum AegisLaunch {
@@ -15,6 +16,7 @@ public enum AegisLaunch {
     public static func start() {
         RetiredStandalone.remove()
         _ = appModel()
+        FocusSetup.start()
         HealthSync.shared.start()
     }
 

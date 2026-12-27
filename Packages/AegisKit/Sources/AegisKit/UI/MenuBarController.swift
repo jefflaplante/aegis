@@ -225,7 +225,7 @@ public final class MenuBarController: NSObject {
 }
 
 /// A menu item that runs a closure.
-private final class ActionItem: NSMenuItem {
+final class ActionItem: NSMenuItem {
     private let run: () -> Void
 
     init(_ title: String, _ run: @escaping () -> Void) {

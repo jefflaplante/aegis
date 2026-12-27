@@ -75,8 +75,13 @@ public enum ReplyCue {
     /// ships no sound files. Quiet on purpose, with each note faded in and
     /// out so it does not click.
     public static func wav(for kind: Kind, sampleRate: Int = 22_050) -> Data {
+        wav(notes(for: kind), sampleRate: sampleRate)
+    }
+
+    /// The same for any notes (the focus timer's end).
+    public static func wav(_ notes: [Note], sampleRate: Int = 22_050) -> Data {
         var samples: [Int16] = []
-        for note in notes(for: kind) {
+        for note in notes {
             let count = Int(note.seconds * Double(sampleRate))
             let fade = max(1, Int(0.012 * Double(sampleRate)))
             for n in 0..<count {
