@@ -59,6 +59,8 @@ final class ParityTests: XCTestCase {
     private static let onlyAegis: Set<String> = [
         // The local network: Aegis Health has no server.
         "NSLocalNetworkUsageDescription",
+        // The focus timer.
+        "NSAlarmKitUsageDescription",
     ]
     private static let onlyAegisHealth: Set<String> = ["askCoach"]
 

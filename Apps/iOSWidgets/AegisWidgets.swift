@@ -7,7 +7,8 @@ import WidgetKit
 
 /// The iPhone app's widget extension. Everything it lists is drawn by the
 /// package: the Training session's Live Activity and the Training widget by
-/// AegisTraining, the caffeine, food and water widgets by AegisFood. The
+/// AegisTraining, the focus timer's (Apps/FocusWidget) by AegisFocus,
+/// the caffeine, food and water widgets by AegisFood. The
 /// caffeine and water widgets themselves are here (CaffeineWidget.swift,
 /// WaterWidget.swift with the Log water control, DrinksWidget.swift with
 /// both), for their buttons, and so are
@@ -18,6 +19,10 @@ import WidgetKit
 struct AegisWidgets: WidgetBundle {
     var body: some Widget {
         SessionLiveActivity()
+        // Aegis only: Aegis Health builds this file too (project.yml).
+        #if AEGIS_FOCUS
+        FocusLiveActivity()
+        #endif
         CaffeineWidget()
         WaterWidget()
         DrinksWidget()

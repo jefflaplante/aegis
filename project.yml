@@ -102,8 +102,10 @@ targets:
     scheme: {}
     sources:
       - Apps/iOS
-      # The Live Activity's App Intents: the app runs them.
+      # The Live Activities' App Intents: the app runs them. The focus
+      # timer's are apart, for Aegis Health has none.
       - Apps/Shared
+      - Apps/Focus
     dependencies:
       - package: AegisKit
         product: AegisKit
@@ -153,8 +155,12 @@ targets:
             UIApplicationShortcutItemIconSymbolName: fork.knife
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
-        # Training's rest timer on the Lock Screen and in the Dynamic Island.
+        # Training's rest timer and the focus timer on the Lock Screen and in
+        # the Dynamic Island.
         NSSupportsLiveActivities: true
+        # Asked at the focus timer's first start (FocusAlerts). Without this
+        # key the system sets no alarm.
+        NSAlarmKitUsageDescription: Aegis rings when a focus or a break of the focus timer is over, also with the app closed or the iPhone silenced.
         # No UIBackgroundModes for the workout session a Training session
         # runs on this iPhone (PhoneWorkout): "workout-processing" is for the
         # watch app only, and App Store Connect rejects an iPhone app that
@@ -187,7 +193,8 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: $(AEGIS_IOS_BUNDLE_PREFIX).ios
         PRODUCT_NAME: Aegis
         TARGETED_DEVICE_FAMILY: "1,2"
-  # The iPhone app's widget extension: the rest timer's Live Activity and
+  # The iPhone app's widget extension: the Live Activities (the rest timer,
+  # the focus timer) and
   # the Home Screen and Lock Screen widgets (caffeine, today's food,
   # training). The views are in AegisTraining and AegisFood; this is the
   # bundle. The widgets read files the app leaves in the App Group.
@@ -196,9 +203,14 @@ targets:
     platform: iOS
     sources:
       - Apps/iOSWidgets
-      # The Live Activity's App Intents: the extension draws their buttons.
+      # The Live Activities' App Intents: the extension draws their buttons.
       - Apps/Shared
+      # The focus timer's, which Aegis Health has not.
+      - Apps/Focus
+      - Apps/FocusWidget
     dependencies:
+      - package: AegisShared
+        product: AegisFocus
       - package: AegisShared
         product: AegisTraining
       - package: AegisShared
@@ -228,6 +240,8 @@ targets:
         # Must be prefixed by the iPhone app's bundle identifier.
         PRODUCT_BUNDLE_IDENTIFIER: $(AEGIS_IOS_BUNDLE_PREFIX).ios.widgets
         PRODUCT_NAME: AegisWidgets
+        # The bundle's source is Aegis Health's too, which has no focus timer.
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) AEGIS_FOCUS
         TARGETED_DEVICE_FAMILY: "1,2"
         SKIP_INSTALL: YES
         # No icon of its own: it has no asset catalog.
