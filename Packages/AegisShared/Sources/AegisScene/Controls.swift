@@ -295,6 +295,7 @@ public struct HUDButton: View {
             Text(title.capitals)
                 .font(Theme.label(11))
                 .tracking(1.8)
+                .modifier(WholeWords(text: title))
         }
             .foregroundStyle(prominent ? Theme.void : tint.opacity(enabled ? 1 : 0.35))
             // Under a finger the label brightens with the frame.
@@ -405,6 +406,8 @@ public struct HUDSegments<Value: Hashable>: View {
             Text(verbatim ? label : label.capitals)
                 .font(Theme.label(10))
                 .tracking(1.4)
+                .multilineTextAlignment(.center)
+                .modifier(WholeWords(text: label))
                 .foregroundStyle(selected ? Theme.void : Theme.dim)
                 .padding(.horizontal, 10)
                 .padding(.vertical, 7)
@@ -523,5 +526,17 @@ public struct StatusPill: View {
         .overlay(ChamferedRect(cut: 5).strokeBorder(color.opacity(0.35), lineWidth: 1))
         .accessibilityElement()
         .accessibilityLabel(label)
+    }
+}
+
+/// In large text a label on a button takes a line a word at most, and gets
+/// smaller before a word is broken in two.
+private struct WholeWords: ViewModifier {
+    let text: String
+
+    func body(content: Content) -> some View {
+        content
+            .lineLimit(TextSize.stacks ? TextSize.lines(for: text) : nil)
+            .minimumScaleFactor(TextSize.stacks ? 0.6 : 1)
     }
 }

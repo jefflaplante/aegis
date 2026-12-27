@@ -67,7 +67,8 @@ struct FoodMacroHeader: View {
             }
             .padding(.horizontal, 10)
         }
-        .frame(width: 104, height: 104)
+        // The bars beside it need the width more.
+        .frame(width: 104 * min(TextSize.scale, 1.25), height: 104 * min(TextSize.scale, 1.25))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Energy")
         .accessibilityValue(
@@ -166,7 +167,7 @@ struct FoodSearchBox: View {
                 }
                 #endif
                 .padding(.leading, 6)
-                .frame(minHeight: 44)
+                .frame(minHeight: FoodStyle.scaled(44))
                 #if os(iOS)
                 .autocorrectionDisabled()
                 .textInputAutocapitalization(.never)
@@ -187,7 +188,7 @@ struct FoodSearchBox: View {
             }
         }
         .padding(.trailing, 4)
-        .frame(height: 50)
+        .frame(height: FoodStyle.scaled(50))
         .background(FChamfer(cut: 8).fill(Palette.deep))
         .overlay(FChamfer(cut: 8).strokeBorder(active ? Palette.accent : Palette.line, lineWidth: 1))
     }
@@ -195,7 +196,7 @@ struct FoodSearchBox: View {
     private func boxButton(_ symbol: String, label: String, tint: Color, fill: Bool = false, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol).font(.system(size: FoodStyle.scaled(16), weight: .medium)).foregroundStyle(tint)
-                .frame(width: 40, height: 40)
+                .frame(width: FoodStyle.scaled(40), height: FoodStyle.scaled(40))
                 .background(fill ? Palette.accent : Color.clear)
                 .contentShape(Rectangle())
         }
@@ -278,9 +279,9 @@ struct FoodTiles: View {
             HStack(spacing: 6) {
                 ForEach(FoodPickSet.allCases, id: \.self) { s in
                     Button { set = s } label: {
-                        Text(s.label).font(FoodStyle.body(13).weight(.medium))
+                        Text(s.label).font(FoodStyle.body(13).weight(.medium)).lineLimit(1).fixedSize()
                             .foregroundStyle(s == set ? Palette.void : Palette.text)
-                            .padding(.horizontal, 12).frame(height: 34)
+                            .padding(.horizontal, 12).frame(height: FoodStyle.scaled(34))
                             .background(s == set ? Palette.accent : Color.clear)
                             .overlay(Rectangle().strokeBorder(s == set ? Palette.accent : Palette.line, lineWidth: 1))
                             .contentShape(Rectangle())
@@ -289,7 +290,7 @@ struct FoodTiles: View {
                     .accessibilityAddTraits(s == set ? .isSelected : [])
                 }
                 Spacer(minLength: 6)
-                FLabel("Tap several", color: Palette.faint, size: 9)
+                if !TextSize.stacks { FLabel("Tap several", color: Palette.faint, size: 9) }
             }
             if picks.isEmpty {
                 FNote(
@@ -327,13 +328,13 @@ struct FoodTile: View {
                 Text(pick.name).font(FoodStyle.body(14).weight(.medium)).foregroundStyle(Palette.text).lineLimit(2)
                     .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
-                Text(pick.amount).font(FoodStyle.mono(11)).foregroundStyle(Palette.dim).lineLimit(1)
+                Text(pick.amount).font(FoodStyle.mono(11)).foregroundStyle(Palette.dim).lineLimit(TextSize.lines)
                 (Text(FoodFormat.whole(n.kcal)).foregroundColor(FMacroTint.kcal) + Text(" kcal · ").foregroundColor(Palette.faint)
                     + Text("\(FoodFormat.whole(n.protein)) g").foregroundColor(FMacroTint.protein) + Text(" P").foregroundColor(Palette.faint))
                     .font(FoodStyle.mono(11)).lineLimit(1).minimumScaleFactor(0.8)
             }
             .padding(10)
-            .frame(maxWidth: .infinity, minHeight: 104, alignment: .topLeading)
+            .frame(maxWidth: .infinity, minHeight: FoodStyle.scaled(104), alignment: .topLeading)
             .background(FChamfer(cut: 8).fill(on ? Palette.accent.opacity(0.08) : hovered ? Palette.accent.opacity(0.04) : Palette.deep))
             .overlay(FChamfer(cut: 8).strokeBorder(on ? Palette.accent : hovered ? Palette.accent.opacity(0.5) : Palette.line, lineWidth: 1))
             .contentShape(Rectangle())
@@ -457,11 +458,11 @@ struct FoodFound: View {
         return Button { model.toggle(hit) } label: {
             HStack(spacing: 10) {
                 Image(systemName: p.map(FoodPickLook.symbol) ?? (hit.kind == "ref" ? "books.vertical" : "leaf"))
-                    .font(.system(size: FoodStyle.scaled(15))).foregroundStyle(p.map(FoodPickLook.tint) ?? Palette.dim).frame(width: 20)
+                    .font(.system(size: FoodStyle.scaled(15))).foregroundStyle(p.map(FoodPickLook.tint) ?? Palette.dim).frame(width: FoodStyle.scaled(20))
                 VStack(alignment: .leading, spacing: 2) {
                     highlighted(hit.name).font(FoodStyle.body(15)).lineLimit(2)
                     Text([p?.amount, tag].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
-                        .font(FoodStyle.body(12)).foregroundStyle(Palette.dim).lineLimit(1)
+                        .font(FoodStyle.body(12)).foregroundStyle(Palette.dim).lineLimit(TextSize.lines)
                     if let conflicts = hit.conflicts, !conflicts.isEmpty {
                         Text("Contains " + conflicts.joined(separator: ", ")).font(FoodStyle.body(12)).foregroundStyle(Palette.warn)
                     }
@@ -474,7 +475,7 @@ struct FoodFound: View {
                 FoodTick(on: on, size: 34)
             }
             .padding(.vertical, 8)
-            .frame(minHeight: 56)
+            .frame(minHeight: FoodStyle.scaled(56))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -528,7 +529,7 @@ struct FoodLineCard: View {
                         Text("Add \(FoodUI.count(known, "line", "lines")) to the plate").font(FoodStyle.body(14).weight(.semibold))
                     }
                     .foregroundStyle(Palette.accent)
-                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .frame(maxWidth: .infinity, minHeight: FoodStyle.scaled(44))
                     .overlay(Rectangle().strokeBorder(Palette.accent, lineWidth: 1))
                     .contentShape(Rectangle())
                 }
@@ -551,12 +552,12 @@ struct FoodLineCard: View {
             HStack(spacing: 10) {
                 Text(amount.map { FoodUnits.format($0.quantity) } ?? "?")
                     .font(FoodStyle.mono(13).weight(.medium)).foregroundStyle(tint)
-                    .frame(minWidth: 30, minHeight: 30).padding(.horizontal, 2)
+                    .frame(minWidth: FoodStyle.scaled(30), minHeight: FoodStyle.scaled(30)).padding(.horizontal, 2)
                     .overlay(Rectangle().strokeBorder(tint, lineWidth: 1))
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(part.name ?? "“\(part.text)”").font(FoodStyle.body(15)).foregroundStyle(Palette.text).lineLimit(1)
+                    Text(part.name ?? "“\(part.text)”").font(FoodStyle.body(15)).foregroundStyle(Palette.text).lineLimit(TextSize.lines)
                     Text(part.known ? amount.map { FoodUnits.label($0.quantity, $0.unit) } ?? "" : "Not one of yours: tap to search for it")
-                        .font(FoodStyle.body(12)).foregroundStyle(Palette.dim).lineLimit(1)
+                        .font(FoodStyle.body(12)).foregroundStyle(Palette.dim).lineLimit(TextSize.lines)
                 }
                 Spacer(minLength: 6)
                 if let item = part.item {
@@ -567,7 +568,7 @@ struct FoodLineCard: View {
                 }
             }
             .padding(.vertical, 8)
-            .frame(minHeight: 50)
+            .frame(minHeight: FoodStyle.scaled(50))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -637,7 +638,7 @@ struct FoodScanArea: View {
     private var placeholder: some View {
         ZStack {
             Palette.deep
-            Rectangle().strokeBorder(Palette.accent, lineWidth: 2).frame(width: 230, height: 110)
+            Rectangle().strokeBorder(Palette.accent, lineWidth: 2).frame(width: 230, height: FoodStyle.scaled(110))
             Rectangle().fill(Palette.warn).frame(width: 214, height: 2)
         }
         .accessibilityHidden(true)

@@ -1,4 +1,5 @@
 import AegisCore
+import AegisDesign
 import AegisFitness
 import AegisFood
 import AegisScene
@@ -118,22 +119,16 @@ struct HealthRoot: View {
     private var header: some View {
         HStack(spacing: 10) {
             VStack(alignment: .leading, spacing: 4) {
-                HUDLabel(text: HostApp.name, color: Theme.text, size: 13)
+                HUDLabel(text: HostApp.name, color: Theme.text, size: 13, single: true)
                     .lineLimit(1).minimumScaleFactor(0.6)
                 HStack(spacing: 6) {
                     Rectangle().fill(Theme.accent).frame(width: 3, height: 10)
                     HUDLabel(text: home.sample ? "\(section.title) \u{00B7} sample data" : section.title, color: Theme.accent, size: 9)
-                        .lineLimit(1).minimumScaleFactor(0.6)
-                    if !home.sample {
-                        Ticking(every: 60) { now in
-                            HUDLabel(
-                                text: now.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())
-                                    .replacingOccurrences(of: ",", with: ""),
-                                color: Theme.dim, size: 9)
-                                .lineLimit(1).minimumScaleFactor(0.6)
-                        }
-                    }
+                        .lineLimit(TextSize.stacks ? 2 : 1).minimumScaleFactor(0.6)
+                    if !home.sample, !TextSize.stacks { date }
                 }
+                // In large text it has a line of its own.
+                if !home.sample, TextSize.stacks { date }
             }
             Spacer(minLength: 4)
             HStack(spacing: 0) {
@@ -150,6 +145,16 @@ struct HealthRoot: View {
             .padding(.trailing, -8)
         }
         .frame(minHeight: 48)
+    }
+
+    private var date: some View {
+        Ticking(every: 60) { now in
+            HUDLabel(
+                text: now.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())
+                    .replacingOccurrences(of: ",", with: ""),
+                color: Theme.dim, size: 9, single: true)
+                .lineLimit(1).minimumScaleFactor(0.6)
+        }
     }
 }
 

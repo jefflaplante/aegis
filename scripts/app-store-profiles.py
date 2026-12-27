@@ -12,7 +12,8 @@ has it, or create one. The profiles are installed for Xcode, and the export
 options are rewritten to sign by hand with them. Nothing in the account is
 changed or deleted, only new profiles are added.
 
-Reads ASC_KEY_PATH, ASC_KEY_ID and ASC_ISSUER_ID.
+Reads ASC_KEY_PATH, ASC_KEY_ID and ASC_ISSUER_ID, and PROFILE_LABEL: what
+the names of the profiles begin with ("Aegis App Store").
 """
 import base64
 import datetime
@@ -119,7 +120,8 @@ def certificate(connect, hashes):
 
 
 def profile(connect, identifier, certificate_id, sha1):
-    prefix = "Aegis App Store %s %s" % (identifier, sha1[:8])
+    label = os.environ.get("PROFILE_LABEL") or "Aegis App Store"
+    prefix = "%s %s %s" % (label, identifier, sha1[:8])
     rows = connect.call("/v1/profiles", {
         "filter[profileType]": "IOS_APP_STORE", "filter[profileState]": "ACTIVE", "limit": 200})["data"]
     for row in rows:

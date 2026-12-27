@@ -93,7 +93,7 @@ struct PlateCounts: View {
             ForEach(Array(load.counts.enumerated()), id: \.offset) { _, entry in
                 HStack(spacing: 8) {
                     RoundedRectangle(cornerRadius: 2).fill(PlateStyle.colour(entry.plate, unit: load.unit))
-                        .frame(width: 12, height: 18)
+                        .frame(width: 12, height: TrainingStyle.scaled(18))
                         .accessibilityHidden(true)
                     Text("\(entry.count) × \(Fmt.number(entry.plate))")
                         .font(TrainingStyle.mono(15)).foregroundStyle(Palette.text)
@@ -122,7 +122,7 @@ struct SetPills: View {
                     HStack(spacing: 3) {
                         Text(tag).font(TrainingStyle.label(12))
                         Image(systemName: state == .done ? "checkmark" : (state == .current ? "circle.fill" : "circle"))
-                            .font(.system(size: state == .current ? 6 : 8, weight: .bold))
+                            .font(.system(size: TrainingStyle.scaled(state == .current ? 6 : 8), weight: .bold))
                     }
                     .foregroundStyle(state == .current ? Palette.void : (state == .done ? TrainingTint.done : Palette.dim))
                     .frame(minWidth: TrainingStyle.scaled(40), minHeight: TrainingStyle.minTarget * 0.82)
@@ -165,7 +165,7 @@ struct NumberTile: View {
                         .monospacedDigit()
                         .lineLimit(1)
                         .minimumScaleFactor(0.5)
-                    if let unit { Text(unit).font(TrainingStyle.mono(13)).foregroundStyle(Palette.dim) }
+                    if let unit { Text(unit).font(TrainingStyle.mono(13)).foregroundStyle(Palette.dim).lineLimit(1).fixedSize() }
                     Spacer(minLength: 0)
                     Image(systemName: "keyboard").font(TrainingStyle.icon(10)).foregroundStyle(Palette.faint)
                         .accessibilityHidden(true)
@@ -173,7 +173,7 @@ struct NumberTile: View {
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 10)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: .infinity, maxHeight: TextSize.stacks ? .infinity : nil, alignment: .leading)
             .background(Chamfer(cut: 8).fill(TrainingTint.load.opacity(0.06)))
             .overlay(Chamfer(cut: 8).strokeBorder(TrainingTint.load.opacity(0.45), lineWidth: 1))
             .contentShape(Rectangle())
@@ -199,6 +199,7 @@ struct NudgeChip: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
                 .foregroundStyle(tint)
+                .padding(.horizontal, 4)
                 .frame(maxWidth: .infinity, minHeight: TrainingStyle.minTarget * 0.86)
                 .background(Chamfer(cut: 5).fill(tint.opacity(0.05)))
                 .overlay(Chamfer(cut: 5).strokeBorder(tint.opacity(0.4), lineWidth: 1))

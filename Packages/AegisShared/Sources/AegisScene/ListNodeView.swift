@@ -1101,7 +1101,7 @@ private struct ListRowView: View {
                         .strikethrough(item.struck, color: Theme.faint)
                         .foregroundStyle(
                             item.struck ? Theme.faint : Theme.text.opacity(item.unread ? 1 : (decided ? 0.5 : 0.82)))
-                        .lineLimit(journal ? 2 : 1)
+                        .lineLimit(journal ? max(2, TextSize.lines) : TextSize.lines)
                     Spacer(minLength: 6)
                     if item.flagged {
                         Image(systemName: "flag.fill")
@@ -1116,7 +1116,7 @@ private struct ListRowView: View {
                             .tracking(1.1)
                             .textCase(.uppercase)
                             .foregroundStyle(slideStop.map { Theme.mark($0.tone) } ?? Theme.dim)
-                            .lineLimit(1)
+                            .lineLimit(TextSize.lines)
                             .fixedSize()
                     } else if let meta = item.meta, item.value == nil {
                         Text(verbatim: meta).font(Theme.mono(11)).foregroundStyle(Theme.dim).lineLimit(1).fixedSize()
@@ -1131,7 +1131,7 @@ private struct ListRowView: View {
                 if item.subtitle != nil || item.badge != nil || pending != nil {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         if let subtitle = item.subtitle {
-                            Text(verbatim: subtitle).font(Theme.body(12)).foregroundStyle(Theme.text.opacity(0.9)).lineLimit(1)
+                            Text(verbatim: subtitle).font(Theme.body(12)).foregroundStyle(Theme.text.opacity(0.9)).lineLimit(TextSize.lines)
                         }
                         Spacer(minLength: 6)
                         if let badge = item.badge { chip(badge, tint: Theme.mark(item.tone)) }
@@ -1179,7 +1179,7 @@ private struct ListRowView: View {
         Text(text.capitals)
             .font(Theme.label(9))
             .tracking(1.1)
-            .lineLimit(1)
+            .lineLimit(TextSize.lines)
             .foregroundStyle(tint)
             .padding(.horizontal, 6)
             .padding(.vertical, 2)

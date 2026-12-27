@@ -113,20 +113,20 @@ struct SessionView: View {
             HStack(spacing: 8) {
                 Button(action: model.home) {
                     HStack(spacing: 4) {
-                        Image(systemName: "chevron.left").font(.system(size: 12, weight: .semibold))
-                        TLabel("Training", color: Palette.accent, size: 10)
+                        Image(systemName: "chevron.left").font(.system(size: TrainingStyle.scaled(12), weight: .semibold))
+                        TLabel("Training", color: Palette.accent, size: 10).fixedSize()
                     }
                     .foregroundStyle(Palette.accent)
-                    .frame(minHeight: TrainingStyle.minTarget)
+                    .padding(.vertical, TextSize.rowPadding).frame(minHeight: TrainingStyle.minTarget)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Back to Training")
                 Spacer(minLength: 4)
-                Text(plan.routineName)
-                    .font(TrainingStyle.heading(15)).foregroundStyle(Palette.text).lineLimit(1)
-                    .accessibilityAddTraits(.isHeader)
-                Spacer(minLength: 4)
+                if !TextSize.stacks {
+                    routineTitle(plan)
+                    Spacer(minLength: 4)
+                }
                 TIconButton(
                     symbol: plan.isPaused ? "play.fill" : "pause.fill",
                     label: plan.isPaused ? "Resume session" : "Pause session",
@@ -146,6 +146,8 @@ struct SessionView: View {
                 .accessibilityAction(named: "Discard session") { confirmDiscard = true }
                 .fixedSize()
             }
+            // In large text the name has the width to itself.
+            if TextSize.stacks { routineTitle(plan).frame(maxWidth: .infinity, alignment: .leading) }
             HStack(spacing: 14) {
                 if let pausedAt = plan.pausedAt {
                     TFigure(symbol: "pause.fill", text: Fmt.clock(Int(plan.elapsed(now: pausedAt))), tint: TrainingTint.caution, size: 13)
@@ -168,7 +170,8 @@ struct SessionView: View {
                 }
                 Spacer(minLength: 4)
                 Text("\(plan.loggedCount) of \(plan.plannedCount) work sets")
-                    .font(TrainingStyle.mono(12)).foregroundStyle(TrainingTint.done).lineLimit(1)
+                    .font(TrainingStyle.mono(12)).foregroundStyle(TrainingTint.done)
+                    .lineLimit(TextSize.lines).multilineTextAlignment(TextSize.trailing)
             }
             .padding(.horizontal, 2)
             TBar(fraction: plan.progress, tint: TrainingTint.done, height: 3)
@@ -178,6 +181,12 @@ struct SessionView: View {
         .background(Palette.void.padding(.horizontal, -Self.barBleed))
         .contentShape(Rectangle())
         .zIndex(1)
+    }
+
+    private func routineTitle(_ plan: SessionPlan) -> some View {
+        Text(plan.routineName)
+            .font(TrainingStyle.heading(15)).foregroundStyle(Palette.text).lineLimit(TextSize.lines)
+            .accessibilityAddTraits(.isHeader)
     }
 
     /// The header and the bottom bar run to the screen's edges, past the
@@ -236,6 +245,7 @@ struct SessionView: View {
                 }
                 NumberTile(label: timed ? "Seconds" : "Reps", value: "\(set.reps)") { sheet = .keypad(.reps) }
             }
+            .fixedSize(horizontal: false, vertical: true)
 
             HStack(spacing: 6) {
                 if timed {
@@ -358,7 +368,7 @@ struct SessionView: View {
                         Button { showAll = true } label: {
                             Text("and \(rest.count - shown.count) more")
                                 .font(TrainingStyle.mono(12)).foregroundStyle(Palette.dim)
-                                .frame(maxWidth: .infinity, minHeight: TrainingStyle.minTarget, alignment: .leading)
+                                .padding(.vertical, TextSize.rowPadding).frame(maxWidth: .infinity, minHeight: TrainingStyle.minTarget, alignment: .leading)
                                 .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
@@ -378,18 +388,19 @@ struct SessionView: View {
                 TIconTile(symbol: TrainingIcon.equipment(exercise?.equipment ?? .other), tint: TrainingTint.load)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(model.snapshot.exerciseName(item.exerciseID)).font(TrainingStyle.body(14)).foregroundStyle(Palette.text)
-                        .lineLimit(1)
+                        .lineLimit(TextSize.lines)
                     Text((exercise?.equipment.label ?? "Other") + (item.group?.isEmpty == false ? " · superset" : ""))
-                        .font(TrainingStyle.mono(10)).foregroundStyle(Palette.faint).lineLimit(1)
+                        .font(TrainingStyle.mono(10)).foregroundStyle(Palette.faint).lineLimit(TextSize.lines)
                 }
                 Spacer(minLength: 6)
-                Text(LoadWords.planned(item)).font(TrainingStyle.mono(13)).foregroundStyle(Palette.text).lineLimit(1)
+                Text(LoadWords.planned(item)).font(TrainingStyle.mono(13)).foregroundStyle(Palette.text)
+                .lineLimit(TextSize.lines).multilineTextAlignment(TextSize.trailing)
                 if let raise = item.raised, item.logged == 0 {
                     Image(systemName: "arrow.up").font(TrainingStyle.icon(11, weight: .bold)).foregroundStyle(TrainingTint.raised)
                         .accessibilityLabel("raised \(raise.badge)")
                 }
             }
-            .frame(minHeight: TrainingStyle.minTarget)
+            .padding(.vertical, TextSize.rowPadding).frame(minHeight: TrainingStyle.minTarget)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

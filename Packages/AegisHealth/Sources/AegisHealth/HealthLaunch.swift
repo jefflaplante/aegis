@@ -1,3 +1,4 @@
+import AegisDesign
 import AegisFitness
 import Foundation
 import SwiftUI
@@ -63,6 +64,10 @@ public struct AegisHealthRoot: View {
     public init() {}
 
     public var body: some View {
+        content.followsTextSize()
+    }
+
+    @ViewBuilder private var content: some View {
         if let home = launch.home {
             HealthRoot(home: home)
         } else if let problem = launch.problem {

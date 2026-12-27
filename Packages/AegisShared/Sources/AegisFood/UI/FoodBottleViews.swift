@@ -69,9 +69,9 @@ struct FoodBottleEditor: View {
                         FNumberField(
                             value: Binding(get: { Proof.of(abv: draft.abv) }, set: { draft.abv = Proof.abv(proof: $0) }), unit: "proof"
                         )
-                        .frame(width: 120)
+                        .frame(width: FoodStyle.scaled(120))
                     } else {
-                        FNumberField(value: $draft.abv, unit: "%").frame(width: 120)
+                        FNumberField(value: $draft.abv, unit: "%").frame(width: FoodStyle.scaled(120))
                     }
                     FIconButton(symbol: "plus", label: "Stronger", size: 40) { step(1) }
                     Spacer(minLength: 0)
@@ -88,7 +88,7 @@ struct FoodBottleEditor: View {
                     switch unit {
                     case .ml:
                         FNumberField(label: "Pour", value: Binding(get: { draft.ml }, set: { draft.pour(ml: $0) }), unit: "ml")
-                            .frame(width: 140)
+                            .frame(width: FoodStyle.scaled(140))
                     case .ounces:
                         FNumberField(
                             label: "Pour",
@@ -97,13 +97,13 @@ struct FoodBottleEditor: View {
                                 set: { draft.pour(ml: FoodMath.round2(FluidOunce.ml(oz: $0))) }),
                             unit: "fl oz"
                         )
-                        .frame(width: 140)
+                        .frame(width: FoodStyle.scaled(140))
                     case .grams:
                         FNumberField(
                             label: "Pour, weighed",
                             value: Binding(get: { FoodMath.round2(draft.grams) }, set: { draft.pour(grams: $0) }), unit: "g"
                         )
-                        .frame(width: 140)
+                        .frame(width: FoodStyle.scaled(140))
                     }
                     Text(unit == .ml ? "\(FoodFormat.num(FluidOunce.of(ml: draft.ml))) fl oz" : "\(FoodFormat.num(draft.ml)) ml")
                         .font(FoodStyle.mono(12)).foregroundStyle(Palette.dim).padding(.bottom, 10)

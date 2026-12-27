@@ -557,9 +557,11 @@ public struct MetricView: View {
                 .font(Theme.mono(16))
                 .foregroundStyle(node.tone == nil ? Theme.text : tint)
                 .lineLimit(1)
-                .minimumScaleFactor(0.7)
+                .minimumScaleFactor(TextSize.stacks ? 0.5 : 0.7)
+                .layoutPriority(1)
             if let unit = node.string("unit") {
                 Text(unit).font(Theme.label(11)).foregroundStyle(Theme.dim)
+                    .lineLimit(1).minimumScaleFactor(0.6)
             }
         }
     }
@@ -736,7 +738,7 @@ private struct BadgeView: View {
         Text((node.string("label") ?? "").capitals)
             .font(Theme.label(9))
             .tracking(1.2)
-            .lineLimit(1)
+            .lineLimit(TextSize.lines)
             .foregroundStyle(tint)
             .padding(.horizontal, 7)
             .padding(.vertical, 3)
@@ -811,7 +813,7 @@ public struct GaugeView: View {
                 }
                 // A fixed square: a flexible one takes the height of
                 // whatever column it lands in and leaves the dial adrift.
-                .frame(width: Theme.scaled(116), height: Theme.scaled(116))
+                .frame(width: TextSize.figure(116), height: TextSize.figure(116))
                 .animation(.easeInOut(duration: 0.4), value: fraction)
                 if let label = node.string("label") { HUDLabel(text: label) }
             }
@@ -859,7 +861,7 @@ private struct ProgressBarView: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
                 if let label = node.string("label") {
-                    Text(label).font(Theme.body(12)).foregroundStyle(Theme.text).lineLimit(1)
+                    Text(label).font(Theme.body(12)).foregroundStyle(Theme.text).lineLimit(TextSize.lines)
                 }
                 Spacer()
                 Text("\(Int((fraction * 100).rounded()))%").font(Theme.mono(11)).foregroundStyle(tint)
@@ -1349,7 +1351,7 @@ private struct LinkLabel: View {
             .font(.system(size: Theme.scaled(12), weight: .medium))
             .foregroundStyle(color)
             .underline(hovering, color: color)
-            .lineLimit(1)
+            .lineLimit(TextSize.lines)
             .truncationMode(.tail)
             .padding(.vertical, Theme.scaled(3))
             .contentShape(Rectangle())

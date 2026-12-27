@@ -15,6 +15,7 @@ import AppKit
 /// the presence and conversation beside the home screen; narrow ones switch
 /// between home and conversation under a compact header.
 struct InterfaceView: View {
+    @Environment(\.dynamicTypeSize) private var systemTextSize
     @ObservedObject private var model: AppModel
     @ObservedObject private var voice: VoiceController
     /// Where the avatar goes: this view leaves the room and says where it
@@ -113,6 +114,8 @@ struct InterfaceView: View {
 
     var body: some View {
         let _ = HangTrail.shared.drawn("InterfaceView")
+        // The size set on the iPhone or iPad, before anything is built.
+        let _ = TextSize.follow(systemTextSize)
         let _ = Perf.count(.viewBodies, label: .interface)
         ZStack {
             // Fonts are sized when a view is built, so a new text size

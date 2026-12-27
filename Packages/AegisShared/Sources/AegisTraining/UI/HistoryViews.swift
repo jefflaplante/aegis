@@ -161,7 +161,7 @@ struct FinishedPlanPanels: View {
                     ForEach(Array(raised.enumerated()), id: \.element.id) { _, item in
                         HStack(spacing: 8) {
                             Text(model.snapshot.exerciseName(item.exerciseID)).font(TrainingStyle.body(13)).foregroundStyle(Palette.text)
-                                .lineLimit(1)
+                                .lineLimit(TextSize.lines)
                             Spacer(minLength: 6)
                             Text(LoadWords.planned(item)).font(TrainingStyle.mono(12)).foregroundStyle(Palette.text)
                             if let raise = item.raised { RaisedBadge(raise: raise) }
@@ -265,13 +265,13 @@ private struct SavedRow: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            Image(systemName: symbol).font(TrainingStyle.icon(10, weight: .bold)).foregroundStyle(tint).frame(width: 16)
+            Image(systemName: symbol).font(TrainingStyle.icon(10, weight: .bold)).foregroundStyle(tint).frame(width: TrainingStyle.scaled(16))
                 .accessibilityHidden(true)
             Text(place).font(TrainingStyle.body(13)).foregroundStyle(Palette.text)
             Spacer()
             TLabel(state, color: tint)
         }
-        .frame(minHeight: 34)
+        .frame(minHeight: TrainingStyle.scaled(34))
         .accessibilityElement(children: .combine)
     }
 }
@@ -312,13 +312,13 @@ struct HeartBySetPanel: View {
                             }
                             // The numbers crowd when there are many sets.
                             if bars.count <= 14 {
-                                Text("\(bar.id)").font(TrainingStyle.label(8)).foregroundStyle(Palette.faint).lineLimit(1)
+                                Text("\(bar.id)").font(TrainingStyle.label(8)).foregroundStyle(Palette.faint).lineLimit(TextSize.lines)
                             }
                         }
                         .frame(maxWidth: .infinity)
                     }
                 }
-                .frame(height: 72)
+                .frame(height: TrainingStyle.scaled(72))
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(
                     "Heart rate over \(bars.count) sets: averages from \(Int(bars.map(\.avg).min() ?? 0)) to \(Int(bars.map(\.avg).max() ?? 0)), highest peak \(Int(top?.peak ?? 0)) on set \(top?.id ?? 0)")
@@ -728,7 +728,7 @@ struct LoggedSetRow: View {
                 .background(Chamfer(cut: 5).fill(tint.opacity(0.08)))
                 .overlay(Chamfer(cut: 5).strokeBorder(tint.opacity(0.6), lineWidth: 1))
                 Text(figures).font(TrainingStyle.mono(14)).foregroundStyle(warmup ? Palette.dim : Palette.text).monospacedDigit()
-                    .lineLimit(1)
+                    .lineLimit(TextSize.lines)
                 if set.kind == .drop || set.kind == .failure { TBadge(set.kind.label, tint: TrainingTint.load) }
                 Spacer(minLength: 6)
                 if let heart = set.hrAvg {
@@ -737,7 +737,7 @@ struct LoggedSetRow: View {
                 if let rpe = Fmt.rpe(set.rpe) { TBadge(rpe, tint: TrainingTint.effort, icon: TrainingIcon.effort) }
                 Image(systemName: "chevron.right").font(TrainingStyle.icon(10)).foregroundStyle(Palette.faint)
             }
-            .frame(minHeight: TrainingStyle.minTarget)
+            .padding(.vertical, TextSize.rowPadding).frame(minHeight: TrainingStyle.minTarget)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -780,7 +780,7 @@ struct ExerciseDetailView: View {
                     if series.count < 2 {
                         Text(series.isEmpty ? "No work sets of ten reps or fewer yet." : "One session so far. The line starts with the second.")
                             .font(TrainingStyle.body(12)).foregroundStyle(Palette.dim)
-                            .frame(maxWidth: .infinity, minHeight: 80, alignment: .leading)
+                            .frame(maxWidth: .infinity, minHeight: TrainingStyle.scaled(80), alignment: .leading)
                     } else {
                         OneRMChart(series: series)
                     }
@@ -808,7 +808,7 @@ struct ExerciseDetailView: View {
                                         Text(Fmt.day(pr.at)).font(TrainingStyle.mono(10)).foregroundStyle(Palette.faint)
                                             .frame(width: TrainingStyle.scaled(84), alignment: .trailing)
                                     }
-                                    .frame(minHeight: 30)
+                                    .frame(minHeight: TrainingStyle.scaled(30))
                                     .accessibilityElement(children: .combine)
                                 }
                             }

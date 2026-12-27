@@ -73,7 +73,7 @@ struct FoodRemindersPanel: View {
         FPanel(title: "Reminders", symbol: "bell", tint: Palette.warn) {
             ForEach(Slot.all, id: \.self) { slot in
                 let time = model.reminders.time(slot)
-                HStack(spacing: 10) {
+                RowOrColumn(spacing: 10) {
                     FSwitch(title: Slot.label(slot), isOn: Binding(get: { time.on }, set: { on in set(slot) { $0.on = on } }))
                     FTimeStepper(
                         date: Binding(

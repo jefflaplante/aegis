@@ -130,7 +130,7 @@ and sandbox setup stay as they are.
 
 A separate app for iPhone and Apple Watch: the training, food and health
 log with its data on the phone. It shares no data with Aegis Assistant.
-Not registered with Apple and not submitted yet.
+Registered in App Store Connect; not submitted yet.
 
 ### In the repository
 
@@ -153,8 +153,10 @@ Not registered with Apple and not submitted yet.
 
 ### App Store Connect
 
-To be decided by Jeff: the store name (planned: "Aegis Health"), the
-category (Health & Fitness fits), the price.
+The record's name is "Aegis: Holistic Health Tracker" ("Aegis Health" was
+taken; under the icon the app is still called Aegis Health). The name can be
+changed until a version is submitted. To be decided by Jeff: the category
+(Health & Fitness fits), the price.
 
 **App Privacy.** "Data Not Collected": nothing reaches the developer. A
 barcode that is looked up goes to Open Food Facts, or for a supplement also
@@ -192,3 +194,15 @@ library's HTTPS, which is exempt; `ITSAppUsesNonExemptEncryption` is false.
 >
 > The app is not a medical device and gives no diagnosis. Its data is left
 > out of iCloud backups; Settings > Backup makes a file instead.
+
+### TestFlight for Aegis Health
+
+As for Aegis Assistant above, with its own record and its own profiles
+("Aegis Health App Store ..."). From a clean checkout of main:
+
+```bash
+make health-testflight   # archive, check nothing of the tailnet is inside, sign, upload
+make health-ipa          # the same without uploading, from any commit
+```
+
+The archive needs the reference foods file (`make foods-db`, once).

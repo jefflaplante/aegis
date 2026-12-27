@@ -62,10 +62,12 @@ public enum Theme {
     /// Multiplier on every font size (and the few fixed boxes that hold
     /// text), set from the user's text-size choice. Views are rebuilt when
     /// it changes (see RootView), so reading it here is enough.
-    public static var textScale: CGFloat = 1 {
-        // The Training pane draws its own controls (AegisTraining) and
-        // sizes them by the same choice.
-        didSet { TrainingStyle.textScale = textScale }
+    ///
+    /// Reading it gives that choice times the system's size (`TextSize`),
+    /// which the training and food screens are sized by too.
+    public static var textScale: CGFloat {
+        get { TextSize.scale }
+        set { TextSize.chosen = newValue }
     }
 
     /// A length that should grow and shrink with the text.
@@ -84,7 +86,7 @@ public enum Theme {
     }
 
     public static func display(_ size: CGFloat = 30) -> Font {
-        .system(size: scaled(size), weight: .light, design: .rounded)
+        .system(size: TextSize.figure(size), weight: .light, design: .rounded)
     }
 
     public static func heading(_ size: CGFloat = 18) -> Font {
@@ -127,14 +129,17 @@ public struct HUDLabel: View {
     let text: String
     var color: Color = Theme.dim
     var size: CGFloat = 10
-    /// nil for a heading that wraps rather than end in an ellipsis.
+    /// nil for a heading that wraps rather than end in an ellipsis. Large
+    /// text may take a second line, unless `single`.
     var lines: Int? = 1
+    var single = false
 
-    public init(text: String, color: Color = Theme.dim, size: CGFloat = 10, lines: Int? = 1) {
+    public init(text: String, color: Color = Theme.dim, size: CGFloat = 10, lines: Int? = 1, single: Bool = false) {
         self.text = text
         self.color = color
         self.size = size
         self.lines = lines
+        self.single = single
     }
 
     public var body: some View {
@@ -142,7 +147,8 @@ public struct HUDLabel: View {
             .font(Theme.label(size))
             .tracking(1.6)
             .foregroundStyle(color)
-            .lineLimit(lines)
+            .lineLimit(lines == 1 && !single ? TextSize.lines(for: text) : lines)
+            .minimumScaleFactor(TextSize.stacks && lines == 1 ? 0.7 : 1)
             .fixedSize(horizontal: false, vertical: lines == nil)
     }
 }
@@ -279,7 +285,7 @@ struct PanelAccessoryMark: View {
 
     var body: some View {
         Image(systemName: accessory.symbol)
-            .font(.system(size: 11, weight: .medium))
+            .font(.system(size: Theme.scaled(11), weight: .medium))
             .foregroundStyle(hovering ? Theme.accent : Theme.faint)
             .frame(minWidth: Theme.minTarget > 30 ? Theme.minTarget : 18, minHeight: Theme.minTarget > 30 ? Theme.minTarget : 14)
             .contentShape(Rectangle())

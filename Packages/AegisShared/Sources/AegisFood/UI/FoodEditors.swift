@@ -41,7 +41,7 @@ struct FoodMealBuilder: View {
                             FNumberField(
                                 value: Binding(get: { item.grams }, set: { v in set(item.foodID) { $0.grams = v } }), unit: "g"
                             )
-                            .frame(width: 88)
+                            .frame(width: FoodStyle.scaled(88))
                             FIconButton(symbol: "trash", label: "Remove \(foods[item.foodID]?.name ?? "ingredient")", tint: Palette.crit, size: 32) {
                                 draft.items.removeAll { $0.foodID == item.foodID }
                             }
@@ -184,7 +184,7 @@ struct FoodEditor: View {
                 FField(label: "Brand", placeholder: "Acme", text: $brand)
                 HStack(alignment: .bottom, spacing: 8) {
                     FField(label: "Serving", placeholder: "1/2 cup", text: $servingLabel)
-                    FField(label: "Grams", placeholder: "40", text: $servingGrams, keyboard: .decimal).frame(width: 100)
+                    FField(label: "Grams", placeholder: "40", text: $servingGrams, keyboard: .decimal).frame(width: FoodStyle.scaled(100))
                 }
                 if let original, original.source == "off", !original.confirmed {
                     FNote("Label data from Open Food Facts; check the figures. Saving marks them as checked.", color: Palette.text)
@@ -234,9 +234,9 @@ struct FoodEditor: View {
             Text(info.label).font(FoodStyle.body(13)).foregroundStyle(info.micro ? Palette.dim : FMacroTint.of(info.key))
             Spacer(minLength: 8)
             FField(label: "", text: Binding(get: { figures[info.key] ?? "" }, set: { figures[info.key] = $0 }), keyboard: .decimal)
-                .frame(width: 96)
+                .frame(width: FoodStyle.scaled(96))
                 .accessibilityLabel(info.label)
-            Text(FoodUI.unit(info.unit)).font(FoodStyle.mono(10)).foregroundStyle(Palette.dim).frame(width: 30, alignment: .leading)
+            Text(FoodUI.unit(info.unit)).font(FoodStyle.mono(10)).foregroundStyle(Palette.dim).frame(width: FoodStyle.scaled(30), alignment: .leading)
         }
     }
 

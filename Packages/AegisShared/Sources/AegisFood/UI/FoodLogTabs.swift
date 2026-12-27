@@ -144,7 +144,7 @@ struct FoodCopyCalendar: View {
                             has ? "\(FoodFormat.whole(model.snapshot.totals(on: day).foodKcal)) kilocalories"
                                 : opens == .copy ? "nothing to copy" : opensDay ? "nothing logged" : "not held on this phone")
                     } else {
-                        Color.clear.frame(height: 42)
+                        Color.clear.frame(height: FoodStyle.scaled(42))
                     }
                 }
             }
@@ -162,7 +162,7 @@ struct FoodCopyCalendar: View {
             Text(kcal.map { FoodFormat.whole($0) } ?? " ").font(FoodStyle.label(8)).foregroundStyle(FMacroTint.kcal)
                 .lineLimit(1).minimumScaleFactor(0.6)
         }
-        .frame(maxWidth: .infinity, minHeight: 42)
+        .frame(maxWidth: .infinity, minHeight: FoodStyle.scaled(42))
         .background(FChamfer(cut: 4).fill(kcal == nil ? Color.clear : FMacroTint.kcal.opacity(0.07)))
         .overlay(FChamfer(cut: 4).strokeBorder(today ? Palette.text.opacity(0.7) : (kcal == nil ? Palette.line.opacity(0.4) : FMacroTint.kcal.opacity(0.4)), lineWidth: 1))
         .contentShape(Rectangle())
@@ -347,7 +347,7 @@ struct FoodScanTab: View {
                 }
             } else {
                 HStack(alignment: .bottom, spacing: 8) {
-                    if hit.food != nil { FNumberField(label: "Amount", value: $grams, unit: "g").frame(width: 120) }
+                    if hit.food != nil { FNumberField(label: "Amount", value: $grams, unit: "g").frame(width: FoodStyle.scaled(120)) }
                     FButton("Add to plate", wide: true) {
                         var h = hit
                         if h.food != nil { h.grams = grams }

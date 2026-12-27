@@ -21,7 +21,7 @@ struct LoggedToast: View {
                 Image(systemName: TrainingIcon.done).font(TrainingStyle.icon(12, weight: .bold)).foregroundStyle(TrainingTint.done)
                     .accessibilityHidden(true)
                 Text("\(model.snapshot.exerciseName(record.exerciseID)) · \(Self.figures(record))")
-                    .font(TrainingStyle.mono(13)).foregroundStyle(Palette.text).lineLimit(1).minimumScaleFactor(0.8)
+                    .font(TrainingStyle.mono(13)).foregroundStyle(Palette.text).lineLimit(TextSize.lines).minimumScaleFactor(0.8)
                 Spacer(minLength: 6)
                 TButton("Undo", tint: TrainingTint.caution, icon: "arrow.uturn.backward") { model.undoLastSet() }
                     .accessibilityLabel("Undo the set just logged")
@@ -69,12 +69,12 @@ struct RestBarView: View {
                         HStack(alignment: .firstTextBaseline, spacing: 6) {
                             Image(systemName: TrainingIcon.rest).font(TrainingStyle.icon(12)).accessibilityHidden(true)
                             Text(Fmt.clock(left))
-                                .font(TrainingStyle.display(32)).monospacedDigit()
+                                .font(TrainingStyle.display(32)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.7)
                             Image(systemName: "arrow.up.left.and.arrow.down.right").font(TrainingStyle.icon(9))
                                 .foregroundStyle(Palette.faint).accessibilityHidden(true)
                         }
                         .foregroundStyle(TrainingTint.rest)
-                        .frame(minHeight: 58)
+                        .frame(minHeight: TrainingStyle.scaled(58))
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
@@ -82,7 +82,7 @@ struct RestBarView: View {
                     .accessibilityHint("Shows the rest on the whole screen")
                     Spacer(minLength: 4)
                     TButton("+30 s", tint: TrainingTint.rest) { model.addRest(30) }
-                    TButton("Next set", tint: TrainingTint.load, prominent: true, icon: "forward.fill") { model.skipRest() }
+                    TButton(TextSize.stacks ? "Next" : "Next set", tint: TrainingTint.load, prominent: true, icon: "forward.fill") { model.skipRest() }
                 }
             }
         }
