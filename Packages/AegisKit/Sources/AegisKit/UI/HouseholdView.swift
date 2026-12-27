@@ -341,7 +341,7 @@ struct RelayNoticeCard: View {
                     .foregroundStyle(Theme.text)
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
-                HStack(spacing: 8) {
+                RowOrColumn(spacing: 8) {
                     if showsOpen {
                         HUDButton(title: "Household", tint: Theme.dim) {
                             model.dismissRelayBanner(notice.id)

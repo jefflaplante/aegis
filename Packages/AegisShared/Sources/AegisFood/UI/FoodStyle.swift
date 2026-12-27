@@ -209,7 +209,7 @@ struct FLabel: View {
 
     var body: some View {
         Text(text.capitals).font(FoodStyle.label(size)).tracking(1.6).foregroundStyle(color)
-            .lineLimit(TextSize.lines(for: text)).minimumScaleFactor(TextSize.stacks ? 0.7 : 1)
+            .lineLimit(TextSize.lines(for: text)).minimumScaleFactor(TextSize.shrink)
     }
 }
 

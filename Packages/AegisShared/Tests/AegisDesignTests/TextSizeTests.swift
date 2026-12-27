@@ -3,7 +3,17 @@ import XCTest
 @testable import AegisDesign
 
 final class TextSizeTests: XCTestCase {
+    private var rearranges = false
+
+    // The tests run on a Mac, for the phone.
+    override func setUp() {
+        super.setUp()
+        rearranges = TextSize.rearranges
+        TextSize.rearranges = true
+    }
+
     override func tearDown() {
+        TextSize.rearranges = rearranges
         TextSize.follow(.large)
         TextSize.chosen = 1
         super.tearDown()
@@ -53,6 +63,21 @@ final class TextSizeTests: XCTestCase {
         XCTAssertEqual(TextSize.lines(for: "Everything"), 1)
         XCTAssertEqual(TextSize.lines(for: "Just lift"), 2)
         XCTAssertEqual(TextSize.lines(for: "Ask the coach about this week"), 2)
+    }
+
+    /// Every size over the standard one that has no room for the design's rows.
+    func testRowsStackFromTheThirdSizeOnAndNeverOnAMac() {
+        TextSize.follow(.xLarge)
+        XCTAssertFalse(TextSize.stacks)
+        XCTAssertLessThan(TextSize.shrink, 1)
+        for size in [DynamicTypeSize.xxLarge, .xxxLarge, .accessibility5] {
+            TextSize.follow(size)
+            XCTAssertTrue(TextSize.stacks)
+        }
+        TextSize.rearranges = false
+        XCTAssertFalse(TextSize.stacks)
+        XCTAssertEqual(TextSize.lines, 1)
+        XCTAssertEqual(TextSize.shrink, 1)
     }
 
     /// A font with a bare number does not follow the text size. What has a

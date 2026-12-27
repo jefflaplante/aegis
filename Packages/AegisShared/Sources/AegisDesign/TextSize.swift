@@ -25,7 +25,7 @@ public enum TextSize {
 
     /// For a text that has one line in the design: it takes more once it is
     /// so large that it would end in an ellipsis.
-    public static var lines: Int { scale > 1.2 ? 3 : 1 }
+    public static var lines: Int { stacks ? 3 : 1 }
 
     /// The lines a short label may take: never more than it has words, so
     /// that a word is made smaller rather than broken in two.
@@ -36,15 +36,26 @@ public enum TextSize {
 
     /// Whether what stands side by side in the design should stand in a
     /// column instead.
-    public static var stacks: Bool { scale > 1.3 }
+    public static var stacks: Bool { rearranges && scale > 1.2 }
+
+    /// A phone's width has no room for large text in the design's rows. A
+    /// Mac's window does, and keeps them at every size.
+    #if os(macOS)
+    static var rearranges = false
+    #else
+    static var rearranges = true
+    #endif
+
+    /// How far a short label may shrink to stay whole.
+    public static var shrink: CGFloat { rearranges && scale > 1 ? 0.7 : 1 }
 
     /// For a label at the end of a line that may take several lines. (At the
     /// standard size it has one, and stays exactly where it is.)
-    public static var trailing: TextAlignment { scale > 1.2 ? .trailing : .leading }
+    public static var trailing: TextAlignment { stacks ? .trailing : .leading }
 
     /// Room above and below the text of a row, which the row's own height
     /// gives at the standard size.
-    public static var rowPadding: CGFloat { scale > 1.2 ? 6 : 0 }
+    public static var rowPadding: CGFloat { stacks ? 6 : 0 }
 
     /// The body text of each system size over that of the standard one.
     /// Smaller than standard changes nothing: the design's text is small.

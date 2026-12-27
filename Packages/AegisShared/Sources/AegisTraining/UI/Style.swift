@@ -172,7 +172,7 @@ struct TLabel: View {
             .tracking(1.6)
             .foregroundStyle(color)
             .lineLimit(TextSize.lines(for: text))
-            .minimumScaleFactor(TextSize.stacks ? 0.7 : 1)
+            .minimumScaleFactor(TextSize.shrink)
     }
 }
 
