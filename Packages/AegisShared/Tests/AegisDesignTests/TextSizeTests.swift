@@ -82,12 +82,13 @@ final class TextSizeTests: XCTestCase {
 
     /// A font with a bare number does not follow the text size. What has a
     /// fixed box says so here: the widgets and the Live Activity (the system
-    /// gives them their size), the watch, the header's icons, the page dial
-    /// and the flap board.
+    /// gives them their size), the watch, the header's icons, the page dial,
+    /// the flap board, and the focus timer's tape and rings.
     func testEveryFontOfTheScreensFollowsTheTextSize() throws {
         let fixed: Set<String> = [
             "GlanceStyle.swift", "FoodGlanceViews.swift", "RestSurfaces.swift", "PhoneHeaderIcon.swift",
             "HomePageWheelView.swift", "FlapBoardView.swift", "WatchRootView.swift",
+            "FocusActivity.swift", "FocusRings.swift", "FocusTapeView.swift",
         ]
         let packages = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()

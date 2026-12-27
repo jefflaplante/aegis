@@ -7,12 +7,15 @@ import SwiftUI
 /// Config are.
 struct FocusHost: ViewModifier {
     @ObservedObject var model: AppModel
+    /// Read so that a new system text size builds the sheet again.
+    @Environment(\.dynamicTypeSize) private var systemTextSize
 
     func body(content: Content) -> some View {
         #if os(iOS)
         if PhoneLayout.applies {
             content.sheet(isPresented: $model.focusOpen) {
                 FocusSheet(focus: .shared, editing: FocusDemo.current?.editing == true)
+                    .id(RootView.buildIdentity(model))
             }
         } else {
             overlaid(content)
@@ -42,13 +45,17 @@ private struct FocusSheet: View {
     @State private var height: CGFloat = 260
 
     var body: some View {
-        FocusFace(focus: focus, editing: editing)
-            .padding(.horizontal, 18)
-            .padding(.top, 22)
-            .padding(.bottom, 12)
-            .fixedSize(horizontal: false, vertical: true)
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
-            .frame(maxHeight: .infinity, alignment: .top)
+        // Scrolls only where the screen is too low for it: large text, or a
+        // small iPhone on its side.
+        ScrollView {
+            FocusFace(focus: focus, editing: editing)
+                .padding(.horizontal, 18)
+                .padding(.top, 22)
+                .padding(.bottom, 12)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+        }
+            .scrollBounceBehavior(.basedOnSize)
+            .scrollIndicators(.hidden)
             .presentationDetents([.height(height)])
             .presentationDragIndicator(.visible)
             .presentationBackground(Theme.deep)
@@ -100,29 +107,6 @@ struct FocusHeaderIcon: View {
                     PhoneHeaderSymbol(name: "timer", lit: open)
                 }
             }
-        }
-    }
-}
-
-/// The ring with the whole minutes left in it, or a check.
-struct FocusMinutesRing: View {
-    let timer: FocusTimer
-    let now: Date
-    let size: CGFloat
-
-    var body: some View {
-        if timer.isDone {
-            FocusDoneRing(color: timer.tint, size: size)
-        } else {
-            let minutes = FocusText.wholeMinutes(timer.remaining(at: now))
-            FocusRing(fraction: timer.fractionLeft(at: now), color: timer.tint, lineWidth: 2.2)
-                .overlay {
-                    Text("\(minutes)")
-                        .font(.system(size: size * (minutes > 99 ? 0.3 : 0.4), weight: .semibold, design: .monospaced))
-                        .foregroundStyle(timer.tint)
-                        .fixedSize()
-                }
-                .frame(width: size, height: size)
         }
     }
 }

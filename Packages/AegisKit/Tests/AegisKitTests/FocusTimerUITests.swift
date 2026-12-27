@@ -1,5 +1,6 @@
 @testable import AegisFocus
-import AegisDesign
+@testable import AegisDesign
+@testable import AegisCore
 import AegisScene
 import SwiftUI
 import XCTest
@@ -131,18 +132,81 @@ final class FocusTimerUITests: XCTestCase {
         XCTAssertEqual(FocusCommands.startTitle(try timer("breakdone")), "Start Focus")
     }
 
-    /// The face is as wide as it is given in every state: nothing in it
-    /// asks for more, on the narrowest iPhone or in the popover.
+    /// The face is as wide as it is given in every state and at every text
+    /// size: nothing in it asks for more, on the narrowest iPhone (320
+    /// points, 18 of margin) or in the popover. Its height is an iPhone's.
     @MainActor
     func testTheFaceFits() throws {
-        for state in ["ready", "running", "paused", "done", "breakdone"] {
-            let focus = FocusModel(store: FocusStore(defaults: nil))
-            focus.show(try XCTUnwrap(FocusDemo.parse(["--demo", "--demo-focus=\(state)"])).timer(settings: focus.settings, now: Date()))
-            for width in [284.0, 308.0] {
-                let host = NSHostingView(rootView: FocusFace(focus: focus).frame(width: width).fixedSize(horizontal: false, vertical: true))
-                XCTAssertEqual(host.fittingSize.width, width, accuracy: 0.5, state)
-                XCTAssertLessThan(host.fittingSize.height, 260, state)
+        let was = TextSize.rearranges
+        defer { TextSize.rearranges = was; TextSize.follow(.large); TextSize.chosen = 1 }
+        func check(phone: Bool, widths: [CGFloat], tallest: CGFloat, _ at: String) throws {
+            for state in ["ready", "running", "paused", "done", "breakdone", "settings"] {
+                let demo = try XCTUnwrap(FocusDemo.parse(["--demo", "--demo-focus=\(state)"]))
+                let focus = FocusModel(store: FocusStore(defaults: nil))
+                focus.show(demo.timer(settings: focus.settings, now: Date()))
+                for width in widths {
+                    var found = CGSize.zero
+                    let host = NSHostingView(rootView: FocusFace(focus: focus, editing: demo.editing, phone: phone)
+                        .background(GeometryReader { proxy in
+                            let _ = found = proxy.size
+                            Color.clear
+                        })
+                        .frame(width: width).fixedSize(horizontal: false, vertical: true))
+                    host.frame = CGRect(origin: .zero, size: host.fittingSize)
+                    host.layoutSubtreeIfNeeded()
+                    XCTAssertGreaterThan(found.width, 0, "\(state) \(at)")
+                    XCTAssertLessThanOrEqual(found.width, width + 0.5, "\(state) \(at)")
+                    XCTAssertLessThan(host.fittingSize.height, tallest, "\(state) \(at)")
+                }
             }
+        }
+        TextSize.rearranges = true
+        for size in DynamicTypeSize.allCases {
+            TextSize.follow(size)
+            try check(phone: true, widths: [284, 339, 366], tallest: 500, "\(size)")
+        }
+        TextSize.rearranges = false
+        TextSize.follow(.large)
+        for scale in TextScale.steps {
+            TextSize.chosen = scale
+            try check(phone: false, widths: [308], tallest: 500, "\(scale)")
+        }
+    }
+
+    /// The face as an iPhone shows it, and the Mac's panel, at the default
+    /// and the largest text size.
+    @MainActor
+    func testRenderTheTextSizes() throws {
+        guard let directory = ProcessInfo.processInfo.environment["AEGIS_SNAPSHOT_DIR"], !directory.isEmpty else {
+            throw XCTSkip("Set AEGIS_SNAPSHOT_DIR to render the focus timer.")
+        }
+        let out = URL(fileURLWithPath: directory, isDirectory: true)
+        let was = TextSize.rearranges
+        defer { TextSize.rearranges = was; TextSize.follow(.large); TextSize.chosen = 1 }
+        for state in ["ready", "running", "done", "settings"] {
+            let demo = try XCTUnwrap(FocusDemo.parse(["--demo", "--demo-focus=\(state)"]))
+            let focus = FocusModel(store: FocusStore(defaults: nil))
+            focus.show(demo.timer(settings: focus.settings, now: Date()))
+            TextSize.rearranges = true
+            for (name, size) in [("default", DynamicTypeSize.large), ("largest", .accessibility5)] {
+                TextSize.follow(size)
+                for screen in [320.0, 402.0] {
+                    try Self.write(
+                        FocusFace(focus: focus, editing: demo.editing, phone: true).padding(18)
+                            .frame(width: screen).background(Theme.deep),
+                        to: out.appendingPathComponent("phone-\(Int(screen))-\(name)-\(state).png"))
+                }
+            }
+            TextSize.rearranges = false
+            TextSize.follow(.large)
+            TextSize.chosen = try XCTUnwrap(TextScale.steps.last)
+            try Self.write(
+                FocusFace(focus: focus, editing: demo.editing).padding(16).frame(width: 340).background(Theme.deep),
+                to: out.appendingPathComponent("mac-largest-\(state).png"))
+            if state == "done" {
+                try Self.write(FocusAnswerView(focus: focus), to: out.appendingPathComponent("mac-largest-answer.png"))
+            }
+            TextSize.chosen = 1
         }
     }
 
@@ -158,7 +222,7 @@ final class FocusTimerUITests: XCTestCase {
             let demo = try XCTUnwrap(FocusDemo.parse(["--demo", "--demo-focus=\(state)"]))
             focus.show(demo.timer(settings: focus.settings, now: Date()))
             let face = FocusFace(focus: focus, editing: demo.editing).padding(16).frame(width: 340).background(Theme.deep)
-            try write(face, to: out.appendingPathComponent("focus-face-\(state).png"))
+            try Self.write(face, to: out.appendingPathComponent("focus-face-\(state).png"))
             if state != "settings" {
                 // The menu bar item, on a dark and on a light bar.
                 let look = FocusStatusLook(focus.timer, at: Date())
@@ -176,16 +240,16 @@ final class FocusTimerUITests: XCTestCase {
                         .environment(\.colorScheme, back == Color(white: 0.12) ? .dark : .light)
                     }
                 }
-                try write(bar, to: out.appendingPathComponent("focus-item-\(state).png"))
+                try Self.write(bar, to: out.appendingPathComponent("focus-item-\(state).png"))
             }
             if focus.timer.isDone {
-                try write(FocusAnswerView(focus: focus), to: out.appendingPathComponent("focus-answer-\(state).png"))
+                try Self.write(FocusAnswerView(focus: focus), to: out.appendingPathComponent("focus-answer-\(state).png"))
             }
         }
     }
 
     @MainActor
-    private func write<Content: View>(_ view: Content, to url: URL) throws {
+    static func write<Content: View>(_ view: Content, to url: URL) throws {
         let host = NSHostingView(rootView: view.environment(\.colorScheme, .dark))
         host.frame = CGRect(origin: .zero, size: host.fittingSize)
         let window = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)

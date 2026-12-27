@@ -14,19 +14,22 @@ struct FocusFace: View {
     /// The gear: the lengths and the sound, in place of the tape.
     @State private var editing: Bool
 
-    init(focus: FocusModel, editing: Bool = false, close: (() -> Void)? = nil) {
+    init(focus: FocusModel, editing: Bool = false, phone: Bool = Self.onPhone, close: (() -> Void)? = nil) {
         self.focus = focus
+        self.phone = phone
         self.close = close
         _editing = State(initialValue: editing)
     }
 
+    /// Larger under a finger than under a pointer.
+    private let phone: Bool
     #if os(macOS)
-    static let timeSize: CGFloat = 50
-    static let buttonSize: CGFloat = 44
+    static let onPhone = false
     #else
-    static let timeSize: CGFloat = 68
-    static let buttonSize: CGFloat = 60
+    static let onPhone = true
     #endif
+    private var timeSize: CGFloat { phone ? 68 : 50 }
+    private var buttonSize: CGFloat { phone ? 60 : 44 }
 
     private var timer: FocusTimer { focus.timer }
 
@@ -71,9 +74,9 @@ struct FocusFace: View {
     ) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
-                .font(.system(size: 15, weight: .semibold))
+                .font(.system(size: Theme.scaled(15), weight: .semibold))
                 .foregroundStyle(lit ? Theme.accent : Theme.dim)
-                .frame(width: max(28, Theme.minTarget), height: max(28, Theme.minTarget))
+                .frame(width: max(Theme.scaled(28), Theme.minTarget), height: max(Theme.scaled(28), Theme.minTarget))
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -88,20 +91,22 @@ struct FocusFace: View {
             FocusTicking(endsAt: timer.endsAt) { now in
                 let left = timer.remaining(at: now)
                 Text(FocusText.clock(left))
-                    .font(Theme.display(Self.timeSize).monospacedDigit())
+                    .font(Theme.display(timeSize).monospacedDigit())
                     .foregroundStyle(timer.isPaused ? Theme.warn : Theme.text)
                     .lineLimit(1)
                     .minimumScaleFactor(0.5)
+                    // Smaller for want of width only, never of height.
+                    .fixedSize(horizontal: false, vertical: true)
                     .accessibilityLabel(timer.isDone ? "Time is up" : "\(timer.phase.name), \(Self.spoken(left)) left")
             }
             Spacer(minLength: 8)
             if timer.isDone {
-                FocusDoneRing(color: timer.phase.tint, size: Self.buttonSize)
+                FocusDoneRing(color: timer.phase.tint, size: TextSize.figure(buttonSize))
             } else {
-                FocusPlayButton(running: timer.isRunning, tint: timer.tint, size: Self.buttonSize) { focus.toggle() }
+                FocusPlayButton(running: timer.isRunning, tint: timer.tint, size: buttonSize) { focus.toggle() }
             }
         }
-        .frame(minHeight: Self.buttonSize)
+        .frame(minHeight: TextSize.figure(buttonSize))
     }
 
     static func spoken(_ seconds: TimeInterval) -> String {
@@ -126,6 +131,7 @@ struct FocusFace: View {
                     progress
                     activeButtons
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
         } else {
             presets
@@ -152,11 +158,20 @@ struct FocusFace: View {
     }
 
     private var presets: some View {
+        // In large text the minutes go under the names.
+        ViewThatFits(in: .horizontal) {
+            presetRow(stacked: false)
+            presetRow(stacked: true)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func presetRow(stacked: Bool) -> some View {
         HStack(spacing: 4) {
             ForEach(FocusPhase.allCases, id: \.self) { phase in
-                FocusPreset(phase: phase, minutes: focus.settings[phase], selected: phase == timer.phase) {
-                    focus.select(phase)
-                }
+                FocusPreset(
+                    phase: phase, minutes: focus.settings[phase], selected: phase == timer.phase, stacked: stacked
+                ) { focus.select(phase) }
             }
         }
     }
@@ -173,11 +188,11 @@ private struct FocusPlayButton: View {
 
     var body: some View {
         Image(systemName: running ? "pause.fill" : "play.fill")
-            .font(.system(size: size * 0.36, weight: .semibold))
+            .font(.system(size: TextSize.figure(size * 0.36), weight: .semibold))
             // The triangle's middle is left of its frame's.
             .offset(x: running ? 0 : size * 0.03)
             .foregroundStyle(running ? tint : Theme.void)
-            .frame(width: size, height: size)
+            .frame(width: TextSize.figure(size), height: TextSize.figure(size))
             .background(Circle().fill(running ? tint.opacity(0.13) : tint))
             .overlay(Circle().strokeBorder(tint, lineWidth: 1.5))
             .shadow(color: tint.opacity(pressed ? 0.7 : 0.3), radius: pressed ? 14 : 8)
@@ -199,12 +214,14 @@ private struct FocusPreset: View {
     let phase: FocusPhase
     let minutes: Int
     let selected: Bool
+    let stacked: Bool
     let action: () -> Void
 
     @State private var pressed = false
 
     var body: some View {
-        HStack(spacing: 7) {
+        let layout = stacked ? AnyLayout(VStackLayout(spacing: 3)) : AnyLayout(HStackLayout(spacing: 7))
+        layout {
             Text(phase.shortName.uppercased()).fontWeight(.semibold)
             Text("\(minutes)")
         }
@@ -262,6 +279,7 @@ struct FocusDoneButtons: View {
                 go(next)
                 others
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
@@ -287,16 +305,19 @@ private struct FocusLengths: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             ForEach(FocusPhase.allCases, id: \.self) { phase in
-                HStack(spacing: 10) {
-                    Text(phase.name).font(Theme.body()).foregroundStyle(Theme.text)
-                    Spacer(minLength: 8)
-                    step("minus", phase, up: false)
-                    Text("\(focus.settings[phase]) min")
-                        .font(Theme.mono(13).monospacedDigit())
-                        .foregroundStyle(phase.tint)
-                        .frame(minWidth: Theme.scaled(62))
-                    step("plus", phase, up: true)
+                // Beside each other, or, in large text, under each other.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 10) {
+                        name(phase)
+                        Spacer(minLength: 8)
+                        steps(phase)
+                    }
+                    VStack(alignment: .leading, spacing: 6) {
+                        name(phase)
+                        steps(phase)
+                    }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityElement()
                 .accessibilityLabel(phase.name)
                 .accessibilityValue("\(focus.settings[phase]) minutes")
@@ -318,6 +339,22 @@ private struct FocusLengths: View {
         }
     }
 
+    private func name(_ phase: FocusPhase) -> some View {
+        Text(phase.name).font(Theme.body()).foregroundStyle(Theme.text).fixedSize()
+    }
+
+    private func steps(_ phase: FocusPhase) -> some View {
+        HStack(spacing: 10) {
+            step("minus", phase, up: false)
+            Text("\(focus.settings[phase]) min")
+                .font(Theme.mono(13).monospacedDigit())
+                .foregroundStyle(phase.tint)
+                .fixedSize()
+                .frame(minWidth: Theme.scaled(62))
+            step("plus", phase, up: true)
+        }
+    }
+
     private func step(_ symbol: String, _ phase: FocusPhase, up: Bool) -> some View {
         HUDIconButton(symbol: symbol, label: "\(phase.name), \(up ? "longer" : "shorter")") { change(phase, up: up) }
     }
@@ -326,120 +363,5 @@ private struct FocusLengths: View {
         var settings = focus.settings
         settings[phase] = FocusSettings.stepped(settings[phase], up: up)
         focus.update(settings)
-    }
-}
-
-// MARK: The tape
-
-/// The tape under its needle (`FocusTape`). While the timer runs it glides;
-/// otherwise nothing is drawn again. With Reduce Motion it moves once a
-/// second.
-struct FocusTapeView: View {
-    let timer: FocusTimer
-
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.windowInView) private var windowInView
-    #if !os(macOS)
-    @Environment(\.scenePhase) private var scenePhase
-    #endif
-    /// The scale the tape is coming from, and when it set out.
-    @State private var from: Double
-    @State private var changed = Date.distantPast
-    @State private var easing = false
-
-    init(timer: FocusTimer) {
-        self.timer = timer
-        _from = State(initialValue: Self.scale(timer.isRunning))
-    }
-
-    private static func scale(_ running: Bool) -> Double { running ? 1 : 0 }
-
-    /// The Mac's popover is in no scene, so there is no phase to go by; it is
-    /// taken down when it closes.
-    private var visible: Bool {
-        #if os(macOS)
-        windowInView
-        #else
-        windowInView && scenePhase != .background
-        #endif
-    }
-
-    var body: some View {
-        Group {
-            if reduceMotion {
-                FocusTicking(endsAt: visible ? timer.endsAt : nil) { now in
-                    drawing(at: now, zoom: Self.scale(timer.isRunning))
-                }
-            } else {
-                // At its quickest the tape moves 0.6 points a second, so
-                // thirty frames are as smooth as sixty.
-                TimelineView(.animation(minimumInterval: 1 / 30, paused: !visible || !(timer.isRunning || easing))) { context in
-                    drawing(at: context.date, zoom: FocusTape.eased(
-                        from: from, to: Self.scale(timer.isRunning), seconds: context.date.timeIntervalSince(changed)))
-                }
-            }
-        }
-        .frame(height: FocusTape.height)
-        .frame(maxWidth: .infinity)
-        .accessibilityHidden(true)
-        .onChange(of: timer.isRunning) { was, _ in
-            let now = Date()
-            from = FocusTape.eased(from: from, to: Self.scale(was), seconds: now.timeIntervalSince(changed))
-            changed = now
-            easing = true
-        }
-        .task(id: changed) {
-            guard easing else { return }
-            try? await Task.sleep(for: .seconds(FocusTape.settling + 0.1))
-            if !Task.isCancelled { easing = false }
-        }
-    }
-
-    private func drawing(at now: Date, zoom: Double) -> some View {
-        let tint = timer.tint, lit = timer.isActive, minutes = timer.remaining(at: now) / 60
-        return ZStack {
-            Canvas { context, size in
-                let tape = FocusTape(minutes: minutes, width: size.width, zoom: zoom)
-                for mark in tape.marks {
-                    let left = lit && mark.minutes <= minutes
-                    let top = mark.whole ? 0 : FocusTape.tall - FocusTape.short
-                    var line = Path()
-                    line.move(to: CGPoint(x: mark.x, y: top))
-                    line.addLine(to: CGPoint(x: mark.x, y: FocusTape.tall))
-                    let color = mark.whole ? (left ? tint : Theme.dim) : (left ? tint.opacity(0.55) : Theme.ghost)
-                    context.stroke(line, with: .color(color), lineWidth: mark.whole ? 1.2 : 1)
-                    if mark.whole {
-                        // The tape keeps its height at every text size, and
-                        // so do its numerals.
-                        context.draw(
-                            Text("\(Int(mark.minutes.rounded()))")
-                                .font(.system(size: 10, weight: .medium, design: .monospaced))
-                                .foregroundStyle(left ? tint : Theme.dim),
-                            at: CGPoint(x: mark.x, y: 27))
-                    }
-                }
-            }
-            .mask(LinearGradient(
-                stops: [
-                    .init(color: .clear, location: 0), .init(color: .black, location: FocusTape.fade),
-                    .init(color: .black, location: 1 - FocusTape.fade), .init(color: .clear, location: 1),
-                ], startPoint: .leading, endPoint: .trailing))
-            FocusNeedle()
-                .fill(tint)
-                .shadow(color: tint.opacity(0.8), radius: 4)
-        }
-    }
-}
-
-/// A small triangle and a line, at the middle.
-private struct FocusNeedle: Shape {
-    func path(in rect: CGRect) -> Path {
-        var path = Path()
-        path.move(to: CGPoint(x: rect.midX - 4, y: 0))
-        path.addLine(to: CGPoint(x: rect.midX + 4, y: 0))
-        path.addLine(to: CGPoint(x: rect.midX, y: 6))
-        path.closeSubpath()
-        path.addRect(CGRect(x: rect.midX - 0.75, y: 4, width: 1.5, height: 15))
-        return path
     }
 }

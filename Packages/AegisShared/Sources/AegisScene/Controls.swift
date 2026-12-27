@@ -497,29 +497,32 @@ public struct StatusPill: View {
     /// The pill's own height, at least (the phone's header: a pill to
     /// touch, not only to read).
     var minHeight: CGFloat?
+    /// Narrower, and the text smaller before it is cut short.
+    var tight = false
 
     public init(
         label: String, shown: String? = nil, color: Color, pulsing: Bool = false,
-        minHeight: CGFloat? = nil
+        minHeight: CGFloat? = nil, tight: Bool = false
     ) {
         self.label = label
         self.shown = shown
         self.color = color
         self.pulsing = pulsing
         self.minHeight = minHeight
+        self.tight = tight
     }
 
     public var body: some View {
-        HStack(spacing: 7) {
+        HStack(spacing: tight ? 5 : 7) {
             // Not drawn again for every step of the pulse: see Breathing.
             let dot = Circle()
                 .fill(color)
                 .frame(width: 6, height: 6)
                 .shadow(color: color.opacity(0.8), radius: 4)
             if pulsing { Breathing(period: .pi / 2, size: CGSize(width: 6, height: 6)) { dot } } else { dot }
-            HUDLabel(text: shown ?? label, color: color.opacity(0.9), size: 9)
+            HUDLabel(text: shown ?? label, color: color.opacity(0.9), size: 9, single: tight, shrinks: tight)
         }
-        .padding(.horizontal, 9)
+        .padding(.horizontal, tight ? 6 : 9)
         .padding(.vertical, 5)
         .frame(minHeight: minHeight)
         .background(ChamferedRect(cut: 5).fill(color.opacity(0.07)))

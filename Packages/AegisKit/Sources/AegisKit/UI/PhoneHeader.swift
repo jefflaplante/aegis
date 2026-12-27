@@ -79,7 +79,8 @@ struct PhoneHeaderRow<Avatar: View, Icons: View>: View {
 
     /// The badges, then what the avatar is doing in words when there is
     /// room. The words go first; then the badges say it shorter; then they
-    /// go one under the other, where one too long even so is cut short.
+    /// go one under the other, in smaller letters where they must, and one too
+    /// long even so is cut short.
     private var status: some View {
         ViewThatFits(in: .horizontal) {
             HStack(spacing: 8) {
@@ -90,18 +91,18 @@ struct PhoneHeaderRow<Avatar: View, Icons: View>: View {
             }
             HStack(spacing: 8) { pills(short: false) }
             HStack(spacing: 8) { pills(short: true) }
-            VStack(alignment: .leading, spacing: 8) { pills(short: true) }
+            VStack(alignment: .leading, spacing: 8) { pills(short: true, tight: true) }
         }
     }
 
     /// The size of a pill to see and of a finger to touch: the hit area
     /// reaches past the pill above and below, so the header is no taller
     /// for it.
-    private func pills(short: Bool) -> some View {
+    private func pills(short: Bool, tight: Bool = false) -> some View {
         ForEach(badges) { badge in
             let pill = StatusPill(
                 label: badge.label, shown: short ? badge.short : nil, color: badge.color, pulsing: badge.pulsing,
-                minHeight: Theme.pillTarget)
+                minHeight: Theme.pillTarget, tight: tight)
             if let open, let sheet = badge.opens {
                 let reach: CGFloat = badges.count > 1 && short ? 4 : 8
                 Button { open(sheet) } label: {

@@ -1,6 +1,7 @@
 #if os(macOS)
 @testable import AegisScene
 import AppKit
+@testable import AegisDesign
 import AegisFocus
 import SwiftUI
 import XCTest
@@ -36,6 +37,28 @@ final class PhoneHeaderTests: XCTestCase {
 
     private final class Found { var row = CGRect.zero; var icons = CGRect.zero }
 
+    private func row(
+        _ badges: [PhoneBadge], name: String, focus: FocusModel, report: @escaping (CGRect) -> Void
+    ) -> some View {
+        PhoneHeaderRow(
+            name: name, badges: badges, presence: "Ready", presenceColor: Theme.accent, open: { _ in }
+        ) {
+            Color.clear.frame(width: 48, height: 48)
+        } icons: {
+            HStack(spacing: 0) {
+                FocusHeaderIcon(focus: focus, open: false, width: InterfaceView.phoneIconWidth) {}
+                PhoneHeaderIcon(symbol: "dumbbell.fill", label: "Training", width: InterfaceView.phoneIconWidth) {}
+                PhoneHeaderIcon(symbol: "bolt.fill", label: "Activity", width: InterfaceView.phoneIconWidth) {}
+                PhoneHeaderIcon(symbol: "gearshape.fill", label: "Config", width: InterfaceView.phoneIconWidth) {}
+            }
+            .background(GeometryReader { proxy in
+                let _ = report(proxy.frame(in: .global))
+                Color.clear
+            })
+            .padding(.trailing, -8)
+        }
+    }
+
     private func layOut(
         _ badges: [PhoneBadge], name: String, screen: CGFloat, focus given: FocusModel? = nil
     ) -> Found {
@@ -47,20 +70,7 @@ final class PhoneHeaderTests: XCTestCase {
                 Color.clear
             }
         }
-        let row = PhoneHeaderRow(
-            name: name, badges: badges, presence: "Ready", presenceColor: Theme.accent, open: { _ in }
-        ) {
-            Color.clear.frame(width: 48, height: 48)
-        } icons: {
-            HStack(spacing: 0) {
-                FocusHeaderIcon(focus: focus, open: false, width: InterfaceView.phoneIconWidth) {}
-                PhoneHeaderIcon(symbol: "dumbbell.fill", label: "Training", width: InterfaceView.phoneIconWidth) {}
-                PhoneHeaderIcon(symbol: "bolt.fill", label: "Activity", width: InterfaceView.phoneIconWidth) {}
-                PhoneHeaderIcon(symbol: "gearshape.fill", label: "Config", width: InterfaceView.phoneIconWidth) {}
-            }
-            .background(report { found.icons = $0 })
-            .padding(.trailing, -8)
-        }
+        let row = row(badges, name: name, focus: focus) { found.icons = $0 }
         .background(report { found.row = $0 })
         .padding(.horizontal, Self.margin)
         .frame(width: screen, height: 300, alignment: .topLeading)
@@ -88,6 +98,46 @@ final class PhoneHeaderTests: XCTestCase {
                             XCTAssertLessThanOrEqual(found.icons.maxX, screen - Self.margin + 8.5, at)
                         }
                     }
+                }
+            }
+        }
+    }
+
+    /// The largest text size of the iPhone, on every screen.
+    func testTheHeaderFitsTheLargestSystemText() {
+        let was = TextSize.rearranges
+        defer { TextSize.rearranges = was; TextSize.follow(.large) }
+        TextSize.rearranges = true
+        TextSize.follow(.accessibility5)
+        for screen in Self.screens {
+            for state in Self.states {
+                let found = layOut([.gateway(state)], name: "Household Assistant", screen: screen)
+                XCTAssertLessThanOrEqual(found.row.width, screen - 2 * Self.margin + 0.5, "\(screen)")
+                XCTAssertEqual(found.icons.width, 160, accuracy: 0.5, "\(screen)")
+                XCTAssertLessThanOrEqual(found.icons.maxX, screen - Self.margin + 8.5, "\(screen)")
+            }
+        }
+    }
+
+    /// PNG files of the header (AEGIS_SNAPSHOT_DIR).
+    func testRenderTheHeader() throws {
+        guard let directory = ProcessInfo.processInfo.environment["AEGIS_SNAPSHOT_DIR"], !directory.isEmpty else {
+            throw XCTSkip("Set AEGIS_SNAPSHOT_DIR to render the header.")
+        }
+        let was = TextSize.rearranges
+        defer { TextSize.rearranges = was; TextSize.follow(.large) }
+        TextSize.rearranges = true
+        for (name, size) in [("default", DynamicTypeSize.large), ("largest", .accessibility5)] {
+            TextSize.follow(size)
+            for screen in [320.0, 402.0] {
+                for state in ["ready", "running", "paused", "done"] {
+                    let focus = FocusModel(store: FocusStore(defaults: nil))
+                    focus.show(FocusDemo.parse(["--demo", "--demo-focus=\(state)"])!.timer(settings: focus.settings, now: Date()))
+                    let view = row([.gateway(.online)], name: "Aegis", focus: focus, report: { _ in })
+                        .padding(.horizontal, Self.margin).padding(.vertical, 8)
+                        .frame(width: screen).background(Theme.void)
+                    try FocusTimerUITests.write(view, to: URL(fileURLWithPath: directory)
+                        .appendingPathComponent("header-\(Int(screen))-\(name)-\(state).png"))
                 }
             }
         }

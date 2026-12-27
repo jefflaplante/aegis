@@ -133,13 +133,18 @@ public struct HUDLabel: View {
     /// text may take a second line, unless `single`.
     var lines: Int? = 1
     var single = false
+    /// Smaller, at any text size, rather than cut short.
+    var shrinks = false
 
-    public init(text: String, color: Color = Theme.dim, size: CGFloat = 10, lines: Int? = 1, single: Bool = false) {
+    public init(
+        text: String, color: Color = Theme.dim, size: CGFloat = 10, lines: Int? = 1, single: Bool = false, shrinks: Bool = false
+    ) {
         self.text = text
         self.color = color
         self.size = size
         self.lines = lines
         self.single = single
+        self.shrinks = shrinks
     }
 
     public var body: some View {
@@ -148,7 +153,7 @@ public struct HUDLabel: View {
             .tracking(1.6)
             .foregroundStyle(color)
             .lineLimit(lines == 1 && !single ? TextSize.lines(for: text) : lines)
-            .minimumScaleFactor(TextSize.stacks && lines == 1 ? 0.7 : 1)
+            .minimumScaleFactor(shrinks ? 0.4 : (TextSize.stacks && lines == 1 ? 0.7 : 1))
             .fixedSize(horizontal: false, vertical: lines == nil)
     }
 }
