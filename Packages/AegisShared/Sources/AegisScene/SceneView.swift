@@ -1162,7 +1162,10 @@ private struct ActionView: View {
     private func fire(_ actionID: String) {
         if plugin, let form = ActionForm(node.raw["form"]) {
             let label = node.string("label") ?? "Run"
-            formAsk = ActionFormAsk(id: "action:\(actionID)", form: form, title: label, button: "Done") { values in
+            formAsk = ActionFormAsk(
+                id: "action:\(actionID)", form: form, title: label, button: form.submit ?? "Done",
+                draftKey: demo ? nil : action?.widgetID.map { PluginButtons.key(widgetID: $0, actionID: actionID) }
+            ) { values in
                 send(actionID, form: values)
             }
             return

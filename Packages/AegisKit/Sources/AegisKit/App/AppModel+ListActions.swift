@@ -168,10 +168,12 @@ extension AppModel {
         switch frame {
         case .surfaceAck(let ack):
             guard let tap = pluginButtons.finish(requestID: ack.requestID) else { return false }
+            FormDrafts.shared.done(PluginButtons.key(widgetID: tap.widgetID, actionID: tap.actionID))
             sliderAnswered(tap)
             return true
         case .error(let error):
             guard let tap = pluginButtons.finish(requestID: error.requestID) else { return false }
+            FormDrafts.shared.refused(PluginButtons.key(widgetID: tap.widgetID, actionID: tap.actionID))
             showTileNotice(error.message.isEmpty ? "It did not go through" : error.message, on: tap.widgetID)
             sliderAnswered(tap)
             return true

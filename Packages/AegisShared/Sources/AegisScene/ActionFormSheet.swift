@@ -10,18 +10,30 @@ struct ActionFormAsk: Identifiable {
     /// The sheet's heading when the form has no title of its own.
     let title: String
     let button: String
+    /// Where a long text being written is kept until the gateway answers
+    /// (FormDrafts). Nil when nothing would say that it went through.
+    var draftKey: String?
     let submit: ([String: String]) -> Void
 }
 
 /// The sheet an action's form is filled in on (ActionForm.swift): a wheel
-/// for a time, chips for a choice, a field for text. The button is off
-/// until every field holds something the gateway will take.
+/// for a time, chips for a choice, a field for text, an editor for a text
+/// of several lines. The button is off until every field holds something
+/// the gateway will take. A long text outlives the sheet: only Cancel
+/// throws it away.
 struct ActionFormSheet: View {
     let ask: ActionFormAsk
 
     @Environment(\.dismiss) private var dismiss
     @State private var values: [String: String] = [:]
     @FocusState private var focus: String?
+    /// The text was sent before and nothing said whether it went through.
+    @State private var unanswered = false
+    /// Cancel or the send button closed the sheet: nothing more is kept.
+    @State private var settled = false
+
+    private var long: Bool { ask.form.isLong }
+    private var draftKey: String? { long ? ask.draftKey : nil }
 
     private func value(_ field: ActionForm.Field) -> Binding<String> {
         Binding(
@@ -52,23 +64,60 @@ struct ActionFormSheet: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .scrollBounceBehavior(.basedOnSize)
+            if unanswered {
+                Text("This was sent before, and no answer came back. Check whether it went out before you send it again.")
+                    .font(Theme.body(12))
+                    .foregroundStyle(Theme.warn)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             HStack(spacing: 10) {
                 Spacer(minLength: 0)
-                HUDButton(title: "Cancel", tint: Theme.dim) { dismiss() }
+                HUDButton(title: "Cancel", tint: Theme.dim) {
+                    settled = true
+                    if let draftKey { FormDrafts.shared.drop(draftKey) }
+                    dismiss()
+                }
                     .keyboardShortcut(.cancelAction)
                 HUDButton(title: ask.button, prominent: true, enabled: ready != nil) {
                     guard let ready else { return }
+                    settled = true
+                    if let draftKey { FormDrafts.shared.submitted(filled, for: draftKey) }
                     dismiss()
                     ask.submit(ready)
                 }
-                .keyboardShortcut(.defaultAction)
+                // Return in the address line of a mail must not send it.
+                .keyboardShortcut(long ? KeyboardShortcut(.return, modifiers: .command) : .defaultAction)
             }
         }
         .padding(20)
-        .frame(minWidth: 300, idealWidth: 360, maxWidth: 460)
+        .frame(
+            minWidth: 300, idealWidth: long ? 560 : 360, maxWidth: long ? 700 : 460,
+            minHeight: long ? Self.longHeight : nil)
         .background(Theme.deep)
-        .presentationDetents([.medium, .large])
+        .presentationDetents(long ? [.large] : [.medium, .large])
         .presentationBackground(Theme.deep)
+        // Nothing keeps this text: a stray swipe must not lose it.
+        .interactiveDismissDisabled(long && ask.draftKey == nil && !values.isEmpty)
+        .onAppear(perform: restore)
+        .onChange(of: values) {
+            guard let draftKey, !settled else { return }
+            FormDrafts.shared.keep(filled, for: draftKey)
+        }
+    }
+
+    #if os(macOS)
+    private static let longHeight: CGFloat? = 480
+    #else
+    private static let longHeight: CGFloat? = nil
+    #endif
+
+    /// Takes up what was being written here before, for the fields the
+    /// form still has.
+    private func restore() {
+        guard let draftKey, let draft = FormDrafts.shared.draft(draftKey) else { return }
+        let names = Set(ask.form.fields.map(\.name))
+        values = draft.values.filter { names.contains($0.key) }
+        unanswered = draft.unanswered
     }
 
     @ViewBuilder
@@ -78,12 +127,15 @@ struct ActionFormSheet: View {
             FormTimeField(label: field.label, time: value(field))
         case .choice:
             FormChips(label: field.label, options: field.options, value: value(field))
+        case .text where field.long:
+            FormLongField(field: field, text: value(field), focus: $focus)
         case .text:
             TextField(field.placeholder ?? field.label, text: value(field))
                 .textFieldStyle(.plain)
                 .font(Theme.body(14))
                 .foregroundStyle(Theme.text)
                 .focused($focus, equals: field.name)
+                .modifier(EmailEntry(on: field.email))
                 .padding(.horizontal, 10)
                 .frame(minHeight: Theme.scaled(36))
                 .background {
@@ -92,6 +144,71 @@ struct ActionFormSheet: View {
                 }
                 .accessibilityLabel(field.label)
         }
+    }
+}
+
+/// A text of several lines, with how much too long it is once it is.
+private struct FormLongField: View {
+    let field: ActionForm.Field
+    @Binding var text: String
+    let focus: FocusState<String?>.Binding
+
+    var body: some View {
+        let over = text.unicodeScalars.count - ActionForm.maxLongText
+        VStack(alignment: .leading, spacing: 6) {
+            TextEditor(text: $text)
+                .font(Theme.body(14))
+                .foregroundStyle(Theme.text)
+                .scrollContentBackground(.hidden)
+                .focused(focus, equals: field.name)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 6)
+                .frame(height: Theme.scaled(240))
+                .overlay(alignment: .topLeading) {
+                    if text.isEmpty, let placeholder = field.placeholder {
+                        Text(verbatim: placeholder)
+                            .font(Theme.body(14))
+                            .foregroundStyle(Theme.faint)
+                            .padding(.horizontal, 11)
+                            .padding(.vertical, Self.placeholderTop)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                    }
+                }
+                .background {
+                    ChamferedRect(cut: 6).fill(Theme.line.opacity(0.18))
+                    ChamferedRect(cut: 6).stroke(focus.wrappedValue == field.name ? Theme.accent.opacity(0.6) : Theme.line, lineWidth: 1)
+                }
+                .accessibilityLabel(field.label)
+            if over > 0 {
+                Text("\(over) characters too long")
+                    .font(Theme.body(12))
+                    .foregroundStyle(Theme.warn)
+            }
+        }
+    }
+
+    /// Where the editor's own first line starts.
+    #if os(macOS)
+    private static let placeholderTop: CGFloat = 6
+    #else
+    private static let placeholderTop: CGFloat = 14
+    #endif
+}
+
+/// Typing e-mail addresses: nothing is corrected or capitalised.
+private struct EmailEntry: ViewModifier {
+    let on: Bool
+
+    func body(content: Content) -> some View {
+        #if os(iOS)
+        content
+            .keyboardType(on ? .emailAddress : .default)
+            .textInputAutocapitalization(on ? .never : .sentences)
+            .autocorrectionDisabled(on)
+        #else
+        content.autocorrectionDisabled(on)
+        #endif
     }
 }
 

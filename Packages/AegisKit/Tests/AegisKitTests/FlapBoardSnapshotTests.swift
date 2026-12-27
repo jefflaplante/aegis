@@ -177,6 +177,21 @@ final class FlapBoardTests: XCTestCase {
         let sheet = ActionFormSheet(ask: ActionFormAsk(id: "f", form: form, title: "Schedule", button: "Schedule") { _ in })
             .frame(width: 380, height: 300)
         try writeHosted(sheet, size: CGSize(width: 380, height: 300), wait: 0.5, to: out.appendingPathComponent("form-sheet.png"))
+
+        let mail = ActionForm(title: "New message", fields: [
+            .init(name: "to", label: "To", kind: .text, placeholder: "name@example.com", email: true),
+            .init(name: "cc", label: "Cc", kind: .text, optional: true, email: true),
+            .init(name: "subject", label: "Subject", kind: .text),
+            .init(name: "text", label: "Message", kind: .text, placeholder: "Write your message", long: true),
+        ], submit: "Send")
+        FormDrafts.shared.submitted(
+            ["to": "sam@acme.example", "cc": "", "subject": "Thursday", "text": "Hi Sam,\n\nThursday at 2 works.\n\nOwner"], for: "mail")
+        for (name, key) in [("empty", "none"), ("unanswered", "mail")] {
+            let sheet = ActionFormSheet(ask: ActionFormAsk(id: name, form: mail, title: "New message", button: "Send", draftKey: key) { _ in })
+                .frame(width: 560, height: 620)
+            try writeHosted(sheet, size: CGSize(width: 560, height: 620), wait: 0.5, to: out.appendingPathComponent("mail-form-\(name).png"))
+        }
+        FormDrafts.shared.drop("mail")
     }
 
     @MainActor
