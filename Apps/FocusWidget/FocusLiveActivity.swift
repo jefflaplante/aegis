@@ -39,14 +39,9 @@ struct FocusLiveActivity: Widget {
                     FocusLiveControls(state: state, over: over).padding(.top, 6)
                 }
             } compactLeading: {
-                FocusLiveRing(state: state, over: over, size: 20)
+                FocusCompactRing(state: state, over: over)
             } compactTrailing: {
-                // A fixed width: the system would give a counting text all
-                // the room there is.
-                FocusLiveClock(state: state, over: over)
-                    .font(.system(size: 13, weight: .medium, design: .monospaced))
-                    .minimumScaleFactor(0.7)
-                    .frame(width: 44, alignment: .trailing)
+                FocusCompactClock(state: state, over: over)
             } minimal: {
                 FocusLiveRing(state: state, over: over, size: 20)
             }
@@ -57,6 +52,62 @@ struct FocusLiveActivity: Widget {
 
     /// Opens the timer's face.
     private static let url = URL(string: "aegis://widget/focus")
+}
+
+/// The ring beside the camera, which is also the ring in the menu bar of a
+/// paired Mac. The Mac draws the island at about 0.6 of its size, but the
+/// system's ring larger than that, from the slot's left edge: a slot no wider
+/// than the ring cuts its right side off there.
+struct FocusCompactRing: View {
+    let state: FocusActivityAttributes.ContentState
+    let over: Bool
+
+    var body: some View {
+        FocusIslandRoom { limited in
+            FocusLiveRing(state: state, over: over, size: 20)
+                .frame(width: limited ? nil : 29, alignment: .leading)
+        }
+    }
+}
+
+/// The time left beside the camera, and in a paired Mac's menu bar. As large
+/// as the island has room for, since the Mac makes it so much smaller.
+struct FocusCompactClock: View {
+    let state: FocusActivityAttributes.ContentState
+    let over: Bool
+
+    var body: some View {
+        FocusIslandRoom { limited in
+            // Nothing where there is no room for a time: the ring then
+            // stands alone.
+            if !limited {
+                FocusLiveClock(state: state, over: over)
+                    .font(.system(size: 17, weight: .semibold))
+                    .minimumScaleFactor(0.7)
+                    // A fixed width: the system would give a counting text
+                    // all the room there is.
+                    .frame(width: 50, alignment: .trailing)
+            }
+        }
+    }
+}
+
+/// Tells its content whether the island is short of width, as on an iPhone
+/// held sideways. Before iOS 27 it never is.
+private struct FocusIslandRoom<Content: View>: View {
+    @ViewBuilder let content: (Bool) -> Content
+
+    var body: some View {
+        if #available(iOS 27.0, *) { Reader(content: content) } else { content(false) }
+    }
+
+    @available(iOS 27.0, *)
+    private struct Reader: View {
+        @Environment(\.isDynamicIslandLimitedInWidth) private var limited
+        let content: (Bool) -> Content
+
+        var body: some View { content(limited) }
+    }
 }
 
 /// Pause or Resume, and Stop; once time is up, the next phase and Stop.
