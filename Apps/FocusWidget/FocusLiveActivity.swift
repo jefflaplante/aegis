@@ -70,8 +70,9 @@ struct FocusCompactRing: View {
     }
 }
 
-/// The time left beside the camera, and in a paired Mac's menu bar. As large
-/// as the island has room for, since the Mac makes it so much smaller.
+/// The time left beside the camera, and in a paired Mac's menu bar. 22 pt
+/// here is 13 pt there, the size of the Mac's clock. Nothing tells the view
+/// which of the two it is drawn for.
 struct FocusCompactClock: View {
     let state: FocusActivityAttributes.ContentState
     let over: Bool
@@ -82,11 +83,11 @@ struct FocusCompactClock: View {
             // stands alone.
             if !limited {
                 FocusLiveClock(state: state, over: over)
-                    .font(.system(size: 17, weight: .semibold))
+                    .font(.system(size: 22, weight: .medium))
                     .minimumScaleFactor(0.7)
                     // A fixed width: the system would give a counting text
                     // all the room there is.
-                    .frame(width: 50, alignment: .trailing)
+                    .frame(width: 63, alignment: .trailing)
             }
         }
     }
