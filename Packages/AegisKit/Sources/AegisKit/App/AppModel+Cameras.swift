@@ -28,6 +28,11 @@ public final class CameraHub: ObservableObject {
     /// The camera whose live view is open, if any.
     @Published public internal(set) var live: LiveCamera?
 
+    /// The thumbnail it was opened from.
+    var liveFrom: UUID?
+    /// Where the cameras' thumbnails are.
+    let probes = CameraProbes()
+
     var listTask: Task<Void, Never>?
     var listedAt: Date?
     /// The last picture of each camera. Kept here and not by the views, so
@@ -248,10 +253,11 @@ extension AppModel {
         return try await api.cameraLive(id: camera, quality: quality, file: file, query: query)
     }
 
-    /// Opens the live view of a camera.
-    public func openCamera(_ spec: CameraNodeSpec, at event: CameraEvent? = nil) {
+    /// Opens the live view of a camera, out of the thumbnail `from`.
+    public func openCamera(_ spec: CameraNodeSpec, at event: CameraEvent? = nil, from: UUID? = nil) {
         guard !showSettings else { return }
         let name = spec.label ?? cameraHub.cameras[spec.camera]?.name ?? "Camera"
+        cameraHub.liveFrom = from
         cameraHub.live = LiveCamera(id: spec.camera, title: name, event: event)
     }
 
