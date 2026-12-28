@@ -112,7 +112,7 @@ struct CameraLiveView: View {
                         .opacity((flight.flies ? flight.part : 1) * max(0.3, 1 - flight.pull / 500))
                         .ignoresSafeArea()
                     if flight.flies || flight.marks > 0 {
-                        CameraFlightLines(part: flight.part, path: path)
+                        CameraTrailing(tail: flight.tail) { CameraFlightLines(part: flight.part, tail: $0, path: path) }
                             .opacity(flight.marks)
                             .allowsHitTesting(false)
                             .accessibilityHidden(true)
@@ -137,6 +137,7 @@ struct CameraLiveView: View {
             }
         }
         .overlay { marks }
+        .overlay { flashes }
         .overlay { clipPanel }
         .coordinateSpace(.named(CameraLiveHost.space))
         .background(keys)
@@ -431,10 +432,23 @@ struct CameraLiveView: View {
     @ViewBuilder
     private var marks: some View {
         if flight.flies || flight.marks > 0 {
-            CameraFlightMarks(part: flight.part, lock: flight.lock, path: path)
+            CameraTrailing(tail: flight.tail) { CameraFlightMarks(part: flight.part, tail: $0, lock: flight.lock, path: path) }
                 .opacity(flight.marks)
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
+        }
+    }
+
+    /// The rectangles that flash at both ends of the way.
+    @ViewBuilder
+    private var flashes: some View {
+        if !path.isEmpty {
+            Group {
+                if flight.flash > 0 { CameraFlash(rect: path.from.insetBy(dx: -3, dy: -3), cut: max(path.cut, 8), amount: flight.flash) }
+                if flight.arrival > 0 { CameraFlash(rect: path.to, cut: 16, amount: flight.arrival) }
+            }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
         }
     }
 

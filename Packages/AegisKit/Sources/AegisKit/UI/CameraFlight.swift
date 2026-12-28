@@ -20,6 +20,12 @@ final class CameraFlight: ObservableObject {
     /// The frame that locks onto the thumbnail: 0 wide around it, 1 on it.
     @Published private(set) var lock: CGFloat = 1
     @Published private(set) var marks: Double = 0
+    /// `part` a moment ago: where the smear begins.
+    @Published private(set) var tail: CGFloat = 1
+    /// The rectangle around the thumbnail, and the one around the picture in
+    /// its place: 1 as bright as they get, 0 not there.
+    @Published private(set) var flash: Double = 0
+    @Published private(set) var arrival: Double = 0
     /// Of the whole view, for the plain way in and out.
     @Published private(set) var shown: Double = 1
     /// The controls are there.
@@ -32,10 +38,23 @@ final class CameraFlight: ObservableObject {
 
     private var generation = 0
 
-    static let lockTime = 0.1
-    static let opening = Animation.spring(duration: 0.45, bounce: 0)
-    static let closing = Animation.spring(duration: 0.28, bounce: 0)
-    static let plain = 0.18
+    /// How long each part takes, in seconds. Opening is the first three.
+    enum Time {
+        /// A rectangle flashes around the thumbnail.
+        static let flash = 0.2
+        /// The picture grows, the lines ahead of it.
+        static let grow = 0.7
+        /// A rectangle flashes around the picture in its place.
+        static let arrive = 0.3
+        /// How long the smear behind the corners is, in time.
+        static let smear = 0.16
+        static let close = 0.4
+        /// Fading in or out without a flight.
+        static let plain = 0.18
+    }
+
+    static let opening = Animation.timingCurve(0.45, 0, 0.12, 1, duration: Time.grow)
+    static let closing = Animation.spring(duration: Time.close, bounce: 0)
 
     var flies: Bool { phase == .locking || phase == .opening || phase == .closing }
     /// Whether what is behind it is out of reach.
@@ -48,7 +67,7 @@ final class CameraFlight: ObservableObject {
         let mine = generation
         if phase == .closing {
             if shown < 1 || reduceMotion {
-                withAnimation(.easeOut(duration: Self.plain)) { shown = 1 }
+                withAnimation(.easeOut(duration: Time.plain)) { shown = 1 }
                 land(mine)
             } else {
                 rise(mine)
@@ -65,7 +84,7 @@ final class CameraFlight: ObservableObject {
             // From the next frame on: the view is being put in now.
             Task {
                 guard generation == mine else { return }
-                withAnimation(.easeOut(duration: Self.plain)) { shown = 1 }
+                withAnimation(.easeOut(duration: Time.plain)) { shown = 1 }
                 land(mine)
             }
             return
@@ -74,16 +93,23 @@ final class CameraFlight: ObservableObject {
         cut = place.cut
         shown = 1
         part = 0
+        tail = 0
         lock = 0
         marks = 0
+        flash = 0
+        arrival = 0
         phase = .locking
         Task {
             guard generation == mine else { return }
-            withAnimation(.easeOut(duration: Self.lockTime)) {
+            withAnimation(.easeOut(duration: Time.flash / 2)) {
                 lock = 1
                 marks = 1
             }
-            try? await Task.sleep(nanoseconds: UInt64(Self.lockTime * 1_000_000_000))
+            withAnimation(.easeOut(duration: Time.flash * 0.3)) { flash = 1 }
+            try? await Task.sleep(nanoseconds: UInt64(Time.flash * 0.4 * 1_000_000_000))
+            guard generation == mine else { return }
+            withAnimation(.easeOut(duration: Time.flash)) { flash = 0 }
+            try? await Task.sleep(nanoseconds: UInt64(Time.flash * 0.6 * 1_000_000_000))
             guard generation == mine else { return }
             rise(mine)
         }
@@ -98,11 +124,24 @@ final class CameraFlight: ObservableObject {
     private func rise(_ mine: Int) {
         phase = .opening
         marks = 1
+        // The same way, begun later.
+        Task {
+            try? await Task.sleep(nanoseconds: UInt64(Time.smear * 1_000_000_000))
+            guard generation == mine else { return }
+            withAnimation(Self.opening) { tail = 1 }
+        }
         withAnimation(Self.opening, completionCriteria: .logicallyComplete) {
             part = 1
             pull = 0
         } completion: {
+            guard self.generation == mine else { return }
             self.land(mine)
+            withAnimation(.easeOut(duration: Time.arrive * 0.2)) { self.arrival = 1 }
+            Task {
+                try? await Task.sleep(nanoseconds: UInt64(Time.arrive * 0.25 * 1_000_000_000))
+                // Also when it closes by now: it must not stay.
+                withAnimation(.easeOut(duration: Time.arrive * 0.75)) { self.arrival = 0 }
+            }
         }
     }
 
@@ -121,6 +160,10 @@ final class CameraFlight: ObservableObject {
         let waiting = phase == .locking
         phase = .closing
         landed = false
+        withAnimation(.easeOut(duration: 0.1)) {
+            flash = 0
+            arrival = 0
+        }
         let end = {
             guard self.generation == mine else { return }
             self.phase = .gone
@@ -128,7 +171,7 @@ final class CameraFlight: ObservableObject {
             done()
         }
         guard let place, !reduceMotion else {
-            withAnimation(.easeOut(duration: Self.plain), completionCriteria: .logicallyComplete) {
+            withAnimation(.easeOut(duration: Time.plain), completionCriteria: .logicallyComplete) {
                 shown = 0
                 marks = 0
             } completion: { end() }
@@ -138,12 +181,13 @@ final class CameraFlight: ObservableObject {
         cut = place.cut
         if waiting {
             // It never left the thumbnail.
-            withAnimation(.easeOut(duration: Self.lockTime), completionCriteria: .logicallyComplete) { marks = 0 } completion: { end() }
+            withAnimation(.easeOut(duration: Time.flash / 2), completionCriteria: .logicallyComplete) { marks = 0 } completion: { end() }
             return
         }
         marks = 1
         withAnimation(Self.closing, completionCriteria: .logicallyComplete) {
             part = 0
+            tail = 0
             pull = 0
         } completion: { end() }
     }
@@ -204,47 +248,142 @@ private struct CameraScanLine: View {
     }
 }
 
-/// The frame on the picture and its corners.
+/// A line that glows: a few strokes over each other. A blur would be drawn
+/// anew in every frame, over the video.
+private struct CameraGlow<S: Shape>: View {
+    let shape: S
+    var strength: Double = 1
+
+    var body: some View {
+        ZStack {
+            shape.stroke(Theme.accent.opacity(0.07 * strength), style: Self.style(16))
+            shape.stroke(Theme.accent.opacity(0.13 * strength), style: Self.style(9))
+            shape.stroke(Theme.accent.opacity(0.30 * strength), style: Self.style(4.5))
+            shape.stroke(Theme.accent.opacity(strength), style: Self.style(1.6))
+        }
+    }
+
+    private static func style(_ width: CGFloat) -> StrokeStyle { StrokeStyle(lineWidth: width, lineCap: .round, lineJoin: .round) }
+}
+
+/// The rectangle that flashes: around the thumbnail before it opens, and
+/// around the picture when it is in its place.
+struct CameraFlash: View {
+    let rect: CGRect
+    let cut: CGFloat
+    /// 0 to 1.
+    let amount: Double
+
+    var body: some View {
+        ZStack {
+            CameraFlashShape(rect: rect, cut: cut).fill(Theme.accent.opacity(0.12))
+            CameraGlow(shape: CameraFlashShape(rect: rect.insetBy(dx: 1, dy: 1), cut: cut), strength: 1.4)
+        }
+        .opacity(amount)
+    }
+}
+
+private struct CameraFlashShape: Shape {
+    let rect: CGRect
+    let cut: CGFloat
+
+    func path(in _: CGRect) -> Path { ChamferedRect(cut: cut).path(in: rect) }
+}
+
+/// Draws `content` with a value that is animated by itself. The values one
+/// view animates share their animation: a second one that sets out later
+/// would pull the first off its way.
+struct CameraTrailing<Content: View>: View, Animatable {
+    var tail: CGFloat
+    @ViewBuilder let content: (CGFloat) -> Content
+
+    nonisolated var animatableData: CGFloat {
+        get { tail }
+        set { tail = newValue }
+    }
+
+    var body: some View { content(tail) }
+}
+
+/// The frame on the picture and its corners, and the frames it had just
+/// before, which fade behind it.
 struct CameraFlightMarks: View, Animatable {
     var part: CGFloat
+    var tail: CGFloat
     var lock: CGFloat
     var path: CameraFlightPath
 
+    // Not `tail`, see `CameraTrailing`.
     nonisolated var animatableData: AnimatablePair<CGFloat, CGFloat> {
         get { AnimatablePair(part, lock) }
         set { (part, lock) = (newValue.first, newValue.second) }
     }
 
     var body: some View {
-        let part = min(max(part, 0), 1), rect = path.rect(part)
+        let part = min(max(part, 0), 1), tail = min(max(tail, 0), 1), rect = path.rect(part)
         let wide = (1 - lock) * min(rect.width, rect.height) * 0.12
         ZStack {
+            if abs(part - tail) > 0.004 {
+                ForEach(1..<5) { i in
+                    let past = part + (tail - part) * CGFloat(i) / 4
+                    ChamferedRect(cut: path.corner(past)).path(in: path.rect(past))
+                        .stroke(Theme.accent.opacity(0.42 - 0.09 * Double(i)), lineWidth: 1.5)
+                }
+            }
             ChamferedRect(cut: path.corner(part)).path(in: rect)
                 .stroke(Theme.accent.opacity(0.5), lineWidth: 1)
-            CameraBrackets(length: 10 + 14 * part).path(in: rect.insetBy(dx: -wide, dy: -wide))
-                .stroke(Theme.accent, lineWidth: 2)
+            CameraGlow(shape: CameraFixedPath(path: CameraBrackets(length: 10 + 14 * part).path(in: rect.insetBy(dx: -wide, dy: -wide))))
         }
     }
 }
 
-/// The lines from the thumbnail's corners. They lie behind the picture.
+private struct CameraFixedPath: Shape {
+    let path: Path
+
+    func path(in _: CGRect) -> Path { path }
+}
+
+/// The lines from the thumbnail's corners, each with a bright end that leaves
+/// a smear. They lie behind the picture and run ahead of it.
 struct CameraFlightLines: View, Animatable {
     var part: CGFloat
+    var tail: CGFloat
     var path: CameraFlightPath
 
+    // Not `tail`, see `CameraTrailing`.
     nonisolated var animatableData: CGFloat {
         get { part }
         set { part = newValue }
     }
 
     var body: some View {
-        Path { lines in
-            for (start, end) in path.lines(min(max(part, 0), 1)) {
-                lines.move(to: start)
-                lines.addLine(to: end)
+        let now = path.lines(min(max(part, 0), 1)), past = path.lines(min(max(tail, 0), 1))
+        ZStack {
+            CameraGlow(shape: CameraFixedPath(path: Path { lines in
+                for (start, end) in now {
+                    lines.move(to: start)
+                    lines.addLine(to: end)
+                }
+            }), strength: 0.75)
+            ForEach(0..<3) { layer in
+                Path { smear in
+                    for (a, b) in zip(past, now) { Self.taper(from: a.1, to: b.1, width: [18, 10, 4][layer], into: &smear) }
+                }
+                .fill(Theme.accent.opacity([0.16, 0.28, 0.75][layer]))
             }
         }
-        .stroke(Theme.accent.opacity(0.6), lineWidth: 1)
+    }
+
+    /// From nothing at `a` to `width` at `b`, with a round end.
+    private static func taper(from a: CGPoint, to b: CGPoint, width: CGFloat, into path: inout Path) {
+        let x = b.x - a.x, y = b.y - a.y, length = (x * x + y * y).squareRoot()
+        guard length > 1 else { return }
+        let side = CGPoint(x: -y / length * width / 2, y: x / length * width / 2)
+        path.move(to: a)
+        path.addLine(to: CGPoint(x: b.x + side.x, y: b.y + side.y))
+        path.addLine(to: CGPoint(x: b.x + x / length * width / 2, y: b.y + y / length * width / 2))
+        path.addLine(to: CGPoint(x: b.x - side.x, y: b.y - side.y))
+        path.closeSubpath()
     }
 }
 

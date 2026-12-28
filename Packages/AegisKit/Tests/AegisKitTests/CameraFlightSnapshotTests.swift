@@ -63,12 +63,12 @@ final class CameraFlightSnapshotTests: XCTestCase {
             let place = CameraNodeSpec(camera: "demo-driveway", label: "Driveway")
             let from = try XCTUnwrap(hub.probes.ids(of: "demo-driveway").first)
             model.openCamera(place, from: from)
-            try await film(1)
+            try await film(1.5)
             XCTAssertNotNil(hub.live)
             let opened = frames
             frames = []
             model.closeCamera()
-            try await film(0.5)
+            try await film(0.6)
             guard let directory else { continue }
             for (name, all) in [("open", opened), ("close", frames)] {
                 let out = URL(fileURLWithPath: directory, isDirectory: true)
