@@ -230,7 +230,7 @@ struct CameraLiveView: View {
     private var stageView: some View {
         CameraStageView(
             video: videoSize, standardWidth: feed.standardWidth, zooms: stage == .live, mode: $zoom, offset: $offset,
-            onNeed: { feed.want(high: $0 || sharpening) },
+            onNeed: { feed.want(high: $0 || sharpening || zoom == .native) },
             onPercent: { percent = $0 },
             onTap: {
                 if controls, mayFade { controls = false } else { touch() }
@@ -243,8 +243,15 @@ struct CameraLiveView: View {
                         .opacity(demo ? 1 : 0.45)
                 }
                 if !demo {
-                    if let coming = feed.coming { surface(coming).zIndex(0) }
-                    surface(feed.shown).zIndex(1).opacity(feed.shown.picture ? 1 : 0)
+                    // The one that is coming lies behind the one shown. Each
+                    // keeps its view when they trade places, and with it the
+                    // picture on its layer.
+                    ForEach([feed.coming, feed.shown].compactMap { $0 }, id: \.id) { live in
+                        CameraVideoSurface(live: live)
+                            .opacity(live.picture ? 1 : 0)
+                            .zIndex(live === feed.shown ? 1 : 0)
+                            .accessibilityHidden(true)
+                    }
                 }
             }
             .accessibilityElement()
@@ -261,14 +268,14 @@ struct CameraLiveView: View {
         }
     }
 
-    private func surface(_ live: CameraLivePlayer) -> some View {
-        CameraVideoSurface(live: live).id(ObjectIdentifier(live)).accessibilityHidden(true)
-    }
-
     @ViewBuilder
     private var notice: some View {
-        if !demo {
+        if feed.floating {
+            CameraNotice(title: "In its own window", message: nil, warn: false).allowsHitTesting(false)
+        } else if !demo {
             switch feed.phase {
+            case .starting where feed.shown.picture:
+                EmptyView()
             case .starting:
                 VStack(spacing: 10) {
                     ProgressView().controlSize(.small).tint(Theme.accent)

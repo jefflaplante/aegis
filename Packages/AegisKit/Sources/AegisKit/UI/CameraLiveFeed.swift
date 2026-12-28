@@ -165,7 +165,7 @@ final class CameraLiveFeed: ObservableObject {
                 after(Self.stall) { feed in
                     guard feed.shown.quality == .high, feed.shown.phase == .stalled else { return }
                     feed.highWorks = false
-                    feed.note = "The connection does not keep up with the full resolution."
+                    feed.note = "The connection does not keep up with the full resolution, so this is the standard picture."
                     feed.open(.standard)
                 }
             }
@@ -218,14 +218,14 @@ final class CameraLiveFeed: ObservableObject {
         switch failure {
         case .busy:
             highAfter = Date().addingTimeInterval(Self.busyPause)
-            note = "Every full-resolution stream is in use. This is the standard one."
+            note = "All live streams are in use, so this is the standard picture."
             after(Self.busyPause) { $0.look() }
         case .notConnected, .offline, .upstream:
             highAfter = Date().addingTimeInterval(Self.busyPause)
             after(Self.busyPause) { $0.look() }
         default:
             highWorks = false
-            note = "The full-resolution stream does not play on this device. This is the standard one."
+            note = "The full-resolution stream does not play on this device, so this is the standard picture."
         }
     }
 
@@ -242,7 +242,7 @@ final class CameraLiveFeed: ObservableObject {
     // MARK: A window of its own
 
     #if os(macOS)
-    var canFloat: Bool { AVPictureInPictureController.isPictureInPictureSupported() && shown.picture }
+    var canFloat: Bool { AVPictureInPictureController.isPictureInPictureSupported() && (floating || shown.picture) }
 
     func toggleFloating() {
         if floating {
@@ -251,6 +251,7 @@ final class CameraLiveFeed: ObservableObject {
         }
         guard let layer = shown.layer, let floater = CameraFloater(layer: layer, change: { [weak self] on in
             guard let self else { return }
+            guard self.floating != on else { return }
             self.floating = on
             if !on { self.look() }
         }) else { return }
@@ -294,6 +295,7 @@ private final class CameraFloater: NSObject, @preconcurrency AVPictureInPictureC
     func stop() { controller.stopPictureInPicture() }
 
     func pictureInPictureControllerWillStartPictureInPicture(_ controller: AVPictureInPictureController) { change(true) }
+    func pictureInPictureControllerWillStopPictureInPicture(_ controller: AVPictureInPictureController) { change(false) }
     func pictureInPictureControllerDidStopPictureInPicture(_ controller: AVPictureInPictureController) { change(false) }
     func pictureInPictureController(
         _ controller: AVPictureInPictureController, failedToStartPictureInPictureWithError error: any Error

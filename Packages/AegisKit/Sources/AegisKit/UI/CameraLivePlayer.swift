@@ -6,7 +6,7 @@ import SwiftUI
 /// fetched through a loopback proxy that adds this device's token
 /// (CameraStreamProxy). CameraLiveFeed goes from one quality to another.
 @MainActor
-final class CameraLivePlayer: ObservableObject {
+final class CameraLivePlayer: ObservableObject, Identifiable {
     enum Phase: Equatable {
         /// The gateway is starting its relay; nothing to show yet.
         case starting
@@ -251,6 +251,11 @@ struct CameraVideoSurface {
                 let now = layer.isReadyForDisplay
                 Task { @MainActor [weak live] in
                     guard let live, live.picture != now else { return }
+                    #if os(macOS)
+                    // The layer is empty while the video is in a window of
+                    // its own. It comes back to a player that goes on.
+                    if !now, live.phase == .playing { return }
+                    #endif
                     live.picture = now
                 }
             }

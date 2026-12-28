@@ -1596,12 +1596,27 @@ never reaches it. Setting it up is all on the gateway (Conduit's
 - **The live view** starts the stream on demand; the gateway stops it soon
   after the last viewer closes. It runs about 2 to 4 seconds behind the
   camera. When the camera sends sound the gateway can relay (AAC or Opus),
-  a **Muted / Sound on** button appears beside Close. Every live view
-  starts muted. Muted, it does not interrupt music or a call's audio;
+  a speaker button appears at the top. Every live view starts muted. Muted, it does not interrupt music or a call's audio;
   with the sound on, an iPhone plays it even with the silent switch on.
   Tiles and the watch are always silent. The gateway relays a few streams
   at once (three by default); past that the view says the streams are in
   use.
+- **How large.** The picture fills the window. **Fit** shows all of it;
+  click it, or double-click the picture, for **100%**, one pixel of the
+  camera on one of the screen. Pinch or turn the scroll wheel for any size,
+  drag to move about. The view starts with the gateway's standard stream
+  and changes to the camera's own resolution, without a break, when the
+  picture is drawn larger than the standard one is. When that stream does
+  not play on the device, the connection is too slow for it or the gateway
+  has none left, the standard one stays and a line says why. The controls
+  fade while you watch. **Full screen** is at the top right (a phone turns
+  the picture on its side), and on a Mac so is **picture in picture**.
+- **Looking back from a camera.** Along the bottom are the other cameras and
+  the day's detections of this one, with a button for the one before and the
+  one after (arrow keys on a Mac). A detection shows the still taken when it
+  began; **Live** goes back. The list with the day and the kinds is beside
+  the picture on a wide window and under it on an upright one. A phone on
+  its side has the bar alone. There is no recorded video yet.
 - **The owner's, and the family's if the owner says so.** A household
   member sees cameras only after `conduit member set <name> --cameras on`
   on the gateway: then camera tiles the owner shares, and ones on the
@@ -2653,6 +2668,7 @@ reads it from `supports`.
 | `threads.live.v1` in `supports`, with `threads.v1` | Another device's turn streaming here, *Added to the running turn* notes, **Interrupt and send**, approval cards on every device, watch answers from a turn on another device | A turn elsewhere shows as a busy dot and its reply appears when it ends; approvals are answered by typing `yes CODE` / `no CODE`; no Interrupt |
 | `cameras.v1` in `supports` (a Conduit built with `with_unifi` and `cameras` configured); for a member, only with the owner's cameras switch | [Cameras](#cameras) | A camera tile says the gateway has no camera support; the assistant is not offered the node |
 | `cameras.wall.v1` (Conduit's camera wall) | [Cameras](#cameras) | The assistant pins a grid of single camera tiles; pictures have no age from the gateway and count from when they arrived |
+| `cameras.quality.v1` in `supports` (a live view in the quality asked for) | [The live view](#cameras) at the camera's own resolution | The standard stream is shown at every size |
 | `cameras.events.v1` in `supports` (Conduit's stored detections); for a member, only with the owner's recordings switch | [The detections timeline](#cameras) | The tile says that this gateway does not store detections; the assistant is not offered the node |
 | `media: true` in `/api/voice/capabilities`, owner token | [Sending pictures](#images) | A message with pictures is not sent, and Aegis says why |
 | The `Device` tool in `enabled_tools` | [Notifications from the assistant](#notifications-from-the-assistant) | The assistant cannot call `notify` |

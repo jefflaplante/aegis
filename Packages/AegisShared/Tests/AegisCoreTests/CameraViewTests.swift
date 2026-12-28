@@ -44,6 +44,11 @@ final class CameraViewTests: XCTestCase {
         XCTAssertFalse(zoom.needsHigh(4, standard: 0), "not known yet")
     }
 
+    func testOnlyTheHighStreamIsNamedInThePath() {
+        XCTAssertNil(CameraQuality.standard.path)
+        XCTAssertEqual(CameraQuality.high.path, "high")
+    }
+
     func testLayouts() {
         XCTAssertEqual(CameraViewLayout(CGSize(width: 1440, height: 900)), .wide)
         XCTAssertEqual(CameraViewLayout(CGSize(width: 834, height: 1194)), .stacked)
