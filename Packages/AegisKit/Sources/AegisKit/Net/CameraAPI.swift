@@ -108,11 +108,11 @@ extension MediaAPI {
 
     /// One file of the camera's live stream (playlist, init segment or
     /// media segment), whatever the status. `file` is a bare name.
-    func cameraLive(id: String, file: String, query: String?) async throws -> CameraLiveResponse {
+    func cameraLive(id: String, quality: CameraQuality = .standard, file: String, query: String?) async throws -> CameraLiveResponse {
         guard CameraID.isValid(id), CameraLiveFile.isValid(file) else { throw CameraFailure.unknownCamera }
         // The first playlist waits for the relay to start and cut its first
         // segment.
-        let (data, http) = try await cameraData(try cameraRequest("api/cameras/\(id)/live/\(file)", query: query, timeout: 45))
+        let (data, http) = try await cameraData(try cameraRequest("api/cameras/\(id)/live/\(quality.path.map { $0 + "/" } ?? "")\(file)", query: query, timeout: 45))
         return CameraLiveResponse(
             status: http.statusCode,
             contentType: http.value(forHTTPHeaderField: "Content-Type"),

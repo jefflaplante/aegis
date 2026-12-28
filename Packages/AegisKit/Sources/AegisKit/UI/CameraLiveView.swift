@@ -2,147 +2,285 @@ import AegisCore
 import AegisScene
 import SwiftUI
 
-/// A camera's live view, over the whole window. Opened by a tap on a
-/// camera tile; closed with Close, Escape or a tap beside the picture.
+// A camera over the whole window: its live picture, as large as there is room
+// for up to every pixel it has, and what it recognized. Sizes and steps are
+// AegisCore/CameraView.swift; the streams are CameraLiveFeed.
+
 struct CameraLiveView: View {
     let model: AppModel
+    @ObservedObject var hub: CameraHub
+    @ObservedObject var events: CameraEventLog
     let camera: LiveCamera
 
-    @StateObject private var live = CameraLivePlayer()
+    @StateObject private var feed = CameraLiveFeed()
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.windowInView) private var windowInView
-    /// The last still picture, shown until the stream has its first frame
-    /// (and instead of a stream in demo mode).
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+
+    @State private var stage: CameraStage
+    @State private var kinds = Set(CameraDetection.Kind.allCases)
+    /// Nil: today, also after midnight.
+    @State private var picked: Date?
+    @State private var panel: Bool
+    @State private var zoom: CameraZoom.Mode = .fit
+    @State private var offset: CGSize = .zero
+    /// 100% was chosen, and the stream that has it is on its way.
+    @State private var sharpening = false
+    /// The size it is drawn at, as a part of its own.
+    @State private var percent = 100
+    @State private var controls = true
+    @State private var touched = Date()
+    /// A still picture until the stream has its first frame, and instead of
+    /// one in demo mode.
     @State private var poster: CGImage?
 
+    private static let panelWidth: CGFloat = 300
+    /// How long the controls stay after the last touch.
+    private static let linger: TimeInterval = 3.5
+
+    init(model: AppModel, hub: CameraHub, camera: LiveCamera) {
+        self.model = model
+        self.hub = hub
+        events = hub.events
+        self.camera = camera
+        _stage = State(initialValue: camera.event.map(CameraStage.detection) ?? .live)
+        _picked = State(initialValue: Self.otherDay(camera.event))
+        _panel = State(initialValue: camera.event != nil)
+    }
+
+    /// The day of `event` unless that is today.
+    private static func otherDay(_ event: CameraEvent?) -> Date? {
+        event.flatMap { Calendar.current.isDateInToday($0.start) ? nil : $0.start }
+    }
+
     private var demo: Bool { model.demoActive }
+    private var keeps: Bool { hub.keepsEvents }
+    private var appShowing: Bool { AppShowing.now(windowInView: windowInView, scenePhase: scenePhase) }
+    private var runs: Bool { (appShowing || feed.floating) && !demo }
+
+    private struct StreamKey: Equatable { var camera: String; var runs: Bool; var high: Bool }
+    private struct DayKey: Equatable { var day: DateInterval; var generation: Int; var reading: Bool }
 
     var body: some View {
-        ZStack {
-            Theme.void.opacity(0.9).ignoresSafeArea()
-                .contentShape(Rectangle())
-                .onTapGesture { model.closeCamera() }
-            VStack(alignment: .leading, spacing: 12) {
-                HStack(spacing: 10) {
-                    // Name over state, so both stay whole on a phone
-                    // beside two buttons.
-                    VStack(alignment: .leading, spacing: 4) {
-                        HUDLabel(text: camera.title, color: Theme.accent, size: 12)
-                        statusLabel
-                    }
-                    Spacer(minLength: 8)
-                    if !demo, live.hasAudio {
-                        // Says what you hear now; a tap changes it.
-                        HUDButton(title: live.muted ? "Muted" : "Sound on", tint: live.muted ? Theme.dim : Theme.accent) {
-                            live.setMuted(!live.muted)
+        // The line at the present moves, and at midnight the day does.
+        TimelineView(.periodic(from: .now, by: 30)) { context in
+            let now = context.date, day = CameraDayLog.day(of: picked ?? now)
+            GeometryReader { geometry in
+                let layout = CameraViewLayout(geometry.size)
+                ZStack {
+                    Color.black.ignoresSafeArea()
+                    switch layout {
+                    case .wide, .bare:
+                        HStack(spacing: 0) {
+                            filled(layout, day: day, now: now)
+                            if panel, keeps, layout == .wide {
+                                side(day: day, now: now).frame(width: Self.panelWidth)
+                            }
                         }
-                        .fixedSize()
-                        .accessibilityLabel(live.muted ? "Camera sound is off. Turn it on" : "Camera sound is on. Turn it off")
+                    case .stacked:
+                        stacked(geometry.size, day: day, now: now)
                     }
-                    HUDButton(title: "Close", tint: Theme.dim) { model.closeCamera() }
-                        .fixedSize()
                 }
-                picture
             }
-            .padding(20)
-            .frame(maxWidth: 1100)
-            .background(
-                Button("Close") { model.closeCamera() }
-                    .keyboardShortcut(.cancelAction)
-                    .opacity(0)
-                    .frame(width: 0, height: 0)
-                    .accessibilityHidden(true))
+            .task(id: DayKey(day: day, generation: events.generation, reading: appShowing && keeps)) {
+                if appShowing, keeps { await model.followCameraDay(day) }
+            }
         }
+        .background(keys)
         .transition(.opacity)
+        .accessibilityElement(children: .contain)
+        .accessibilityAddTraits(.isModal)
         .task(id: camera.id) { await loadPoster() }
-        // The stream runs only while the app is in front. Behind another
-        // app on a phone, or in a Mac window that is in the Dock or wholly
-        // covered, it would keep the gateway relaying for nobody. It starts
-        // again when the window is back in view.
-        .task(id: StreamKey(camera: camera.id, showing: appShowing)) {
-            guard appShowing, !demo else {
-                live.stop()
+        // The streams run only while they can be seen. Behind another app on
+        // a phone, or in a Mac window that is in the Dock or wholly covered,
+        // they would keep the gateway relaying for nobody.
+        .task(id: StreamKey(camera: camera.id, runs: runs, high: hub.servesHigh)) {
+            guard runs else {
+                feed.stop()
                 return
             }
-            await live.start(model: model, camera: camera.id)
+            await feed.start(model: model, camera: camera.id, high: hub.servesHigh)
         }
-        .onDisappear { live.stop() }
+        .task(id: touched) {
+            guard controls else { return }
+            try? await Task.sleep(nanoseconds: UInt64(Self.linger * 1_000_000_000))
+            guard !Task.isCancelled, mayFade else { return }
+            controls = false
+            #if os(macOS)
+            NSCursor.setHiddenUntilMouseMoves(true)
+            #endif
+        }
+        .onChange(of: camera) { _, now in
+            show(now.event.map(CameraStage.detection) ?? .live)
+            picked = Self.otherDay(now.event) ?? picked
+            touch()
+        }
+        .onChange(of: feed.canSharpen) { settle() }
+        .onChange(of: feed.shown.quality) { settle() }
+        .onDisappear { feed.stop() }
     }
 
-    private struct StreamKey: Equatable {
-        var camera: String
-        var showing: Bool
+    // MARK: What happened on this camera
+
+    /// This camera's detections of the day, newest first.
+    private func shownEvents(_ day: DateInterval) -> [CameraEvent] {
+        events.days[day.start]?.log.events(cameras: [camera.id], kinds: kinds) ?? []
     }
 
-    private var appShowing: Bool {
-        AppShowing.now(windowInView: windowInView, scenePhase: scenePhase)
+    private func show(_ next: CameraStage) {
+        stage = next
+        zoom = .fit
+        offset = .zero
+        sharpening = false
+        feed.hold(next != .live)
+        touch()
     }
 
-    @ViewBuilder
-    private var statusLabel: some View {
-        if demo {
-            HUDLabel(text: "Demo picture", color: Theme.faint, size: 9)
-        } else {
-            switch live.phase {
-            case .starting: HUDLabel(text: "Starting stream", color: Theme.faint, size: 9)
-            case .playing: HUDLabel(text: "Live", color: Theme.ok, size: 9)
-            case .stalled: HUDLabel(text: "Waiting for the camera", color: Theme.warn, size: 9)
-            case .failed(let failure): HUDLabel(text: failure.title, color: Theme.warn, size: 9)
+    private func step(later: Bool) {
+        let day = CameraDayLog.day(of: picked ?? Date())
+        if let next = stage.next(in: shownEvents(day), later: later) { show(next) }
+    }
+
+    private func touch() {
+        controls = true
+        touched = Date()
+    }
+
+    /// The controls go only from a live picture that plays.
+    private var mayFade: Bool {
+        guard !voiceOver, stage == .live, !sharpening else { return false }
+        return demo || feed.phase == .playing
+    }
+
+    // MARK: Layouts
+
+    /// The picture over all there is, with the controls on it.
+    private func filled(_ layout: CameraViewLayout, day: DateInterval, now: Date) -> some View {
+        ZStack {
+            stageView.ignoresSafeArea()
+            VStack(spacing: 0) {
+                topBar(layout)
+                    .padding(.horizontal, 12)
+                    .padding(.bottom, 24)
+                    .background(shade(.top))
+                Spacer(minLength: 0)
+                VStack(spacing: 8) {
+                    if layout == .wide, others.count > 1 { switcher }
+                    if keeps { dayBar(day: day, now: now, scale: layout == .wide) }
+                }
+                .padding(.horizontal, 12)
+                .padding(.top, 24)
+                .padding(.bottom, 8)
+                .background(shade(.bottom))
+            }
+            .opacity(controls ? 1 : 0)
+            .allowsHitTesting(controls)
+            .accessibilityHidden(!controls)
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: controls)
+        }
+        #if os(macOS)
+        .onContinuousHover { phase in
+            if case .active = phase, !controls || Date().timeIntervalSince(touched) > 0.5 { touch() }
+        }
+        #endif
+    }
+
+    private func shade(_ edge: VerticalEdge) -> some View {
+        LinearGradient(
+            colors: [.black.opacity(0.75), .black.opacity(0)],
+            startPoint: edge == .top ? .top : .bottom, endPoint: edge == .top ? .bottom : .top)
+            .ignoresSafeArea()
+            .allowsHitTesting(false)
+    }
+
+    /// A phone held upright: the picture, and under it what is there to do.
+    private func stacked(_ size: CGSize, day: DateInterval, now: Date) -> some View {
+        let shape = videoSize
+        return VStack(spacing: 0) {
+            topBar(.stacked).padding(.horizontal, 4)
+            stageView
+                .frame(height: min(size.width * shape.height / max(shape.width, 1), size.height * 0.5))
+                .clipped()
+            if others.count > 1 { switcher.padding(.horizontal, 12).padding(.top, 10) }
+            if keeps {
+                dayBar(day: day, now: now, scale: true).padding(.horizontal, 4).padding(.top, 6)
+                detections(day: day, now: now)
+            } else {
+                Spacer(minLength: 0)
             }
         }
     }
 
-    private var showsVideo: Bool {
-        guard !demo else { return false }
-        switch live.phase {
-        case .playing, .stalled: return true
-        default: return false
-        }
+    private func side(day: DateInterval, now: Date) -> some View {
+        detections(day: day, now: now)
+            .background(Theme.void.ignoresSafeArea())
+            .overlay(alignment: .leading) { Rectangle().fill(Theme.line).frame(width: 1).ignoresSafeArea() }
     }
 
-    private var ratio: CGFloat {
-        if showsVideo { return live.ratio }
-        if let poster, poster.height > 0 { return CGFloat(poster.width) / CGFloat(poster.height) }
-        return live.ratio
+    // MARK: The large picture
+
+    /// The size in pixels of what is drawn.
+    private var videoSize: CGSize {
+        if feed.shown.picture, feed.shown.size.width > 0, !demo { return feed.shown.size }
+        if let poster { return CGSize(width: poster.width, height: poster.height) }
+        return CGSize(width: 1280, height: 720)
     }
 
-    private var picture: some View {
-        CameraFrame(height: nil, ratio: ratio) {
+    private var stageView: some View {
+        CameraStageView(
+            video: videoSize, standardWidth: feed.standardWidth, zooms: stage == .live, mode: $zoom, offset: $offset,
+            onNeed: { feed.want(high: $0 || sharpening) },
+            onPercent: { percent = $0 },
+            onTap: {
+                if controls, mayFade { controls = false } else { touch() }
+            },
+            onDoubleTap: toggleSize
+        ) {
             ZStack {
-                if let poster, !showsVideo {
-                    Image(decorative: poster, scale: 1)
-                        .resizable()
-                        .aspectRatio(contentMode: .fit)
+                if let poster, demo || !feed.shown.picture {
+                    Image(decorative: poster, scale: 1).resizable()
                         .opacity(demo ? 1 : 0.45)
                 }
                 if !demo {
-                    CameraVideoSurface(player: live.player)
-                        .opacity(showsVideo ? 1 : 0)
-                        .accessibilityLabel("\(camera.title), live")
+                    if let coming = feed.coming { surface(coming).zIndex(0) }
+                    surface(feed.shown).zIndex(1).opacity(feed.shown.picture ? 1 : 0)
                 }
-                overlay
+            }
+            .accessibilityElement()
+            .accessibilityLabel("\(camera.title), live picture")
+            .accessibilityValue(status.text)
+        } cover: {
+            if let event = stage.event {
+                CameraStillView(event: event, model: model, whole: true)
+                    .accessibilityElement()
+                    .accessibilityLabel("Picture of the detection: \(event.title), \(CameraClock.text(event.start))")
+            } else {
+                notice
             }
         }
-        // A click on the picture is not a click beside it.
-        .contentShape(Rectangle())
-        .onTapGesture {}
+    }
+
+    private func surface(_ live: CameraLivePlayer) -> some View {
+        CameraVideoSurface(live: live).id(ObjectIdentifier(live)).accessibilityHidden(true)
     }
 
     @ViewBuilder
-    private var overlay: some View {
+    private var notice: some View {
         if !demo {
-            switch live.phase {
+            switch feed.phase {
             case .starting:
                 VStack(spacing: 10) {
                     ProgressView().controlSize(.small).tint(Theme.accent)
-                    CameraNotice(title: "Starting stream", message: "The gateway is connecting to the camera.", warn: false)
+                    CameraNotice(title: "Starting stream", message: nil, warn: false)
                 }
+                .allowsHitTesting(false)
             case .failed(let failure):
                 VStack(spacing: 10) {
                     CameraNotice(title: failure.title, message: failure.message, warn: true)
                     if failure.retries {
                         HUDButton(title: "Try again") {
-                            Task { await live.start(model: model, camera: camera.id) }
+                            Task { await feed.start(model: model, camera: camera.id, high: hub.servesHigh) }
                         }
                     }
                 }
@@ -152,16 +290,267 @@ struct CameraLiveView: View {
         }
     }
 
+    // MARK: Size
+
+    private func toggleSize() {
+        touch()
+        guard stage == .live else { return }
+        if sharpening || zoom != .fit {
+            sharpening = false
+            animated { zoom = .fit; offset = .zero }
+        } else if feed.canSharpen {
+            sharpening = true
+            feed.want(high: true)
+        } else {
+            animated { zoom = .native }
+        }
+    }
+
+    /// 100% was waiting for the better stream, which is here or not to be had.
+    private func settle() {
+        guard sharpening, !feed.canSharpen else { return }
+        sharpening = false
+        animated { zoom = .native }
+        touch()
+    }
+
+    private func animated(_ change: () -> Void) {
+        if reduceMotion { change() } else { withAnimation(.easeInOut(duration: 0.2), change) }
+    }
+
+    private var sizeName: String {
+        if sharpening { return "100%…" }
+        return zoom == .fit ? "Fit" : "\(percent)%"
+    }
+
+    // MARK: Bars
+
+    private var status: (text: String, color: Color) {
+        if case .detection(let event) = stage {
+            let time = event.start.formatted(date: .omitted, time: .standard)
+            let when = Calendar.current.isDateInToday(event.start) ? time
+                : "\(event.start.formatted(.dateTime.month(.abbreviated).day())), \(time)"
+            return ("\(event.title), \(when), \(event.length(now: Date()))", event.kind.color)
+        }
+        if demo { return ("Demo picture", Theme.dim) }
+        switch feed.phase {
+        case .starting: return ("Starting stream", Theme.dim)
+        case .playing: return ("Live", Theme.ok)
+        case .stalled: return ("Waiting for the camera", Theme.warn)
+        case .failed(let failure): return (failure.title, Theme.warn)
+        }
+    }
+
+    private func topBar(_ layout: CameraViewLayout) -> some View {
+        HStack(alignment: .center, spacing: 0) {
+            CameraControl(symbol: "xmark", label: "Close camera") { model.closeCamera() }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(verbatim: camera.title).font(Theme.body(14).weight(.semibold)).foregroundStyle(Theme.text)
+                HStack(spacing: 5) {
+                    Circle().fill(status.color).frame(width: 6, height: 6).accessibilityHidden(true)
+                    Text(verbatim: status.text).font(Theme.body(11)).foregroundStyle(status.color)
+                }
+                if let note = feed.note, stage == .live {
+                    Text(verbatim: note).font(Theme.body(10)).foregroundStyle(Theme.dim)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .lineLimit(2)
+            .padding(.leading, 6)
+            .accessibilityElement(children: .combine)
+            Spacer(minLength: 6)
+            if stage != .live {
+                HUDButton(title: "Live", symbol: "dot.radiowaves.left.and.right", tint: Theme.ok) { show(.live) }
+                    .fixedSize()
+                    .frame(minHeight: 44)
+                    .accessibilityLabel("Back to the live picture")
+            } else {
+                liveControls
+            }
+            if keeps, layout == .wide {
+                CameraControl(symbol: "list.bullet.rectangle", label: panel ? "Hide detections" : "Show detections", on: panel) {
+                    if reduceMotion { panel.toggle() } else { withAnimation(.easeInOut(duration: 0.2)) { panel.toggle() } }
+                    touch()
+                }
+            }
+            fullScreenControl
+        }
+    }
+
+    @ViewBuilder
+    private var liveControls: some View {
+        if !demo, feed.hasAudio {
+            CameraControl(
+                symbol: feed.muted ? "speaker.slash.fill" : "speaker.wave.2.fill",
+                label: feed.muted ? "Turn camera sound on" : "Turn camera sound off", on: !feed.muted
+            ) {
+                feed.setMuted(!feed.muted)
+                touch()
+            }
+        }
+        Button(action: toggleSize) {
+            Text(verbatim: sizeName)
+                .font(Theme.mono(12)).monospacedDigit()
+                .foregroundStyle(zoom == .fit && !sharpening ? Theme.text : Theme.accent)
+                .frame(minWidth: 48, minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(zoom == .fit ? "Show at 100%" : "Fit")
+        .accessibilityLabel("Picture size")
+        .accessibilityValue(sizeName)
+        .accessibilityHint(zoom == .fit ? "Shows every pixel" : "Shows the whole picture")
+        #if os(macOS)
+        if !demo, feed.canFloat {
+            CameraControl(symbol: feed.floating ? "pip.exit" : "pip.enter", label: "Picture in picture", on: feed.floating) {
+                feed.toggleFloating()
+                touch()
+            }
+        }
+        #endif
+    }
+
+    @ViewBuilder
+    private var fullScreenControl: some View {
+        #if os(macOS)
+        CameraControl(symbol: "arrow.up.left.and.arrow.down.right", label: "Full screen") {
+            (NSApp.keyWindow ?? NSApp.mainWindow)?.toggleFullScreen(nil)
+            touch()
+        }
+        #else
+        // The view covers all of an iPad already. A phone turns the picture
+        // on its side.
+        if UIDevice.current.userInterfaceIdiom == .phone {
+            CameraControl(symbol: "arrow.up.left.and.arrow.down.right", label: "Full screen") {
+                Self.turnPhone()
+                touch()
+            }
+        }
+        #endif
+    }
+
+    #if os(iOS)
+    private static func turnPhone() {
+        guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene })
+            .first(where: { $0.activationState == .foregroundActive }) else { return }
+        let upright = scene.interfaceOrientation.isPortrait
+        scene.requestGeometryUpdate(.iOS(interfaceOrientations: upright ? .landscapeRight : .portrait))
+    }
+    #endif
+
+    // MARK: Other cameras
+
+    private var others: [CameraWallSpec.Entry] { CameraWallSpec().shown(hub.cameras) }
+
+    private var switcher: some View {
+        ScrollView(.horizontal) {
+            HStack(spacing: 8) {
+                ForEach(others, id: \.camera) { entry in
+                    let name = hub.cameras[entry.camera]?.name ?? "Camera", current = entry.camera == camera.id
+                    Button {
+                        if !current { model.openCamera(CameraNodeSpec(camera: entry.camera, label: name)) }
+                        touch()
+                    } label: {
+                        CameraThumb(model: model, shot: hub.shot(entry.camera), camera: entry.camera, name: name, current: current)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(name)
+                    .accessibilityAddTraits(current ? .isSelected : [])
+                }
+            }
+            .padding(1)
+        }
+        .scrollIndicators(.hidden)
+        .fixedSize(horizontal: false, vertical: true)
+        .accessibilityLabel("Cameras")
+    }
+
+    // MARK: Detections
+
+    private func dayBar(day: DateInterval, now: Date, scale: Bool) -> some View {
+        let held = events.days[day.start], shown = shownEvents(day)
+        return HStack(alignment: .top, spacing: 4) {
+            CameraControl(symbol: "backward.end.fill", label: "Previous detection", enabled: stage.next(in: shown, later: false) != nil) {
+                step(later: false)
+            }
+            VStack(spacing: 0) {
+                CameraLaneView(
+                    name: camera.title, day: day, events: shown, kinds: kinds,
+                    gaps: held?.known == true ? held?.log.gaps(now: now) ?? [] : [], current: stage.event, now: now
+                ) { show(.detection($0)) }
+                    .frame(height: 44)
+                if scale { CameraHourScale(day: day) }
+            }
+            .opacity(held?.known == true ? 1 : 0.5)
+            CameraControl(symbol: "forward.end.fill", label: "Next detection", enabled: stage.next(in: shown, later: true) != nil) {
+                step(later: true)
+            }
+        }
+    }
+
+    private func detections(day: DateInterval, now: Date) -> some View {
+        let held = events.days[day.start], shown = shownEvents(day)
+        return VStack(alignment: .leading, spacing: 8) {
+            CameraDayPicker(day: day, now: now, keeps: events.keeps) { date in
+                picked = Calendar.current.isDate(date, inSameDayAs: now) ? nil : date
+                show(.live)
+            }
+            CameraKindChips(
+                counts: held?.log.events(cameras: [camera.id], kinds: Set(CameraDetection.Kind.allCases)) ?? [], chosen: kinds
+            ) { kinds = $0 }
+                .padding(.horizontal, 8)
+            if let held, held.known, !held.log.gaps(now: now).isEmpty {
+                CameraGapLegend().padding(.horizontal, 8)
+            }
+            ScrollViewReader { proxy in
+                ScrollView {
+                    if shown.isEmpty {
+                        let known = held?.known == true
+                        CameraNotice(
+                            title: known ? "No detections" : held?.failure == nil ? "Loading detections" : "Not read",
+                            message: known && kinds.count < CameraDetection.Kind.allCases.count ? "None of the chosen kinds."
+                                : held?.failure?.message,
+                            warn: held?.failure != nil)
+                            .frame(maxWidth: .infinity, minHeight: 90)
+                    } else {
+                        CameraEventList(events: shown, current: stage.event?.id, name: nil, now: now) { show(.detection($0)) }
+                    }
+                }
+                .onChange(of: stage) {
+                    if let id = stage.event?.id { proxy.scrollTo(id) }
+                }
+            }
+        }
+        .padding(.top, 8)
+    }
+
+    // MARK: Keys and the still picture
+
+    private var keys: some View {
+        ZStack {
+            Button("Close") { model.closeCamera() }.keyboardShortcut(.cancelAction)
+            if keeps {
+                Button("Previous detection") { step(later: false) }.keyboardShortcut(.leftArrow, modifiers: [])
+                Button("Next detection") { step(later: true) }.keyboardShortcut(.rightArrow, modifiers: [])
+            }
+        }
+        .opacity(0)
+        .frame(width: 0, height: 0)
+        .accessibilityHidden(true)
+    }
+
     /// One still picture to look at while the stream starts; in demo mode
     /// a new one every second, since there is no stream.
     private func loadPoster() async {
+        // The tile's picture is here already.
+        poster = hub.shot(camera.id).image
         repeat {
             if case .success(let data) = await model.cameraSnapshot(camera.id),
                // Decoded away from the main thread: a full camera frame
                // would hold up the interface while it is read.
                let image = await Task.detached(priority: .userInitiated, operation: {
                    ImagePrep.decode(data, maxSide: 1920)
-               }).value {
+               }).value, !Task.isCancelled {
                 poster = image
             }
             guard demo else { return }
@@ -170,19 +559,205 @@ struct CameraLiveView: View {
     }
 }
 
+/// The picture in its room: fitted, or larger and moved about by pinch,
+/// scroll wheel and drag. `cover` lies over it and does not zoom.
+private struct CameraStageView<Picture: View, Cover: View>: View {
+    let video: CGSize
+    let standardWidth: Double
+    let zooms: Bool
+    @Binding var mode: CameraZoom.Mode
+    @Binding var offset: CGSize
+    /// Whether it is drawn larger than the standard stream is.
+    let onNeed: (Bool) -> Void
+    let onPercent: (Int) -> Void
+    let onTap: () -> Void
+    let onDoubleTap: () -> Void
+    @ViewBuilder let picture: () -> Picture
+    @ViewBuilder let cover: () -> Cover
+
+    @Environment(\.displayScale) private var density
+    /// What a pinch or drag started from.
+    @State private var pinch: (scale: Double, offset: CGSize)?
+    @State private var drag: CGSize?
+
+    var body: some View {
+        GeometryReader { geometry in
+            let zoom = CameraZoom(video: video, room: geometry.size, density: Double(density))
+            let scale = zoom.scale(mode), size = zoom.size(scale), place = zoom.clamped(offset, scale: scale)
+            ZStack {
+                Color.black
+                picture()
+                    .frame(width: size.width, height: size.height)
+                    .offset(place)
+                cover()
+            }
+            .frame(width: geometry.size.width, height: geometry.size.height)
+            .clipped()
+            .contentShape(Rectangle())
+            .onTapGesture(count: 2, perform: onDoubleTap)
+            .onTapGesture(perform: onTap)
+            .gesture(pan(zoom, scale: scale, place: place), including: zooms && scale > 1 ? .all : .subviews)
+            .simultaneousGesture(magnify(zoom, scale: scale, place: place), including: zooms ? .all : .subviews)
+            #if os(macOS)
+            .background(CameraWheel { factor, at in
+                guard zooms else { return }
+                let anchor = CGPoint(x: at.x - geometry.size.width / 2, y: at.y - geometry.size.height / 2)
+                take(zoom.zoomed(by: factor, at: anchor, scale: scale, offset: place))
+            })
+            #endif
+            .accessibilityZoomAction { action in
+                guard zooms else { return }
+                take(zoom.zoomed(by: action.direction == .zoomIn ? 1.5 : 1 / 1.5, at: .zero, scale: scale, offset: place))
+            }
+            .onChange(of: zoom.needsHigh(scale, standard: standardWidth), initial: true) { _, need in onNeed(need) }
+            .onChange(of: zoom.percent(scale), initial: true) { _, now in onPercent(now) }
+        }
+    }
+
+    private func take(_ next: (scale: Double, offset: CGSize)) {
+        // Back at the whole picture, it is that again.
+        mode = abs(next.scale - 1) < 0.01 ? .fit : .free(next.scale)
+        offset = next.offset
+    }
+
+    private func pan(_ zoom: CameraZoom, scale: Double, place: CGSize) -> some Gesture {
+        DragGesture(minimumDistance: 4)
+            .onChanged { value in
+                let from = drag ?? place
+                drag = from
+                offset = zoom.clamped(
+                    CGSize(width: from.width + value.translation.width, height: from.height + value.translation.height), scale: scale)
+            }
+            .onEnded { _ in drag = nil }
+    }
+
+    private func magnify(_ zoom: CameraZoom, scale: Double, place: CGSize) -> some Gesture {
+        MagnifyGesture()
+            .onChanged { value in
+                let from = pinch ?? (scale, place)
+                pinch = from
+                let anchor = CGPoint(
+                    x: (value.startAnchor.x - 0.5) * zoom.room.width, y: (value.startAnchor.y - 0.5) * zoom.room.height)
+                take(zoom.zoomed(by: value.magnification, at: anchor, scale: from.scale, offset: from.offset))
+            }
+            .onEnded { _ in pinch = nil }
+    }
+}
+
+#if os(macOS)
+import AppKit
+
+/// The scroll wheel over a view, as a zoom about the pointer. A scroll that
+/// goes sideways is left to what is there.
+private struct CameraWheel: NSViewRepresentable {
+    let onZoom: (_ factor: Double, _ at: CGPoint) -> Void
+
+    final class Catcher: NSView {
+        var onZoom: ((Double, CGPoint) -> Void)?
+        private var monitor: Any?
+
+        override var isFlipped: Bool { true }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if let monitor { NSEvent.removeMonitor(monitor) }
+            monitor = window == nil ? nil : NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
+                guard let self, event.window === self.window else { return event }
+                let at = self.convert(event.locationInWindow, from: nil)
+                let up = event.scrollingDeltaY
+                guard self.bounds.contains(at), abs(up) > abs(event.scrollingDeltaX) else { return event }
+                // A wheel's step is one line, a trackpad's one point.
+                self.onZoom?(exp(up * (event.hasPreciseScrollingDeltas ? 0.004 : 0.06)), at)
+                return nil
+            }
+        }
+    }
+
+    func makeNSView(context: Context) -> Catcher { Catcher() }
+    func updateNSView(_ view: Catcher, context: Context) { view.onZoom = onZoom }
+}
+#else
+import UIKit
+#endif
+
+/// A round-the-picture control: a symbol, 44 points to touch.
+struct CameraControl: View {
+    let symbol: String
+    let label: String
+    var on = false
+    var enabled = true
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: Theme.scaled(15), weight: .semibold))
+                .foregroundStyle(!enabled ? Theme.ghost : on ? Theme.accent : Theme.text)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!enabled)
+        .help(label)
+        .accessibilityLabel(label)
+    }
+}
+
+/// Another camera to go to, with its last picture.
+private struct CameraThumb: View {
+    let model: AppModel
+    @ObservedObject var shot: CameraShot
+    let camera: String
+    let name: String
+    let current: Bool
+
+    var body: some View {
+        ZStack(alignment: .bottomLeading) {
+            Theme.void
+            if let image = shot.image {
+                Image(decorative: image, scale: 1).resizable().scaledToFill().frame(width: 104, height: 58).clipped()
+            }
+            Text(verbatim: name)
+                .font(Theme.body(10).weight(.semibold))
+                .foregroundStyle(.white)
+                .lineLimit(1)
+                .padding(.horizontal, 5)
+                .padding(.vertical, 2)
+                .background(.black.opacity(0.6))
+        }
+        .frame(width: 104, height: 58)
+        .clipShape(ChamferedRect(cut: 6))
+        .overlay(ChamferedRect(cut: 6).strokeBorder(current ? Theme.accent : Theme.line, lineWidth: current ? 2 : 1))
+        .contentShape(Rectangle())
+        .task {
+            // The tiles do not fetch while a camera is open. Now and then is
+            // enough to tell one from another.
+            while !Task.isCancelled {
+                if shot.takenAt.map({ Date().timeIntervalSince($0) > 30 }) ?? true,
+                   case .success(let picture) = await model.cameraPicture(camera, width: 320),
+                   let decoded = await DisplayDecode.decode(
+                       picture.data, for: .init(width: 104, height: 58, cover: true, scale: 3, cap: 320)) {
+                    shot.show(decoded, of: picture, pixels: 320)
+                }
+                try? await Task.sleep(nanoseconds: 30_000_000_000)
+            }
+        }
+    }
+}
+
 /// Hosts the live view over the window while one is open. Watches the
 /// camera hub only.
 struct CameraLiveHost: View {
     let model: AppModel
     @ObservedObject var hub: CameraHub
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         ZStack {
             if let camera = hub.live {
-                CameraLiveView(model: model, camera: camera)
-                    .id(camera.id)
+                CameraLiveView(model: model, hub: hub, camera: camera)
             }
         }
-        .animation(.easeInOut(duration: 0.2), value: hub.live)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: hub.live == nil)
     }
 }

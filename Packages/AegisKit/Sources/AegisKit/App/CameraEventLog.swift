@@ -146,6 +146,16 @@ extension AppModel {
         await Task { await events.load(day) { try await api.cameraEvents(in: day, before: $0) } }.value
     }
 
+    /// Reads a day, and again after a failure, until the task ends. Frames
+    /// keep it up to date from then on.
+    func followCameraDay(_ day: DateInterval) async {
+        refreshCameraList()
+        while !Task.isCancelled {
+            await loadCameraDay(day)
+            try? await Task.sleep(nanoseconds: 30_000_000_000)
+        }
+    }
+
     /// The picture taken when `event` began, at 1280 pixels at most.
     func cameraStill(_ event: CameraEvent) async -> Result<CGImage, CameraFailure> {
         if let held = cameraHub.events.still(event.id) { return .success(held) }

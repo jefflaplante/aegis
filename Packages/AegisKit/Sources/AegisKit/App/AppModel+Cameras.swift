@@ -19,6 +19,8 @@ public final class CameraHub: ObservableObject {
     /// Whether the gateway stores what the cameras recognize and lets this
     /// connection see it.
     @Published public internal(set) var keepsEvents = false
+    /// Whether a live view can be asked for in the camera's own resolution.
+    @Published public internal(set) var servesHigh = false
     /// What they recognized, by day.
     let events = CameraEventLog()
     /// The camera whose live view is open, if any.
@@ -137,6 +139,8 @@ extension AppModel {
         if cameraHub.available != available { cameraHub.available = available }
         let keeps = demoMode || (available && gatewaySupports?.contains(Capability.camerasEventsV1) == true)
         if cameraHub.keepsEvents != keeps { cameraHub.keepsEvents = keeps }
+        let high = available && !demoMode && gatewaySupports?.contains(Capability.camerasQualityV1) == true
+        if cameraHub.servesHigh != high { cameraHub.servesHigh = high }
         if available {
             var source = Hasher()
             source.combine(demoMode)
@@ -237,9 +241,9 @@ extension AppModel {
     }
 
     /// One file of a camera's live stream, for the player's proxy.
-    func cameraLiveFile(camera: String, file: String, query: String?) async throws -> CameraLiveResponse {
+    func cameraLiveFile(camera: String, quality: CameraQuality, file: String, query: String?) async throws -> CameraLiveResponse {
         guard let api = mediaAPI else { throw CameraFailure.notConnected }
-        return try await api.cameraLive(id: camera, file: file, query: query)
+        return try await api.cameraLive(id: camera, quality: quality, file: file, query: query)
     }
 
     /// Opens the live view of a camera.

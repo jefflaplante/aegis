@@ -110,13 +110,7 @@ struct CameraTimelineView: View {
             content(day: day, now: now)
                 .task(id: Watch(day: day, generation: events.generation, reading: reading, keeps: hub.keepsEvents)) {
                     guard reading else { return }
-                    model.refreshCameraList()
-                    // Read once, then kept up to date by frames. Asked again
-                    // only after a failure.
-                    while !Task.isCancelled {
-                        await model.loadCameraDay(day)
-                        try? await Task.sleep(nanoseconds: 30_000_000_000)
-                    }
+                    await model.followCameraDay(day)
                 }
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
@@ -237,12 +231,7 @@ struct CameraTimelineView: View {
                 if day.contains(now), !held.log.listening {
                     note("The gateway does not hear from Protect now. What happens is not recorded.", symbol: "exclamationmark.triangle.fill", color: Theme.warn)
                 } else if !held.log.gaps(now: now).isEmpty {
-                    HStack(spacing: 6) {
-                        Canvas { context, size in CameraLaneView.hatch(context, CGRect(origin: .zero, size: size)) }
-                            .frame(width: 20, height: 9)
-                            .accessibilityHidden(true)
-                        Text("Not recorded by Conduit").font(Theme.body(11)).foregroundStyle(Theme.dim)
-                    }
+                    CameraGapLegend()
                 }
                 if !held.log.complete {
                     note("Only the latest \(CameraEventLog.maxPages * 1000) of this day are shown.", symbol: "ellipsis", color: Theme.dim)
@@ -481,6 +470,18 @@ struct CameraLaneView: View {
     }
 }
 
+/// What the hatched parts of a lane are.
+struct CameraGapLegend: View {
+    var body: some View {
+        HStack(spacing: 6) {
+            Canvas { context, size in CameraLaneView.hatch(context, CGRect(origin: .zero, size: size)) }
+                .frame(width: 20, height: 9)
+                .accessibilityHidden(true)
+            Text("Not recorded by Conduit").font(Theme.body(11)).foregroundStyle(Theme.dim)
+        }
+    }
+}
+
 /// The hours under a lane.
 struct CameraHourScale: View {
     let day: DateInterval
@@ -507,6 +508,9 @@ struct CameraHourScale: View {
 struct CameraStillView: View {
     let event: CameraEvent
     let model: AppModel
+    /// All of the picture in whatever room there is, not cut to the shape of
+    /// a tile.
+    var whole = false
 
     @State private var image: CGImage?
     @State private var failed = false
@@ -514,17 +518,16 @@ struct CameraStillView: View {
     private struct Wanted: Equatable { var id: Int64; var still: Bool }
 
     var body: some View {
-        Theme.void.opacity(0.5)
+        shaped
             .overlay {
                 if let image {
-                    Image(decorative: image, scale: 1).resizable().scaledToFill()
+                    Image(decorative: image, scale: 1).resizable().aspectRatio(contentMode: whole ? .fit : .fill)
                 } else if !event.still || failed {
                     CameraNotice(title: "No picture", message: nil, warn: false)
                 } else {
                     CameraNotice(title: "Loading picture", message: nil, warn: false)
                 }
             }
-            .aspectRatio(CameraFrameShape.standard, contentMode: .fit)
             .clipped()
             .task(id: Wanted(id: event.id, still: event.still)) {
                 image = model.cameraHub.events.still(event.id)
@@ -537,6 +540,15 @@ struct CameraStillView: View {
                 case .failure: failed = true
                 }
             }
+    }
+
+    @ViewBuilder
+    private var shaped: some View {
+        if whole {
+            Theme.void
+        } else {
+            Theme.void.opacity(0.5).aspectRatio(CameraFrameShape.standard, contentMode: .fit)
+        }
     }
 }
 
@@ -586,12 +598,13 @@ struct CameraEventCard: View {
 struct CameraEventList: View {
     let events: [CameraEvent]
     let current: Int64?
-    let name: (String) -> String
+    /// Nil where all are of one camera.
+    let name: ((String) -> String)?
     let now: Date
     let onSelect: (CameraEvent) -> Void
 
     var body: some View {
-        VStack(spacing: 0) {
+        LazyVStack(spacing: 0) {
             ForEach(events) { event in
                 Button { onSelect(event) } label: {
                     HStack(spacing: 10) {
@@ -601,7 +614,7 @@ struct CameraEventList: View {
                             .frame(width: Theme.scaled(18))
                         VStack(alignment: .leading, spacing: 1) {
                             Text(verbatim: event.title).font(Theme.body(12).weight(.semibold)).foregroundStyle(Theme.text)
-                            Text(verbatim: name(event.camera)).font(Theme.body(10)).foregroundStyle(Theme.dim)
+                            if let name { Text(verbatim: name(event.camera)).font(Theme.body(10)).foregroundStyle(Theme.dim) }
                         }
                         .lineLimit(1)
                         Spacer(minLength: 4)
