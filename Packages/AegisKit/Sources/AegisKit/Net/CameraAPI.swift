@@ -68,13 +68,15 @@ extension MediaAPI {
 
     /// The camera's picture with its age and state. With `anyAge` the
     /// gateway sends its last good one when there is no newer; one older
-    /// than that ignores it and answers as it always did.
-    public func cameraPicture(id: String, width: Int?, anyAge: Bool = true) async throws -> CameraPicture {
+    /// than that ignores it and answers as it always did. `sharp` asks for a
+    /// new one in the camera's best quality, ahead of every other request;
+    /// a gateway that does not know it sends the usual one.
+    public func cameraPicture(id: String, width: Int?, anyAge: Bool = true, sharp: Bool = false) async throws -> CameraPicture {
         // The id goes into a path: only the gateway's own shape is sent.
         guard CameraID.isValid(id) else { throw CameraFailure.unknownCamera }
         let (data, http) = try await cameraData(try cameraRequest(
             "api/cameras/\(id)/snapshot",
-            query: [anyAge ? "stale=1" : nil, width.map { "width=\($0)" }].compactMap { $0 }.joined(separator: "&"),
+            query: [anyAge ? "stale=1" : nil, width.map { "width=\($0)" }, sharp ? "quality=high" : nil].compactMap { $0 }.joined(separator: "&"),
             timeout: 20))
         guard http.statusCode == 200 else { throw CameraFailure(status: http.statusCode) }
         return CameraPicture(data: data, arrived: Date()) { http.value(forHTTPHeaderField: $0) }

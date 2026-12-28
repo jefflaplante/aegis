@@ -34,6 +34,10 @@ struct CameraLiveView: View {
     /// A still picture until the stream has its first frame, and instead of
     /// one in demo mode.
     @State private var poster: CGImage?
+    /// When `poster` was taken: it must not be taken for the live picture.
+    @State private var posterAt: Date?
+    /// How many pixels across the whole picture is drawn.
+    @State private var pixels: Double = 0
 
     private static let panelWidth: CGFloat = 300
     /// How long the controls stay after the last touch.
@@ -232,6 +236,7 @@ struct CameraLiveView: View {
             video: videoSize, standardWidth: feed.standardWidth, zooms: stage == .live, mode: $zoom, offset: $offset,
             onNeed: { feed.want(high: $0 || sharpening || zoom == .native) },
             onPercent: { percent = $0 },
+            onPixels: { pixels = $0 },
             onTap: {
                 if controls, mayFade { controls = false } else { touch() }
             },
@@ -239,8 +244,9 @@ struct CameraLiveView: View {
         ) {
             ZStack {
                 if let poster, demo || !feed.shown.picture {
+                    // As sharp as the live picture will be, or nearly, so it
+                    // is not dimmed. The line under the name says what it is.
                     Image(decorative: poster, scale: 1).resizable()
-                        .opacity(demo ? 1 : 0.45)
                 }
                 if !demo {
                     // The one that is coming lies behind the one shown. Each
@@ -281,6 +287,7 @@ struct CameraLiveView: View {
                     ProgressView().controlSize(.small).tint(Theme.accent)
                     CameraNotice(title: "Starting stream", message: nil, warn: false)
                 }
+                .opacity(poster == nil ? 1 : 0)
                 .allowsHitTesting(false)
             case .failed(let failure):
                 VStack(spacing: 10) {
@@ -341,7 +348,9 @@ struct CameraLiveView: View {
         }
         if demo { return ("Demo picture", Theme.dim) }
         switch feed.phase {
-        case .starting: return ("Starting stream", Theme.dim)
+        case .starting:
+            guard poster != nil, let at = posterAt else { return ("Starting live", Theme.warn) }
+            return ("Starting live, picture from \(at.formatted(date: .omitted, time: .standard))", Theme.warn)
         case .playing: return ("Live", Theme.ok)
         case .stalled: return ("Waiting for the camera", Theme.warn)
         case .failed(let failure): return (failure.title, Theme.warn)
@@ -549,16 +558,21 @@ struct CameraLiveView: View {
     /// One still picture to look at while the stream starts; in demo mode
     /// a new one every second, since there is no stream.
     private func loadPoster() async {
-        // The tile's picture is here already.
-        poster = hub.shot(camera.id).image
+        // The tile's picture is here already. A sharp one of this moment
+        // takes its place, and the video that one's.
+        let shot = hub.shot(camera.id)
+        poster = shot.image
+        posterAt = shot.takenAt
         repeat {
-            if case .success(let data) = await model.cameraSnapshot(camera.id),
+            let width = CameraRefresh.sharpWidth(pixels: pixels > 0 ? pixels : 1920)
+            if case .success(let picture) = await model.cameraPicture(camera.id, width: width, sharp: true),
                // Decoded away from the main thread: a full camera frame
                // would hold up the interface while it is read.
                let image = await Task.detached(priority: .userInitiated, operation: {
-                   ImagePrep.decode(data, maxSide: 1920)
+                   ImagePrep.decode(picture.data, maxSide: width)
                }).value, !Task.isCancelled {
                 poster = image
+                posterAt = picture.takenAt
             }
             guard demo else { return }
             try? await Task.sleep(nanoseconds: 1_000_000_000)
@@ -577,6 +591,7 @@ private struct CameraStageView<Picture: View, Cover: View>: View {
     /// Whether it is drawn larger than the standard stream is.
     let onNeed: (Bool) -> Void
     let onPercent: (Int) -> Void
+    let onPixels: (Double) -> Void
     let onTap: () -> Void
     let onDoubleTap: () -> Void
     @ViewBuilder let picture: () -> Picture
@@ -618,6 +633,7 @@ private struct CameraStageView<Picture: View, Cover: View>: View {
             }
             .onChange(of: zoom.needsHigh(scale, standard: standardWidth), initial: true) { _, need in onNeed(need) }
             .onChange(of: zoom.percent(scale), initial: true) { _, now in onPercent(now) }
+            .onChange(of: Double(zoom.fitted.width) * zoom.density, initial: true) { _, now in onPixels(now) }
         }
     }
 
