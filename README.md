@@ -1622,7 +1622,21 @@ never reaches it. Setting it up is all on the gateway (Conduit's
   one after (arrow keys on a Mac). A detection shows the still taken when it
   began; **Live** goes back. The list with the day and the kinds is beside
   the picture on a wide window and under it on an upright one. A phone on
-  its side has the bar alone. There is no recorded video yet.
+  its side has the bar alone.
+- **Recorded video.** Where Conduit has a local user of the camera system
+  (`cameras.username`), a detection plays from three seconds before it began,
+  and the line under the name says **Recording** with the time that is shown.
+  Drag along the timeline to look through the day: the nearest picture at hand
+  shows at once, a sharper one when the finger rests, and it plays from there
+  when you let go. Under the timeline are play and pause, 10 seconds back and
+  forward, the detection before and after, the speed (1x or 2x), **Save clip**
+  and the part of the day the timeline shows, from 24 hours down to 3 minutes;
+  pinching it, or the scroll wheel, does that too. An empty outline on the
+  timeline is a time without video; hatching has video, but Conduit was not
+  watching for detections. On a Mac the space bar plays and pauses, the arrows
+  go 10 seconds, and with Shift from detection to detection. Save clip fetches
+  up to five minutes as an MP4 file. Without that user everything is as
+  described before this point, with stills only.
 - **The owner's, and the family's if the owner says so.** A household
   member sees cameras only after `conduit member set <name> --cameras on`
   on the gateway: then camera tiles the owner shares, and ones on the
@@ -2675,6 +2689,7 @@ reads it from `supports`.
 | `cameras.v1` in `supports` (a Conduit built with `with_unifi` and `cameras` configured); for a member, only with the owner's cameras switch | [Cameras](#cameras) | A camera tile says the gateway has no camera support; the assistant is not offered the node |
 | `cameras.wall.v1` (Conduit's camera wall) | [Cameras](#cameras) | The assistant pins a grid of single camera tiles; pictures have no age from the gateway and count from when they arrived |
 | `cameras.quality.v1` in `supports` (a live view in the quality asked for) | [The live view](#cameras) at the camera's own resolution | The standard stream is shown at every size |
+| `cameras.footage.v1` in `supports` (Conduit with `cameras.username`) | [Recorded video](#cameras) | A detection shows its still, as before |
 | `cameras.events.v1` in `supports` (Conduit's stored detections); for a member, only with the owner's recordings switch | [The detections timeline](#cameras) | The tile says that this gateway does not store detections; the assistant is not offered the node |
 | `media: true` in `/api/voice/capabilities`, owner token | [Sending pictures](#images) | A message with pictures is not sent, and Aegis says why |
 | The `Device` tool in `enabled_tools` | [Notifications from the assistant](#notifications-from-the-assistant) | The assistant cannot call `notify` |
