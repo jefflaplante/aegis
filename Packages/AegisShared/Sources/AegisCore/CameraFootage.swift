@@ -69,7 +69,8 @@ public struct CameraFootage: Equatable, Sendable {
     public var trouble: String? {
         switch state {
         case "ok": return nil
-        case "refused": return "The camera system refuses the gateway's user for recorded video."
+        case "refused": return "The camera system does not accept the gateway's sign-in for recorded video."
+        case "no_right": return "The gateway's user has no right to see recordings in the camera system."
         case "unreadable": return "The camera system answers in a way this gateway does not know."
         default: return "The camera system does not answer for recorded video."
         }

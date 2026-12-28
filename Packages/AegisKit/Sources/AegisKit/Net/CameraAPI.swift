@@ -212,7 +212,8 @@ enum CameraFootageFailure: Error, Equatable {
         case 410: self = .ended
         case 425: self = .recent
         case 429, 503: self = .busy
-        case 401, 403: self = .other("This token may not see recordings.")
+        case 401: self = .other("This token may not see recordings.")
+        case 403: self = .other("This recording may not be seen: the gateway or the camera system does not allow it.")
         case 502, 504: self = .other("The camera system did not answer the gateway.")
         default: self = .other("The gateway answered \(status).")
         }

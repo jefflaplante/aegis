@@ -18,7 +18,10 @@ final class CameraFootageTests: XCTestCase {
         let first = try XCTUnwrap(footage.cameras["cam1"])
         XCTAssertEqual(first.missing(in: day, now: day.end), [DateInterval(start: Date(timeIntervalSince1970: 1_767_230_000), duration: 60)])
         XCTAssertEqual(footage.cameras["cam2"]?.missing(in: day, now: day.start.addingTimeInterval(60)), [DateInterval(start: day.start, duration: 60)])
-        XCTAssertNotNil(try CameraFootage(from: Data(#"{"state":"refused"}"#.utf8)).trouble)
+        let troubles = try ["refused", "no_right", "unreadable", "no_answer", "new"].map {
+            try XCTUnwrap(CameraFootage(from: Data(#"{"state":"\#($0)"}"#.utf8)).trouble)
+        }
+        XCTAssertEqual(Set(troubles).count, 4)
         // Before the oldest recording there is nothing.
         let late = CameraFootage.Camera(from: day.start.addingTimeInterval(3600))
         XCTAssertEqual(late.missing(in: day, now: day.end), [DateInterval(start: day.start, duration: 3600)])
