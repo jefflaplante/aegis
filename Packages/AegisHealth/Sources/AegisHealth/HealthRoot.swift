@@ -31,6 +31,8 @@ struct HealthRoot: View {
         }
         .tint(Theme.accent)
         .preferredColorScheme(.dark)
+        // The size of the window, for the sheets of details over it.
+        .modifier(WindowRoomReader())
         .modifier(DecisionHost())
         .sheet(item: $home.foodLog, onDismiss: {
             if let next = home.coachNext {

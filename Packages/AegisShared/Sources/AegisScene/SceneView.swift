@@ -218,9 +218,10 @@ public struct SceneNodeView: View, Equatable {
         case "divider":
             Rectangle().fill(Theme.line).frame(height: 1)
         // `style: "chip"` is a small boxed label (SceneRichViews.swift).
-        case "text": if ChipText.isChip(node) { ChipTextView(node: node) } else { text }
+        case "text": if ChipText.isChip(node) { ChipTextView(node: node) } else { text.modifier(SheetProse()) }
         case "markdown":
             MarkdownView(text: node.string("value") ?? "", color: Theme.color(node.tone))
+                .modifier(SheetProse())
         case "checklist": ChecklistView(node: node)
         // Rows that are swiped for actions (ListNodeView.swift).
         case ListSpec.nodeType: ListNodeView(node: node)
