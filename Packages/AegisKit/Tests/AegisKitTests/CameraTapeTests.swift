@@ -136,6 +136,15 @@ final class CameraTapeTests: XCTestCase {
         try await bench.wait("too new") { tape.phase == .failed(.recent) }
         tape.stop()
         XCTAssertNil(tape.shown)
+        let start = CACurrentMediaTime()
+        let file = try await api.cameraClip(id: camera, from: first, to: first.addingTimeInterval(30), name: "Clip.mp4")
+        defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
+        report.append(String(format: "clip of 30 s: %.2f s", CACurrentMediaTime() - start))
+        let clip = AVURLAsset(url: file), length = try await clip.load(.duration).seconds
+        XCTAssertGreaterThanOrEqual(length, 29.8)
+        XCTAssertLessThan(length, 37)
+        let playable = try await clip.load(.isPlayable)
+        XCTAssertTrue(playable)
         print(report.joined(separator: "\n"))
     }
 
