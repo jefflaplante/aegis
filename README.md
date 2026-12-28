@@ -1593,8 +1593,14 @@ never reaches it. Setting it up is all on the gateway (Conduit's
   well. New ones appear by themselves. A hatched stretch reads **Not recorded
   by Conduit**: the gateway was not listening then, so it cannot say whether
   anything happened. Nothing from before the gateway began storing is there.
-- **The live view** starts the stream on demand; the gateway stops it soon
-  after the last viewer closes. It runs about 2 to 4 seconds behind the
+- **The live view** opens out of the picture you clicked and goes back into
+  it: the close button, Escape, or on a phone or iPad a swipe down. Escape
+  leaves full screen first if the view turned it on. With Reduce Motion it
+  only fades. It shows a sharp still at once, under **Starting live** and the
+  time it was taken, until the video plays: a camera's stream can only begin
+  at its next keyframe, which may be several seconds away. The gateway stops
+  the stream soon after the last viewer closes. It runs about 2 to 5 seconds
+  behind the
   camera. When the camera sends sound the gateway can relay (AAC or Opus),
   a speaker button appears at the top. Every live view starts muted. Muted, it does not interrupt music or a call's audio;
   with the sound on, an iPhone plays it even with the silent switch on.
@@ -1604,11 +1610,11 @@ never reaches it. Setting it up is all on the gateway (Conduit's
 - **How large.** The picture fills the window. **Fit** shows all of it;
   click it, or double-click the picture, for **100%**, one pixel of the
   camera on one of the screen. Pinch or turn the scroll wheel for any size,
-  drag to move about. The view starts with the gateway's standard stream
-  and changes to the camera's own resolution, without a break, when the
-  picture is drawn larger than the standard one is. When that stream does
+  drag to move about. The view opens the camera's own resolution
+  when the picture is drawn larger than the gateway's standard stream is, and
+  that one otherwise; enlarged later, it changes over without a break. When that stream does
   not play on the device, the connection is too slow for it or the gateway
-  has none left, the standard one stays and a line says why. The controls
+  has none left, the standard one is shown and a line says why. The controls
   fade while you watch. **Full screen** is at the top right (a phone turns
   the picture on its side), and on a Mac so is **picture in picture**.
 - **Looking back from a camera.** Along the bottom are the other cameras and

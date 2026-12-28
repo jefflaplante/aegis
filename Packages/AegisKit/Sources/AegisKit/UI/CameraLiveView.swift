@@ -86,6 +86,12 @@ struct CameraLiveView: View {
                     Color.black
                         .opacity((flight.flies ? flight.part : 1) * max(0.3, 1 - flight.pull / 500))
                         .ignoresSafeArea()
+                    if flight.flies || flight.marks > 0 {
+                        CameraFlightLines(part: flight.part, path: path)
+                            .opacity(flight.marks)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                    }
                     switch layout {
                     case .wide, .bare:
                         HStack(spacing: 0) {
@@ -126,6 +132,9 @@ struct CameraLiveView: View {
                 feed.stop()
                 return
             }
+            // The room is measured first: it decides which stream to open.
+            for _ in 0..<20 where pixels == 0 { try? await Task.sleep(nanoseconds: 5_000_000) }
+            guard !Task.isCancelled else { return }
             await feed.start(model: model, camera: camera.id, high: hub.servesHigh)
         }
         .task(id: touched) {
@@ -262,9 +271,10 @@ struct CameraLiveView: View {
     /// The picture on its way between its thumbnail and its place.
     private func flying(_ stage: some View) -> some View {
         stage
-            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(CameraLiveHost.space)) } action: { room = $0 }
             .modifier(CameraFlightEffect(
                 part: flight.part, pull: flight.pull, path: path, room: room, fades: flight.phase == .closing))
+            // Read outside of the effect, which would move what is read.
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(CameraLiveHost.space)) } action: { room = $0 }
             .opacity(flight.phase == .locking ? 0 : 1)
     }
 

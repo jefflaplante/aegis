@@ -22,7 +22,7 @@ final class CameraLiveFeed: ObservableObject {
     /// A live view starts silent: sound is the viewer's choice, each time.
     @Published private(set) var muted = true
     /// The standard stream's width in pixels, once known.
-    @Published private(set) var standardWidth: Double = 0
+    @Published private(set) var standardWidth: Double = CameraZoom.usualStandard
     /// The video is in a window of its own.
     @Published private(set) var floating = false
 
@@ -115,6 +115,15 @@ final class CameraLiveFeed: ObservableObject {
     func want(high: Bool) {
         guard wantsHigh != high else { return }
         wantsHigh = high
+        if high, running, offered, highWorks, !first, coming == nil, shown.quality == .standard, !shown.picture,
+           shown.phase == .starting, let model {
+            // It has nothing to show yet, so there is nothing to keep.
+            Task { [camera] in
+                guard running, self.camera == camera, shown.quality == .standard, !shown.picture else { return }
+                await start(model: model, camera: camera, high: true)
+            }
+            return
+        }
         look()
     }
 

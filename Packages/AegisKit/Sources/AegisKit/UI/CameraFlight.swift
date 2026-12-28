@@ -202,8 +202,7 @@ private struct CameraScanLine: View {
     }
 }
 
-/// The frame on the picture, the lines from the thumbnail's corners, and the
-/// page behind growing dark.
+/// The frame on the picture and its corners.
 struct CameraFlightMarks: View, Animatable {
     var part: CGFloat
     var lock: CGFloat
@@ -218,18 +217,32 @@ struct CameraFlightMarks: View, Animatable {
         let part = min(max(part, 0), 1), rect = path.rect(part)
         let wide = (1 - lock) * min(rect.width, rect.height) * 0.12
         ZStack {
-            Path { lines in
-                for (start, end) in path.lines(part) {
-                    lines.move(to: start)
-                    lines.addLine(to: end)
-                }
-            }
-            .stroke(Theme.accent.opacity(0.55), lineWidth: 1)
             ChamferedRect(cut: path.corner(part)).path(in: rect)
                 .stroke(Theme.accent.opacity(0.5), lineWidth: 1)
             CameraBrackets(length: 10 + 14 * part).path(in: rect.insetBy(dx: -wide, dy: -wide))
                 .stroke(Theme.accent, lineWidth: 2)
         }
+    }
+}
+
+/// The lines from the thumbnail's corners. They lie behind the picture.
+struct CameraFlightLines: View, Animatable {
+    var part: CGFloat
+    var path: CameraFlightPath
+
+    nonisolated var animatableData: CGFloat {
+        get { part }
+        set { part = newValue }
+    }
+
+    var body: some View {
+        Path { lines in
+            for (start, end) in path.lines(min(max(part, 0), 1)) {
+                lines.move(to: start)
+                lines.addLine(to: end)
+            }
+        }
+        .stroke(Theme.accent.opacity(0.6), lineWidth: 1)
     }
 }
 
@@ -268,6 +281,9 @@ final class CameraProbes {
         entries[id] = Entry(view: view, camera: camera, cut: cut, inView: inView)
         if entries.count > 200 { entries = entries.filter { $0.value.view != nil } }
     }
+
+    /// The thumbnails of one camera.
+    func ids(of camera: String) -> [UUID] { entries.filter { $0.value.camera == camera && $0.value.view != nil }.map(\.key) }
 
     /// Where they are now in the coordinates of `host`, which must be in the
     /// same window.
