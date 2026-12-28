@@ -8,10 +8,23 @@ import UniformTypeIdentifiers
 /// Invented cameras for demo mode. The picture is drawn here, with the time
 /// on it, so a tile can be seen refreshing without a gateway.
 enum DemoCameras {
-    static let list = [
-        CameraInfo(id: "demo-front-door", name: "Front door"),
-        CameraInfo(id: "demo-driveway", name: "Driveway"),
+    private static let names = [
+        ("demo-front-door", "Front door"), ("demo-driveway", "Driveway"), ("demo-backyard", "Backyard"),
+        ("demo-garage", "Garage"), ("demo-side-gate", "Side gate"), ("demo-porch", "Porch"),
     ]
+
+    /// The cameras, with somebody at one or another of them every minute.
+    static func list(now: Date = Date()) -> [CameraInfo] {
+        let minute = Int(now.timeIntervalSince1970 / 60)
+        return names.enumerated().map { index, camera in
+            let ago = (minute - index) % names.count
+            let kinds = CameraDetection.Kind.allCases
+            let at = Date(timeIntervalSince1970: Double(minute - ago) * 60)
+            return CameraInfo(
+                id: camera.0, name: camera.1,
+                lastDetection: CameraDetection(kind: kinds[index % kinds.count], at: at, active: ago == 0))
+        }
+    }
 
     /// A JPEG of a made-up scene with the current time burned in.
     static func snapshot(_ id: String, now: Date = Date()) -> Data {
@@ -49,7 +62,7 @@ enum DemoCameras {
 
         let formatter = DateFormatter()
         formatter.dateFormat = "yyyy-MM-dd HH:mm:ss"
-        let name = list.first { $0.id == id }?.name ?? "Camera"
+        let name = names.first { $0.0 == id }?.1 ?? "Camera"
         let text = "\(name.uppercased())  \(formatter.string(from: now))"
         let font = CTFontCreateWithName("Menlo" as CFString, 22, nil)
         let attributes: [NSAttributedString.Key: Any] = [

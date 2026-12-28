@@ -1,5 +1,6 @@
 import AegisCore
 import AegisScene
+import CoreGraphics
 import Foundation
 
 /// What camera tiles watch: whether the gateway has cameras and what they
@@ -11,11 +12,104 @@ public final class CameraHub: ObservableObject {
     @Published public internal(set) var available = false
     /// The gateway's cameras by id, as last listed.
     @Published public internal(set) var cameras: [String: CameraInfo] = [:]
+    /// Whether the camera system answers the gateway, as last heard.
+    @Published public internal(set) var console = CameraConsole()
+    /// Whether the list was ever read.
+    @Published public internal(set) var listed = false
     /// The camera whose live view is open, if any.
     @Published public internal(set) var live: LiveCamera?
 
     var listTask: Task<Void, Never>?
     var listedAt: Date?
+    /// The last picture of each camera. Kept here and not by the views, so
+    /// a tile that is built again, or a camera that changes places on a
+    /// wall, shows its picture at once.
+    private var shots: [String: CameraShot] = [:]
+    /// The gateway and token the pictures came with: another one's cameras
+    /// are not shown to whoever uses the app next.
+    private var source: Int?
+
+    /// More cameras than any wall shows.
+    private static let maxShots = 64
+
+    func shot(_ id: String) -> CameraShot {
+        if let shot = shots[id] { return shot }
+        if shots.count >= Self.maxShots, let oldest = shots.min(by: { ($0.value.takenAt ?? .distantPast) < ($1.value.takenAt ?? .distantPast) }) {
+            shots[oldest.key] = nil
+        }
+        let shot = CameraShot()
+        shots[id] = shot
+        return shot
+    }
+
+    func belongs(to source: Int) {
+        guard self.source != source else { return }
+        defer { self.source = source }
+        guard self.source != nil else { return }
+        shots = [:]
+        cameras = [:]
+        console = CameraConsole()
+        listed = false
+        listedAt = nil
+    }
+}
+
+/// A camera's last picture and how the last request for a newer one went.
+@MainActor
+final class CameraShot: ObservableObject {
+    @Published private(set) var image: CGImage?
+    /// Width over height of the camera's picture (what is drawn may have
+    /// fewer pixels: it is decoded for the tile's size).
+    @Published private(set) var shape: CGFloat?
+    @Published private(set) var takenAt: Date?
+    @Published private(set) var state: String?
+    @Published private(set) var failure: CameraFailure?
+    /// `image` without its color, for a camera that is offline. Made when
+    /// first asked for, so nothing is computed again at every redraw.
+    var gray: CGImage? {
+        if grayed == nil, let image {
+            let context = CGContext(
+                data: nil, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: 0,
+                space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue)
+            context?.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+            grayed = context?.makeImage()
+        }
+        return grayed ?? image
+    }
+    private var grayed: CGImage?
+    private var stamp: Int64 = 0
+    /// The width in pixels it was decoded for.
+    private var pixels: Double = 0
+
+    /// Whether `picture` needs no decoding: it is the one shown, at the
+    /// size it is needed in or larger.
+    func has(_ picture: CameraPicture, pixels: Double) -> Bool {
+        image != nil && picture.stamp != 0 && picture.stamp == stamp && pixels <= self.pixels * 1.1
+    }
+
+    func show(_ decoded: DisplayImage, of picture: CameraPicture, pixels: Double) {
+        guard image == nil || picture.stamp == 0 || picture.stamp >= stamp else { return }
+        grayed = nil
+        image = decoded.image
+        shape = decoded.shape
+        stamp = picture.stamp
+        takenAt = picture.takenAt
+        self.pixels = pixels
+        note(picture.state)
+    }
+
+    /// The gateway answered with the picture that is shown already.
+    func note(_ state: String) {
+        if self.state != state { self.state = state }
+        if failure != nil { failure = nil }
+    }
+
+    func fail(_ reason: CameraFailure) {
+        if failure != reason { failure = reason }
+    }
+
+    /// Whether the last request brought nothing new.
+    var late: Bool { failure != nil || (state ?? "ok") != "ok" }
 }
 
 /// A live view that is open.
@@ -33,44 +127,64 @@ extension AppModel {
         let available = demoMode || (
             connection == .online && CameraSupport.available(supports: gatewaySupports))
         if cameraHub.available != available { cameraHub.available = available }
-        if available { refreshCameraList() }
+        if available {
+            var source = Hasher()
+            source.combine(demoMode)
+            source.combine(mediaAPI?.endpoint.baseURL)
+            source.combine(mediaAPI?.token)
+            cameraHub.belongs(to: source.finalize())
+            refreshCameraList()
+        }
     }
 
     /// Reads the camera list (names and whether each is online), at most
-    /// once every thirty seconds.
-    func refreshCameraList(force: Bool = false) {
+    /// once every `maxAge` seconds. A camera wall asks every few seconds: the
+    /// list carries the detections its large picture follows.
+    func refreshCameraList(maxAge: TimeInterval = 30) {
         let hub = cameraHub
         if demoMode {
-            if hub.cameras.isEmpty { hub.cameras = Dictionary(uniqueKeysWithValues: DemoCameras.list.map { ($0.id, $0) }) }
+            if hub.cameras.isEmpty || maxAge < 30 {
+                hub.cameras = Dictionary(uniqueKeysWithValues: DemoCameras.list().map { ($0.id, $0) })
+            }
+            if !hub.listed { hub.listed = true }
             return
         }
         guard hub.available, hub.listTask == nil else { return }
-        if !force, let at = hub.listedAt, Date().timeIntervalSince(at) < 30 { return }
+        if let at = hub.listedAt, Date().timeIntervalSince(at) < maxAge { return }
         guard let api = mediaAPI else { return }
         hub.listTask = Task { [weak self] in
-            let list = try? await api.cameras()
+            let list = try? await api.cameraListing()
             guard let self else { return }
             let hub = self.cameraHub
             hub.listTask = nil
             guard let list else { return }
             hub.listedAt = Date()
-            let byID = Dictionary(list.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            if !hub.listed { hub.listed = true }
+            if hub.console != list.console { hub.console = list.console }
+            let byID = Dictionary(list.cameras.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
             if hub.cameras != byID { hub.cameras = byID }
         }
     }
 
     /// A JPEG of the camera's current picture, or why there is none.
     func cameraSnapshot(_ id: String) async -> Result<Data, CameraFailure> {
-        if demoMode { return .success(DemoCameras.snapshot(id)) }
+        await cameraPicture(id, width: nil, anyAge: false).map(\.data)
+    }
+
+    /// The camera's picture with its age, for a tile that shows both: the
+    /// gateway then sends its last one rather than an error.
+    /// - Parameter width: the width to scale it to, nil for its own size.
+    func cameraPicture(_ id: String, width: Int?, anyAge: Bool = true) async -> Result<CameraPicture, CameraFailure> {
+        if demoMode { return .success(CameraPicture(data: DemoCameras.snapshot(id), takenAt: Date())) }
         guard cameraHub.available else {
             return .failure(connection == .online ? .unsupported : .notConnected)
         }
         guard let api = mediaAPI else { return .failure(.notConnected) }
         let fetching = Perf.begin(.cameraSnapshot)
         do {
-            let data = try await api.cameraSnapshot(id: id)
-            Perf.end(fetching, size: data.count)
-            return .success(data)
+            let picture = try await api.cameraPicture(id: id, width: width, anyAge: anyAge)
+            Perf.end(fetching, size: picture.data.count)
+            return .success(picture)
         } catch {
             // The tile left the screen while its picture was on the way
             // (the home screen was built again, another page came into
@@ -95,7 +209,7 @@ extension AppModel {
 
     /// The gateway's cameras, asked now (the watch's list).
     func cameraList() async -> Result<[CameraInfo], CameraFailure> {
-        if demoMode { return .success(DemoCameras.list) }
+        if demoMode { return .success(DemoCameras.list()) }
         guard cameraHub.available else {
             return .failure(connection == .online ? .unsupported : .notConnected)
         }

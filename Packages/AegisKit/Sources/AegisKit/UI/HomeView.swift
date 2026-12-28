@@ -835,6 +835,12 @@ struct HomeTileView: View, Equatable {
             ) {
                 RidgelineTileView()
             }
+        } else if let widget = tile.widget, let root = SceneNode(widget.root), let spec = CameraWallSpec.filling(root) {
+            // Cameras from edge to edge, with a heading of their own.
+            CameraWallTile(
+                spec: spec, key: tile.id, title: tile.title, detail: widget.detail, shared: inputs.shared,
+                notice: inputs.notice, model: model, hub: model.cameraHub, kiosk: inputs.kiosk, onClose: closer,
+                collapsed: folded, onToggle: toggle, dragID: drag, menu: inputs.shared ? nil : menu)
         } else if let widget = tile.widget, inputs.shared {
             // The owner's tile, shared with this member: read-only, marked
             // as shared. Closing it hides it on this device only.

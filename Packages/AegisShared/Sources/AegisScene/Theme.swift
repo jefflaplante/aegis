@@ -168,6 +168,9 @@ public struct HUDPanel<Content: View>: View {
     var detail: String?
     var tint: Color = Theme.accent
     var padding: CGFloat = 14
+    /// The content reaches the panel's edges, cut to its outline; the
+    /// padding is the header's only.
+    var flush = false
     /// Take all the height offered, so panels sharing a row end level.
     var fillHeight = false
     /// Shows an x in the header that closes the panel.
@@ -188,7 +191,7 @@ public struct HUDPanel<Content: View>: View {
 
     public init(
         title: String? = nil, trailing: String? = nil, detail: String? = nil, tint: Color = Theme.accent,
-        padding: CGFloat = 14, fillHeight: Bool = false, onClose: (() -> Void)? = nil,
+        padding: CGFloat = 14, flush: Bool = false, fillHeight: Bool = false, onClose: (() -> Void)? = nil,
         collapsed: Bool = false, onToggle: (() -> Void)? = nil, dragID: String? = nil,
         menu: PanelMenu? = nil, accessory: PanelAccessory? = nil,
         @ViewBuilder content: @escaping () -> Content
@@ -198,6 +201,7 @@ public struct HUDPanel<Content: View>: View {
         self.detail = detail
         self.tint = tint
         self.padding = padding
+        self.flush = flush
         self.fillHeight = fillHeight
         self.onClose = onClose
         self.collapsed = collapsed
@@ -240,13 +244,16 @@ public struct HUDPanel<Content: View>: View {
                     if let accessory { PanelAccessoryMark(accessory: accessory) }
                     if let onClose { PanelCloseMark(name: title ?? "tile", action: onClose) }
                 }
+                .padding(flush ? [.horizontal, .top] : [], padding)
+                .padding(flush && collapsed ? .bottom : [], padding)
             }
             if !collapsed {
                 content()
                     .transition(.opacity)
             }
         }
-        .padding(padding)
+        .padding(flush ? 0 : padding)
+        .clipShape(ChamferedRect(cut: flush ? 12 : 0, insetAmount: 0))
         .frame(maxWidth: .infinity, maxHeight: fillHeight && !collapsed ? .infinity : nil, alignment: .topLeading)
         .background(
             ChamferedRect(cut: 12)
@@ -275,12 +282,45 @@ public struct PanelAccessory {
     /// What it does, for the tooltip and a screen reader.
     var label: String
     var action: () -> Void
+    /// Not one thing but a choice of several: a menu, the one in effect
+    /// checked.
+    var choices: [Choice] = []
+
+    public struct Choice: Identifiable {
+        public var id: String
+        var label: String
+        var chosen: Bool
+        var action: () -> Void
+
+        public init(id: String, label: String, chosen: Bool, action: @escaping () -> Void) {
+            self.id = id
+            self.label = label
+            self.chosen = chosen
+            self.action = action
+        }
+    }
 
     public init(symbol: String, label: String, action: @escaping () -> Void) {
         self.symbol = symbol
         self.label = label
         self.action = action
     }
+
+    public init(symbol: String, label: String, choices: [Choice]) {
+        self.symbol = symbol
+        self.label = label
+        self.choices = choices
+        action = {}
+    }
+}
+
+/// An accessory by itself, for a heading that is not a panel's.
+public struct PanelAccessoryButton: View {
+    let accessory: PanelAccessory
+
+    public init(_ accessory: PanelAccessory) { self.accessory = accessory }
+
+    public var body: some View { PanelAccessoryMark(accessory: accessory) }
 }
 
 struct PanelAccessoryMark: View {
@@ -289,11 +329,46 @@ struct PanelAccessoryMark: View {
     @State private var hovering = false
 
     var body: some View {
+        if accessory.choices.isEmpty { mark } else { menu }
+    }
+
+    private var menu: some View {
+        #if os(watchOS)
+        EmptyView()
+        #else
+        Menu {
+            ForEach(accessory.choices) { choice in
+                Button(action: choice.action) {
+                    if choice.chosen {
+                        Label(choice.label, systemImage: "checkmark")
+                    } else {
+                        Text(choice.label)
+                    }
+                }
+            }
+        } label: {
+            symbol
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .onHover { hovering = $0 }
+        .help(accessory.label)
+        .accessibilityLabel(accessory.label)
+        #endif
+    }
+
+    private var symbol: some View {
         Image(systemName: accessory.symbol)
             .font(.system(size: Theme.scaled(11), weight: .medium))
             .foregroundStyle(hovering ? Theme.accent : Theme.faint)
             .frame(minWidth: Theme.minTarget > 30 ? Theme.minTarget : 18, minHeight: Theme.minTarget > 30 ? Theme.minTarget : 14)
             .contentShape(Rectangle())
+    }
+
+    private var mark: some View {
+        symbol
             .onHover { hovering = $0 }
             .onTapGesture(perform: accessory.action)
             .help(accessory.label)

@@ -88,8 +88,8 @@ enum DemoContent {
             {"label": "Thu", "icon": "clear-day", "high": "10°", "low": "2°"}
           ]}
         ]}},
-        {"id": "camera-front-door", "slot": "home", "page": "main", "title": "Front door", "order": 3, "root":
-          {"type": "camera", "camera": "demo-front-door", "refresh_seconds": 2}},
+        {"id": "cameras", "slot": "home", "page": "main", "title": "Cameras", "order": 3, "span": 2, "root":
+          {"type": "camera_wall", "refresh_seconds": 2}},
         {"id": "inbox", "slot": "home", "page": "main", "title": "Inbox", "order": 2, "refresh": {"every": "5m"}, "root": {"type": "list",
           "empty": "Inbox zero. Nothing needs you.",
           "actions": [

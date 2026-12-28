@@ -174,6 +174,33 @@ final class CameraAPITests: XCTestCase {
         }
     }
 
+    func testATileAsksForTheLastPictureAndItsSize() async throws {
+        answer("/api/cameras?stale=1", .init(status: 200, body: Data(#"{"cameras":[],"console":{"ok":false}}"#.utf8)))
+        answer("/api/cameras/cam-1/snapshot?stale=1&width=640", .init(
+            status: 200, headers: ["Content-Type": "image/jpeg", "X-Camera-Age": "90000", "X-Camera-State": "rate_limited"],
+            body: Data([0xFF, 0xD8, 0xFF])))
+        let listing = try await api.cameraListing()
+        XCTAssertFalse(listing.console.ok)
+        let picture = try await api.cameraPicture(id: "cam-1", width: 640)
+        XCTAssertEqual(picture.state, "rate_limited")
+        XCTAssertEqual(picture.takenAt.timeIntervalSinceNow, -90, accuracy: 5)
+        let queries = CameraStubProtocol.lock.withLock { CameraStubProtocol.requests.map { $0.url?.query } }
+        XCTAssertEqual(queries, ["stale=1", "stale=1&width=640"])
+    }
+
+    @MainActor
+    func testPicturesAreKeptUntilTheGatewayChanges() {
+        let hub = CameraHub()
+        hub.belongs(to: 1)
+        let shot = hub.shot("cam-1")
+        hub.belongs(to: 1)
+        XCTAssertTrue(hub.shot("cam-1") === shot)
+        hub.cameras = ["cam-1": CameraInfo(id: "cam-1", name: "A")]
+        hub.belongs(to: 2)
+        XCTAssertFalse(hub.shot("cam-1") === shot, "another gateway's pictures are not shown")
+        XCTAssertTrue(hub.cameras.isEmpty)
+    }
+
     func testRefusalsBecomeReasons() async {
         // No route at all: a gateway older than cameras.
         let old = await failure { try await self.api.cameras() }

@@ -16,6 +16,7 @@ extension SceneNodeDrawing {
     static func registerHome() {
         register(.entity) { EntityNodeView(node: $0) }
         register(.camera) { CameraNodeView(node: $0) }
+        register(.cameraWall) { CameraWallNodeView(node: $0) }
         register(.sourced) { SourcedNodeView(node: $0) }
     }
 }

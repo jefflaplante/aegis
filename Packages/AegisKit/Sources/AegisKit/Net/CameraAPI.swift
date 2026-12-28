@@ -45,23 +45,39 @@ extension MediaAPI {
 
     /// The cameras the gateway relays.
     public func cameras() async throws -> [CameraInfo] {
-        let (data, http) = try await cameraData(try cameraRequest("api/cameras", timeout: 15))
+        try await cameraListing(anyAge: false).cameras
+    }
+
+    /// The same with the camera system's own state. With `anyAge` the
+    /// gateway answers with its last list while that does not answer.
+    public func cameraListing(anyAge: Bool = true) async throws -> CameraListing {
+        let (data, http) = try await cameraData(try cameraRequest("api/cameras", query: anyAge ? "stale=1" : nil, timeout: 15))
         guard http.statusCode == 200 else {
             // Without the route at all the gateway is older than cameras.
             throw http.statusCode == 404 ? CameraFailure.unsupported : CameraFailure(status: http.statusCode)
         }
-        do { return try CameraInfo.list(from: data) } catch {
+        do { return try CameraListing(from: data) } catch {
             throw CameraFailure.other("The gateway's camera list could not be read.")
         }
     }
 
     /// A JPEG of the camera's current picture.
     public func cameraSnapshot(id: String) async throws -> Data {
+        try await cameraPicture(id: id, width: nil, anyAge: false).data
+    }
+
+    /// The camera's picture with its age and state. With `anyAge` the
+    /// gateway sends its last good one when there is no newer; one older
+    /// than that ignores it and answers as it always did.
+    public func cameraPicture(id: String, width: Int?, anyAge: Bool = true) async throws -> CameraPicture {
         // The id goes into a path: only the gateway's own shape is sent.
         guard CameraID.isValid(id) else { throw CameraFailure.unknownCamera }
-        let (data, http) = try await cameraData(try cameraRequest("api/cameras/\(id)/snapshot", timeout: 20))
+        let (data, http) = try await cameraData(try cameraRequest(
+            "api/cameras/\(id)/snapshot",
+            query: [anyAge ? "stale=1" : nil, width.map { "width=\($0)" }].compactMap { $0 }.joined(separator: "&"),
+            timeout: 20))
         guard http.statusCode == 200 else { throw CameraFailure(status: http.statusCode) }
-        return data
+        return CameraPicture(data: data, arrived: Date()) { http.value(forHTTPHeaderField: $0) }
     }
 
     /// One file of the camera's live stream (playlist, init segment or

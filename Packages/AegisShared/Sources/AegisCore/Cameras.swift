@@ -8,6 +8,8 @@ import Foundation
 extension Capability {
     /// This client draws `camera` nodes and plays their live view.
     public static let camerasV1 = "cameras.v1"
+    /// This client draws `camera_wall` nodes (CameraWall.swift).
+    public static let camerasWallV1 = "cameras.wall.v1"
 }
 
 /// Camera ids as the gateway accepts them in a path.
@@ -42,11 +44,13 @@ public struct CameraNodeSpec: Equatable, Sendable {
         camera = id
         let label = node.string("label")?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         self.label = label.isEmpty ? nil : label
-        // A gateway validates the range; one that did not is still bounded.
-        let asked = node.number("refresh_seconds") ?? Self.defaultRefresh
-        refresh = asked.isFinite
-            ? min(max(asked, Self.refreshRange.lowerBound), Self.refreshRange.upperBound)
-            : Self.defaultRefresh
+        refresh = Self.bounded(node.number("refresh_seconds"))
+    }
+
+    /// A gateway validates the range; one that did not is still bounded.
+    static func bounded(_ asked: Double?) -> Double {
+        guard let asked, asked.isFinite else { return defaultRefresh }
+        return min(max(asked, refreshRange.lowerBound), refreshRange.upperBound)
     }
 }
 
@@ -56,15 +60,28 @@ public struct CameraInfo: Decodable, Equatable, Identifiable, Sendable {
     public var name: String
     public var state: String
     public var online: Bool
+    /// When it was first seen disconnected, if the gateway knows.
+    public var offlineSince: Date?
+    /// The last thing it recognized, if the gateway follows detections.
+    public var lastDetection: CameraDetection?
 
-    public init(id: String, name: String, state: String = "CONNECTED", online: Bool = true) {
+    public init(
+        id: String, name: String, state: String = "CONNECTED", online: Bool = true, offlineSince: Date? = nil,
+        lastDetection: CameraDetection? = nil
+    ) {
         self.id = id
         self.name = name
         self.state = state
         self.online = online
+        self.offlineSince = offlineSince
+        self.lastDetection = lastDetection
     }
 
-    enum CodingKeys: String, CodingKey { case id, name, state, online }
+    enum CodingKeys: String, CodingKey {
+        case id, name, state, online
+        case offlineSince = "offline_since"
+        case lastDetection = "last_detection"
+    }
 
     // Lenient: a field left out reads as empty, never as a failed list.
     public init(from decoder: Decoder) throws {
@@ -72,15 +89,146 @@ public struct CameraInfo: Decodable, Equatable, Identifiable, Sendable {
         id = (try? c.decode(String.self, forKey: .id)) ?? ""
         name = (try? c.decode(String.self, forKey: .name)) ?? ""
         state = (try? c.decode(String.self, forKey: .state)) ?? ""
-        online = (try? c.decode(Bool.self, forKey: .online)) ?? (state == "CONNECTED")
+        online = (try? c.decode(Bool.self, forKey: .online)) ?? (state.uppercased() == "CONNECTED")
+        offlineSince = Date(cameraMillis: try? c.decode(Double.self, forKey: .offlineSince))
+        lastDetection = try? c.decode(CameraDetection.self, forKey: .lastDetection)
     }
 
     /// The list out of a response body. Entries without a usable id are
     /// dropped.
     public static func list(from data: Data) throws -> [CameraInfo] {
-        struct Body: Decodable { var cameras: [CameraInfo]? }
+        try CameraListing(from: data).cameras
+    }
+}
+
+/// The gateway's answer to `GET /api/cameras`.
+public struct CameraListing: Equatable, Sendable {
+    public var cameras: [CameraInfo]
+    /// Whether the camera system answers the gateway. A gateway older than
+    /// this says nothing, which reads as fine.
+    public var console: CameraConsole
+
+    public init(cameras: [CameraInfo], console: CameraConsole = CameraConsole()) {
+        self.cameras = cameras
+        self.console = console
+    }
+
+    public init(from data: Data) throws {
+        struct Body: Decodable { var cameras: [CameraInfo]?; var console: CameraConsole? }
         let body = try JSONDecoder().decode(Body.self, from: data)
-        return (body.cameras ?? []).filter { CameraID.isValid($0.id) }
+        cameras = (body.cameras ?? []).filter { CameraID.isValid($0.id) }
+        console = body.console ?? CameraConsole()
+    }
+}
+
+/// How the camera system itself is doing.
+public struct CameraConsole: Decodable, Equatable, Sendable {
+    public var ok: Bool
+    public var cause: String
+    public var since: Date?
+
+    public init(ok: Bool = true, cause: String = "", since: Date? = nil) {
+        self.ok = ok
+        self.cause = cause
+        self.since = since
+    }
+
+    enum CodingKeys: String, CodingKey { case ok, cause, since }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        ok = (try? c.decode(Bool.self, forKey: .ok)) ?? true
+        cause = (try? c.decode(String.self, forKey: .cause)) ?? ""
+        since = Date(cameraMillis: try? c.decode(Double.self, forKey: .since))
+    }
+
+    /// The line under the pictures while something is wrong; nil otherwise.
+    /// - Parameter clock: writes a time of day ("4:09 PM").
+    public func line(clock: (Date) -> String) -> String? {
+        guard !ok else { return nil }
+        let when = since.map { " since \(clock($0))" } ?? ""
+        switch cause {
+        case "auth": return "Protect refuses the gateway's key\(when). Showing the last pictures."
+        case "rate_limited": return "Protect limits requests\(when). Showing the last pictures."
+        default: return "Protect is not reachable\(when). Showing the last pictures."
+        }
+    }
+}
+
+/// Something a camera recognized.
+public struct CameraDetection: Decodable, Equatable, Sendable {
+    public enum Kind: String, CaseIterable, Sendable { case person, vehicle, animal, package }
+
+    public var kind: Kind
+    public var at: Date
+    public var active: Bool
+
+    public init(kind: Kind, at: Date, active: Bool = false) {
+        self.kind = kind
+        self.at = at
+        self.active = active
+    }
+
+    enum CodingKeys: String, CodingKey { case kind, at, active }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        // A kind this build has no name for is no detection to it.
+        guard let kind = Kind(rawValue: try c.decode(String.self, forKey: .kind)),
+              let at = Date(cameraMillis: try c.decode(Double.self, forKey: .at))
+        else { throw DecodingError.dataCorrupted(.init(codingPath: c.codingPath, debugDescription: "not a detection")) }
+        self.kind = kind
+        self.at = at
+        active = (try? c.decode(Bool.self, forKey: .active)) ?? false
+    }
+
+    public var name: String { rawName.prefix(1).uppercased() + rawName.dropFirst() }
+    private var rawName: String { kind.rawValue }
+
+    /// "Person, now" or "Vehicle, 3 min ago"; nil for one a day old.
+    public func badge(now: Date) -> String? {
+        let age = now.timeIntervalSince(at)
+        if active || age < 15 { return "\(name), now" }
+        guard age < 86_400 else { return nil }
+        return "\(name), \(CameraAge.text(age)) ago"
+    }
+}
+
+extension Date {
+    /// Unix milliseconds as the camera routes write a time; nil for none.
+    init?(cameraMillis: Double?) {
+        guard let cameraMillis, cameraMillis > 0, cameraMillis.isFinite else { return nil }
+        self.init(timeIntervalSince1970: cameraMillis / 1000)
+    }
+}
+
+/// A camera's picture as the gateway sent it.
+public struct CameraPicture: Equatable, Sendable {
+    public var data: Data
+    /// The gateway's own time stamp, to tell a new picture from the last
+    /// one again. 0 from a gateway that sends none.
+    public var stamp: Int64
+    /// When it was taken, by this device's clock.
+    public var takenAt: Date
+    /// "ok", "offline", or why there is no newer one.
+    public var state: String
+
+    /// - Parameters header: reads a response header by name.
+    public init(data: Data, arrived: Date, header: (String) -> String?) {
+        self.data = data
+        stamp = header("X-Camera-Captured-At").flatMap { Int64($0) } ?? 0
+        // Its age, not its time stamp: the two clocks may differ. A gateway
+        // older than both only ever sends the picture of the moment.
+        let age = header("X-Camera-Age").flatMap { Double($0) } ?? 0
+        takenAt = arrived.addingTimeInterval(-min(max(age, 0), 1e12) / 1000)
+        state = header("X-Camera-State") ?? "ok"
+    }
+
+    public init(data: Data, takenAt: Date, state: String = "ok", stamp: Int64 = 0) {
+        self.data = data
+        self.takenAt = takenAt
+        self.state = state
+        self.stamp = stamp
     }
 }
 
@@ -165,14 +313,25 @@ public enum CameraSupport {
 
 /// When a camera's picture is fetched next.
 public enum CameraRefresh {
-    /// Seconds to wait after a picture arrived (`failures` 0) or after that
-    /// many failures in a row: the node's own interval, stretched while the
-    /// camera is failing so an offline camera is not asked every few
-    /// seconds, and never beyond a minute so it comes back promptly.
-    public static func wait(interval: Double, failures: Int) -> Double {
-        guard failures > 0 else { return interval }
-        let stretched = interval * pow(2, Double(min(failures, 5)))
-        return min(max(stretched, 5), max(60, interval))
+    /// The wait after a picture that did not come.
+    public static let retry: Double = 5
+
+    /// Seconds to wait after a picture arrived, or after one did not come
+    /// (`late`). The same short wait each time: the gateway paces what it
+    /// asks the cameras, however often it is asked itself. A camera that is
+    /// offline keeps the node's own interval.
+    public static func wait(interval: Double, late: Bool, offline: Bool = false) -> Double {
+        late && !offline ? min(interval, retry) : interval
+    }
+
+    /// The widths the gateway scales pictures to.
+    static let widths = [320, 640, 1280]
+
+    /// The width to ask for to fill `pixels` across; nil for the camera's
+    /// own size.
+    public static func width(pixels: Double) -> Int? {
+        guard pixels > 0 else { return 640 }
+        return widths.first { Double($0) >= pixels * 0.9 }
     }
 
     /// Whether a camera tile fetches pictures now: only one somebody can
@@ -193,61 +352,5 @@ public enum CameraRefresh {
         onScreen: Bool, pageInView: Bool, appShowing: Bool, liveOpen: Bool, hasPicture: Bool = true
     ) -> Bool {
         onScreen && appShowing && !liveOpen && (pageInView || !hasPicture)
-    }
-}
-
-/// What a camera tile says beside the camera's name about the picture it
-/// shows. It goes by when that picture was fetched and by nothing else: a
-/// tile back in view after a while away shows its old picture until the
-/// next one arrives, and says how old it is until then.
-public enum CameraCaption: Equatable, Sendable {
-    /// The picture is as new as the tile's interval allows.
-    case live
-    /// The picture is older than that: "3 min ago".
-    case aged(String)
-
-    /// Seconds a picture counts as current: the tile's interval and time
-    /// for the next fetch to arrive. A tile that fetches less often than
-    /// once a minute says how old its picture is after the first minute.
-    public static func currentFor(interval: Double) -> Double {
-        min(max(interval, 0), 60) + 15
-    }
-
-    /// The caption at `now` for a picture fetched at `fetchedAt`; nil for
-    /// a tile with no picture.
-    public static func showing(fetchedAt: Date?, now: Date, interval: Double) -> CameraCaption? {
-        guard let fetchedAt else { return nil }
-        let age = now.timeIntervalSince(fetchedAt)
-        // A clock set back between the two is no reason to call it old.
-        guard age > currentFor(interval: interval) else { return .live }
-        if age < 60 { return .aged("\(Int(age)) s ago") }
-        if age < 3600 { return .aged("\(Int(age / 60)) min ago") }
-        if age < 86_400 { return .aged("\(Int(age / 3600)) h ago") }
-        return .aged("\(Int(age / 86_400)) d ago")
-    }
-
-    /// The words on the tile. The arrow says a tap opens the live view.
-    public var text: String {
-        switch self {
-        case .live: return "Live ▸"
-        case .aged(let age): return "\(age) ▸"
-        }
-    }
-
-    /// What VoiceOver reads as the tile's value.
-    public var spoken: String {
-        switch self {
-        case .live: return "Showing the current picture"
-        case .aged(let age): return "Showing a picture from \(Self.inWords(age))"
-        }
-    }
-
-    /// "3 min ago" as VoiceOver should say it: "3 minutes ago".
-    static func inWords(_ age: String) -> String {
-        let parts = age.split(separator: " ")
-        guard parts.count == 3, let count = Int(parts[0]) else { return age }
-        let units = ["s": "second", "min": "minute", "h": "hour", "d": "day"]
-        guard let unit = units[String(parts[1])] else { return age }
-        return "\(count) \(unit)\(count == 1 ? "" : "s") ago"
     }
 }
