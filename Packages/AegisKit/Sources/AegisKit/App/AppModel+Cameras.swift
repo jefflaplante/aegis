@@ -21,6 +21,16 @@ public final class CameraHub: ObservableObject {
     @Published public internal(set) var keepsEvents = false
     /// Whether a live view can be asked for in the camera's own resolution.
     @Published public internal(set) var servesHigh = false
+    /// Whether the gateway plays what the cameras recorded.
+    @Published public internal(set) var servesFootage = false
+    /// What there is of it, as last read.
+    @Published public internal(set) var footage: CameraFootage?
+    var footageTask: Task<Void, Never>?
+    var footageAt: Date?
+    /// Cameras whose full size this device does not decode.
+    var tooLarge: Set<String> = []
+    /// Whether recorded video can be asked for now.
+    var plays: Bool { servesFootage && footage?.trouble == nil }
     /// What they recognized, by day.
     let events = CameraEventLog()
     /// The width in pixels of each camera's standard stream, once seen.
@@ -63,6 +73,10 @@ public final class CameraHub: ObservableObject {
         shots = [:]
         events.forget()
         cameras = [:]
+        footage = nil
+        footageAt = nil
+        tooLarge = []
+        standardWidths = [:]
         console = CameraConsole()
         listed = false
         listedAt = nil
@@ -148,6 +162,8 @@ extension AppModel {
         if cameraHub.keepsEvents != keeps { cameraHub.keepsEvents = keeps }
         let high = available && !demoMode && gatewaySupports?.contains(Capability.camerasQualityV1) == true
         if cameraHub.servesHigh != high { cameraHub.servesHigh = high }
+        let plays = available && !demoMode && gatewaySupports?.contains(Capability.camerasFootageV1) == true
+        if cameraHub.servesFootage != plays { cameraHub.servesFootage = plays }
         if available {
             var source = Hasher()
             source.combine(demoMode)
@@ -158,6 +174,23 @@ extension AppModel {
             // down has to be asked for.
             if keeps { cameraHub.events.reconnected() }
             refreshCameraList()
+            if plays { refreshCameraFootage() }
+        }
+    }
+
+    /// Reads what was recorded, at most once every `maxAge` seconds.
+    func refreshCameraFootage(maxAge: TimeInterval = 60) {
+        let hub = cameraHub
+        guard hub.servesFootage, hub.footageTask == nil, let api = mediaAPI else { return }
+        if let at = hub.footageAt, Date().timeIntervalSince(at) < maxAge { return }
+        hub.footageTask = Task { [weak self] in
+            let footage = try? await api.cameraFootage()
+            guard let self else { return }
+            let hub = self.cameraHub
+            hub.footageTask = nil
+            guard let footage else { return }
+            hub.footageAt = Date()
+            if hub.footage != footage { hub.footage = footage }
         }
     }
 

@@ -82,15 +82,18 @@ public struct CameraPlayInfo: Decodable, Equatable, Sendable {
     /// The first moment it shows: later than asked where nothing was
     /// recorded.
     public var start: Date
+    /// Where `start` is in the stream, which begins at the keyframe before.
+    public var skip: TimeInterval
     public var width: Int
     public var height: Int
     public var audio: Bool
 
-    enum CodingKeys: String, CodingKey { case session, start, width, height, audio }
+    enum CodingKeys: String, CodingKey { case session, start, skip, width, height, audio }
 
-    public init(session: String, start: Date, width: Int = 0, height: Int = 0, audio: Bool = false) {
+    public init(session: String, start: Date, skip: TimeInterval = 0, width: Int = 0, height: Int = 0, audio: Bool = false) {
         self.session = session
         self.start = start
+        self.skip = skip
         self.width = width
         self.height = height
         self.audio = audio
@@ -103,6 +106,7 @@ public struct CameraPlayInfo: Decodable, Equatable, Sendable {
             throw DecodingError.dataCorrupted(.init(codingPath: c.codingPath, debugDescription: "not a stream"))
         }
         self.start = start
+        skip = min(max((try? c.decode(Double.self, forKey: .skip)) ?? 0, 0), 60)
         width = (try? c.decode(Int.self, forKey: .width)) ?? 0
         height = (try? c.decode(Int.self, forKey: .height)) ?? 0
         audio = (try? c.decode(Bool.self, forKey: .audio)) ?? false
@@ -189,8 +193,10 @@ public struct CameraTimeWindow: Equatable, Sendable {
     /// also on a day of 23 hours.
     public func ticks(width: Double, apart: Double, calendar: Calendar = .current) -> [Tick] {
         let step = tickStep(width: width, apart: apart)
-        let small: TimeInterval = [30: 10, 60: 10, 120: 60, 300: 60, 600: 60, 900: 300, 1800: 300, 3600: 600].first { $0.key == Int(step) }
+        // Small marks only where they do not run together.
+        var small: TimeInterval = [30: 10, 60: 10, 120: 60, 300: 60, 600: 60, 900: 300, 1800: 300, 3600: 600].first { $0.key == Int(step) }
             .map { TimeInterval($0.value) } ?? (step > 3600 ? 3600 : step)
+        if small < step, small * max(width, 1) / max(range.duration, 1) < 4.5 { small = step }
         var out: [Tick] = []
         // From the hour before: the hours of a clock are not all equally
         // far from midnight.
@@ -209,6 +215,18 @@ public struct CameraTimeWindow: Equatable, Sendable {
         }
         return out
     }
+}
+
+extension CameraFootage {
+    /// The size of recorded video to ask for. A camera whose full size the
+    /// device does not decode has `tooLarge`; a phone takes the full size
+    /// only for a picture that is enlarged.
+    public static func quality(needsHigh: Bool, enlarged: Bool, phone: Bool, tooLarge: Bool) -> String {
+        needsHigh && !tooLarge && (!phone || enlarged) ? "high" : "medium"
+    }
+
+    /// The widest H.264 picture Apple's decoders take.
+    public static let widest = 4096
 }
 
 /// The pictures of a camera's past that are at hand, to show while somebody

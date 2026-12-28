@@ -26,7 +26,7 @@ final class CameraFootageTests: XCTestCase {
 
     func testAStreamIsRead() throws {
         let info = try JSONDecoder().decode(CameraPlayInfo.self, from: Data(#"{"session":"ab12","asked":1,"start":1767230000500,"skip":1.4,"accuracy_ms":250,"width":3840,"height":2160,"codec":"h264","audio":true}"#.utf8))
-        XCTAssertEqual(info, CameraPlayInfo(session: "ab12", start: Date(timeIntervalSince1970: 1_767_230_000.5), width: 3840, height: 2160, audio: true))
+        XCTAssertEqual(info, CameraPlayInfo(session: "ab12", start: Date(timeIntervalSince1970: 1_767_230_000.5), skip: 1.4, width: 3840, height: 2160, audio: true))
         XCTAssertThrowsError(try JSONDecoder().decode(CameraPlayInfo.self, from: Data(#"{"session":"a/b","start":1767230000500}"#.utf8)))
     }
 
@@ -77,7 +77,10 @@ final class CameraFootageTests: XCTestCase {
 
     func testTicks() {
         var window = CameraTimeWindow(day: day)
-        let hours = window.ticks(width: 1200, apart: 40, calendar: utc)
+        let roomy = window.ticks(width: 1200, apart: 40, calendar: utc)
+        XCTAssertEqual(roomy.count, 144)
+        XCTAssertEqual(roomy.filter(\.named).count, 24)
+        let hours = window.ticks(width: 600, apart: 24, calendar: utc)
         XCTAssertEqual(hours.count, 24)
         XCTAssertTrue(hours.allSatisfy(\.named))
         window.show(180, with: day.start.addingTimeInterval(3600))

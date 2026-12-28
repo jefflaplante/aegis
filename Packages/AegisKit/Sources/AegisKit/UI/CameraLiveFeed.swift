@@ -90,9 +90,12 @@ final class CameraLiveFeed: ObservableObject {
 
     /// Closes the streams. The gateway stops its relays by itself once
     /// nothing asks for them any more.
-    func stop() {
+    /// - Parameter forRecording: a recording is played instead, which may
+    ///   have the sound now.
+    func stop(forRecording: Bool = false) {
         stopPlayers()
         running = false
+        guard !forRecording else { return }
         muted = true
         CameraAudio.done()
     }

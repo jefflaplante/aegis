@@ -6,7 +6,7 @@ import SwiftUI
 /// fetched through a loopback proxy that adds this device's token
 /// (CameraStreamProxy). CameraLiveFeed goes from one quality to another.
 @MainActor
-final class CameraLivePlayer: ObservableObject, Identifiable {
+final class CameraLivePlayer: ObservableObject, Identifiable, CameraVideoSource {
     enum Phase: Equatable {
         /// The gateway is starting its relay; nothing to show yet.
         case starting
@@ -27,6 +27,7 @@ final class CameraLivePlayer: ObservableObject, Identifiable {
 
     let quality: CameraQuality
     let player = AVPlayer()
+    var plays: Bool { phase == .playing }
     /// Where it is drawn.
     weak var layer: AVPlayerLayer?
 
@@ -234,16 +235,25 @@ enum CameraAudio {
     #endif
 }
 
-/// The video itself, with no controls: a live camera has nothing to scrub.
+/// What a video surface shows.
+@MainActor
+protocol CameraVideoSource: AnyObject {
+    var player: AVPlayer { get }
+    var layer: AVPlayerLayer? { get set }
+    var picture: Bool { get set }
+    var plays: Bool { get }
+}
+
+/// The video itself, with no controls.
 struct CameraVideoSurface {
-    let live: CameraLivePlayer
+    let live: any CameraVideoSource
 
     /// Tells the player when its first frame is there.
     @MainActor
     final class Watcher {
         private var ready: NSKeyValueObservation?
 
-        func attach(_ layer: AVPlayerLayer, to live: CameraLivePlayer) {
+        func attach(_ layer: AVPlayerLayer, to live: any CameraVideoSource) {
             layer.videoGravity = .resizeAspect
             layer.player = live.player
             live.layer = layer
@@ -254,7 +264,7 @@ struct CameraVideoSurface {
                     #if os(macOS)
                     // The layer is empty while the video is in a window of
                     // its own. It comes back to a player that goes on.
-                    if !now, live.phase == .playing { return }
+                    if !now, live.plays { return }
                     #endif
                     live.picture = now
                 }
