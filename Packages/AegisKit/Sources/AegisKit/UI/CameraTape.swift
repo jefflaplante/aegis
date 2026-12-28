@@ -183,11 +183,19 @@ final class CameraTape: ObservableObject {
     private var opening: Task<Void, Never>?
     private var stills: [Still] = []
     private var wanted: Date?
-    private var fetching: Task<Void, Never>?
+    /// The requests for pictures on their way.
+    private var lanes: [Task<Void, Never>?] = [nil, nil, nil]
+    private var pause: Task<Void, Never>?
+    private var asked = Date.distantPast
+    private var tries = 0
+    /// Small pictures from all over the day.
+    private(set) var strip: [Still] = []
 
-    /// A picture this far away still tells something.
-    private static let reach: TimeInterval = 600
+    /// How far apart the requests are: the gateway asks the camera system
+    /// for about four pictures a second.
+    private static let apart: TimeInterval = 0.27
     private static let maxStills = 80
+    private static let maxStrip = 200
 
     var size: CGSize {
         if let shown, shown.size.width > 0 { return shown.size }
@@ -226,6 +234,7 @@ final class CameraTape: ObservableObject {
     private func forget() {
         stop()
         stills = []
+        strip = []
     }
 
     func stop() {
@@ -234,8 +243,12 @@ final class CameraTape: ObservableObject {
         ticker = nil
         opening?.cancel()
         opening = nil
-        fetching?.cancel()
-        fetching = nil
+        for lane in lanes.indices {
+            lanes[lane]?.cancel()
+            lanes[lane] = nil
+        }
+        pause?.cancel()
+        pause = nil
         wanted = nil
         coming?.close()
         coming = nil
@@ -487,11 +500,12 @@ final class CameraTape: ObservableObject {
         want(date, width: width)
     }
 
-    /// The nearest picture at hand, if it is nearer than what is shown.
+    /// The picture nearest to `date` of all at hand. However far it is, it is
+    /// better than one that never changes: `away` says when it is from.
     private func nearest(_ date: Date, among more: [Still]) {
-        let all = stills + more
-        guard let i = CameraNearest.index(of: date, in: all.map(\.date), reach: Self.reach) else { return }
-        let best = all[i]
+        guard let best = [stills, strip, more].joined().min(by: {
+            abs($0.date.timeIntervalSince(date)) < abs($1.date.timeIntervalSince(date))
+        }) else { return }
         if let video = shown?.date, abs(video.timeIntervalSince(date)) < abs(best.date.timeIntervalSince(date)) {
             still = nil
         } else if still != best {
@@ -499,37 +513,91 @@ final class CameraTape: ObservableObject {
         }
     }
 
-    /// One picture is on its way at a time; when it is here, the one for
-    /// where the finger is by then.
+    /// When the picture is from, where that is not the time the finger is at.
+    var away: Date? {
+        guard scrubbing, let date = still?.date ?? shown?.date, abs(date.timeIntervalSince(time)) >= 5 else { return nil }
+        return date
+    }
+
+    /// A few pictures are on their way at a time, each asked for where the
+    /// finger was then. When one is here the next is for where it is now.
     private func want(_ date: Date, width: Int) {
         wanted = date
-        guard fetching == nil, let api = source?.api() else { return }
-        let camera = self.camera, client = self.client
-        fetching = Task { [weak self] in
-            while let self, !Task.isCancelled, let date = self.wanted {
-                self.wanted = nil
-                if let i = CameraNearest.index(of: date, in: self.stills.map(\.date), reach: 0.9) {
-                    self.took(self.stills[i])
-                    continue
-                }
-                if let (data, taken) = try? await api.cameraFootageStill(id: camera, at: date, width: width, client: client),
-                   let image = await Task.detached(priority: .userInitiated, operation: { ImagePrep.decode(data, maxSide: width) }).value,
-                   !Task.isCancelled {
-                    let still = Still(date: taken, image: image)
-                    self.stills.append(still)
-                    if self.stills.count > Self.maxStills { self.stills.removeFirst() }
-                    self.took(still)
-                } else {
-                    try? await Task.sleep(nanoseconds: 300_000_000)
+        tries = 0
+        fetch(width: width)
+    }
+
+    private func fetch(width: Int) {
+        guard let date = wanted, let api = source?.api() else { return }
+        if stills.contains(where: { abs($0.date.timeIntervalSince(date)) < 0.9 }) {
+            wanted = nil
+            return
+        }
+        guard let lane = lanes.indices.first(where: { lanes[$0] == nil }) else { return }
+        // Not all at once, or they would show the same place.
+        let rest = Self.apart - Date().timeIntervalSince(asked)
+        guard rest <= 0 else {
+            if pause == nil {
+                pause = Task { [weak self] in
+                    try? await Task.sleep(nanoseconds: UInt64(rest * 1_000_000_000))
+                    guard !Task.isCancelled, let self else { return }
+                    self.pause = nil
+                    self.fetch(width: width)
                 }
             }
-            if !Task.isCancelled { self?.fetching = nil }
+            return
+        }
+        wanted = nil
+        asked = Date()
+        // The gateway drops a client's older wish for its newer one, so each
+        // lane has a name of its own.
+        let camera = self.camera, client = self.client + String(lane)
+        lanes[lane] = Task { [weak self] in
+            var got: Still?
+            if let (data, taken) = try? await api.cameraFootageStill(id: camera, at: date, width: width, client: client),
+               let image = await Task.detached(priority: .userInitiated, operation: { ImagePrep.decode(data, maxSide: width) }).value {
+                got = Still(date: taken, image: image)
+            } else {
+                try? await Task.sleep(nanoseconds: 400_000_000)
+            }
+            guard !Task.isCancelled, let self else { return }
+            self.lanes[lane] = nil
+            if let got {
+                self.stills.append(got)
+                if self.stills.count > Self.maxStills { self.stills.removeFirst() }
+                if self.scrubbing || self.phase == .starting { self.nearest(self.time, among: []) }
+            } else if self.wanted == nil, self.scrubbing, self.time == date, self.tries < 3 {
+                // The finger still waits there.
+                self.tries += 1
+                self.wanted = date
+            }
+            self.fetch(width: width)
         }
     }
 
-    private func took(_ still: Still) {
-        guard scrubbing || phase == .starting else { return }
-        nearest(time, among: [])
+    // MARK: Small pictures of the day
+
+    /// Fetches the small pictures of `range`, a few all over it first and then
+    /// what lies between them, one after the other. Ends when cancelled.
+    func loadStrip(source: CameraTapeSource, camera: String, range: DateInterval, step: TimeInterval, missing: [DateInterval]) async {
+        prepare(source: source, camera: camera)
+        var fails = 0
+        for date in CameraStrip.dates(in: range, step: step, missing: missing, now: Date()) {
+            guard !strip.contains(where: { abs($0.date.timeIntervalSince(date)) < 1 }) else { continue }
+            guard !Task.isCancelled, self.camera == camera, let api = source.api() else { return }
+            if let (data, taken) = try? await api.cameraFootageStrip(id: camera, at: date),
+               let image = await Task.detached(priority: .utility, operation: { ImagePrep.decode(data, maxSide: 320) }).value {
+                guard !Task.isCancelled, self.camera == camera else { return }
+                fails = 0
+                strip.append(Still(date: taken, image: image))
+                if strip.count > Self.maxStrip { strip.removeFirst() }
+                if scrubbing { nearest(time, among: []) }
+            } else {
+                fails += 1
+                guard fails < 5 else { return }
+                try? await Task.sleep(nanoseconds: UInt64(fails) * 2_000_000_000)
+            }
+        }
     }
 
     /// The finger let go: it plays on from there, or stays paused.

@@ -167,7 +167,9 @@ struct CameraFlightEffect: ViewModifier, Animatable {
     func body(content: Content) -> some View {
         let part = path.isEmpty ? 1 : min(max(part, 0), 1), rests = part > 0.9995
         let seen = path.rect(part), scale = rests ? 1 : path.scale(part)
-        let window = rests ? CGRect(origin: .zero, size: room.size) : CGRect(
+        // In its place nothing is cut off, whatever `room` was last: the
+        // stage keeps within its bounds itself.
+        let window = rests ? CGRect(x: -10_000, y: -10_000, width: 30_000, height: 30_000) : CGRect(
             x: (room.width - seen.width / scale) / 2, y: (room.height - seen.height / scale) / 2,
             width: seen.width / scale, height: seen.height / scale)
         let shrink = rests ? max(0.7, 1 - pull / 1600) : 1

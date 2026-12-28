@@ -101,13 +101,6 @@ final class CameraFootageTests: XCTestCase {
         }
     }
 
-    func testTheNearestPicture() {
-        let times = [10.0, 20, 40].map { day.start.addingTimeInterval($0) }
-        XCTAssertEqual(CameraNearest.index(of: day.start.addingTimeInterval(28), in: times, reach: 60), 1)
-        XCTAssertNil(CameraNearest.index(of: day.start.addingTimeInterval(200), in: times, reach: 60))
-        XCTAssertNil(CameraNearest.index(of: day.start, in: [], reach: 60))
-    }
-
     func testTheClipKeepsItsBounds() {
         let at = day.start.addingTimeInterval(1000)
         var clip = CameraClipRange(around: at, event: nil, longest: 300, now: day.end)
@@ -140,5 +133,20 @@ final class CameraFootageTests: XCTestCase {
         XCTAssertEqual(from(197, true), 0)
         XCTAssertEqual(from(201, false), 2)
         XCTAssertNil(from(301, true))
+    }
+
+    func testTheStripCoversTheDayEarly() throws {
+        let start = Date(timeIntervalSince1970: 1_767_225_600), day = DateInterval(start: start, duration: 86_400)
+        let hole = DateInterval(start: start.addingTimeInterval(3600), duration: 1800)
+        let dates = CameraStrip.dates(in: day, step: 900, missing: [hole], now: start.addingTimeInterval(43_200 + 60))
+        XCTAssertEqual(Set(dates).count, dates.count)
+        XCTAssertEqual(dates.count, 49 - 2)
+        XCTAssertFalse(dates.contains { hole.start <= $0 && $0 < hole.end })
+        // The first few are two hours apart, the latest first.
+        XCTAssertEqual(dates.prefix(7).map { $0.timeIntervalSince(start) / 3600 }, [12, 10, 8, 6, 4, 2, 0])
+        XCTAssertEqual(CameraStrip.dates(in: day, step: 0, missing: [], now: day.end), [])
+        XCTAssertEqual(CameraStrip.dates(in: day, step: 900, missing: [], now: start.addingTimeInterval(-5)), [])
+        XCTAssertEqual(try CameraFootage(from: Data(#"{"strip_ms":900000}"#.utf8)).strip, 900)
+        XCTAssertNil(try CameraFootage(from: Data("{}".utf8)).strip)
     }
 }

@@ -49,8 +49,11 @@ struct CameraLiveView: View {
     @State private var posterAt: Date?
     /// How many pixels across the whole picture is drawn.
     @State private var pixels: Double = 0
-    /// The picture's room in the window.
-    @State private var room = CGRect.zero
+    /// Where the picture's room is, by whether the view is stacked. A phone
+    /// that is turned swaps one layout for the other, and the one that goes
+    /// still tells its place after the new one has.
+    @State private var rooms: [Bool: CGRect] = [:]
+    @State private var upright = false
     @Environment(\.decisionCenter) private var decisions
     #if os(macOS)
     /// Full screen was turned on here, so Escape turns it off first.
@@ -95,6 +98,7 @@ struct CameraLiveView: View {
     private struct PosterKey: Equatable { var camera: String; var live: Bool }
 
     private struct StreamKey: Equatable { var camera: String; var runs: Bool; var high: Bool }
+    private struct StripKey: Equatable { var camera: String; var range: DateInterval; var day: Date?; var ready: Bool; var step: TimeInterval? }
     private struct DayKey: Equatable { var day: DateInterval; var generation: Int; var reading: Bool }
 
     var body: some View {
@@ -125,6 +129,7 @@ struct CameraLiveView: View {
                         stacked(geometry.size, day: day, now: now)
                     }
                 }
+                .onChange(of: layout == .stacked, initial: true) { _, now in upright = now }
             }
             .task(id: DayKey(day: day, generation: events.generation, reading: appShowing && keeps)) {
                 if appShowing, hub.servesFootage { model.refreshCameraFootage() }
@@ -162,6 +167,16 @@ struct CameraLiveView: View {
         }
         .onChange(of: tape.note) { _, note in if note != nil { model.refreshCameraFootage(maxAge: 3) } }
         .onChange(of: tape.canSharpen) { settle() }
+        // Small pictures of the stretch shown, for the finger to go over.
+        // They come after the camera's own picture.
+        .task(id: StripKey(camera: camera.id, range: stretch.range, day: picked, ready: appShowing && plays && flight.landed, step: hub.footage?.strip)) {
+            guard appShowing, plays, flight.landed, let step = hub.footage?.strip else { return }
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            guard !Task.isCancelled else { return }
+            let day = CameraDayLog.day(of: picked ?? Date()), range = stretch.day == day ? stretch.range : day
+            await tape.loadStrip(
+                source: CameraTapeSource(model), camera: camera.id, range: range, step: step, missing: missing(range, now: Date()))
+        }
         .onChange(of: appShowing) { _, showing in
             if !showing, tape.running, !tape.scrubbing { tape.toggle() }
         }
@@ -325,7 +340,7 @@ struct CameraLiveView: View {
     /// The picture over all there is, with the controls on it.
     private func filled(_ layout: CameraViewLayout, day: DateInterval, now: Date) -> some View {
         ZStack {
-            flying(stageView.ignoresSafeArea())
+            flying(stageView.ignoresSafeArea(), upright: false)
             VStack(spacing: 0) {
                 topBar(layout)
                     .modifier(landing(0))
@@ -371,7 +386,8 @@ struct CameraLiveView: View {
             flying(
                 stageView
                     .frame(height: min(size.width * shape.height / max(shape.width, 1), size.height * 0.5))
-                    .clipped())
+                    .clipped(),
+                upright: true)
                 .zIndex(1)
             VStack(spacing: 0) {
                 if others.count > 1 { switcher.padding(.horizontal, 12).padding(.top, 10) }
@@ -394,6 +410,8 @@ struct CameraLiveView: View {
 
     // MARK: Coming and going
 
+    private var room: CGRect { rooms[upright] ?? .zero }
+
     private var path: CameraFlightPath {
         let size = CameraZoom(video: videoSize, room: room.size, density: 1).fitted
         return CameraFlightPath(from: flight.from, cut: flight.cut, to: room.width < 1 ? .zero : CGRect(
@@ -401,12 +419,12 @@ struct CameraLiveView: View {
     }
 
     /// The picture on its way between its thumbnail and its place.
-    private func flying(_ stage: some View) -> some View {
+    private func flying(_ stage: some View, upright: Bool) -> some View {
         stage
             .modifier(CameraFlightEffect(
                 part: flight.part, pull: flight.pull, path: path, room: room, fades: flight.phase == .closing))
             // Read outside of the effect, which would move what is read.
-            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(CameraLiveHost.space)) } action: { room = $0 }
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(CameraLiveHost.space)) } action: { rooms[upright] = $0 }
             .opacity(flight.phase == .locking ? 0 : 1)
     }
 
@@ -518,8 +536,14 @@ struct CameraLiveView: View {
             CameraStillView(event: event, model: model, whole: true).allowsHitTesting(false)
         } else if tape.scrubbing {
             VStack {
-                Text(verbatim: tape.time.formatted(date: .omitted, time: .standard))
-                    .font(Theme.mono(22)).monospacedDigit().foregroundStyle(.white)
+                VStack(spacing: 2) {
+                    Text(verbatim: tape.time.formatted(date: .omitted, time: .standard))
+                        .font(Theme.mono(22)).monospacedDigit().foregroundStyle(.white)
+                    if let away = tape.away {
+                        Text(verbatim: "Picture from \(away.formatted(date: .omitted, time: .standard))")
+                            .font(Theme.mono(11)).monospacedDigit().foregroundStyle(Theme.text.opacity(0.7))
+                    }
+                }
                     .padding(.horizontal, 12).padding(.vertical, 6)
                     .background(.black.opacity(0.6), in: ChamferedRect(cut: 6))
                     .padding(.top, 64)

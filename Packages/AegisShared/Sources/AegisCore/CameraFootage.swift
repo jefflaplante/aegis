@@ -42,8 +42,12 @@ public struct CameraFootage: Equatable, Sendable {
     public var state: String
     public var cameras: [String: Camera]
     public var longestClip: TimeInterval
+    /// How far apart the small pictures of a day are; nil from a gateway
+    /// without them.
+    public var strip: TimeInterval?
 
-    public init(state: String = "ok", cameras: [String: Camera] = [:], longestClip: TimeInterval = 300) {
+    public init(state: String = "ok", cameras: [String: Camera] = [:], longestClip: TimeInterval = 300, strip: TimeInterval? = nil) {
+        self.strip = strip
         self.state = state
         self.cameras = cameras
         self.longestClip = longestClip
@@ -52,9 +56,10 @@ public struct CameraFootage: Equatable, Sendable {
     public init(from data: Data) throws {
         struct Gap: Decodable { var from: Double; var to: Double }
         struct Entry: Decodable { var id: String; var from: Double?; var always: Bool?; var gaps: [Gap]? }
-        struct Body: Decodable { var state: String?; var cameras: [Entry]?; var max_clip_ms: Double? }
+        struct Body: Decodable { var state: String?; var cameras: [Entry]?; var max_clip_ms: Double?; var strip_ms: Double? }
         let body = try JSONDecoder().decode(Body.self, from: data)
         state = body.state ?? "ok"
+        strip = body.strip_ms.flatMap { $0 >= 60_000 ? $0 / 1000 : nil }
         longestClip = (body.max_clip_ms ?? 300_000) / 1000
         cameras = Dictionary((body.cameras ?? []).filter { CameraID.isValid($0.id) }.map { entry in
             (entry.id, Camera(
@@ -230,16 +235,6 @@ extension CameraFootage {
     public static let widest = 4096
 }
 
-/// The pictures of a camera's past that are at hand, to show while somebody
-/// drags along the timeline.
-public struct CameraNearest {
-    /// The nearest of `times` to `date`, nil when none is within `reach`.
-    public static func index(of date: Date, in times: [Date], reach: TimeInterval) -> Int? {
-        times.indices.min { abs(times[$0].timeIntervalSince(date)) < abs(times[$1].timeIntervalSince(date)) }
-            .flatMap { abs(times[$0].timeIntervalSince(date)) <= reach ? $0 : nil }
-    }
-}
-
 /// The part of a recording to save.
 public struct CameraClipRange: Equatable, Sendable {
     public private(set) var start: Date
@@ -269,5 +264,26 @@ public struct CameraClipRange: Equatable, Sendable {
 
     public mutating func moveEnd(by seconds: TimeInterval, now: Date) {
         end = max(min(end.addingTimeInterval(seconds), start.addingTimeInterval(longest), now.addingTimeInterval(-15)), start.addingTimeInterval(Self.shortest))
+    }
+}
+
+/// Which small pictures of a stretch of time to fetch, and in which order.
+public enum CameraStrip {
+    /// Every `step` in `range` that has video by `now`: first eight steps
+    /// apart, then four, two and one, so all of it is covered early. The
+    /// latest first, where somebody looks first.
+    public static func dates(in range: DateInterval, step: TimeInterval, missing: [DateInterval], now: Date) -> [Date] {
+        guard step > 0 else { return [] }
+        let first = Int((range.start.timeIntervalSince1970 / step).rounded(.down))
+        let last = Int((min(range.end, now.addingTimeInterval(-30)).timeIntervalSince1970 / step).rounded(.down))
+        guard last >= first, last - first < 1000 else { return [] }
+        var out: [Date] = []
+        for every in [8, 4, 2, 1] {
+            for slot in (first...last).reversed() where slot % every == 0 && (every == 8 || slot % (every * 2) != 0) {
+                let date = Date(timeIntervalSince1970: Double(slot) * step)
+                if !missing.contains(where: { $0.start <= date && date < $0.end }) { out.append(date) }
+            }
+        }
+        return out
     }
 }

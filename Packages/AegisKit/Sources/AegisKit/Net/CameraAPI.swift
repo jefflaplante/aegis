@@ -174,6 +174,18 @@ extension MediaAPI {
         return (data, taken ?? date)
     }
 
+    /// The small picture of the time around `date`. It may take many seconds
+    /// the first time.
+    func cameraFootageStrip(id: String, at date: Date) async throws -> (Data, Date) {
+        guard CameraID.isValid(id) else { throw CameraFailure.unknownCamera }
+        let (data, http) = try await cameraData(try cameraRequest(
+            "api/cameras/\(id)/footage/still",
+            query: "at=\(Int64((date.timeIntervalSince1970 * 1000).rounded()))&strip=1", timeout: 40))
+        guard http.statusCode == 200 else { throw CameraFootageFailure(status: http.statusCode, retryAfter: false) }
+        let taken = http.value(forHTTPHeaderField: "X-Camera-Captured-At").flatMap(Double.init).map { Date(timeIntervalSince1970: $0 / 1000) }
+        return (data, taken ?? date)
+    }
+
     /// Saves a part of a recording as an MP4 file in the temporary folder.
     func cameraClip(id: String, from: Date, to: Date, name: String) async throws -> URL {
         guard CameraID.isValid(id) else { throw CameraFailure.unknownCamera }

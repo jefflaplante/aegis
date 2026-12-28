@@ -69,6 +69,51 @@ final class CameraTapeTests: XCTestCase {
         }
     }
 
+    /// How much is seen while a finger goes along the timeline for 3 s.
+    @MainActor
+    func testDraggingShowsPictures() async throws {
+        let env = ProcessInfo.processInfo.environment
+        guard let gateway = env["AEGIS_FOOTAGE_GATEWAY"].flatMap(URL.init), let token = env["AEGIS_TEST_TOKEN"], let camera = env["AEGIS_FOOTAGE_CAMERA"] else {
+            throw XCTSkip("Set AEGIS_FOOTAGE_GATEWAY to drag through recordings.")
+        }
+        let api = MediaAPI(endpoint: Endpoint(baseURL: gateway.absoluteString, useTailnet: false), token: token, session: .shared)
+        let hub = CameraHub(), source = CameraTapeSource(hub: hub) { api }
+        func drag(_ name: String, over length: TimeInterval, to end: Date, with tape: CameraTape) async throws {
+            tape.prepare(source: source, camera: camera)
+            var seen: [Date] = [], far: [Double] = []
+            let start = CACurrentMediaTime()
+            while case let part = (CACurrentMediaTime() - start) / 3, part < 1 {
+                let date = end.addingTimeInterval(-length * part)
+                tape.scrub(to: date, pictures: [], width: 640)
+                if let still = tape.still {
+                    if seen.last != still.date { seen.append(still.date) }
+                    far.append(abs(still.date.timeIntervalSince(date)) / length)
+                }
+                try await Task.sleep(nanoseconds: 16_000_000)
+            }
+            let still = end.addingTimeInterval(-length), stopped = CACurrentMediaTime()
+            tape.scrub(to: still, pictures: [], width: 640)
+            while abs((tape.still?.date ?? .distantPast).timeIntervalSince(still)) > 2, CACurrentMediaTime() - stopped < 10 {
+                try await Task.sleep(nanoseconds: 16_000_000)
+            }
+            print(String(
+                format: "LOG %@: %.1f pictures/s, on average %.0f %% of the drag away, exact %.1f s after the stop", name,
+                Double(seen.count) / 3, 100 * far.reduce(0, +) / Double(max(far.count, 1)), CACurrentMediaTime() - stopped))
+            tape.stop()
+        }
+        let now = Date()
+        try await drag("12 h, cold", over: 12 * 3600, to: now.addingTimeInterval(-3600), with: CameraTape())
+        try await drag("10 min, cold", over: 600, to: now.addingTimeInterval(-3 * 3600), with: CameraTape())
+        let tape = CameraTape(), began = CACurrentMediaTime()
+        let range = DateInterval(start: now.addingTimeInterval(-13 * 3600), end: now.addingTimeInterval(-3600))
+        await tape.loadStrip(source: source, camera: camera, range: range, step: 900, missing: [])
+        print(String(format: "LOG strip of 12 h: %d pictures in %.1f s", tape.strip.count, CACurrentMediaTime() - began))
+        XCTAssertGreaterThan(tape.strip.count, 45)
+        try await drag("12 h, with the strip", over: 12 * 3600, to: now.addingTimeInterval(-3600), with: tape)
+        XCTAssertGreaterThan(tape.strip.count, 45, "it is kept")
+        try await drag("10 min, with the strip", over: 600, to: now.addingTimeInterval(-3 * 3600 - 700), with: tape)
+    }
+
     @MainActor
     func testRecordedVideoIsThatOfTheTimeSaid() async throws {
         let env = ProcessInfo.processInfo.environment
