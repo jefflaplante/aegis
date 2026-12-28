@@ -90,6 +90,8 @@ enum DemoContent {
         ]}},
         {"id": "cameras", "slot": "home", "page": "main", "title": "Cameras", "order": 3, "span": 2, "root":
           {"type": "camera_wall", "refresh_seconds": 2}},
+        {"id": "camera-timeline", "slot": "home", "page": "main", "title": "Detections", "order": 4, "span": 2, "root":
+          {"type": "camera_timeline"}},
         {"id": "inbox", "slot": "home", "page": "main", "title": "Inbox", "order": 2, "refresh": {"every": "5m"}, "root": {"type": "list",
           "empty": "Inbox zero. Nothing needs you.",
           "actions": [

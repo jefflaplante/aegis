@@ -1582,6 +1582,17 @@ never reaches it. Setting it up is all on the gateway (Conduit's
   the large picture has two others beside it and rows of three below; on a
   phone it has the full width, then two across, then three. When the gateway
   cannot reach Protect, one line under the pictures says so and since when.
+- **The detections timeline** (a `camera_timeline` node, "show me a timeline
+  of the cameras") has a lane per camera over the day. Each person (cyan),
+  vehicle (blue), animal (amber) and package (violet) is a mark with its
+  icon; the chips above show how many there were and hide a kind. The arrows
+  and the day's name go back as far as the gateway keeps detections (30 days
+  unless it says otherwise). Below or beside the lanes is the selected
+  detection, the latest until you pick one: the still taken when it began,
+  its time and length, and **Open camera**. A phone lists the latest five as
+  well. New ones appear by themselves. A hatched stretch reads **Not recorded
+  by Conduit**: the gateway was not listening then, so it cannot say whether
+  anything happened. Nothing from before the gateway began storing is there.
 - **The live view** starts the stream on demand; the gateway stops it soon
   after the last viewer closes. It runs about 2 to 4 seconds behind the
   camera. When the camera sends sound the gateway can relay (AAC or Opus),
@@ -1599,6 +1610,8 @@ never reaches it. Setting it up is all on the gateway (Conduit's
   effect within a second or two, a live view that is open included. Guests
   and automation tokens never see cameras, and the assistant shows cameras
   in the owner's conversation only.
+  Looking back is a switch of its own, `--recordings on`: without it a
+  member has the live cameras but no timeline.
 - **On the watch** there is a camera list under the avatar. A camera opens
   as a still picture, fetched by the iPhone, shrunk to fit a watch message
   and refreshed every 10 seconds. There is no live video on the watch.
@@ -2613,7 +2626,7 @@ The current Conduit `main` has all of these. This build declares
 `surface.v1`, `surface.home.v1`, `surface.home.pages.v1`,
 `surface.views.v1`, `surface.list.v1`, `surface.list.v2`,
 `surface.sheet.v1`, `surface.health.v1`, `session.info.v1`, `entities`,
-`shared.v1`, `threads.v1`, `cameras.v1`, `cameras.wall.v1`, `surface.flap.v1`,
+`shared.v1`, `threads.v1`, `cameras.v1`, `cameras.wall.v1`, `cameras.events.v1`, `surface.flap.v1`,
 `surface.media.v1`, `surface.rich.v1` and `surface.layout.v1` (`Capability.declared`, `AegisCore/Entities.swift`); a household
 member's connection declares fewer (see [Household](#household)).
 `threads.live.v1` is asked for only when the gateway lists it in
@@ -2640,6 +2653,7 @@ reads it from `supports`.
 | `threads.live.v1` in `supports`, with `threads.v1` | Another device's turn streaming here, *Added to the running turn* notes, **Interrupt and send**, approval cards on every device, watch answers from a turn on another device | A turn elsewhere shows as a busy dot and its reply appears when it ends; approvals are answered by typing `yes CODE` / `no CODE`; no Interrupt |
 | `cameras.v1` in `supports` (a Conduit built with `with_unifi` and `cameras` configured); for a member, only with the owner's cameras switch | [Cameras](#cameras) | A camera tile says the gateway has no camera support; the assistant is not offered the node |
 | `cameras.wall.v1` (Conduit's camera wall) | [Cameras](#cameras) | The assistant pins a grid of single camera tiles; pictures have no age from the gateway and count from when they arrived |
+| `cameras.events.v1` in `supports` (Conduit's stored detections); for a member, only with the owner's recordings switch | [The detections timeline](#cameras) | The tile says that this gateway does not store detections; the assistant is not offered the node |
 | `media: true` in `/api/voice/capabilities`, owner token | [Sending pictures](#images) | A message with pictures is not sent, and Aegis says why |
 | The `Device` tool in `enabled_tools` | [Notifications from the assistant](#notifications-from-the-assistant) | The assistant cannot call `notify` |
 | `GET /api/status` | Health and host readings in the gateway details | The details show the connection only |

@@ -80,6 +80,32 @@ extension MediaAPI {
         return CameraPicture(data: data, arrived: Date()) { http.value(forHTTPHeaderField: $0) }
     }
 
+    /// What the cameras recognized from `from` until `to`, newest first.
+    func cameraEvents(in range: DateInterval, before: String?) async throws -> CameraEventPage {
+        func millis(_ date: Date) -> Int64 { Int64((date.timeIntervalSince1970 * 1000).rounded()) }
+        var query = "from=\(millis(range.start))&to=\(millis(range.end))&limit=1000"
+        if let before, let escaped = before.addingPercentEncoding(withAllowedCharacters: .alphanumerics) {
+            query += "&before=\(escaped)"
+        }
+        let (data, http) = try await cameraData(try cameraRequest("api/cameras/detections", query: query, timeout: 20))
+        guard http.statusCode == 200 else {
+            throw http.statusCode == 404 ? CameraFailure.unsupported : CameraFailure(status: http.statusCode)
+        }
+        do { return try CameraEventPage(from: data) } catch {
+            throw CameraFailure.other("The gateway's detections could not be read.")
+        }
+    }
+
+    /// The picture taken when a detection began.
+    func cameraStill(event: Int64, width: Int?) async throws -> Data {
+        let (data, http) = try await cameraData(try cameraRequest(
+            "api/cameras/detections/\(event)/still", query: width.map { "width=\($0)" }, timeout: 20))
+        guard http.statusCode == 200 else {
+            throw http.statusCode == 404 ? CameraFailure.other("There is no picture of this detection.") : CameraFailure(status: http.statusCode)
+        }
+        return data
+    }
+
     /// One file of the camera's live stream (playlist, init segment or
     /// media segment), whatever the status. `file` is a bare name.
     func cameraLive(id: String, file: String, query: String?) async throws -> CameraLiveResponse {

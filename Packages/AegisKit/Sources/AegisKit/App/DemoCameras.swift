@@ -26,6 +26,45 @@ enum DemoCameras {
         }
     }
 
+    /// A made-up day of detections, the same each time it is asked for,
+    /// with half an hour the gateway did not listen.
+    static func events(_ day: DateInterval, now: Date = Date()) -> CameraEventPage {
+        var random = SplitMix(state: UInt64(max(day.start.timeIntervalSince1970, 0)))
+        var out: [CameraEvent] = []
+        // More of them by day than by night.
+        let busy = [1, 0, 0, 1, 0, 1, 4, 7, 8, 5, 3, 3, 5, 4, 3, 5, 7, 8, 6, 4, 3, 3, 2, 1]
+        let gap = DateInterval(start: day.start.addingTimeInterval(4.2 * 3600), duration: 2100)
+        for hour in 0..<24 {
+            for _ in 0..<busy[hour] {
+                let start = day.start.addingTimeInterval((Double(hour) + random.unit()) * 3600)
+                let camera = Int(random.unit() * random.unit() * Double(names.count))
+                let roll = random.unit(), length = 4 + random.unit() * random.unit() * 240
+                let kinds: [CameraDetection.Kind] = roll < 0.45 ? [.person] : roll < 0.52 ? [.person, .vehicle]
+                    : roll < 0.78 ? [.vehicle] : roll < 0.92 ? [.animal] : [.package]
+                guard start < now, !gap.contains(start) else { continue }
+                let end = start.addingTimeInterval(length)
+                out.append(CameraEvent(
+                    id: Int64(start.timeIntervalSince1970 * 1000), camera: names[camera].0, kinds: kinds, start: start,
+                    end: end < now ? end : nil))
+            }
+        }
+        return CameraEventPage(
+            events: out, watched: [DateInterval(start: day.start, end: gap.start), DateInterval(start: gap.end, end: max(gap.end, min(day.end, now)))],
+            listening: day.contains(now))
+    }
+
+    /// A small fixed sequence of numbers.
+    private struct SplitMix {
+        var state: UInt64
+        mutating func unit() -> Double {
+            state &+= 0x9E37_79B9_7F4A_7C15
+            var z = state
+            z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
+            z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
+            return Double((z ^ (z >> 31)) >> 11) / Double(1 << 53)
+        }
+    }
+
     /// A JPEG of a made-up scene with the current time burned in.
     static func snapshot(_ id: String, now: Date = Date()) -> Data {
         let width = 960, height = 540

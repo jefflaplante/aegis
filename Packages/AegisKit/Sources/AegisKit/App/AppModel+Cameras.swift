@@ -16,6 +16,11 @@ public final class CameraHub: ObservableObject {
     @Published public internal(set) var console = CameraConsole()
     /// Whether the list was ever read.
     @Published public internal(set) var listed = false
+    /// Whether the gateway stores what the cameras recognize and lets this
+    /// connection see it.
+    @Published public internal(set) var keepsEvents = false
+    /// What they recognized, by day.
+    let events = CameraEventLog()
     /// The camera whose live view is open, if any.
     @Published public internal(set) var live: LiveCamera?
 
@@ -47,6 +52,7 @@ public final class CameraHub: ObservableObject {
         defer { self.source = source }
         guard self.source != nil else { return }
         shots = [:]
+        events.forget()
         cameras = [:]
         console = CameraConsole()
         listed = false
@@ -116,6 +122,8 @@ final class CameraShot: ObservableObject {
 public struct LiveCamera: Equatable, Identifiable, Sendable {
     public var id: String
     public var title: String
+    /// The detection it was opened at, if any.
+    public var event: CameraEvent?
 }
 
 extension AppModel {
@@ -127,12 +135,17 @@ extension AppModel {
         let available = demoMode || (
             connection == .online && CameraSupport.available(supports: gatewaySupports))
         if cameraHub.available != available { cameraHub.available = available }
+        let keeps = demoMode || (available && gatewaySupports?.contains(Capability.camerasEventsV1) == true)
+        if cameraHub.keepsEvents != keeps { cameraHub.keepsEvents = keeps }
         if available {
             var source = Hasher()
             source.combine(demoMode)
             source.combine(mediaAPI?.endpoint.baseURL)
             source.combine(mediaAPI?.token)
             cameraHub.belongs(to: source.finalize())
+            // Frames are not repeated: what came while the connection was
+            // down has to be asked for.
+            if keeps { cameraHub.events.reconnected() }
             refreshCameraList()
         }
     }
@@ -230,10 +243,10 @@ extension AppModel {
     }
 
     /// Opens the live view of a camera.
-    public func openCamera(_ spec: CameraNodeSpec) {
+    public func openCamera(_ spec: CameraNodeSpec, at event: CameraEvent? = nil) {
         guard !showSettings else { return }
         let name = spec.label ?? cameraHub.cameras[spec.camera]?.name ?? "Camera"
-        cameraHub.live = LiveCamera(id: spec.camera, title: name)
+        cameraHub.live = LiveCamera(id: spec.camera, title: name, event: event)
     }
 
     public func closeCamera() {

@@ -35,14 +35,19 @@ public struct CameraWallSpec: Equatable, Sendable {
 
     public init?(_ node: SceneNode) {
         guard node.type == Self.nodeType else { return nil }
+        cameras = Self.entries(node)
+        lead = node.string("lead").flatMap { CameraID.isValid($0) ? $0 : nil }
+        refresh = CameraNodeSpec.bounded(node.number("refresh_seconds"))
+    }
+
+    /// A node's `cameras`: each id once, unusable ones left out.
+    static func entries(_ node: SceneNode) -> [Entry] {
         var seen = Set<String>()
-        cameras = node.objects("cameras").compactMap { item in
+        return node.objects("cameras").compactMap { item in
             guard let id = item["camera"]?.stringValue, CameraID.isValid(id), seen.insert(id).inserted else { return nil }
             let label = item["label"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             return Entry(camera: id, label: label.isEmpty ? nil : label)
         }
-        lead = node.string("lead").flatMap { CameraID.isValid($0) ? $0 : nil }
-        refresh = CameraNodeSpec.bounded(node.number("refresh_seconds"))
     }
 
     /// The wall a tile consists of, if it is nothing else: such a tile

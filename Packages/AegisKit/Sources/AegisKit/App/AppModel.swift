@@ -1111,6 +1111,9 @@ public final class AppModel: ObservableObject {
         case .entityState(let frame):
             handleEntityState(frame)
 
+        case .cameraEvent(let frame):
+            handleCameraEvent(frame)
+
         case .entityResult(let result):
             handleEntityResult(result)
 
