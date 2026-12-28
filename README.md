@@ -1050,6 +1050,12 @@ the gateway sends the nearest thing an older client draws.
 - **A tile's `detail`**: a short line at the right of the tile's header,
   before the "updated" time and quieter than the title ("2 rooms"). A
   sheet shows its own beside its title.
+- **The size of a sheet of details** (a row's details, a plugin's sheet) is
+  one rule, `DetailSheetSize`: 85% of the window in the window's own shape,
+  no larger than 1200 by 900 points (900 by 1200 when the window is
+  upright). What fills less than half of that gets a sheet as tall as
+  itself. On a phone it takes the width. `--demo --demo-sheet` opens an
+  invented mail and `--demo-sheet=short` one with three rows.
 - **A list row's `image`**: a square thumbnail, 40 points, before the
   title. It is the picture the gateway stored (`media`), fetched and
   decoded as a scene's `image` is; a row whose picture the gateway could

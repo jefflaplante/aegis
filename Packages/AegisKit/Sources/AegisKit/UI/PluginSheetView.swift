@@ -8,34 +8,27 @@ import SwiftUI
 // scroll with the panel; a row's actions, its menu, the questions they ask
 // and Undo are the same as on a tile.
 //
-// The panel is as tall as what it shows, up to the room it has, and scrolls
-// past that. On a screen as narrow as a phone's it hangs from the top, so
-// its title and Close stay where they are when rows come and go or the
+// The panel is the size every sheet of details is (AegisScene,
+// DetailSheetSize): the window's shape with some room around it. One with
+// little in it is only as tall as that. On a screen as narrow as a phone's
+// it takes the width, is as tall as what it shows and hangs from the top,
+// so its title and Close stay where they are when rows come and go or the
 // keyboard rises; on a wider one it sits in the middle.
 
 struct PluginSheetView: View {
     @ObservedObject var model: AppModel
 
-    /// The most height the rows take under the title, where the window has
-    /// more: with the title, a panel of about 760 points.
-    private static let maxRowsHeight: CGFloat = 690
-
     /// How tall the sheet's content is drawn, once measured.
     @State private var contentHeight: CGFloat?
-    #if os(iOS)
-    @Environment(\.horizontalSizeClass) private var sizeClass
-    #endif
-
-    /// A screen as narrow as a phone's.
-    private var narrow: Bool {
-        #if os(iOS)
-        sizeClass == .compact
-        #else
-        false
-        #endif
-    }
+    @Environment(\.windowRoom) private var room
 
     var body: some View {
+        // A phone's screen, upright or on its side, has no room to spare.
+        let narrow = !room.roomy
+        let size = room.sheet
+        // Until the content is measured the panel is a short one, so it
+        // grows into place.
+        let full = !narrow && DetailSheetSize.fills(contentHeight ?? 80, of: size.height)
         let sheet = model.openSheet
         let widget = model.sheetWidget(sheet?.sheetID)
         let title = widget?.title.flatMap { $0.isEmpty ? nil : $0 } ?? sheet?.title ?? ""
@@ -105,16 +98,15 @@ struct PluginSheetView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { Measure.set(&contentHeight, to: $0, site: "plugin sheet height") }
                 }
-                // No taller than its content: a short collection leaves no
-                // empty card under it. Until the content is measured it is
-                // given the least, so the panel grows into place. The limit
-                // is on the rows and not on the panel, which would take
-                // that height whatever it held.
-                .frame(maxHeight: min(contentHeight ?? 80, Self.maxRowsHeight))
+                // No taller than its content where that is short: a small
+                // collection leaves no empty card under it. That limit is
+                // on the rows and not on the panel, which would take the
+                // height whatever it held.
+                .frame(maxHeight: full ? .infinity : contentHeight ?? 80)
                 .scrollBounceBehavior(.basedOnSize)
                 if let id = sheet?.sheetID { strip(id) }
             }
-            .frame(maxWidth: 640)
+            .frame(maxWidth: narrow ? .infinity : size.width, maxHeight: full ? size.height : nil)
             .background(ChamferedRect(cut: 12).fill(Theme.deep))
             .overlay(ChamferedRect(cut: 12).strokeBorder(Theme.accent.opacity(0.55), lineWidth: 1.5))
             .shadow(color: .black.opacity(0.6), radius: 30, y: 10)

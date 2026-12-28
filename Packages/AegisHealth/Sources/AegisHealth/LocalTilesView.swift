@@ -129,15 +129,30 @@ public struct LocalTilesView: View {
         }
         .onDisappear { surface.setVisible(false) }
         .sheet(item: Binding(get: { surface.sheet }, set: { if $0 == nil { surface.closeSheet() } })) { sheet in
-            ZStack {
-                Theme.void.ignoresSafeArea()
-                ScrollView(.vertical, showsIndicators: false) {
-                    HUDPanel(title: sheet.title, detail: sheet.detail, onClose: { surface.closeSheet() }) {
-                        LocalTileScene(tile: sheet, target: target, busy: surface.busy, inSheet: true)
-                    }
-                    .padding(14)
+            LocalSheet(surface: surface, sheet: sheet, target: target)
+        }
+    }
+}
+
+/// What a plugin draws for a row or a button of a tile, in the size every
+/// sheet of details is (DetailSheetSize).
+private struct LocalSheet: View {
+    @ObservedObject var surface: LocalSurface
+    let sheet: LocalSurface.Tile
+    let target: LocalSceneTarget
+    @State private var contentHeight: CGFloat?
+
+    var body: some View {
+        ZStack {
+            Theme.void.ignoresSafeArea()
+            ScrollView(.vertical, showsIndicators: false) {
+                HUDPanel(title: sheet.title, detail: sheet.detail, onClose: { surface.closeSheet() }) {
+                    LocalTileScene(tile: sheet, target: target, busy: surface.busy, inSheet: true)
                 }
+                .padding(14)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { Measure.set(&contentHeight, to: $0, site: "local sheet height") }
             }
         }
+        .detailSheet(content: contentHeight)
     }
 }
