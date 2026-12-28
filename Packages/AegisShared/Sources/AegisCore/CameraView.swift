@@ -117,22 +117,39 @@ public enum CameraViewLayout: Equatable, Sendable {
     }
 }
 
-/// What the large picture shows. Recorded footage would be a third.
+/// What the large picture shows.
 public enum CameraStage: Equatable, Sendable {
     case live
-    /// The still of a detection.
+    /// The still of a detection, where there is no recorded video.
     case detection(CameraEvent)
+    /// Recorded video, from a detection or from any moment.
+    case recording(CameraEvent?)
 
     public var event: CameraEvent? {
-        if case .detection(let event) = self { return event }
-        return nil
+        switch self {
+        case .live: return nil
+        case .detection(let event): return event
+        case .recording(let event): return event
+        }
+    }
+
+    public var isRecording: Bool {
+        if case .recording = self { return true }
+        return false
+    }
+
+    /// The detection to go to from `date` in recorded video: the next one
+    /// that begins later, or the last one that began before. Going back, one
+    /// that began only just now is the one that is being watched.
+    public static func next(from date: Date, in events: [CameraEvent], later: Bool) -> CameraEvent? {
+        later ? events.last { $0.start > date.addingTimeInterval(4) } : events.first { $0.start < date.addingTimeInterval(-4) }
     }
 
     /// The detection before this one in time, or the one after it; after
     /// the latest comes live, and before live the latest. Nil where there
     /// is none.
     public func next(in events: [CameraEvent], later: Bool) -> CameraStage? {
-        guard case .detection(let event) = self else { return later ? nil : events.first.map(CameraStage.detection) }
+        guard let event else { return later ? nil : events.first.map(CameraStage.detection) }
         if let next = CameraDayLog.neighbor(of: event.id, in: events, later: later) { return .detection(next) }
         if events.contains(where: { $0.id == event.id }) { return later ? .live : nil }
         // It is not among them (another day, or its kind is hidden): the

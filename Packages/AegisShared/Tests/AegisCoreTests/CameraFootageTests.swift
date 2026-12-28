@@ -1,0 +1,138 @@
+@testable import AegisCore
+import XCTest
+
+final class CameraFootageTests: XCTestCase {
+    private let day = DateInterval(start: Date(timeIntervalSince1970: 1_767_225_600), duration: 86_400)
+    private var utc: Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        return calendar
+    }
+
+    func testTheListIsRead() throws {
+        let body = #"{"state":"ok","max_clip_ms":120000,"cameras":[{"id":"cam1","from":1767000000000,"always":true,"gaps":[{"from":1767230000000,"to":1767230060000},{"from":5,"to":5}]},{"id":"cam2","from":0,"always":false},{"id":"../x"}]}"#
+        let footage = try CameraFootage(from: Data(body.utf8))
+        XCTAssertEqual(footage.cameras.count, 2)
+        XCTAssertEqual(footage.longestClip, 120)
+        XCTAssertNil(footage.trouble)
+        let first = try XCTUnwrap(footage.cameras["cam1"])
+        XCTAssertEqual(first.missing(in: day, now: day.end), [DateInterval(start: Date(timeIntervalSince1970: 1_767_230_000), duration: 60)])
+        XCTAssertEqual(footage.cameras["cam2"]?.missing(in: day, now: day.start.addingTimeInterval(60)), [DateInterval(start: day.start, duration: 60)])
+        XCTAssertNotNil(try CameraFootage(from: Data(#"{"state":"refused"}"#.utf8)).trouble)
+        // Before the oldest recording there is nothing.
+        let late = CameraFootage.Camera(from: day.start.addingTimeInterval(3600))
+        XCTAssertEqual(late.missing(in: day, now: day.end), [DateInterval(start: day.start, duration: 3600)])
+    }
+
+    func testAStreamIsRead() throws {
+        let info = try JSONDecoder().decode(CameraPlayInfo.self, from: Data(#"{"session":"ab12","asked":1,"start":1767230000500,"skip":1.4,"accuracy_ms":250,"width":3840,"height":2160,"codec":"h264","audio":true}"#.utf8))
+        XCTAssertEqual(info, CameraPlayInfo(session: "ab12", start: Date(timeIntervalSince1970: 1_767_230_000.5), width: 3840, height: 2160, audio: true))
+        XCTAssertThrowsError(try JSONDecoder().decode(CameraPlayInfo.self, from: Data(#"{"session":"a/b","start":1767230000500}"#.utf8)))
+    }
+
+    func testTheWindowZoomsAboutAMoment() {
+        var window = CameraTimeWindow(day: day)
+        XCTAssertTrue(window.whole)
+        let noon = day.start.addingTimeInterval(43_200)
+        window.zoom(by: 24, at: noon)
+        XCTAssertEqual(window.range.duration, 3600, accuracy: 0.01)
+        XCTAssertEqual(window.range.start.addingTimeInterval(1800), noon)
+        XCTAssertEqual(window.name, "1 h")
+        window.zoom(by: 1000, at: noon)
+        XCTAssertEqual(window.range.duration, CameraTimeWindow.closest)
+        // One minute is a third of the bar: easy to hit on a phone.
+        XCTAssertGreaterThan(CameraLane(range: window.range, width: 360).x(window.range.start.addingTimeInterval(60)), 100)
+        // It stays within the day.
+        window.show(3600, with: day.start)
+        XCTAssertEqual(window.range.start, day.start)
+        window.move(by: -500)
+        XCTAssertEqual(window.range.start, day.start)
+        window.move(by: 1e6)
+        XCTAssertEqual(window.range.end, day.end)
+        window.zoom(by: 0.0001, at: noon)
+        XCTAssertTrue(window.whole)
+    }
+
+    func testTheStepsGoThereAndBack() {
+        var window = CameraTimeWindow(day: day)
+        let at = day.start.addingTimeInterval(50_000)
+        var names = [window.name]
+        for _ in 0..<5 { window.step(closer: true, about: at); names.append(window.name); XCTAssertTrue(window.range.contains(at)) }
+        XCTAssertEqual(names, ["24 h", "6 h", "1 h", "15 min", "3 min", "3 min"])
+        for _ in 0..<4 { window.step(closer: false, about: at) }
+        XCTAssertTrue(window.whole)
+    }
+
+    func testTheWindowFollowsThePlayhead() {
+        var window = CameraTimeWindow(day: day)
+        window.show(180, with: day.start.addingTimeInterval(1000))
+        let before = window
+        window.follow(day.start.addingTimeInterval(1010))
+        XCTAssertEqual(window, before)
+        window.follow(day.start.addingTimeInterval(1088))
+        XCTAssertTrue(window.range.contains(day.start.addingTimeInterval(1200)))
+        window.follow(day.start.addingTimeInterval(9000))
+        XCTAssertTrue(window.range.contains(day.start.addingTimeInterval(9000)))
+    }
+
+    func testTicks() {
+        var window = CameraTimeWindow(day: day)
+        let hours = window.ticks(width: 1200, apart: 40, calendar: utc)
+        XCTAssertEqual(hours.count, 24)
+        XCTAssertTrue(hours.allSatisfy(\.named))
+        window.show(180, with: day.start.addingTimeInterval(3600))
+        let close = window.ticks(width: 360, apart: 50, calendar: utc)
+        XCTAssertEqual(close.filter(\.named).count, 6)
+        XCTAssertEqual(close.count, 18)
+        for length in [180.0, 900, 3600, 21600, 86400] {
+            window.show(length, with: day.start.addingTimeInterval(40_000))
+            let named = window.ticks(width: 340, apart: 50, calendar: utc).filter(\.named)
+            XCTAssertGreaterThan(named.count, 1, "\(length)")
+            XCTAssertLessThan(window.ticks(width: 340, apart: 50, calendar: utc).count, 90)
+            for (a, b) in zip(named, named.dropFirst()) {
+                XCTAssertGreaterThanOrEqual(b.date.timeIntervalSince(a.date) / length * 340, 49)
+            }
+        }
+    }
+
+    func testTheNearestPicture() {
+        let times = [10.0, 20, 40].map { day.start.addingTimeInterval($0) }
+        XCTAssertEqual(CameraNearest.index(of: day.start.addingTimeInterval(28), in: times, reach: 60), 1)
+        XCTAssertNil(CameraNearest.index(of: day.start.addingTimeInterval(200), in: times, reach: 60))
+        XCTAssertNil(CameraNearest.index(of: day.start, in: [], reach: 60))
+    }
+
+    func testTheClipKeepsItsBounds() {
+        let at = day.start.addingTimeInterval(1000)
+        var clip = CameraClipRange(around: at, event: nil, longest: 300, now: day.end)
+        XCTAssertEqual(clip.length, 30)
+        clip.moveEnd(by: 1000, now: day.end)
+        XCTAssertEqual(clip.length, 300)
+        clip.moveStart(by: -100)
+        XCTAssertEqual(clip.length, 300)
+        clip.moveStart(by: 1000)
+        XCTAssertEqual(clip.length, CameraClipRange.shortest)
+        let event = CameraEvent(id: 1, camera: "a", kinds: [.person], start: at, end: at.addingTimeInterval(20))
+        clip = CameraClipRange(around: at, event: event, longest: 300, now: day.end)
+        XCTAssertEqual(clip.start, at.addingTimeInterval(-5))
+        XCTAssertEqual(clip.length, 30)
+        // Not later than what is recorded already.
+        clip = CameraClipRange(around: at, event: nil, longest: 300, now: at.addingTimeInterval(10))
+        XCTAssertLessThanOrEqual(clip.end, at)
+        XCTAssertGreaterThanOrEqual(clip.length, CameraClipRange.shortest)
+    }
+
+    func testSteppingThroughDetectionsFromAMoment() {
+        let events = [300.0, 200, 100].enumerated().map { i, at in
+            CameraEvent(id: Int64(i), camera: "a", kinds: [.person], start: day.start.addingTimeInterval(at), end: nil)
+        }
+        func from(_ at: Double, _ later: Bool) -> Int64? { CameraStage.next(from: day.start.addingTimeInterval(at), in: events, later: later)?.id }
+        XCTAssertEqual(from(150, true), 1)
+        XCTAssertEqual(from(150, false), 2)
+        // Playback of a detection begins 3 s before it: the next one is
+        // another.
+        XCTAssertEqual(from(197, true), 0)
+        XCTAssertEqual(from(201, false), 2)
+        XCTAssertNil(from(301, true))
+    }
+}
