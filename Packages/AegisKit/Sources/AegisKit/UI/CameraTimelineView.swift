@@ -253,8 +253,8 @@ struct CameraTimelineView: View {
     @ViewBuilder
     private func preview(_ event: CameraEvent?, held: CameraEventLog.Day?, day: DateInterval, now: Date) -> some View {
         if let event {
-            CameraEventCard(event: event, name: name(event.camera), now: now, model: model) {
-                model.openCamera(CameraNodeSpec(camera: event.camera, label: name(event.camera)), at: event)
+            CameraEventCard(event: event, name: name(event.camera), now: now, model: model) { place in
+                model.openCamera(CameraNodeSpec(camera: event.camera, label: name(event.camera)), at: event, from: place)
             }
         } else {
             let known = held?.known == true
@@ -520,7 +520,7 @@ struct CameraStillView: View {
     var body: some View {
         shaped
             .overlay {
-                if let image {
+                if let image = image ?? model.cameraHub.events.still(event.id) {
                     Image(decorative: image, scale: 1).resizable().aspectRatio(contentMode: whole ? .fit : .fill)
                 } else if !event.still || failed {
                     CameraNotice(title: "No picture", message: nil, warn: false)
@@ -559,12 +559,16 @@ struct CameraEventCard: View {
     let name: String
     let now: Date
     let model: AppModel
-    let onOpen: () -> Void
+    /// Is given the picture's place.
+    let onOpen: (UUID) -> Void
+
+    @State private var place = UUID()
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Button(action: onOpen) {
+            Button { onOpen(place) } label: {
                 CameraStillView(event: event, model: model)
+                    .cameraPlace(place, camera: event.camera, cut: 6, in: model.cameraHub.probes)
                     .clipShape(ChamferedRect(cut: 6))
                     .overlay(ChamferedRect(cut: 6).strokeBorder(event.kind.color.opacity(0.5), lineWidth: 1))
             }
@@ -588,7 +592,7 @@ struct CameraEventCard: View {
                 .accessibilityElement(children: .combine)
                 Spacer(minLength: 0)
             }
-            HUDButton(title: "Open camera", symbol: "video.fill", action: onOpen)
+            HUDButton(title: "Open camera", symbol: "video.fill") { onOpen(place) }
                 .accessibilityLabel("Open \(name) at this detection")
         }
     }

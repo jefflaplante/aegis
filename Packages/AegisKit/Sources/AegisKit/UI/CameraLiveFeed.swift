@@ -5,11 +5,13 @@ import Combine
 import SwiftUI
 
 /// The live picture of one camera, from the stream that suits the size it is
-/// drawn at. It starts with the gateway's standard stream. For a better one a
+/// drawn at. Where that takes the camera's own resolution, that stream is
+/// opened at once: a new stream waits for the camera's next keyframe, and one
+/// after the other would wait twice. When the picture is enlarged later, a
 /// second player is opened behind the first and takes its place once it has a
 /// picture, so there is no gap. When the better one does not play here, or
-/// the connection cannot keep up with it, the standard one stays or comes
-/// back the same way, and `note` says so.
+/// the connection cannot keep up with it, the standard one takes over the
+/// same way, and `note` says so.
 @MainActor
 final class CameraLiveFeed: ObservableObject {
     @Published private(set) var shown = CameraLivePlayer()
@@ -20,12 +22,14 @@ final class CameraLiveFeed: ObservableObject {
     /// A live view starts silent: sound is the viewer's choice, each time.
     @Published private(set) var muted = true
     /// The standard stream's width in pixels, once known.
-    @Published private(set) var standardWidth: Double = 0
+    @Published private(set) var standardWidth: Double = CameraZoom.usualStandard
     /// The video is in a window of its own.
     @Published private(set) var floating = false
 
     /// How long a better stream may take to show a picture.
     static let patience: TimeInterval = 20
+    /// The same for one that was opened first: nothing else shows meanwhile.
+    static let firstPatience: TimeInterval = 14
     /// How long it may wait for more before the standard one is preferred.
     static let stall: TimeInterval = 8
     /// When a better stream is asked for again after there was no room.
@@ -38,6 +42,8 @@ final class CameraLiveFeed: ObservableObject {
     private var wantsHigh = false
     private var highWorks = true
     private var highAfter = Date.distantPast
+    /// The better stream was opened first and has shown nothing yet.
+    private var first = false
     private var held = false
     private var watches: Set<AnyCancellable> = []
     private var timer: Task<Void, Never>?
@@ -63,15 +69,23 @@ final class CameraLiveFeed: ObservableObject {
         highWorks = true
         highAfter = .distantPast
         note = nil
-        standardWidth = 0
+        standardWidth = model.cameraHub.standardWidths[camera] ?? CameraZoom.usualStandard
         running = true
         // Quiet before the first sample: watching a muted camera must not
         // stop the music.
         if muted { CameraAudio.quiet() }
-        shown = CameraLivePlayer()
+        first = high && wantsHigh
+        shown = first ? CameraLivePlayer(quality: .high, retries: 0) : CameraLivePlayer()
         watch()
         hear()
-        await shown.start(model: model, camera: camera)
+        let opened = shown
+        if first {
+            after(Self.firstPatience) { feed in
+                guard feed.shown === opened, !opened.picture else { return }
+                feed.fall(.other("It showed no picture."))
+            }
+        }
+        await opened.start(model: model, camera: camera)
     }
 
     /// Closes the streams. The gateway stops its relays by itself once
@@ -101,6 +115,15 @@ final class CameraLiveFeed: ObservableObject {
     func want(high: Bool) {
         guard wantsHigh != high else { return }
         wantsHigh = high
+        if high, running, offered, highWorks, !first, coming == nil, shown.quality == .standard, !shown.picture,
+           shown.phase == .starting, let model {
+            // It has nothing to show yet, so there is nothing to keep.
+            Task { [camera] in
+                guard running, self.camera == camera, shown.quality == .standard, !shown.picture else { return }
+                await start(model: model, camera: camera, high: true)
+            }
+            return
+        }
         look()
     }
 
@@ -140,6 +163,7 @@ final class CameraLiveFeed: ObservableObject {
         guard running else { return }
         if shown.quality == .standard, shown.size.width > 0, standardWidth != Double(shown.size.width) {
             standardWidth = Double(shown.size.width)
+            model?.cameraHub.standardWidths[camera] = standardWidth
         }
         // The layer in the floating window is the one to keep.
         guard !floating else { return }
@@ -153,14 +177,11 @@ final class CameraLiveFeed: ObservableObject {
         }
         switch (shown.quality, shown.phase) {
         case (.high, .failed(let failure)):
-            // It ended. The standard one starts over, and tries again itself.
-            refuse(failure)
-            shown.stop()
-            shown = CameraLivePlayer()
-            watch()
-            hear()
-            if let model { Task { [shown, camera] in await shown.start(model: model, camera: camera) } }
+            fall(failure)
+        case (.high, _) where first && !shown.picture:
+            break // its time to begin runs
         case (.high, .stalled):
+            first = false
             if timer == nil {
                 after(Self.stall) { feed in
                     guard feed.shown.quality == .high, feed.shown.phase == .stalled else { return }
@@ -170,6 +191,7 @@ final class CameraLiveFeed: ObservableObject {
                 }
             }
         case (.high, _):
+            first = false
             timer?.cancel()
             timer = nil
         case (.standard, .playing):
@@ -177,6 +199,20 @@ final class CameraLiveFeed: ObservableObject {
         default:
             break
         }
+    }
+
+    /// The better stream ended or never began. The standard one starts over,
+    /// and tries again itself.
+    private func fall(_ failure: CameraFailure) {
+        first = false
+        timer?.cancel()
+        timer = nil
+        refuse(failure)
+        shown.stop()
+        shown = CameraLivePlayer()
+        watch()
+        hear()
+        if let model { Task { [shown, camera] in await shown.start(model: model, camera: camera) } }
     }
 
     private func open(_ quality: CameraQuality) {

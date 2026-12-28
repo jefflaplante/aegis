@@ -11,6 +11,8 @@ struct CameraLiveView: View {
     @ObservedObject var hub: CameraHub
     @ObservedObject var events: CameraEventLog
     let camera: LiveCamera
+    /// How it comes and goes.
+    @ObservedObject var flight: CameraFlight
 
     @StateObject private var feed = CameraLiveFeed()
     @Environment(\.scenePhase) private var scenePhase
@@ -34,16 +36,28 @@ struct CameraLiveView: View {
     /// A still picture until the stream has its first frame, and instead of
     /// one in demo mode.
     @State private var poster: CGImage?
+    /// When `poster` was taken: it must not be taken for the live picture.
+    @State private var posterAt: Date?
+    /// How many pixels across the whole picture is drawn.
+    @State private var pixels: Double = 0
+    /// The picture's room in the window.
+    @State private var room = CGRect.zero
+    @Environment(\.decisionCenter) private var decisions
+    #if os(macOS)
+    /// Full screen was turned on here, so Escape turns it off first.
+    @State private var wentFull = false
+    #endif
 
     private static let panelWidth: CGFloat = 300
     /// How long the controls stay after the last touch.
     private static let linger: TimeInterval = 3.5
 
-    init(model: AppModel, hub: CameraHub, camera: LiveCamera) {
+    init(model: AppModel, hub: CameraHub, camera: LiveCamera, flight: CameraFlight) {
         self.model = model
         self.hub = hub
         events = hub.events
         self.camera = camera
+        self.flight = flight
         _stage = State(initialValue: camera.event.map(CameraStage.detection) ?? .live)
         _picked = State(initialValue: Self.otherDay(camera.event))
         _panel = State(initialValue: camera.event != nil)
@@ -69,13 +83,21 @@ struct CameraLiveView: View {
             GeometryReader { geometry in
                 let layout = CameraViewLayout(geometry.size)
                 ZStack {
-                    Color.black.ignoresSafeArea()
+                    Color.black
+                        .opacity((flight.flies ? flight.part : 1) * max(0.3, 1 - flight.pull / 500))
+                        .ignoresSafeArea()
+                    if flight.flies || flight.marks > 0 {
+                        CameraFlightLines(part: flight.part, path: path)
+                            .opacity(flight.marks)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                    }
                     switch layout {
                     case .wide, .bare:
                         HStack(spacing: 0) {
                             filled(layout, day: day, now: now)
                             if panel, keeps, layout == .wide {
-                                side(day: day, now: now).frame(width: Self.panelWidth)
+                                side(day: day, now: now).frame(width: Self.panelWidth).modifier(landing(0.12))
                             }
                         }
                     case .stacked:
@@ -87,10 +109,20 @@ struct CameraLiveView: View {
                 if appShowing, keeps { await model.followCameraDay(day) }
             }
         }
+        .overlay { marks }
+        .coordinateSpace(.named(CameraLiveHost.space))
         .background(keys)
-        .transition(.opacity)
         .accessibilityElement(children: .contain)
-        .accessibilityAddTraits(.isModal)
+        .accessibilityAddTraits(flight.covers ? .isModal : [])
+        .accessibilityHidden(!flight.covers)
+        .onChange(of: flight.phase) { _, now in
+            guard now == .closing else { return }
+            feed.hold(true)
+            withAnimation(CameraFlight.closing) {
+                zoom = .fit
+                offset = .zero
+            }
+        }
         .task(id: camera.id) { await loadPoster() }
         // The streams run only while they can be seen. Behind another app on
         // a phone, or in a Mac window that is in the Dock or wholly covered,
@@ -100,6 +132,9 @@ struct CameraLiveView: View {
                 feed.stop()
                 return
             }
+            // The room is measured first: it decides which stream to open.
+            for _ in 0..<20 where pixels == 0 { try? await Task.sleep(nanoseconds: 5_000_000) }
+            guard !Task.isCancelled else { return }
             await feed.start(model: model, camera: camera.id, high: hub.servesHigh)
         }
         .task(id: touched) {
@@ -158,9 +193,10 @@ struct CameraLiveView: View {
     /// The picture over all there is, with the controls on it.
     private func filled(_ layout: CameraViewLayout, day: DateInterval, now: Date) -> some View {
         ZStack {
-            stageView.ignoresSafeArea()
+            flying(stageView.ignoresSafeArea())
             VStack(spacing: 0) {
                 topBar(layout)
+                    .modifier(landing(0))
                     .padding(.horizontal, 12)
                     .padding(.bottom, 24)
                     .background(shade(.top))
@@ -173,6 +209,7 @@ struct CameraLiveView: View {
                 .padding(.top, 24)
                 .padding(.bottom, 8)
                 .background(shade(.bottom))
+                .modifier(landing(0.06))
             }
             .opacity(controls ? 1 : 0)
             .allowsHitTesting(controls)
@@ -198,17 +235,22 @@ struct CameraLiveView: View {
     private func stacked(_ size: CGSize, day: DateInterval, now: Date) -> some View {
         let shape = videoSize
         return VStack(spacing: 0) {
-            topBar(.stacked).padding(.horizontal, 4)
-            stageView
-                .frame(height: min(size.width * shape.height / max(shape.width, 1), size.height * 0.5))
-                .clipped()
-            if others.count > 1 { switcher.padding(.horizontal, 12).padding(.top, 10) }
-            if keeps {
-                dayBar(day: day, now: now, scale: true).padding(.horizontal, 4).padding(.top, 6)
-                detections(day: day, now: now)
-            } else {
-                Spacer(minLength: 0)
+            topBar(.stacked).padding(.horizontal, 4).modifier(landing(0))
+            flying(
+                stageView
+                    .frame(height: min(size.width * shape.height / max(shape.width, 1), size.height * 0.5))
+                    .clipped())
+                .zIndex(1)
+            VStack(spacing: 0) {
+                if others.count > 1 { switcher.padding(.horizontal, 12).padding(.top, 10) }
+                if keeps {
+                    dayBar(day: day, now: now, scale: true).padding(.horizontal, 4).padding(.top, 6)
+                    detections(day: day, now: now)
+                } else {
+                    Spacer(minLength: 0)
+                }
             }
+            .modifier(landing(0.08))
         }
     }
 
@@ -218,12 +260,46 @@ struct CameraLiveView: View {
             .overlay(alignment: .leading) { Rectangle().fill(Theme.line).frame(width: 1).ignoresSafeArea() }
     }
 
+    // MARK: Coming and going
+
+    private var path: CameraFlightPath {
+        let size = CameraZoom(video: videoSize, room: room.size, density: 1).fitted
+        return CameraFlightPath(from: flight.from, cut: flight.cut, to: room.width < 1 ? .zero : CGRect(
+            x: room.midX - size.width / 2, y: room.midY - size.height / 2, width: size.width, height: size.height))
+    }
+
+    /// The picture on its way between its thumbnail and its place.
+    private func flying(_ stage: some View) -> some View {
+        stage
+            .modifier(CameraFlightEffect(
+                part: flight.part, pull: flight.pull, path: path, room: room, fades: flight.phase == .closing))
+            // Read outside of the effect, which would move what is read.
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(CameraLiveHost.space)) } action: { room = $0 }
+            .opacity(flight.phase == .locking ? 0 : 1)
+    }
+
+    @ViewBuilder
+    private var marks: some View {
+        if flight.flies || flight.marks > 0 {
+            CameraFlightMarks(part: flight.part, lock: flight.lock, path: path)
+                .opacity(flight.marks)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+    }
+
+    /// The controls come once the picture is there, and go at once.
+    private func landing(_ delay: Double) -> CameraLanding { CameraLanding(landed: flight.landed, delay: delay) }
+
     // MARK: The large picture
 
     /// The size in pixels of what is drawn.
     private var videoSize: CGSize {
         if feed.shown.picture, feed.shown.size.width > 0, !demo { return feed.shown.size }
-        if let poster { return CGSize(width: poster.width, height: poster.height) }
+        if let event = stage.event, let still = events.still(event.id) {
+            return CGSize(width: still.width, height: still.height)
+        }
+        if let poster = poster ?? hub.shot(camera.id).image { return CGSize(width: poster.width, height: poster.height) }
         return CGSize(width: 1280, height: 720)
     }
 
@@ -232,15 +308,23 @@ struct CameraLiveView: View {
             video: videoSize, standardWidth: feed.standardWidth, zooms: stage == .live, mode: $zoom, offset: $offset,
             onNeed: { feed.want(high: $0 || sharpening || zoom == .native) },
             onPercent: { percent = $0 },
+            onPixels: { pixels = $0 },
+            onPull: { flight.pull = $0 },
+            onPulled: {
+                if flight.pull > 90 { model.closeCamera() } else { withAnimation(.spring(duration: 0.25, bounce: 0)) { flight.pull = 0 } }
+            },
             onTap: {
+                // The second click of a double click that opened it.
+                guard flight.landed else { return }
                 if controls, mayFade { controls = false } else { touch() }
             },
             onDoubleTap: toggleSize
         ) {
             ZStack {
-                if let poster, demo || !feed.shown.picture {
+                if let poster = poster ?? hub.shot(camera.id).image, demo || !feed.shown.picture {
+                    // As sharp as the live picture will be, or nearly, so it
+                    // is not dimmed. The line under the name says what it is.
                     Image(decorative: poster, scale: 1).resizable()
-                        .opacity(demo ? 1 : 0.45)
                 }
                 if !demo {
                     // The one that is coming lies behind the one shown. Each
@@ -281,6 +365,7 @@ struct CameraLiveView: View {
                     ProgressView().controlSize(.small).tint(Theme.accent)
                     CameraNotice(title: "Starting stream", message: nil, warn: false)
                 }
+                .opacity(poster == nil ? 1 : 0)
                 .allowsHitTesting(false)
             case .failed(let failure):
                 VStack(spacing: 10) {
@@ -300,6 +385,7 @@ struct CameraLiveView: View {
     // MARK: Size
 
     private func toggleSize() {
+        guard flight.landed else { return }
         touch()
         guard stage == .live else { return }
         if sharpening || zoom != .fit {
@@ -341,7 +427,9 @@ struct CameraLiveView: View {
         }
         if demo { return ("Demo picture", Theme.dim) }
         switch feed.phase {
-        case .starting: return ("Starting stream", Theme.dim)
+        case .starting:
+            guard poster != nil, let at = posterAt else { return ("Starting live", Theme.warn) }
+            return ("Starting live, picture from \(at.formatted(date: .omitted, time: .standard))", Theme.warn)
         case .playing: return ("Live", Theme.ok)
         case .stalled: return ("Waiting for the camera", Theme.warn)
         case .failed(let failure): return (failure.title, Theme.warn)
@@ -421,7 +509,10 @@ struct CameraLiveView: View {
     private var fullScreenControl: some View {
         #if os(macOS)
         CameraControl(symbol: "arrow.up.left.and.arrow.down.right", label: "Full screen") {
-            (NSApp.keyWindow ?? NSApp.mainWindow)?.toggleFullScreen(nil)
+            if let window = NSApp.keyWindow ?? NSApp.mainWindow {
+                wentFull = !window.styleMask.contains(.fullScreen)
+                window.toggleFullScreen(nil)
+            }
             touch()
         }
         #else
@@ -533,7 +624,23 @@ struct CameraLiveView: View {
 
     // MARK: Keys and the still picture
 
+    @ViewBuilder
     private var keys: some View {
+        #if os(macOS)
+        CameraKeys { key, window in
+            // A question over the camera is answered first.
+            guard flight.covers, decisions?.asking != true, model.entityHub.queue.prompt == nil else { return false }
+            switch key {
+            case .close where wentFull && window.styleMask.contains(.fullScreen):
+                wentFull = false
+                window.toggleFullScreen(nil)
+            case .close: model.closeCamera()
+            case .earlier: if keeps { step(later: false) }
+            case .later: if keeps { step(later: true) }
+            }
+            return true
+        }
+        #else
         ZStack {
             Button("Close") { model.closeCamera() }.keyboardShortcut(.cancelAction)
             if keeps {
@@ -544,21 +651,28 @@ struct CameraLiveView: View {
         .opacity(0)
         .frame(width: 0, height: 0)
         .accessibilityHidden(true)
+        .disabled(!flight.covers)
+        #endif
     }
 
     /// One still picture to look at while the stream starts; in demo mode
     /// a new one every second, since there is no stream.
     private func loadPoster() async {
-        // The tile's picture is here already.
-        poster = hub.shot(camera.id).image
+        // The tile's picture is here already. A sharp one of this moment
+        // takes its place, and the video that one's.
+        let shot = hub.shot(camera.id)
+        poster = shot.image
+        posterAt = shot.takenAt
         repeat {
-            if case .success(let data) = await model.cameraSnapshot(camera.id),
+            let width = CameraRefresh.sharpWidth(pixels: pixels > 0 ? pixels : 1920)
+            if case .success(let picture) = await model.cameraPicture(camera.id, width: width, sharp: true),
                // Decoded away from the main thread: a full camera frame
                // would hold up the interface while it is read.
                let image = await Task.detached(priority: .userInitiated, operation: {
-                   ImagePrep.decode(data, maxSide: 1920)
+                   ImagePrep.decode(picture.data, maxSide: width)
                }).value, !Task.isCancelled {
                 poster = image
+                posterAt = picture.takenAt
             }
             guard demo else { return }
             try? await Task.sleep(nanoseconds: 1_000_000_000)
@@ -577,6 +691,10 @@ private struct CameraStageView<Picture: View, Cover: View>: View {
     /// Whether it is drawn larger than the standard stream is.
     let onNeed: (Bool) -> Void
     let onPercent: (Int) -> Void
+    let onPixels: (Double) -> Void
+    /// A finger pulls the whole picture down, and lets go of it.
+    let onPull: (CGFloat) -> Void
+    let onPulled: () -> Void
     let onTap: () -> Void
     let onDoubleTap: () -> Void
     @ViewBuilder let picture: () -> Picture
@@ -586,6 +704,7 @@ private struct CameraStageView<Picture: View, Cover: View>: View {
     /// What a pinch or drag started from.
     @State private var pinch: (scale: Double, offset: CGSize)?
     @State private var drag: CGSize?
+    @State private var pulling = false
 
     var body: some View {
         GeometryReader { geometry in
@@ -605,6 +724,9 @@ private struct CameraStageView<Picture: View, Cover: View>: View {
             .onTapGesture(perform: onTap)
             .gesture(pan(zoom, scale: scale, place: place), including: zooms && scale > 1 ? .all : .subviews)
             .simultaneousGesture(magnify(zoom, scale: scale, place: place), including: zooms ? .all : .subviews)
+            #if os(iOS)
+            .simultaneousGesture(pullDown, including: scale <= 1.001 ? .all : .subviews)
+            #endif
             #if os(macOS)
             .background(CameraWheel { factor, at in
                 guard zooms else { return }
@@ -618,6 +740,7 @@ private struct CameraStageView<Picture: View, Cover: View>: View {
             }
             .onChange(of: zoom.needsHigh(scale, standard: standardWidth), initial: true) { _, need in onNeed(need) }
             .onChange(of: zoom.percent(scale), initial: true) { _, now in onPercent(now) }
+            .onChange(of: Double(zoom.fitted.width) * zoom.density, initial: true) { _, now in onPixels(now) }
         }
     }
 
@@ -637,6 +760,20 @@ private struct CameraStageView<Picture: View, Cover: View>: View {
             }
             .onEnded { _ in drag = nil }
     }
+
+    #if os(iOS)
+    private var pullDown: some Gesture {
+        DragGesture(minimumDistance: 14, coordinateSpace: .global)
+            .onChanged { value in
+                let down = value.translation.height
+                if down > abs(value.translation.width) || pulling { pulling = true; onPull(max(0, down)) }
+            }
+            .onEnded { _ in
+                if pulling { onPulled() }
+                pulling = false
+            }
+    }
+    #endif
 
     private func magnify(_ zoom: CameraZoom, scale: Double, place: CGSize) -> some Gesture {
         MagnifyGesture()
@@ -752,19 +889,16 @@ private struct CameraThumb: View {
     }
 }
 
-/// Hosts the live view over the window while one is open. Watches the
-/// camera hub only.
-struct CameraLiveHost: View {
-    let model: AppModel
-    @ObservedObject var hub: CameraHub
+/// What fades in after the picture has landed.
+private struct CameraLanding: ViewModifier {
+    let landed: Bool
+    let delay: Double
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    var body: some View {
-        ZStack {
-            if let camera = hub.live {
-                CameraLiveView(model: model, hub: hub, camera: camera)
-            }
-        }
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: hub.live == nil)
+    func body(content: Content) -> some View {
+        content
+            .opacity(landed ? 1 : 0)
+            .offset(y: landed || reduceMotion ? 0 : 6)
+            .animation(landed ? .easeOut(duration: 0.22).delay(delay) : .easeOut(duration: 0.1), value: landed)
     }
 }

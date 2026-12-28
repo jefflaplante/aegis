@@ -87,6 +87,10 @@ public struct CameraZoom: Equatable, Sendable {
         return (next, clamped(moved, scale: next))
     }
 
+    /// What the standard stream has until it is known: "medium" of most
+    /// cameras.
+    public static let usualStandard: Double = 1280
+
     /// Whether the picture is drawn with more pixels than `standard` (the
     /// standard stream's width) has.
     public func needsHigh(_ scale: Double, standard: Double) -> Bool {

@@ -49,7 +49,7 @@ private struct CameraTile: View {
         var body: some View {
             let shape = shot.shape ?? 0
             CameraFrame(height: height, ratio: shape > 0 ? shape : CameraFrameShape.standard) {
-                CameraPictureView(spec: spec, large: true, model: model, hub: hub, shot: shot)
+                CameraPictureView(spec: spec, large: true, cut: 8, model: model, hub: hub, shot: shot)
             }
         }
     }

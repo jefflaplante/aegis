@@ -23,8 +23,15 @@ public final class CameraHub: ObservableObject {
     @Published public internal(set) var servesHigh = false
     /// What they recognized, by day.
     let events = CameraEventLog()
+    /// The width in pixels of each camera's standard stream, once seen.
+    var standardWidths: [String: Double] = [:]
     /// The camera whose live view is open, if any.
     @Published public internal(set) var live: LiveCamera?
+
+    /// The thumbnail it was opened from.
+    var liveFrom: UUID?
+    /// Where the cameras' thumbnails are.
+    let probes = CameraProbes()
 
     var listTask: Task<Void, Never>?
     var listedAt: Date?
@@ -191,7 +198,7 @@ extension AppModel {
     /// The camera's picture with its age, for a tile that shows both: the
     /// gateway then sends its last one rather than an error.
     /// - Parameter width: the width to scale it to, nil for its own size.
-    func cameraPicture(_ id: String, width: Int?, anyAge: Bool = true) async -> Result<CameraPicture, CameraFailure> {
+    func cameraPicture(_ id: String, width: Int?, anyAge: Bool = true, sharp: Bool = false) async -> Result<CameraPicture, CameraFailure> {
         if demoMode { return .success(CameraPicture(data: DemoCameras.snapshot(id), takenAt: Date())) }
         guard cameraHub.available else {
             return .failure(connection == .online ? .unsupported : .notConnected)
@@ -199,7 +206,7 @@ extension AppModel {
         guard let api = mediaAPI else { return .failure(.notConnected) }
         let fetching = Perf.begin(.cameraSnapshot)
         do {
-            let picture = try await api.cameraPicture(id: id, width: width, anyAge: anyAge)
+            let picture = try await api.cameraPicture(id: id, width: width, anyAge: anyAge, sharp: sharp)
             Perf.end(fetching, size: picture.data.count)
             return .success(picture)
         } catch {
@@ -246,10 +253,11 @@ extension AppModel {
         return try await api.cameraLive(id: camera, quality: quality, file: file, query: query)
     }
 
-    /// Opens the live view of a camera.
-    public func openCamera(_ spec: CameraNodeSpec, at event: CameraEvent? = nil) {
+    /// Opens the live view of a camera, out of the thumbnail `from`.
+    public func openCamera(_ spec: CameraNodeSpec, at event: CameraEvent? = nil, from: UUID? = nil) {
         guard !showSettings else { return }
         let name = spec.label ?? cameraHub.cameras[spec.camera]?.name ?? "Camera"
+        cameraHub.liveFrom = from
         cameraHub.live = LiveCamera(id: spec.camera, title: name, event: event)
     }
 

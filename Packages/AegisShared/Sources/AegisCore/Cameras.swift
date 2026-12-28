@@ -334,6 +334,12 @@ public enum CameraRefresh {
         return widths.first { Double($0) >= pixels * 0.9 }
     }
 
+    /// The width of the sharp picture that fills `pixels` while a live view
+    /// starts.
+    public static func sharpWidth(pixels: Double) -> Int {
+        [1280, 1920, 2560].first { Double($0) >= pixels * 0.9 } ?? 3840
+    }
+
     /// Whether a camera tile fetches pictures now: only one somebody can
     /// see. Every condition must hold.
     /// - Parameters:

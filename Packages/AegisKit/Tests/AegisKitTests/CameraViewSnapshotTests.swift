@@ -36,9 +36,11 @@ final class CameraViewSnapshotTests: XCTestCase {
                 ("mac", CGSize(width: 1440, height: 860)), ("ipad", CGSize(width: 834, height: 1194)),
                 ("iphone", CGSize(width: 402, height: 780)), ("iphone-side", CGSize(width: 750, height: 402)),
             ] {
+                let flight = CameraFlight()
+                flight.open(from: nil, reduceMotion: true)
                 let view = CameraLiveView(
                     model: model, hub: hub,
-                    camera: LiveCamera(id: "demo-front-door", title: "Front door", event: detection ? event : nil))
+                    camera: LiveCamera(id: "demo-front-door", title: "Front door", event: detection ? event : nil), flight: flight)
                     .environment(\.windowInView, true).environment(\.colorScheme, .dark)
                 let host = NSHostingView(rootView: view)
                 host.frame = CGRect(origin: .zero, size: size)

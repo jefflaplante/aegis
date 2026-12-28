@@ -16,6 +16,8 @@ struct CameraPictureView: View {
     var badge = false
     /// A larger caption, for a large picture.
     var large = false
+    /// The cut corners of the frame around it.
+    var cut: CGFloat = 0
     let model: AppModel
     @ObservedObject var hub: CameraHub
     @ObservedObject var shot: CameraShot
@@ -27,6 +29,8 @@ struct CameraPictureView: View {
     /// The place's size in points.
     @State private var drawn = CGSize.zero
     @State private var onScreen = false
+    /// Names this place, so the live view can come out of it.
+    @State private var place = UUID()
 
     /// The most pixels a side a camera's picture is decoded at.
     private static let maxSide = 1920
@@ -72,7 +76,7 @@ struct CameraPictureView: View {
 
     var body: some View {
         Button {
-            model.openCamera(spec)
+            model.openCamera(spec, from: place)
         } label: {
             Theme.void.opacity(0.5)
                 .overlay {
@@ -93,6 +97,7 @@ struct CameraPictureView: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .cameraPlace(place, camera: spec.camera, cut: cut, in: hub.probes)
         .accessibilityElement()
         .accessibilityLabel("\(name) camera")
         .accessibilityValue(spoken(at: Date()))
