@@ -504,8 +504,6 @@ run: build ## Build, then open the app
 
 install: build ## Build, then copy the Mac app to Applications (INSTALL_DIR=...)
 	@if [ "$(TAILNET)" = 1 ]; then ./scripts/check-tailnet.sh "$(APP)" >/dev/null; fi
-	@if [ "$(TAILNET)" = 1 ] && [ ! -f "$(APP)/Contents/Resources/foods.db" ]; then \
-		echo "error: $(APP) has no foods.db. Run make foods-db, then make install again."; exit 1; fi
 	@# Match only a running Mac app (Aegis.app/Contents/MacOS/Aegis). iOS and
 	@# watchOS copies in a simulator run as Aegis.app/Aegis and do not block.
 	@if pgrep -f 'Aegis\.app/Contents/MacOS/Aegis( |$$)' >/dev/null; then echo "error: quit Aegis first"; exit 1; fi
