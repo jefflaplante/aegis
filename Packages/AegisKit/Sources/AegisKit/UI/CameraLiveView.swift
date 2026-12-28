@@ -15,7 +15,7 @@ struct CameraLiveView: View {
     @ObservedObject var flight: CameraFlight
 
     @StateObject private var feed = CameraLiveFeed()
-    @StateObject private var tape = CameraTape()
+    @StateObject private var tape: CameraTape
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.windowInView) private var windowInView
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -61,7 +61,8 @@ struct CameraLiveView: View {
     /// How long the controls stay after the last touch.
     private static let linger: TimeInterval = 3.5
 
-    init(model: AppModel, hub: CameraHub, camera: LiveCamera, flight: CameraFlight) {
+    init(model: AppModel, hub: CameraHub, camera: LiveCamera, flight: CameraFlight, tape: CameraTape? = nil) {
+        _tape = StateObject(wrappedValue: tape ?? CameraTape())
         self.model = model
         self.hub = hub
         events = hub.events
@@ -241,6 +242,7 @@ struct CameraLiveView: View {
     private static let lead: TimeInterval = 3
 
     private func watch(_ event: CameraEvent) {
+        guard !demo else { return }
         tape.setMuted(!sound)
         tape.play(source: CameraTapeSource(model), camera: camera.id, at: event.start.addingTimeInterval(-Self.lead), picture: events.still(event.id))
     }
@@ -608,6 +610,22 @@ struct CameraLiveView: View {
 
     // MARK: Bars
 
+    @ViewBuilder
+    private var statusText: some View {
+        let font = Theme.body(11).monospacedDigit()
+        if stage.isRecording, status.color == Theme.accent {
+            // Without the day where there is no room: the list names it.
+            ViewThatFits(in: .horizontal) {
+                Text(verbatim: status.text).lineLimit(1)
+                Text(verbatim: "Recording, \(tape.time.formatted(date: .omitted, time: .standard))").lineLimit(1)
+                Text(verbatim: status.text)
+            }
+            .font(font).foregroundStyle(status.color).accessibilityLabel(status.text)
+        } else {
+            Text(verbatim: status.text).font(font).foregroundStyle(status.color)
+        }
+    }
+
     private var status: (text: String, color: Color) {
         if stage.isRecording {
             if case .failed(let failure) = tape.phase { return (failure.title, Theme.warn) }
@@ -640,7 +658,7 @@ struct CameraLiveView: View {
                 Text(verbatim: camera.title).font(Theme.body(14).weight(.semibold)).foregroundStyle(Theme.text)
                 HStack(spacing: 5) {
                     Circle().fill(status.color).frame(width: 6, height: 6).accessibilityHidden(true)
-                    Text(verbatim: status.text).font(Theme.body(11).monospacedDigit()).foregroundStyle(status.color)
+                    statusText
                 }
                 if let note = stage.isRecording ? tape.note : stage == .live ? feed.note : nil {
                     Text(verbatim: note).font(Theme.body(10)).foregroundStyle(Theme.dim)

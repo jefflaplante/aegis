@@ -18,7 +18,8 @@ final class CameraViewSnapshotTests: XCTestCase {
         try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
         let before = CameraDayLog.day(of: CameraDayLog.day(of: Date()).start.addingTimeInterval(-7200))
         let full = DemoCameras.events(before)
-        for detection in [false, true] {
+        for look in ["live", "detection", "recording", "scrubbing"] {
+            let detection = look != "live"
             let model = AppModel(), hub = model.cameraHub
             model.demoMode = true
             model.updateCameraSupport()
@@ -26,6 +27,13 @@ final class CameraViewSnapshotTests: XCTestCase {
             await hub.events.load(before) { _ in full }
             await hub.events.load(CameraDayLog.day(of: Date())) { _ in DemoCameras.events(CameraDayLog.day(of: Date())) }
             let event = try XCTUnwrap(full.events.first { $0.camera == "demo-front-door" })
+            if detection, look != "detection" {
+                let day = CameraDayLog.day(of: event.start)
+                hub.servesFootage = true
+                hub.footage = CameraFootage(cameras: ["demo-front-door": .init(
+                    from: day.start.addingTimeInterval(-86400 * 9),
+                    gaps: [DateInterval(start: day.start.addingTimeInterval(13 * 3600), duration: 5400)])])
+            }
             for id in hub.cameras.keys {
                 let data = DemoCameras.snapshot(id)
                 if let image = await DisplayDecode.decode(data, for: .init(width: 320, height: 180, cover: true, scale: 1, cap: 320)) {
@@ -36,11 +44,16 @@ final class CameraViewSnapshotTests: XCTestCase {
                 ("mac", CGSize(width: 1440, height: 860)), ("ipad", CGSize(width: 834, height: 1194)),
                 ("iphone", CGSize(width: 402, height: 780)), ("iphone-side", CGSize(width: 750, height: 402)),
             ] {
-                let flight = CameraFlight()
+                let flight = CameraFlight(), tape = CameraTape()
+                if look == "recording" || look == "scrubbing" {
+                    tape.pose(
+                        look == "scrubbing" ? .paused : .playing, at: event.start.addingTimeInterval(4),
+                        still: ImagePrep.decode(DemoCameras.snapshot("demo-front-door"), maxSide: 1280), scrubbing: look == "scrubbing")
+                }
                 flight.open(from: nil, reduceMotion: true)
                 let view = CameraLiveView(
                     model: model, hub: hub,
-                    camera: LiveCamera(id: "demo-front-door", title: "Front door", event: detection ? event : nil), flight: flight)
+                    camera: LiveCamera(id: "demo-front-door", title: "Front door", event: detection ? event : nil), flight: flight, tape: tape)
                     .environment(\.windowInView, true).environment(\.colorScheme, .dark)
                 let host = NSHostingView(rootView: view)
                 host.frame = CGRect(origin: .zero, size: size)
@@ -53,9 +66,45 @@ final class CameraViewSnapshotTests: XCTestCase {
                 let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
                 host.cacheDisplay(in: host.bounds, to: bitmap)
                 try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
-                    .write(to: out.appendingPathComponent("camera-\(device)-\(detection ? "detection" : "live").png"))
+                    .write(to: out.appendingPathComponent("camera-\(device)-\(look).png"))
             }
         }
+    }
+
+    @MainActor
+    func testRenderTheTimelineAndTheClip() async throws {
+        guard let directory = ProcessInfo.processInfo.environment["AEGIS_SNAPSHOT_DIR"], !directory.isEmpty else {
+            throw XCTSkip("Set AEGIS_SNAPSHOT_DIR to render the timeline.")
+        }
+        let day = CameraDayLog.day(of: CameraDayLog.day(of: Date()).start.addingTimeInterval(-7200))
+        let log = DemoCameras.events(day), events = log.events.filter { $0.camera == "demo-front-door" }
+        let event = try XCTUnwrap(events.first), head = event.start.addingTimeInterval(12)
+        let missing = [DateInterval(start: event.start.addingTimeInterval(-160), duration: 60)]
+        let unheard = [DateInterval(start: event.start.addingTimeInterval(-90), duration: 45)]
+        let windows = [86400.0, 3600, 900, 180].map { length in
+            var window = CameraTimeWindow(day: day)
+            window.show(length, with: head)
+            return window
+        }
+        let clip = CameraClipRange(around: head, event: event, longest: 300, now: Date())
+        let view = VStack(spacing: 18) {
+            ForEach(windows.indices, id: \.self) { i in
+                CameraScrubber(
+                    name: "Front door", window: .constant(windows[i]), events: events, kinds: Set(CameraDetection.Kind.allCases), missing: missing,
+                    unheard: unheard, current: event, head: head, now: Date(), onSelect: { _ in }, onGo: { _ in }, onScrub: { _ in }, onRelease: { _ in })
+            }
+            CameraClipPanel(model: AppModel(), camera: LiveCamera(id: "demo-front-door", title: "Front door"), range: clip) {}
+        }
+        .padding(12).frame(width: 402).background(Color.black).environment(\.colorScheme, .dark)
+        let host = NSHostingView(rootView: view)
+        host.frame = CGRect(origin: .zero, size: host.fittingSize)
+        let window = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.contentView = host
+        try await Task.sleep(nanoseconds: 200_000_000)
+        let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+        host.cacheDisplay(in: host.bounds, to: bitmap)
+        try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
+            .write(to: URL(fileURLWithPath: directory).appendingPathComponent("camera-timeline-parts.png"))
     }
 }
 #endif

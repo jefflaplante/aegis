@@ -200,6 +200,15 @@ final class CameraTape: ObservableObject {
         return shown.quality != "high" && !source.hub.tooLarge.contains(camera)
     }
 
+    /// Looks as it does at `time`, for pictures of the view.
+    func pose(_ phase: Phase, at time: Date, still: CGImage?, scrubbing: Bool = false) {
+        self.phase = phase
+        self.time = time
+        self.still = still.map { Still(date: time, image: $0) }
+        self.scrubbing = scrubbing
+        wantsPlay = phase == .playing
+    }
+
     // MARK: Going somewhere
 
     /// Plays `camera` from `date`. `picture` is shown until the video is there.
