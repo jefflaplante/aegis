@@ -17,8 +17,8 @@ struct HouseAsk: Equatable {
     var local: Bool
     var sent = false
 
-    /// Overhead doors, and doors behind a reader.
-    static func takes(_ d: HouseDevice) -> Bool { d.isGarage || d.isDoor }
+    /// Overhead doors, doors behind a reader, and locks.
+    static func takes(_ d: HouseDevice) -> Bool { d.isGarage || d.isDoor || d.domain == "lock" }
 
     struct Refusal: Error, Equatable { var text: String }
 
@@ -44,6 +44,8 @@ struct HouseAsk: Equatable {
     static func command(for state: EntityState) -> EntityCommand? {
         guard state.available, state.controllable else { return nil }
         if state.domain == "button" { return state.has(.unlock) ? EntityCommand(action: "unlock") : nil }
+        // Where nobody knows, the one thing to want of a lock is to get in.
+        if state.domain == "lock" { return state.state == "unknown" ? EntityCommand(action: "unlock") : EntityControl.lockCommand(state) }
         switch state.state {
         case "open": return EntityCommand(action: "close")
         case "closed": return EntityCommand(action: "open")

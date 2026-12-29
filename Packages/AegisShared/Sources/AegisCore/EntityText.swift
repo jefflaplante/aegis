@@ -44,6 +44,8 @@ extension EntityControl {
         case "fan":
             guard state.isOn, let level = state.percentage else { return words }
             return "on · \(format(level))%"
+        case "lock":
+            return state.doorPosition.map { "\(words) · door \($0)" } ?? words
         case "cover":
             guard let position = state.position, position > 0, position < 100 else { return words }
             return "\(words) · \(format(position))%"

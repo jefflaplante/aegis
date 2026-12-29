@@ -207,6 +207,10 @@ public struct EntityState: Decodable, Equatable, Sendable, Identifiable {
     public var minValue: Double? { number("min") }
     public var maxValue: Double? { number("max") }
     public var deviceClass: String? { text("device_class") }
+    /// Of a lock that also knows its door: "open" or "closed".
+    public var doorPosition: String? { text("door").flatMap { ["open", "closed"].contains($0) ? $0 : nil } }
+    /// A door that locks itself again: it is unlocked, and never locked by hand.
+    public var unlocksOnly: Bool { has(.unlock) && !has(.lock) }
     /// Climate: the modes the device supports, when the gateway says.
     public var hvacModes: [String]? {
         guard let list = attributes["hvac_modes"]?.arrayValue else { return nil }

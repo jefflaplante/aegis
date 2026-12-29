@@ -35,6 +35,11 @@ struct HouseDevice: Identifiable, Equatable {
             default: return "questionmark"
             }
         }
+        // A door that stands open is not shut by its lock.
+        if domain == "lock", available, let state {
+            if state.state == "unknown" { return "questionmark" }
+            if state.doorPosition == "open" { return "door.left.hand.open" }
+        }
         if isLight, domain != "light" { return isActive ? "lightbulb.fill" : "lightbulb" }
         return EntityIcon.symbol(state: state, id: id)
     }
@@ -42,6 +47,7 @@ struct HouseDevice: Identifiable, Equatable {
     /// Doing its thing.
     var isActive: Bool {
         guard available, let state else { return false }
+        if domain == "lock", state.doorPosition == "open" { return true }
         return ["on", "open", "opening", "closing", "unlocked", "unlocking", "heat", "cool", "heat_cool", "auto", "playing"]
             .contains(state.state)
     }

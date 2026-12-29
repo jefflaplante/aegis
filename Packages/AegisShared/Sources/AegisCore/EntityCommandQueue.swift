@@ -264,8 +264,8 @@ public struct EntityCommandQueue: Equatable, Sendable {
         case .done:
             // A scene or script run was accepted (not finished): say so
             // briefly, since no state change may follow it.
-            // So with a door: its state says nothing of the lock.
-            if sent.command.action == "unlock", EntityID.domain(of: sent.entity) == "button" {
+            // So with a door that is unlocked for a moment.
+            if sent.command.action == "unlock", EntityID.domain(of: sent.entity) == "button" || store.states[sent.entity]?.unlocksOnly == true {
                 return EntityNotice(entity: sent.entity, text: EntityControl.unlockSentText, isAcknowledgement: true)
             }
             guard sent.command.action == "run" else { return nil }
@@ -365,7 +365,7 @@ public struct EntityCommandQueue: Equatable, Sendable {
             // A scene or script may have run all the same: say so.
             let text = EntityControl.runDomains.contains(EntityID.domain(of: entity))
                 ? EntityControl.runNoAnswerText
-                : EntityID.domain(of: entity) == "button" ? EntityControl.unlockNoAnswerText : "No answer from the gateway"
+                : EntityID.domain(of: entity) == "button" || store.states[entity]?.unlocksOnly == true ? EntityControl.unlockNoAnswerText : "No answer from the gateway"
             notices.append(EntityNotice(entity: entity, text: text))
         }
         if let open = prompt, now.timeIntervalSince(open.shownAt) >= Self.promptLifetime {

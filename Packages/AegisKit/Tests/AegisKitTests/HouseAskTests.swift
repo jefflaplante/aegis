@@ -52,6 +52,51 @@ final class HouseAskTests: XCTestCase {
         XCTAssertFalse(HouseAsk.takes(try device(EntityState(id: "cover.blind", name: "Blind", state: "open"))))
     }
 
+    private func lock(_ state: String, can: [String] = ["lock"], door: String? = nil, allowed: Bool = true) -> EntityState {
+        EntityState(
+            id: "lock.alley_door", name: "Alley door", state: state, attributes: door.map { ["door": .string($0)] } ?? [:], capabilities: can,
+            available: true, controllable: allowed, tier: .locked)
+    }
+
+    /// A lock is asked about beside its icon too. One that locks itself
+    /// again is never offered to be locked.
+    func testLocks() throws {
+        XCTAssertTrue(HouseAsk.takes(try device(lock("locked"))))
+        for (state, want) in [("locked", "unlock"), ("locking", "unlock"), ("unknown", "unlock"), ("unlocked", "lock")] {
+            XCTAssertEqual(try action(lock(state)), want, state)
+            XCTAssertEqual(try action(lock(state, can: ["unlock"])), "unlock", state)
+        }
+        XCTAssertNil(try action(lock("locked", allowed: false)))
+        XCTAssertFalse(try about(lock("locked")).get().local)
+        XCTAssertFalse(try about(lock("unlocked")).get().stands(lock("locked")), "locked meanwhile")
+        XCTAssertTrue(try about(lock("unlocked", can: ["unlock"])).get().stands(lock("locked", can: ["unlock"])))
+
+        // Both facts, and an open door never looks shut.
+        XCTAssertEqual(try device(lock("locked", door: "closed")).status, "locked · door closed")
+        XCTAssertEqual(try device(lock("locked", door: "open")).status, "locked · door open")
+        XCTAssertEqual(try device(lock("unlocked")).status, "unlocked")
+        let looks = try [lock("locked", door: "closed"), lock("locked", door: "open"), lock("unlocked", door: "closed"), lock("unknown")].map { try device($0).symbol }
+        XCTAssertEqual(Set(looks).count, 4)
+        XCTAssertTrue(try device(lock("locked", door: "open")).isActive)
+        XCTAssertFalse(try device(lock("locked", door: "closed")).isActive)
+    }
+
+    /// Unlocked for a moment: said to be sent, and never guessed. Another
+    /// lock is shown on its way, as ever.
+    func testWhatIsSaidOfAnUnlock() throws {
+        let t = Date(timeIntervalSince1970: 1000)
+        for (can, says, shows) in [(["unlock"], "Unlock sent" as String?, "locked"), (["lock"], nil, "unlocking")] {
+            let state = lock("locked", can: can)
+            var store = EntityStore(), queue = EntityCommandQueue()
+            store.apply(EntityStateIn(snapshot: true, entities: [state]))
+            _ = queue.send(entity: state.id, command: EntityCommand(action: "unlock"), requestID: "a", now: t, store: &store)
+            _ = queue.result(.init(requestID: "a", entity: state.id, ok: false, needs: .confirm, confirmToken: "ct"), now: t, store: &store)
+            XCTAssertNotNil(queue.confirm(id: "a", code: nil, requestID: "b", now: t.addingTimeInterval(1), store: &store))
+            XCTAssertEqual(store.shown(state.id)?.state, shows)
+            XCTAssertEqual(queue.result(.init(requestID: "b", entity: state.id, ok: true), now: t.addingTimeInterval(2), store: &store)?.text, says)
+        }
+    }
+
     /// Who asks: the gateway, always, but for a cover it moves at once.
     func testNoFirstTapMovesADoor() throws {
         for tier in [EntityTier.direct, .confirm, .locked] {
