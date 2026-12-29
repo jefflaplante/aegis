@@ -22,6 +22,9 @@ import PackageDescription
 //                food log's bridge. It sends nothing itself.
 // AegisFocus:    the focus timer (engine, store, Live Activity). Aegis
 //                Assistant's only; Aegis Health does not link it.
+// AegisHouse:    a house plan as geometry: the parametric plan, its walls and
+//                rooms as triangles, ways on foot, placed devices. Foundation
+//                and simd only; it draws nothing.
 // AegisWatchKit: the watch app.
 // AegisStacks:   the stacks of this process's threads, for the hang
 //                watchdog. C: see its header.
@@ -39,6 +42,7 @@ let package = Package(
         .library(name: "AegisFitness", targets: ["AegisFitness"]),
         .library(name: "AegisSettings", targets: ["AegisSettings"]),
         .library(name: "AegisFocus", targets: ["AegisFocus"]),
+        .library(name: "AegisHouse", targets: ["AegisHouse"]),
         .library(name: "AegisWatchKit", targets: ["AegisWatchKit"]),
     ],
     dependencies: [
@@ -55,6 +59,7 @@ let package = Package(
         .target(name: "AegisFitness", dependencies: ["AegisCore", "AegisDesign", "AegisTraining", "AegisFood"]),
         .target(name: "AegisSettings", dependencies: ["AegisCore", "AegisScene", "AegisTraining", "AegisFitness"]),
         .target(name: "AegisFocus", dependencies: ["AegisDesign"]),
+        .target(name: "AegisHouse"),
         .target(name: "AegisWatchKit", dependencies: ["AegisCore", "AegisDesign"]),
         .testTarget(name: "AegisCoreTests", dependencies: ["AegisCore"], resources: [.copy("Fixtures")]),
         .testTarget(name: "AegisDesignTests", dependencies: ["AegisDesign"]),
@@ -62,6 +67,7 @@ let package = Package(
         .testTarget(name: "AegisTrainingTests", dependencies: ["AegisTraining"]),
         .testTarget(name: "AegisFoodTests", dependencies: ["AegisFood"]),
         .testTarget(name: "AegisFitnessTests", dependencies: ["AegisFitness"]),
+        .testTarget(name: "AegisHouseTests", dependencies: ["AegisHouse"]),
         .testTarget(name: "AegisFocusTests", dependencies: ["AegisFocus"], resources: [.copy("Fixtures")]),
     ],
     swiftLanguageVersions: [.v5]

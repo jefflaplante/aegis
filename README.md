@@ -2108,6 +2108,7 @@ Packages/AegisShared/        what Aegis and Aegis Health share
   Sources/AegisFitness/  what the logs need from the iPhone: Apple Health, scanner, widgets, reminders
   Sources/AegisSettings/ the settings panels both apps show
   Sources/AegisFocus/    the focus timer: its rules, tape and Live Activity
+  Sources/AegisHouse/    a house plan as geometry: rooms, walls and stairs as triangles, ways on foot
   Sources/AegisWatchKit/ the workout on the watch
   Tests/                 a test target for each
 Packages/AegisKit/           Aegis, the Conduit client
