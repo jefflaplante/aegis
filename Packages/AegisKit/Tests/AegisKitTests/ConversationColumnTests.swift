@@ -74,5 +74,107 @@ final class ConversationColumnTests: XCTestCase {
         settle()
         XCTAssertEqual(model.activeTranscript.rowsShown, 21)
     }
+
+    /// A long conversation builds its newest rows and no more, whatever
+    /// comes in: laid out lazily it froze the Mac (docs/performance.md).
+    func testALongConversationBuildsOnlyItsNewestRows() {
+        let model = AppModel()
+        model.items = AppModel.demoLoadHistory(messages: 160)
+        let window = shown(model)
+        defer { window.close() }
+        XCTAssertEqual(model.activeTranscript.rowsShown, TranscriptWindow.rows)
+        for number in 0..<30 {
+            model.append(ChatItem(role: .assistant, text: "reply \(number)"))
+            settle(0.03)
+            XCTAssertLessThanOrEqual(
+                model.activeTranscript.rowsShown, TranscriptWindow.rows + TranscriptWindow.spareRows)
+        }
+        settle()
+        XCTAssertGreaterThanOrEqual(model.activeTranscript.rowsShown, TranscriptWindow.rows)
+    }
+
+    private func conversation(in window: NSWindow) throws -> NSScrollView {
+        var found: [NSScrollView] = []
+        func walk(_ view: NSView) {
+            if let scroll = view as? NSScrollView { found.append(scroll) }
+            view.subviews.forEach(walk)
+        }
+        walk(try XCTUnwrap(window.contentView))
+        return try XCTUnwrap(found.max { height($0) < height($1) })
+    }
+
+    private func height(_ scroll: NSScrollView) -> CGFloat { scroll.documentView?.bounds.height ?? 0 }
+
+    /// How far the end of the conversation is below what is in view: the
+    /// few points under the last row when it is at its end.
+    private func below(_ scroll: NSScrollView) -> CGFloat { height(scroll) - scroll.documentVisibleRect.maxY }
+
+    /// A reply growing keeps its end in view, with tool calls beside it.
+    func testAReplyStreamingInIsFollowed() throws {
+        let model = AppModel()
+        model.loadDemo()
+        model.items = AppModel.demoLoadHistory(messages: 60)
+        let window = shown(model)
+        defer { window.close() }
+        let scroll = try conversation(in: window)
+        XCTAssertLessThan(abs(below(scroll)), 8, "opens at the end")
+        let key = model.sessionKey ?? ""
+        model.feedDemo(#"{"type":"stream_start","session_key":"\#(key)","request_id":"follow"}"#)
+        let before = height(scroll)
+        for step in 0..<30 {
+            model.feedDemo(#"{"type":"stream_delta","session_key":"\#(key)","request_id":"follow","delta":"some more words of the reply.\\n\\n"}"#)
+            if step % 7 == 3 {
+                model.feedDemo(#"{"type":"tool_event","session_key":"\#(key)","request_id":"follow","tool_name":"Read","event_type":"start","seq":\#(step)}"#)
+            }
+            settle(0.08)
+            XCTAssertLessThan(abs(below(scroll)), 8, "piece \(step)")
+        }
+        XCTAssertGreaterThan(height(scroll), before + 300)
+        // The row of tool chips goes and comes back with nothing said.
+        model.activity.removeAll()
+        settle()
+        XCTAssertLessThan(abs(below(scroll)), 8, "chips gone")
+        model.feedDemo(#"{"type":"tool_event","session_key":"\#(key)","request_id":"follow","tool_name":"Read","event_type":"start","seq":99}"#)
+        settle()
+        XCTAssertLessThan(abs(below(scroll)), 8, "chips back")
+    }
+
+    /// "Earlier messages" shows a page more of what is here, and the reader
+    /// stays at the row they were at.
+    func testEarlierMessagesAreShownAboveWhereTheReaderIs() throws {
+        let model = AppModel()
+        model.items = AppModel.demoLoadHistory(messages: 160)
+        let window = shown(model)
+        defer { window.close() }
+        let scroll = try conversation(in: window)
+        scroll.contentView.scroll(to: .zero)
+        scroll.reflectScrolledClipView(scroll.contentView)
+        settle()
+        let fromEnd = height(scroll)
+        try click(scroll, down: 18, in: window)
+        settle()
+        XCTAssertEqual(model.activeTranscript.rowsShown, TranscriptWindow.rows + TranscriptWindow.pageRows)
+        // The chip above the first row was in view as well.
+        XCTAssertEqual(height(scroll) - scroll.documentVisibleRect.minY, fromEnd, accuracy: 60)
+
+        // A new message: at the end again, with the usual rows.
+        model.append(ChatItem(role: .user, text: "and now?"))
+        settle()
+        XCTAssertLessThanOrEqual(model.activeTranscript.rowsShown, TranscriptWindow.rows + TranscriptWindow.spareRows)
+        XCTAssertLessThan(abs(below(scroll)), 8)
+    }
+
+    /// A click in the middle of the conversation's width, `down` points
+    /// under its top edge.
+    private func click(_ scroll: NSScrollView, down: CGFloat, in window: NSWindow) throws {
+        let top = scroll.convert(scroll.bounds, to: nil)
+        let point = NSPoint(x: top.midX, y: top.maxY - down)
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            window.sendEvent(try XCTUnwrap(NSEvent.mouseEvent(
+                with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)))
+            settle(0.05)
+        }
+    }
 }
 #endif

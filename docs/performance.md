@@ -156,6 +156,27 @@ collapsing row inside a scroll view that is told the width it is seen in
 `ThreadBarLayoutTests` a chip is asked its size about 6 times a pass,
 down from 11 to 14; the test fails above 8.
 
+It came back on 28 December (0.34.0, build 693): five seconds after a tool
+call in a reply, on the Journal page, with nothing chosen and no camera
+open. A full core, and from 760 MB to over 6 GB. The samples of it, and
+those kept from 21 December, have `AllItemsPhaseMutation` again: each pass
+of the lazy stack queued another. What these freezes share is the
+conversation's lazy stack, so there is none any more: the conversation is
+an ordinary stack of its newest rows (`TranscriptWindow`), and "Earlier
+messages" adds a page of the ones above. Rows that are all built have no
+such mutation to queue.
+
+What starts it is still not known, and the change is not a cure that was
+seen to work: the freeze could not be made to happen. `TranscriptSoak`
+puts a conversation through replies, tool calls, approvals, resizes,
+history merged in and scrolling, at random, and says when the main thread
+stays away for eight seconds. The lazy stack went through about 190,000
+such steps without freezing, in the chat column alone and in the whole
+window. Its window is behind the others and not the key window, and its
+conversations are invented. A freeze after this one with
+`AllItemsPhaseMutation` in it is from another lazy stack; one without it is
+another freeze.
+
 ### A hang
 
 When the main thread has not answered for five seconds, the app writes the
@@ -253,8 +274,9 @@ where its leading edge was, which a row answers by laying itself out again
 down to its last paragraph. The cost grew with the length of the
 conversation, so the short demo never showed it. Now:
 
-- the conversation is a lazy stack: rows are built and laid out near what
-  is in view, not all of them;
+- only the newest rows are built and laid out, not all of them. This was a
+  lazy stack, until it was given up for the freezes above; now it is the
+  newest 24 to 36 rows, fewer when they are long (`TranscriptWindow`);
 - streamed text is told to the one row it belongs to (`LiveText`), not to
   the transcript, so a flush does not have the rows compared;
 - the column is built again when its rows change, not for each thing the
@@ -584,7 +606,36 @@ nothing is to be looked into, not reported.
 Tried on a streaming reply and left out: no text selection while it streams
 (7.3 ms a delta instead of 8.1, and nothing could be copied meanwhile);
 showing the text every 80 ms instead of every 40 (6.4 ms, for text that
-comes in half as often); jumping to the end only when the reply grows by a line (no gain).
+comes in half as often); jumping to the end only when the reply grows by a line (no gain on a Mac;
+on an iPhone it is worth it, see below).
 Not jumping at all measured 5.7 ms, but only because the reply had scrolled
 out of view: the lazy rows do not hold the end by themselves. A `@State`
 set to the value it has already costs nothing that can be measured.
+
+The bounded stack of rows costs a little more than the lazy one did on a
+Mac, and with the jump to the end made once for each line a reply grows by
+(not for each piece of text) less on an iPhone. On the Mac Studio, two runs
+of each side by side:
+
+| | Lazy rows | Newest rows |
+|---|---|---|
+| a piece of a streaming reply | 4.4 ms | 4.8 ms |
+| the model says it changed | 7.0 ms | 8.0 ms |
+| opening the window | 762 ms | 855 ms |
+| a step of resizing | 40 ms | 43 ms |
+
+The load demo with Chat open in simulators, about 70 seconds from the
+start (`main_pass_ms` sum, `main_hitch_ms` count):
+
+| | Lazy rows | Newest rows |
+|---|---|---|
+| iPhone 17 Pro | 40.5 s, 69 | 23.3 s, 23 |
+| iPad Pro 11-inch | 7.4 s, 0 | 7.7 s, 0 |
+
+With the jump still made for each piece of text the iPhone took 48.6 s and
+99 hitches. The lazy rows did not hold the end by themselves, and neither
+does the scroll view's own anchor (`defaultScrollAnchor`) here.
+
+It goes with the number of rows: 40 to 60 of them cost 5.2 ms a piece where
+the lazy ones cost 3.2 and 20 to 30 cost 4.0. The finished rows in a stack
+of their own, beside the one that grows, gained nothing.
