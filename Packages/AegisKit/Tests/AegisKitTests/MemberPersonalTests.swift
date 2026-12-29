@@ -75,4 +75,18 @@ final class MemberPersonalTests: XCTestCase {
             XCTAssertFalse(text.lowercased().contains("owner"), text)
         }
     }
+
+    /// A plugin's tile has the same id for everyone: what one person tapped
+    /// is never sent again for the next.
+    func testTapsAreForgottenWhenThePersonChanges() {
+        let model = model()
+        _ = model.listOutbox.compose(opID: "op-1", widgetID: "plugin.fuel.today", nodeID: "rows", text: "Acme bar")
+        _ = model.pluginButtons.begin(requestID: "r1", widgetID: "plugin.fuel.today", actionID: "again", now: Date())
+        model.sliderQueue["x"] = 3
+        XCTAssertFalse(model.listOutbox.unanswered().isEmpty)
+        model.forgetTaps()
+        XCTAssertTrue(model.listOutbox.unanswered().isEmpty)
+        XCTAssertTrue(model.pluginButtons.waiting.isEmpty && model.sliderQueue.isEmpty)
+        XCTAssertNil(model.openSheet)
+    }
 }

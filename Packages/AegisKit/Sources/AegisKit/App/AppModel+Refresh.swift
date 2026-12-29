@@ -52,9 +52,11 @@ extension AppModel {
             showRefreshNote("Not connected. Tiles refresh when the gateway is back", failed: true)
             return nil
         }
-        // An older gateway, or a household member's connection: the
-        // surfaces were asked for again, which is all there is to do.
-        guard tileRefreshOffered, !memberAccess.isMember else { return nil }
+        // An older gateway, or a member with no plugin tiles: the surfaces
+        // were asked for again, which is all there is to do.
+        guard tileRefreshOffered else { return nil }
+        // A member's home has no pages to name.
+        let page = memberAccess.homePages ? page : nil
         let requestID = "rf_\(UUID().uuidString.lowercased())"
         guard tileRefresh.begin(requestID: requestID, allPages: page == nil) else { return nil }
         Task { try? await gateway.send(SurfaceRefreshOut(page: page, requestID: requestID)) }

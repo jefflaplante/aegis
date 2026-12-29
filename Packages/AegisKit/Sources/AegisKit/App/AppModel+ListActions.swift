@@ -13,7 +13,7 @@ extension AppModel {
     /// said it takes them. Stays true while the connection is down, when a
     /// swipe springs back with a word about why.
     var listActionsOffered: Bool {
-        !demoMode && !memberAccess.isMember && gatewaySupports?.contains(Capability.surfaceListV1) == true
+        !demoMode && memberAccess.tileActions && gatewaySupports?.contains(Capability.surfaceListV1) == true
     }
 
     /// What a list on a home tile needs to draw and run its rows' actions.

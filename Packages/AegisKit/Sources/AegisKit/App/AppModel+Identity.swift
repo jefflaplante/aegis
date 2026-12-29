@@ -112,9 +112,20 @@ extension AppModel {
         let next = Self.identityDigest(endpoint: settings.endpoint.normalizedBase, token: Keychain.read(.gatewayToken))
         guard next != identity else { return }
         disconnect()
+        forgetTaps()
         identity = next
         IdentityScope.migrateOnce(UserDefaults.standard, bases: Self.identityBases, identity: identity)
         loadIdentityState()
+    }
+
+    /// Forgets what was tapped and not yet answered. A plugin's tile has the
+    /// same id for everyone, so a swipe the next person's gateway snapshot
+    /// made this device send again would act on their records.
+    func forgetTaps() {
+        listOutbox = ListOutbox()
+        pluginButtons = PluginButtons()
+        sliderQueue = [:]
+        openSheet = nil
     }
 
     /// Loads everything kept for the identity and forgets everything held

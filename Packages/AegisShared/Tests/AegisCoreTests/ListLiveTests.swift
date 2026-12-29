@@ -36,12 +36,32 @@ final class ListLiveTests: XCTestCase {
 
     // MARK: Wire
 
-    func testCapabilityIsDeclaredByTheOwnerOnly() {
+    func testCapabilityIsDeclaredByAMemberWithTiles() {
         XCTAssertTrue(Capability.declared.contains("surface.list.v1"))
         let member = MemberAccess(
             principal: PrincipalInfo(id: "m_rex", kind: "member"), features: GatewayFeatures(homeScreen: true))
         XCTAssertFalse(member.capabilities().contains(Capability.surfaceListV1))
         XCTAssertTrue(member.capabilities().contains(Capability.surfaceHomeV1))
+        XCTAssertFalse(member.tileActions)
+
+        // The gateway lists them while the member has a plugin with tiles.
+        let supports = ["threads.v1", Capability.surfaceListV1, Capability.surfaceListV2, Capability.surfaceSheetV1]
+        func access(home: Bool, supports: [String]?) -> MemberAccess {
+            MemberAccess(
+                principal: PrincipalInfo(id: "m_rex", kind: "member"), features: GatewayFeatures(homeScreen: home),
+                supports: supports)
+        }
+        let own = access(home: true, supports: supports)
+        XCTAssertTrue(own.tileActions)
+        XCTAssertTrue(Set(supports).isSubset(of: Set(own.capabilities())))
+        XCTAssertNotEqual(own.helloSignature, member.helloSignature, "the app reconnects to declare them")
+        XCTAssertFalse(access(home: false, supports: supports).capabilities().contains(Capability.surfaceListV1))
+        XCTAssertFalse(access(home: true, supports: [Capability.surfaceListV1]).capabilities().contains(Capability.surfaceSheetV1))
+        XCTAssertEqual(access(home: true, supports: ["threads.v1"]), member)
+        // What the gateway lists changes nothing for the owner.
+        let owner = MemberAccess(principal: PrincipalInfo(id: "owner", kind: "owner"), supports: supports)
+        XCTAssertEqual(owner.capabilities(), Capability.declared)
+        XCTAssertNil(owner.tileCapabilities)
     }
 
     func testActionAndUndoFrames() throws {

@@ -101,15 +101,31 @@ public struct MemberAccess: Codable, Equatable, Sendable {
     public var features: GatewayFeatures?
     /// `gateway_info.plugins`, a member's only.
     public var plugins: [String]?
+    /// What `gateway_info.supports` says of a member's own plugin tiles
+    /// (`surface.list.v1`, `surface.list.v2`, `surface.sheet.v1`): the
+    /// gateway lists these to a member only while they have such a tile.
+    /// Nil for the owner, and from a gateway without them.
+    public var tileCapabilities: [String]?
 
-    public init(principal: PrincipalInfo? = nil, features: GatewayFeatures? = nil, plugins: [String]? = nil) {
+    public init(
+        principal: PrincipalInfo? = nil, features: GatewayFeatures? = nil, plugins: [String]? = nil,
+        supports: [String]? = nil
+    ) {
         self.principal = principal
         self.features = features
         self.plugins = plugins
+        if principal?.isMember == true, let supports {
+            let offered = Self.tileCapabilityNames.filter(supports.contains)
+            tileCapabilities = offered.isEmpty ? nil : offered
+        }
     }
 
+    private static let tileCapabilityNames = [
+        Capability.surfaceListV1, Capability.surfaceListV2, Capability.surfaceSheetV1,
+    ]
+
     public init(_ info: GatewayInfo?) {
-        self.init(principal: info?.principal, features: info?.features, plugins: info?.plugins)
+        self.init(principal: info?.principal, features: info?.features, plugins: info?.plugins, supports: info?.supports)
     }
 
     /// The owner's access: everything, as before members existed.
@@ -128,6 +144,12 @@ public struct MemberAccess: Codable, Equatable, Sendable {
     public var homePages: Bool { !isMember }
     /// Saved views: the Canvas button's list and its keys.
     public var savedViews: Bool { !isMember }
+    /// Whether rows, compose lines and sheets of home tiles work: the
+    /// owner's as the gateway supports them, a member's while they have a
+    /// plugin of their own that draws tiles.
+    public var tileActions: Bool {
+        !isMember || (homeScreen && tileCapabilities?.contains(Capability.surfaceListV1) == true)
+    }
     /// Home devices (`entities`).
     public var entities: Bool { flag(\.entities) }
     /// Attaching images to a message.
@@ -154,8 +176,10 @@ public struct MemberAccess: Codable, Equatable, Sendable {
             case Capability.surfaceHomeV1: return homeScreen
             case Capability.surfaceHomePagesV1: return homePages
             case Capability.surfaceViewsV1: return savedViews
-            // Row actions are the owner's home screen's.
-            case Capability.surfaceListV1, Capability.surfaceListV2, Capability.surfaceSheetV1: return false
+            // Row actions and sheets are for the tiles of the member's own
+            // plugins; the gateway says when there are any.
+            case Capability.surfaceListV1, Capability.surfaceListV2, Capability.surfaceSheetV1:
+                return tileActions && tileCapabilities?.contains(capability) == true
             case Capability.entities: return entities
             // Declaring cameras.v1 is for the assistant's side, which is
             // the owner's. A member allowed to see cameras learns it
