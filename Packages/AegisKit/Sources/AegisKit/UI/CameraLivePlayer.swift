@@ -2,10 +2,11 @@ import AegisCore
 import AVFoundation
 import SwiftUI
 
-/// Plays one camera's live stream: the gateway's HLS route, fetched through
-/// a loopback proxy that adds this device's token (CameraStreamProxy).
+/// Plays one camera's live stream in one quality: the gateway's HLS route,
+/// fetched through a loopback proxy that adds this device's token
+/// (CameraStreamProxy). CameraLiveFeed goes from one quality to another.
 @MainActor
-final class CameraLivePlayer: ObservableObject {
+final class CameraLivePlayer: ObservableObject, Identifiable, CameraVideoSource {
     enum Phase: Equatable {
         /// The gateway is starting its relay; nothing to show yet.
         case starting
@@ -16,29 +17,37 @@ final class CameraLivePlayer: ObservableObject {
     }
 
     @Published private(set) var phase: Phase = .starting
-    /// Width over height of the video, once known.
-    @Published private(set) var ratio: CGFloat = 16.0 / 9.0
+    /// The video's size in pixels, once known.
+    @Published private(set) var size: CGSize = .zero
+    /// The first frame is on the layer: it can be shown.
+    @Published var picture = false
     /// Whether the stream carries sound (a camera without a microphone, or
     /// with one the gateway cannot relay, does not).
     @Published private(set) var hasAudio = false
-    /// A live view starts silent: sound is the viewer's choice, each time.
-    @Published private(set) var muted = true
 
+    let quality: CameraQuality
     let player = AVPlayer()
+    var plays: Bool { phase == .playing }
+    /// Where it is drawn.
+    weak var layer: AVPlayerLayer?
 
     /// How many times a stream that ended is started again without asking.
-    static let automaticRetries = 3
+    nonisolated static let automaticRetries = 3
 
     private var proxy: CameraStreamProxy?
     private var observations: [NSKeyValueObservation] = []
     /// Raised by every start and stop, so answers for an older stream are
     /// dropped.
     private var generation = 0
-    private var retriesLeft = CameraLivePlayer.automaticRetries
+    private let retries: Int
+    private var retriesLeft: Int
     private var retry: Task<Void, Never>?
     private var wasPlaying = false
 
-    init() {
+    init(quality: CameraQuality = .standard, retries: Int = CameraLivePlayer.automaticRetries) {
+        self.quality = quality
+        self.retries = retries
+        retriesLeft = retries
         player.isMuted = true
         player.allowsExternalPlayback = false
         player.automaticallyWaitsToMinimizeStalling = true
@@ -47,14 +56,14 @@ final class CameraLivePlayer: ObservableObject {
     /// Opens the stream. Safe to call again: the previous one is closed.
     func start(model: AppModel, camera: String, userAsked: Bool = true) async {
         close()
-        if userAsked { retriesLeft = Self.automaticRetries }
+        if userAsked { retriesLeft = retries }
         generation += 1
         let mine = generation
         phase = .starting
         hasAudio = false
-        // Quiet before the first sample: watching a muted camera must not
-        // stop the music.
-        if muted { CameraAudio.quiet() }
+        size = .zero
+        picture = false
+        let quality = self.quality
         guard model.cameraHub.available else {
             phase = .failed(model.connection == .online ? .unsupported : .notConnected)
             return
@@ -62,7 +71,7 @@ final class CameraLivePlayer: ObservableObject {
         let proxy = CameraStreamProxy(
             fetch: { [weak model] file, query in
                 guard let model else { throw CameraFailure.notConnected }
-                return try await model.cameraLiveFile(camera: camera, file: file, query: query)
+                return try await model.cameraLiveFile(camera: camera, quality: quality, file: file, query: query)
             },
             onFailure: { [weak self, weak model] failure in
                 Task { @MainActor [weak self, weak model] in
@@ -93,21 +102,11 @@ final class CameraLivePlayer: ObservableObject {
         }
     }
 
-    /// Turns the camera's sound on or off.
-    func setMuted(_ muted: Bool) {
-        self.muted = muted
-        if !muted { CameraAudio.unmuted() }
-        player.isMuted = muted
-        if muted { CameraAudio.quiet() }
-    }
-
     /// Closes the stream. The gateway stops its relay by itself once
     /// nothing asks for the stream any more.
     func stop() {
         generation += 1
         close()
-        if !muted { setMuted(true) }
-        CameraAudio.done()
     }
 
     private func close() {
@@ -143,7 +142,7 @@ final class CameraLivePlayer: ObservableObject {
             guard size.width > 0, size.height > 0 else { return }
             Task { @MainActor [weak self] in
                 guard let self, self.generation == mine else { return }
-                self.ratio = size.width / size.height
+                self.size = size
             }
         })
         observations.append(player.observe(\.timeControlStatus, options: [.new]) { [weak self] player, _ in
@@ -154,7 +153,7 @@ final class CameraLivePlayer: ObservableObject {
                 switch status {
                 case .playing:
                     self.wasPlaying = true
-                    self.retriesLeft = Self.automaticRetries
+                    self.retriesLeft = self.retries
                     self.phase = .playing
                 case .waitingToPlayAtSpecifiedRate:
                     self.phase = self.wasPlaying ? .stalled : .starting
@@ -176,8 +175,10 @@ final class CameraLivePlayer: ObservableObject {
         close()
         phase = .failed(failure)
         // A stream that ended (the camera system restarted, the relay was
-        // stopped) is opened again by itself a few times.
-        guard failure == .upstream || isPlayerError(failure), retriesLeft > 0 else { return }
+        // stopped) is opened again by itself a few times. So is one there was
+        // no room for: the relay of a camera left just now makes room in a
+        // few seconds.
+        guard failure == .upstream || failure == .busy || isPlayerError(failure), retriesLeft > 0 else { return }
         retriesLeft -= 1
         let mine = generation
         retry = Task { [weak self, weak model] in
@@ -234,48 +235,75 @@ enum CameraAudio {
     #endif
 }
 
+/// What a video surface shows.
+@MainActor
+protocol CameraVideoSource: AnyObject {
+    var player: AVPlayer { get }
+    var layer: AVPlayerLayer? { get set }
+    var picture: Bool { get set }
+    var plays: Bool { get }
+}
+
+/// The video itself, with no controls.
+struct CameraVideoSurface {
+    let live: any CameraVideoSource
+
+    /// Tells the player when its first frame is there.
+    @MainActor
+    final class Watcher {
+        private var ready: NSKeyValueObservation?
+
+        func attach(_ layer: AVPlayerLayer, to live: any CameraVideoSource) {
+            layer.videoGravity = .resizeAspect
+            layer.player = live.player
+            live.layer = layer
+            ready = layer.observe(\.isReadyForDisplay, options: [.initial, .new]) { [weak live] layer, _ in
+                let now = layer.isReadyForDisplay
+                Task { @MainActor [weak live] in
+                    guard let live, live.picture != now else { return }
+                    #if os(macOS)
+                    // The layer is empty while the video is in a window of
+                    // its own. It comes back to a player that goes on.
+                    if !now, live.plays { return }
+                    #endif
+                    live.picture = now
+                }
+            }
+        }
+    }
+
+    @MainActor func makeCoordinator() -> Watcher { Watcher() }
+}
+
 #if os(macOS)
 import AppKit
 
-/// The video itself, with no controls: a live camera has nothing to scrub.
-struct CameraVideoSurface: NSViewRepresentable {
-    let player: AVPlayer
-
+extension CameraVideoSurface: NSViewRepresentable {
     func makeNSView(context: Context) -> NSView {
         let view = NSView()
-        let layer = AVPlayerLayer(player: player)
-        layer.videoGravity = .resizeAspect
-        layer.backgroundColor = NSColor.black.cgColor
+        let layer = AVPlayerLayer()
         view.layer = layer
         view.wantsLayer = true
+        context.coordinator.attach(layer, to: live)
         return view
     }
 
-    func updateNSView(_ view: NSView, context: Context) {
-        (view.layer as? AVPlayerLayer)?.player = player
-    }
+    func updateNSView(_ view: NSView, context: Context) {}
 }
 #else
 import UIKit
 
-struct CameraVideoSurface: UIViewRepresentable {
-    let player: AVPlayer
-
+extension CameraVideoSurface: UIViewRepresentable {
     final class Surface: UIView {
         override class var layerClass: AnyClass { AVPlayerLayer.self }
-        var playerLayer: AVPlayerLayer? { layer as? AVPlayerLayer }
     }
 
     func makeUIView(context: Context) -> Surface {
         let view = Surface()
-        view.backgroundColor = .black
-        view.playerLayer?.videoGravity = .resizeAspect
-        view.playerLayer?.player = player
+        if let layer = view.layer as? AVPlayerLayer { context.coordinator.attach(layer, to: live) }
         return view
     }
 
-    func updateUIView(_ view: Surface, context: Context) {
-        view.playerLayer?.player = player
-    }
+    func updateUIView(_ view: Surface, context: Context) {}
 }
 #endif

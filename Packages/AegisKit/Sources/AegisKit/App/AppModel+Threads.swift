@@ -63,7 +63,7 @@ extension AppModel {
         // what is waiting goes into its row first: frames keep their
         // order. Device states touch no transcript and are frequent.
         switch frame {
-        case .streamDelta, .entityState, .entityResult: break
+        case .streamDelta, .entityState, .entityResult, .cameraEvent: break
         default: flushStreamedText()
         }
         if case .sessionSwitch(let change) = frame {
@@ -78,6 +78,11 @@ extension AppModel {
         // Home devices belong to no thread: the store is gateway-wide.
         if case .entityState(let state) = frame {
             handleEntityState(state)
+            return
+        }
+        // So do the cameras' detections.
+        if case .cameraEvent(let event) = frame {
+            handleCameraEvent(event)
             return
         }
         if case .entityResult(let result) = frame {

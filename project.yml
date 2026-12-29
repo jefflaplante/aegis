@@ -76,8 +76,10 @@ targets:
         # The embedded tailnet node listens on loopback for this app only.
         com.apple.security.network.server: true
         com.apple.security.device.audio-input: true
-        # Reading image files the user picks to attach to a message.
-        com.apple.security.files.user-selected.read-only: true
+        # Reading image files the user picks to attach to a message, and
+        # writing a camera clip where the user says. Without writing, macOS
+        # does not open a save panel, and does not say so.
+        com.apple.security.files.user-selected.read-write: true
         # Xcode signs the app without a developer team ("Sign to Run
         # Locally"), so it and the embedded TailscaleKit framework have no
         # Team ID in common. The hardened runtime then refuses to load the
@@ -147,6 +149,7 @@ targets:
         NSHealthShareUsageDescription: Aegis reads the health categories you switch on, and your heart rate during a Training session, and sends them to your own Conduit server for your Health page, your food log and your training log. Your server's assistant may pass them to the AI service you set it up with. Aegis writes to Health only if you switch on Food and supplements, or when you finish a Training session.
         NSHealthUpdateUsageDescription: Aegis writes the food, drinks and supplements you log to Health when you switch that on, and saves each Training session as a strength workout.
         NSCameraUsageDescription: Aegis uses the camera to scan barcodes and supplement labels for your food log.
+        NSPhotoLibraryAddUsageDescription: Aegis adds a camera clip to your photos when you choose Save Video.
         # The Home Screen quick action "Log food" is set while the app runs
         # (FoodShortcut in AegisFitness): a household member has none.
         NSAppTransportSecurity:

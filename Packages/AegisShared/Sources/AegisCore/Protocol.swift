@@ -467,6 +467,9 @@ public enum Inbound: Equatable, Sendable {
     case clientCall(ClientCallIn)
     /// Home devices: their state (Entities.swift). Belongs to no session.
     case entityState(EntityStateIn)
+    /// What a camera recognized, as it happens (CameraTimeline.swift).
+    /// Belongs to no session.
+    case cameraEvent(CameraEventIn)
     /// The answer to an `entity_command`. Belongs to no session.
     case entityResult(EntityResultIn)
     case surfaceItemResult(SurfaceItemResultIn)

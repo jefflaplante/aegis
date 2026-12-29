@@ -1259,7 +1259,7 @@ private struct ListRowView: View {
 // MARK: Details
 
 /// Everything about one row, with its actions as buttons.
-private struct ListDetailSheet: View {
+struct ListDetailSheet: View {
     let item: ListItem
     let pending: String?
     /// What a finished action left on the row.
@@ -1271,6 +1271,8 @@ private struct ListDetailSheet: View {
     let close: () -> Void
 
     @Environment(\.openURL) private var openURL
+    /// How tall all of it is, once measured.
+    @State private var contentHeight: CGFloat?
 
     var body: some View {
         ScrollView(.vertical, showsIndicators: false) {
@@ -1330,12 +1332,13 @@ private struct ListDetailSheet: View {
                 }
                 Rectangle().fill(Theme.line).frame(height: 1)
                 if let detail = item.detail {
-                    MarkdownView(text: detail)
+                    MarkdownView(text: detail, size: 14).readingWidth()
                 } else if let preview = item.preview {
                     Text(verbatim: preview)
-                        .font(Theme.body(13))
+                        .font(Theme.body(14))
                         .foregroundStyle(Theme.text)
                         .fixedSize(horizontal: false, vertical: true)
+                        .readingWidth()
                 }
                 if let url = WebLink.url(item.href) {
                     HUDButton(title: "Open in browser", tint: Theme.info) { openURL(url) }
@@ -1360,15 +1363,12 @@ private struct ListDetailSheet: View {
             }
             .padding(20)
             .frame(maxWidth: .infinity, alignment: .leading)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { Measure.set(&contentHeight, to: $0, site: "list details height") }
         }
+        .scrollBounceBehavior(.basedOnSize)
         .background(Theme.void.ignoresSafeArea())
         .preferredColorScheme(.dark)
-        #if os(iOS)
-        .presentationDetents([.medium, .large])
-        .presentationDragIndicator(.visible)
-        #else
-        .frame(minWidth: 440, idealWidth: 520, minHeight: 320, idealHeight: 440)
-        #endif
+        .detailSheet(content: contentHeight)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Details: \(item.title)")
     }

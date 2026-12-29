@@ -192,6 +192,8 @@ public struct MemberAccess: Codable, Equatable, Sendable {
             // are drawn, and disabled like its other actions. So with
             // surface.layout.v1: a shared tile's size is drawn; resetting
             // a tile is the owner's, and the gateway refuses it to a member.
+            // With cameras.wall.v1 a shared tile's cameras are drawn as the
+            // owner sees them, where the member may see cameras at all.
             default: return true
             }
         }

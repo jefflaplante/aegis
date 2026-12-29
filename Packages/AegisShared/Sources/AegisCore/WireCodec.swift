@@ -15,7 +15,7 @@ extension Inbound {
         case .surfaceOp(let f): return f.scope == nil ? f.sessionKey : nil
         case .threadMessage(let f): return f.sessionKey
         case .approvalResolved(let f): return f.sessionKey
-        case .gatewayInfo, .clientCall, .entityState, .entityResult, .surfaceViews, .surfaceViewShown, .system,
+        case .gatewayInfo, .clientCall, .cameraEvent, .entityState, .entityResult, .surfaceViews, .surfaceViewShown, .system,
              .healthCheck, .unknown, .sharedItems, .sharedItem, .sharedResult, .sharedChanged, .relayNotice, .relayMutes,
              .threadOp, .threadAck, .threadArchived, .threadSettings, .threadHistory, .threadMessageGet, .threadMemos,
              .threadMemoGet, .surfaceItemResult, .surfaceAck, .surfaceSheet, .surfaceRefreshed, .pushResult, .pushResolved,
@@ -97,6 +97,7 @@ public enum WireCodec {
             case "approval_resolved": inbound = .approvalResolved(try ApprovalResolvedIn(from: decoder))
             case "push_result": inbound = .pushResult(try PushResultIn(from: decoder))
             case "push_resolved": inbound = .pushResolved(try PushResolvedIn(from: decoder))
+            case "camera_event": inbound = .cameraEvent(try CameraEventIn(from: decoder))
             case "focus_state": inbound = .focusState(try FocusSnapshot(from: decoder))
             case "focus_result": inbound = .focusResult(try FocusResultIn(from: decoder))
             case "system": inbound = .system(content ?? "")

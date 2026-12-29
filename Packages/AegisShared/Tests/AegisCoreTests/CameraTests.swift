@@ -87,15 +87,24 @@ final class CameraTests: XCTestCase {
         XCTAssertFalse(CameraSupport.available(supports: ["threads.v1"]))
         XCTAssertTrue(CameraSupport.available(supports: ["threads.v1", "cameras.v1"]))
         XCTAssertTrue(Capability.declared.contains(Capability.camerasV1))
+        XCTAssertTrue(Capability.declared.contains(Capability.camerasWallV1))
     }
 
-    func testAFailingCameraIsAskedLessOften() {
-        XCTAssertEqual(CameraRefresh.wait(interval: 10, failures: 0), 10)
-        XCTAssertEqual(CameraRefresh.wait(interval: 10, failures: 1), 20)
-        XCTAssertEqual(CameraRefresh.wait(interval: 10, failures: 2), 40)
-        XCTAssertEqual(CameraRefresh.wait(interval: 10, failures: 9), 60, "never beyond a minute")
-        XCTAssertEqual(CameraRefresh.wait(interval: 2, failures: 1), 5, "at least five seconds between failures")
-        XCTAssertEqual(CameraRefresh.wait(interval: 600, failures: 3), 600, "a slow tile keeps its own pace")
+    func testALatePictureIsAskedForAtASteadyPace() {
+        XCTAssertEqual(CameraRefresh.wait(interval: 10, late: false), 10)
+        XCTAssertEqual(CameraRefresh.wait(interval: 10, late: true), 5, "the same however often it failed")
+        XCTAssertEqual(CameraRefresh.wait(interval: 2, late: true), 2)
+        XCTAssertEqual(CameraRefresh.wait(interval: 600, late: true), 5)
+        XCTAssertEqual(CameraRefresh.wait(interval: 10, late: true, offline: true), 10, "offline is not late")
+    }
+
+    func testThePictureIsAskedForInTheWidthItIsDrawn() {
+        XCTAssertEqual(CameraRefresh.width(pixels: 300), 320)
+        XCTAssertEqual(CameraRefresh.width(pixels: 340), 320, "a little short does not show")
+        XCTAssertEqual(CameraRefresh.width(pixels: 500), 640)
+        XCTAssertEqual(CameraRefresh.width(pixels: 1100), 1280)
+        XCTAssertNil(CameraRefresh.width(pixels: 2000), "the camera's own")
+        XCTAssertEqual(CameraRefresh.width(pixels: 0), 640, "nothing measured yet")
     }
 
     func testOnlyATileSomebodyCanSeeFetches() {
@@ -111,41 +120,5 @@ final class CameraTests: XCTestCase {
             "its first picture, so the page shows one when it is arrived at")
         XCTAssertFalse(
             CameraRefresh.fetches(onScreen: true, pageInView: false, appShowing: false, liveOpen: false, hasPicture: false))
-    }
-
-    func testTheCaptionGoesByTheAgeOfThePictureShown() {
-        let fetched = Date(timeIntervalSinceReferenceDate: 1_000_000)
-        func caption(after seconds: Double, interval: Double = 10) -> CameraCaption? {
-            CameraCaption.showing(fetchedAt: fetched, now: fetched.addingTimeInterval(seconds), interval: interval)
-        }
-        XCTAssertNil(CameraCaption.showing(fetchedAt: nil, now: fetched, interval: 10), "no picture, no caption")
-        XCTAssertEqual(caption(after: 0), .live)
-        XCTAssertEqual(caption(after: 12), .live, "the next picture is on its way")
-        XCTAssertEqual(caption(after: 25), .live)
-        // Back on its page after three minutes away: the old picture is
-        // still the one shown, and the caption says so.
-        XCTAssertEqual(caption(after: 180), .aged("3 min ago"))
-        XCTAssertEqual(caption(after: 26), .aged("26 s ago"), "late by more than a fetch takes")
-        XCTAssertEqual(caption(after: 60), .aged("1 min ago"))
-        XCTAssertEqual(caption(after: 2 * 3600 + 5), .aged("2 h ago"))
-        XCTAssertEqual(caption(after: 3 * 86_400), .aged("3 d ago"))
-        // A clock set back is no reason to call the picture old.
-        XCTAssertEqual(caption(after: -30), .live)
-
-        // A tile that fetches every half minute is live between fetches;
-        // one that fetches every ten minutes says its picture's age after
-        // the first minute and a quarter.
-        XCTAssertEqual(caption(after: 40, interval: 30), .live)
-        XCTAssertEqual(caption(after: 70, interval: 600), .live)
-        XCTAssertEqual(caption(after: 300, interval: 600), .aged("5 min ago"))
-        XCTAssertEqual(CameraCaption.currentFor(interval: 2), 17)
-        XCTAssertEqual(CameraCaption.currentFor(interval: 3600), 75)
-
-        XCTAssertEqual(CameraCaption.live.text, "Live ▸")
-        XCTAssertEqual(CameraCaption.aged("3 min ago").text, "3 min ago ▸")
-        XCTAssertEqual(CameraCaption.live.spoken, "Showing the current picture")
-        XCTAssertEqual(CameraCaption.aged("3 min ago").spoken, "Showing a picture from 3 minutes ago")
-        XCTAssertEqual(CameraCaption.aged("1 h ago").spoken, "Showing a picture from 1 hour ago")
-        XCTAssertEqual(CameraCaption.aged("26 s ago").spoken, "Showing a picture from 26 seconds ago")
     }
 }

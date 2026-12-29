@@ -85,6 +85,8 @@ public struct Decision: Identifiable {
 @MainActor
 public final class DecisionCenter: ObservableObject {
     @Published private(set) var current: Decision?
+    /// A question is waiting for its answer.
+    public var asking: Bool { current != nil }
 
     /// Shows `decision`. `replacing` is the question its asker showed
     /// before, which goes without being answered.

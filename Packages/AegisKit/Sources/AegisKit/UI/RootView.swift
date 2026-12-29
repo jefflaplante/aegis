@@ -171,6 +171,8 @@ struct InterfaceView: View {
         // Tab moves between its fields.
         .modifier(CanvasTabKey(active: !model.showSettings) { model.toggleCanvasFromKey() })
         #endif
+        // The size of the window, for the sheets of details over it.
+        .modifier(WindowRoomReader())
         // Image nodes on the canvas and in tiles fetch their bytes here.
         .environment(\.mediaFetch, MediaFetch(owner: model, load: model.mediaFetcher))
         // Links open the browser; not on a wall display.
@@ -300,6 +302,11 @@ struct InterfaceView: View {
                 // foodSettings) one of its screens.
                 if let flag = arguments.first(where: { $0.hasPrefix("--demo-food") }) {
                     model.openDemoFood(flag.split(separator: "=").dropFirst().first.map(String.init))
+                }
+                // --demo-sheet: a plugin's sheet, a mail; --demo-sheet=short:
+                // one with three rows in it (DemoSheets).
+                if let flag = arguments.first(where: { $0.hasPrefix("--demo-sheet") }) {
+                    model.openDemoSheet(flag.split(separator: "=").dropFirst().first.map(String.init) ?? "mail")
                 }
                 // --demo-focus: the focus timer (FocusDemo has the states).
                 if let demo = FocusDemo.current, demo.open { model.focusOpen = true }

@@ -1092,6 +1092,12 @@ the gateway sends the nearest thing an older client draws.
 - **A tile's `detail`**: a short line at the right of the tile's header,
   before the "updated" time and quieter than the title ("2 rooms"). A
   sheet shows its own beside its title.
+- **The size of a sheet of details** (a row's details, a plugin's sheet) is
+  one rule, `DetailSheetSize`: 85% of the window in the window's own shape,
+  no larger than 1200 by 900 points (900 by 1200 when the window is
+  upright). What fills less than half of that gets a sheet as tall as
+  itself. On a phone it takes the width. `--demo --demo-sheet` opens an
+  invented mail and `--demo-sheet=short` one with three rows.
 - **A list row's `image`**: a square thumbnail, 40 points, before the
   title. It is the picture the gateway stored (`media`), fetched and
   decoded as a scene's `image` is; a row whose picture the gateway could
@@ -1591,7 +1597,9 @@ empty frame, and it draws a bound node as if it had no `source`.
 A `camera` node shows one of your UniFi Protect cameras: a still picture that
 is fetched again every few seconds while the tile is on screen, and the live
 stream when you tap it. Ask the assistant to "show the front door camera" and
-it draws one on the canvas or pins it to the home screen.
+it draws one on the canvas or pins it to the home screen. A `camera_wall` node
+("show all cameras") is several of them in one tile: a large picture with the
+others around it, edge to edge.
 
 Aegis never talks to the camera system. Conduit relays it: the picture and
 the stream come from the gateway's `/api/cameras` routes with this device's
@@ -1600,19 +1608,88 @@ everything else. Aegis holds no camera credentials, and the NVR's address
 never reaches it. Setting it up is all on the gateway (Conduit's
 `docs/rich-client.md`, "Cameras").
 
-- **The tile** keeps the last picture while the next one loads and says when
-  the camera is offline, unknown, or the gateway has no camera support. A
-  failing camera is asked less often, at most once a minute. Nothing is
-  fetched for a tile that is off screen.
-- **The live view** starts the stream on demand; the gateway stops it soon
-  after the last viewer closes. It runs about 2 to 4 seconds behind the
+- **The picture** is never covered by an error. The camera's name and the
+  picture's age are over its lower edge; when the next one is late the last
+  one stays and its age counts up. After two minutes a small **Not updating**
+  tag appears. A camera Protect calls disconnected keeps its last picture
+  without color, with **Offline** and since when. Only a camera with no
+  picture yet shows a placeholder with the reason. A late picture is asked
+  for again every five seconds; the gateway paces what it asks the cameras,
+  so a tile needs no longer waits. Nothing is fetched for a tile that is off
+  screen. Pictures are asked for at about the size they are drawn.
+- **The camera wall** has room for the picture that matters: the camera that
+  last saw a person, vehicle, animal or package is the large one, with what
+  it saw and when. A camera stays large for at least 30 seconds. The pin in
+  the heading keeps one camera large instead, on that device. On a wide tile
+  the large picture has two others beside it and rows of three below; on a
+  phone it has the full width, then two across, then three. When the gateway
+  cannot reach Protect, one line under the pictures says so and since when.
+- **The detections timeline** (a `camera_timeline` node, "show me a timeline
+  of the cameras") has a lane per camera over the day. Each person (cyan),
+  vehicle (blue), animal (amber) and package (violet) is a mark with its
+  icon; the chips above show how many there were and hide a kind. The arrows
+  and the day's name go back as far as the gateway keeps detections (30 days
+  unless it says otherwise). Below or beside the lanes is the selected
+  detection, the latest until you pick one: the still taken when it began,
+  its time and length, and **Open camera**. A phone lists the latest five as
+  well. New ones appear by themselves. A hatched stretch reads **Not recorded
+  by Conduit**: the gateway was not listening then, so it cannot say whether
+  anything happened. Nothing from before the gateway began storing is there.
+- **The live view** opens out of the picture you clicked and goes back into
+  it: the close button, Escape, or on a phone or iPad a swipe down. Escape
+  leaves full screen first if the view turned it on. With Reduce Motion it
+  only fades. It shows a sharp still at once, under **Starting live** and the
+  time it was taken, until the video plays: a camera's stream can only begin
+  at its next keyframe, which may be several seconds away. The gateway stops
+  the stream soon after the last viewer closes. It runs about 2 to 5 seconds
+  behind the
   camera. When the camera sends sound the gateway can relay (AAC or Opus),
-  a **Muted / Sound on** button appears beside Close. Every live view
-  starts muted. Muted, it does not interrupt music or a call's audio;
+  a speaker button appears at the top. Every live view starts muted. Muted, it does not interrupt music or a call's audio;
   with the sound on, an iPhone plays it even with the silent switch on.
   Tiles and the watch are always silent. The gateway relays a few streams
   at once (three by default); past that the view says the streams are in
   use.
+- **How large.** The picture fills the window. **Fit** shows all of it;
+  click it, or double-click the picture, for **100%**, one pixel of the
+  camera on one of the screen. Pinch or turn the scroll wheel for any size,
+  drag to move about. The view opens the camera's own resolution
+  when the picture is drawn larger than the gateway's standard stream is, and
+  that one otherwise; enlarged later, it changes over without a break. When that stream does
+  not play on the device, the connection is too slow for it or the gateway
+  has none left, the standard one is shown and a line says why. The controls
+  fade while you watch. **Full screen** is at the top right (a phone turns
+  the picture on its side), and on a Mac so is **picture in picture**.
+- **Looking back from a camera.** Along the bottom are the other cameras and
+  the day's detections of this one, with a button for the one before and the
+  one after (arrow keys on a Mac). A detection shows the still taken when it
+  began; **Live** goes back. The list with the day and the kinds is beside
+  the picture on a wide window and under it on an upright one. A phone on
+  its side has the bar alone.
+- **Recorded video.** Where Conduit has a local user of the camera system
+  (`cameras.username`), a detection plays from three seconds before it began,
+  and the line under the name says **Recording** with the time that is shown.
+  Drag along the timeline to look through the day: the nearest picture at hand
+  shows at once, a sharper one when the finger rests, and it plays from there
+  when you let go. Under the timeline are play and pause, 10 seconds back and
+  forward, the detection before and after, the speed (1x or 2x), **Save clip**
+  and the part of the day the timeline shows, from 24 hours down to 3 minutes;
+  pinching it, or the scroll wheel, does that too. An empty outline on the
+  timeline is a time without video; hatching has video, but Conduit was not
+  watching for detections. On a Mac the space bar plays and pauses, the arrows
+  go 10 seconds, and with Shift from detection to detection. Without that user everything is as
+  described before this point, with stills only.
+- **Saving a clip.** The scissors zoom the timeline in and put a frame with
+  two handles around the detection, or around 30 seconds where there is none.
+  Drag a handle to trim and the middle to move it; the picture shows the
+  moment under the handle, and at the edge the timeline runs on. The handles
+  catch on detections and on the playhead, and stop at five minutes and where
+  the video ends. Play goes over the chosen part again and again. On a keyboard
+  I and O set the start and the end at the playhead, the arrows move the handle
+  used last by a second, Return saves and Escape leaves. Save asks
+  where to put it (a Mac) or opens the share sheet with Save Video and Save to
+  Files, and then says where the clip went. The MP4 file begins
+  and ends where the handles were; it keeps up to a few seconds of video from
+  before the start inside, which players skip.
 - **The owner's, and the family's if the owner says so.** A household
   member sees cameras only after `conduit member set <name> --cameras on`
   on the gateway: then camera tiles the owner shares, and ones on the
@@ -1621,6 +1698,8 @@ never reaches it. Setting it up is all on the gateway (Conduit's
   effect within a second or two, a live view that is open included. Guests
   and automation tokens never see cameras, and the assistant shows cameras
   in the owner's conversation only.
+  Looking back is a switch of its own, `--recordings on`: without it a
+  member has the live cameras but no timeline.
 - **On the watch** there is a camera list under the avatar. A camera opens
   as a still picture, fetched by the iPhone, shrunk to fit a watch message
   and refreshed every 10 seconds. There is no live video on the watch.
@@ -2635,7 +2714,7 @@ The current Conduit `main` has all of these. This build declares
 `surface.v1`, `surface.home.v1`, `surface.home.pages.v1`,
 `surface.views.v1`, `surface.list.v1`, `surface.list.v2`,
 `surface.sheet.v1`, `surface.health.v1`, `session.info.v1`, `entities`,
-`shared.v1`, `threads.v1`, `cameras.v1`, `surface.flap.v1`,
+`shared.v1`, `threads.v1`, `cameras.v1`, `cameras.wall.v1`, `cameras.events.v1`, `surface.flap.v1`,
 `surface.media.v1`, `surface.rich.v1` and `surface.layout.v1` (`Capability.declared`, `AegisCore/Entities.swift`); a household
 member's connection declares fewer (see [Household](#household)).
 `threads.live.v1` is asked for only when the gateway lists it in
@@ -2661,6 +2740,10 @@ reads it from `supports`.
 | `threads.memos.v1` in `supports` | The Memos tab, each archived thread's memo state, the deletion mode in Configuration | None of these (a gateway that sends no `supports` at all, but a deletion mode in its thread settings, is taken to have memos) |
 | `threads.live.v1` in `supports`, with `threads.v1` | Another device's turn streaming here, *Added to the running turn* notes, **Interrupt and send**, approval cards on every device, watch answers from a turn on another device | A turn elsewhere shows as a busy dot and its reply appears when it ends; approvals are answered by typing `yes CODE` / `no CODE`; no Interrupt |
 | `cameras.v1` in `supports` (a Conduit built with `with_unifi` and `cameras` configured); for a member, only with the owner's cameras switch | [Cameras](#cameras) | A camera tile says the gateway has no camera support; the assistant is not offered the node |
+| `cameras.wall.v1` (Conduit's camera wall) | [Cameras](#cameras) | The assistant pins a grid of single camera tiles; pictures have no age from the gateway and count from when they arrived |
+| `cameras.quality.v1` in `supports` (a live view in the quality asked for) | [The live view](#cameras) at the camera's own resolution | The standard stream is shown at every size |
+| `cameras.footage.v1` in `supports` (Conduit with `cameras.username`) | [Recorded video](#cameras) | A detection shows its still, as before |
+| `cameras.events.v1` in `supports` (Conduit's stored detections); for a member, only with the owner's recordings switch | [The detections timeline](#cameras) | The tile says that this gateway does not store detections; the assistant is not offered the node |
 | `media: true` in `/api/voice/capabilities`, owner token | [Sending pictures](#images) | A message with pictures is not sent, and Aegis says why |
 | The `Device` tool in `enabled_tools` | [Notifications from the assistant](#notifications-from-the-assistant) | The assistant cannot call `notify` |
 | `GET /api/status` | Health and host readings in the gateway details | The details show the connection only |
@@ -2932,7 +3015,7 @@ the first unlock so an upload can run while the phone is locked again.
 | Synced threads (`threads.v1`) | The list reducer, the queue of edits, adoption, the sync/local decision, archive state and retention are unit-tested (`ThreadSyncTests`, `ThreadAdoptTests`, `ThreadSyncPolicyTests`). The thread bar menu, archive sheet and retention setting compile in CI. Not run against a gateway; never tried with two devices |
 | Paged history, archived transcripts, memos | Paging, catch-up, the transcript merge and its bounds, ranged reads and memo text are unit-tested (`ThreadHistoryTests`, `TranscriptMergeTests`). The views compile in CI. Not run against a gateway |
 | Live mirror, steering, interrupt, approvals (`threads.live.v1`) | Ordering by `seq`, gaps, steering notes, interrupt choice, stop confirmation, answer routing for the watch and voice, and approval card states are unit-tested (`ThreadsLiveTests`, `ThreadsLiveAnswerTests`, `ThreadsLiveApprovalTests`). The app glue (`AppModel+ThreadsLive.swift`, `AppModel+LiveState.swift`) and the card strip (`LiveViews.swift`) only compile. Not run against a gateway; never tried with two devices or the watch |
-| Cameras | Node decoding, ids, failure states, refresh back-off, the proxy's request parsing, the watch messages and the picture shrinking are unit-tested (`CameraTests`, `CameraProxyTests`, `CameraThumbnailTests`, `WatchLinkTests`). Seen in the iPhone simulator against a Conduit built from the matching branch and a stand-in NVR: tiles refreshing and the live view playing, about 2.5 s behind. Not yet run against a real NVR, in the Mac app, on a device or on a watch |
+| Cameras | Node decoding, ids, failure states, refresh pace, the camera wall's order, layout and picture states, the proxy's request parsing, the watch messages and the picture shrinking are unit-tested (`CameraTests`, `CameraWallTests`, `CameraProxyTests`, `CameraThumbnailTests`, `WatchLinkTests`). Seen in the iPhone simulator against a Conduit built from the matching branch and a stand-in NVR: tiles refreshing and the live view playing, about 2.5 s behind. The camera wall and its states were seen in the Mac app and the iPhone and iPad simulators the same way, with the stand-in limiting requests, hanging and going away. Not yet run against a real NVR, on a device or on a watch |
 | Kiosk mode, iPad | Seen in captures: Mac full screen, iPad simulator. Display-sleep prevention and the long-press exit not exercised |
 | Networking, voice, UI | Compile in CI; UI seen in demo mode only (Mac app, iPhone simulator). Networking has run only in the one iPhone session noted under the tailnet; voice never run. SwiftUI views are not covered by tests |
 | Watch module and iPhone relay | Compile for watchOS and iOS in CI; never run on a watch |
