@@ -136,7 +136,7 @@ enum DemoEntities {
         // A panel that wants a code to arm away (contract v1.2).
         if command.action == "arm", command.value?["mode"]?.stringValue == "away" { return .code }
         // The blind is direct-tier: only confirm-tier covers ask.
-        if state.domain == "lock" || (state.domain == "cover" && command.action != "stop" && state.tier != .direct) {
+        if ["lock", "button"].contains(state.domain) || (state.domain == "cover" && state.tier != .direct) {
             return .confirm
         }
         return nil
@@ -219,6 +219,10 @@ extension AppModel {
                 await self.runDemoRun(base)
                 return
             }
+            if ["button", "cover"].contains(base.domain), command.value == nil {
+                await self.runDemoDoor(base, command: command)
+                return
+            }
             guard let next = DemoEntities.settled(base, command: command) else { return }
             if command.action == "arm" {
                 // An exit delay, as a real panel has: `arming` for a few
@@ -231,6 +235,36 @@ extension AppModel {
                 guard self.entityHub.store.states[entity]?.state == "arming" else { return }
             }
             self.handleEntityState(EntityStateIn(snapshot: false, entities: [next]))
+        }
+    }
+
+    /// Demo mode: a door behind a reader is opened by somebody and falls
+    /// shut; a cover takes a while, and stops half way when told to.
+    func runDemoDoor(_ base: EntityState, command: EntityCommand) async {
+        func say(_ state: String, _ position: Double? = nil) {
+            guard var next = entityHub.store.states[base.id] else { return }
+            next.state = state
+            if let position, next.position != nil { next.attributes["position"] = .number(position) }
+            handleEntityState(EntityStateIn(snapshot: false, entities: [next]))
+        }
+        func after(_ seconds: Double, still state: String) async -> Bool {
+            do { try await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000)) } catch { return false }
+            return demoActive && entityHub.store.states[base.id]?.state == state
+        }
+        switch command.action {
+        case "unlock":
+            guard await after(2, still: "closed") else { return }
+            say("open")
+            guard await after(4, still: "open") else { return }
+            say("closed")
+        case "open", "close":
+            let up = command.action == "open", moving = up ? "opening" : "closing"
+            say(moving, 50)
+            guard await after(4, still: moving) else { return }
+            say(up ? "open" : "closed", up ? 100 : 0)
+        case "stop":
+            if ["opening", "closing"].contains(entityHub.store.states[base.id]?.state ?? "") { say("open", 50) }
+        default: break
         }
     }
 

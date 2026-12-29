@@ -24,12 +24,17 @@ struct HouseBlueprint: View {
     /// Where fingers have moved the paper; nil: the floor or the room fits.
     @Binding var lens: Lens?
     var touch = HouseTouch()
+    var anchor: HouseAnchor?
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         GeometryReader { geo in
             let fit = fit(geo.size), whole = whole(geo.size).scale
+            let _ = anchor?.find = { id in
+                Self.marks(scene, model, floor: floor, fit, whole: whole, room: room, focus: 1, editing: editing, pointer: pointer)
+                    .first { $0.device.id == id }.map { ($0.at, $0.size) }
+            }
             Drawing(
                 model: model, scene: scene, floor: floor, room: room, automation: automation, active: active, editing: editing, pointer: pointer,
                 picked: picked, watched: watched,
@@ -304,7 +309,10 @@ struct HouseBlueprint: View {
             for w in f.well { c.stroke(path(w), with: line(0x2F536C), style: .init(lineWidth: 1, dash: [4, 4])) }
             for s in f.solid { c.fill(path(s), with: line(0xBFE9FA), style: .init(eoFill: true)) }
             for (i, w) in f.windows.enumerated() { window(&c, w, blind: blind(i, devices)) }
-            for (i, p) in f.panels.enumerated() { door(&c, p, open: door(i, devices)) }
+            for (i, p) in f.panels.enumerated() { 
+                let moves = overhead(i, devices)
+                door(&c, p, open: moves?.openness ?? 0, faint: moves.map { !$0.knowsPosition } ?? false)
+            }
             links(&c)
             if active || fit.scale > 14 { names(&c, f) }
             if editing { tethers(&c, devices) }
@@ -324,8 +332,9 @@ struct HouseBlueprint: View {
         private func blind(_ i: Int, _ devices: [HouseDevice]) -> Double? {
             devices.first { d in d.domain == "cover" && HouseScene.cover(d, in: model).map { !$0.isDoor && $0.index == i } == true }?.openness
         }
-        private func door(_ i: Int, _ devices: [HouseDevice]) -> Double {
-            devices.first { d in d.domain == "cover" && HouseScene.cover(d, in: model).map { $0.isDoor && $0.index == i } == true }?.openness ?? 0
+        /// The device that moves the overhead door.
+        private func overhead(_ i: Int, _ devices: [HouseDevice]) -> HouseDevice? {
+            devices.first { d in d.domain == "cover" && HouseScene.cover(d, in: model).map { $0.isDoor && $0.index == i } == true }
         }
 
         private func window(_ c: inout GraphicsContext, _ w: HouseModel.Window, blind: Double?) {
@@ -343,11 +352,11 @@ struct HouseBlueprint: View {
             }
         }
 
-        private func door(_ c: inout GraphicsContext, _ p: HouseModel.Panel, open: Double) {
+        private func door(_ c: inout GraphicsContext, _ p: HouseModel.Panel, open: Double, faint: Bool) {
             c.fill(path(p.ring), with: .color(Theme.void))
             let along = PlanPoint(-p.normal.y, p.normal.x) * p.width / 2, a = p.middle - along, b = p.middle + along
             if p.isOverhead {
-                c.stroke(path([a, b], closed: false), with: .color(Theme.warn), style: .init(lineWidth: 2.5, dash: open > 0.02 ? [3, 9] : [10, 5]))
+                c.stroke(path([a, b], closed: false), with: .color(Theme.warn.opacity(faint ? 0.35 : 1)), style: .init(lineWidth: 2.5, dash: open > 0.02 ? [3, 9] : [10, 5]))
                 guard open > 0.02 else { return }
                 // Where the open door hangs, inside.
                 let back = -p.normal * (p.z.upperBound - p.z.lowerBound) * open

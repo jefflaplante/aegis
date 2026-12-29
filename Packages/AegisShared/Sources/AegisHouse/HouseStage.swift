@@ -428,6 +428,12 @@ public final class HouseStage {
         }.sorted { $0.id < $1.id }
     }
 
+    /// Where a device is drawn in the view, and points across; nil: it does
+    /// not show.
+    public func mark(_ id: String, in size: SIMD2<Float>) -> (at: SIMD2<Float>, size: Float)? {
+        marksShown(in: size).first { $0.id == id }.map { ($0.at, $0.size) }
+    }
+
     /// The point of a floor under a point of the view, and its room; with
     /// `height`, where something that far above the floor is seen there, as
     /// `HouseModel.mark` has it. Where there is no room, the point at the

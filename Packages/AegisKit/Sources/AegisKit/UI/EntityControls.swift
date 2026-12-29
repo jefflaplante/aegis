@@ -282,7 +282,8 @@ struct EntityPromptHost: View {
     let cancel: (String) -> Void
 
     var body: some View {
-        if let prompt = hub.queue.prompt {
+        // A code needs a field, which only this card has.
+        if let prompt = hub.queue.prompt, prompt.needs == .code || hub.askedBeside != prompt.entity {
             ZStack {
                 // Taps outside do nothing: a stray touch must not answer.
                 Theme.void.opacity(0.6)

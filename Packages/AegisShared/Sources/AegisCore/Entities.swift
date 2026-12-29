@@ -54,6 +54,9 @@ public enum EntityCapability: String, CaseIterable, Sendable {
     case arm
     /// A scene can be activated, a script started (contract v1.5).
     case run
+    /// A door can be unlocked for a moment; it locks by itself (contract
+    /// v1.10).
+    case unlock
 }
 
 /// How the gateway guards commands to an entity. Drawn only as a hint (a

@@ -37,6 +37,8 @@ struct HouseScreen: View {
     @ObservedObject var hub: HouseHub
     @ObservedObject var entities: EntityHub
     @ObservedObject private var cameras: CameraHub
+    /// The door asked about from the start.
+    private let first: String?
 
     @AppStorage private var stored: String
     @State private var options: HouseScene.Options
@@ -53,6 +55,9 @@ struct HouseScreen: View {
     @State private var sheet: String?
     /// The camera whose picture is open over the drawing.
     @State private var watched: String?
+    /// What is asked beside a door's icon.
+    @State private var asking: HouseAsk?
+    @State private var anchor = HouseAnchor()
     /// Where fingers have moved the plan.
     @State private var lens: HouseBlueprint.Lens?
     @State private var lastTap: (at: Date, room: Int?) = (.distantPast, nil)
@@ -65,8 +70,9 @@ struct HouseScreen: View {
 
     init(
         spec: HouseSpec, model: AppModel, hub: HouseHub, entities: EntityHub, room: Int? = nil, automation: String? = nil, editing: Bool = false,
-        watched: String? = nil
+        watched: String? = nil, asking: String? = nil
     ) {
+        first = asking
         cameras = model.cameraHub
         _watched = State(initialValue: watched)
         (self.spec, self.model, self.hub, self.entities) = (spec, model, hub, entities)
@@ -152,14 +158,23 @@ struct HouseScreen: View {
         // Taken out, or not this person's to see any more.
         .onChange(of: watched.map { house?.contents.placed($0) == nil } ?? false) { _, gone in if gone { watched = nil } }
         .accessibilityHidden(cameras.live != nil)
-        .onAppear { model.needHouse(spec.house) }
+        .onAppear {
+            model.needHouse(spec.house)
+            if let first, let made = house?.model, let d = scene(made).device(first) { ask(d) }
+        }
         // The plan came after the screen: open it as it would have opened.
         .onChange(of: house?.model?.fingerprint) { was, _ in
             guard was == nil, let floors = house?.model?.floors else { return }
             options.floor = options.floor ?? spec.floor.flatMap { id in floors.first { $0.id == id }?.index }
             if floors.count > 1 { options.apart = 0.55 }
         }
-        .onDisappear { (hub.notice, hub.candidates) = (nil, []) }
+        .onDisappear {
+            stopAsking()
+            (hub.notice, hub.candidates) = (nil, [])
+        }
+        .modifier(HouseAskWatch(
+            over: asking.map(face) == .over, stands: asking.map { $0.stands(entities.store.states[$0.device]) } ?? true, done: doneAsking,
+            stop: stopAsking))
         .onChange(of: canEdit) { _, can in if !can { stopEditing() } }
         .onChange(of: options.floor) { _, _ in lens = nil }
         .onChange(of: options.room) { _, room in
@@ -189,7 +204,7 @@ struct HouseScreen: View {
     private var hasCameras: Bool { house?.contents.placements.contains { $0.camera != nil } == true }
 
     /// What lies on top, and so what Escape takes away.
-    enum Layer: CaseIterable { case camera, sheet, picture, placing, editing, room, house }
+    enum Layer: CaseIterable { case camera, sheet, question, picture, placing, editing, room, house }
 
     static func top(_ there: Set<Layer>) -> Layer { Layer.allCases.first(where: there.contains) ?? .house }
 
@@ -197,6 +212,7 @@ struct HouseScreen: View {
         var there: Set<Layer> = [.house]
         if cameras.live != nil { there.insert(.camera) }
         if sheet != nil { there.insert(.sheet) }
+        if asking != nil { there.insert(.question) }
         if watched != nil { there.insert(.picture) }
         if placing != nil { there.insert(.placing) }
         if editing { there.insert(.editing) }
@@ -204,6 +220,7 @@ struct HouseScreen: View {
         switch Self.top(there) {
         case .camera: model.closeCamera()
         case .sheet: close()
+        case .question: stopAsking()
         case .picture: watched = nil
         case .placing: placing = nil
         case .editing: stopEditing()
@@ -265,11 +282,12 @@ struct HouseScreen: View {
                             .padding(12)
                     }
                     .overlay(alignment: .top) { over(made, scene, wide: wide, width: wide ? geo.size.width - side : geo.size.width).padding(12) }
+                    .overlay { question(scene) }
                     .clipped()
                 HousePanel(
                     house: spec.house, made: made, scene: scene, model: model, hub: hub, entities: entities, room: $options.room,
                     automation: $options.automation, picked: $options.picked, placing: $placing, editing: editing,
-                    act: { act($0, scene) }, properties: { sheet = $0.id }, putIn: { put($0, room: $1, in: made) })
+                    act: { act($0, scene) }, properties: { open($0.id) }, putIn: { put($0, room: $1, in: made) })
                     .frame(width: wide ? side : nil, height: wide ? nil : geo.size.height * (watched == nil ? 0.44 : 0.3))
             }
         }
@@ -280,7 +298,7 @@ struct HouseScreen: View {
         if look == .model, #available(macOS 15, iOS 18, *), let holder = holder as? HouseStageHolder {
             HouseModelDrawing(
                 holder: holder, model: made, scene: scene, options: shownOptions, running: seen && cameras.live == nil, active: true, editing: editing,
-                touch: touch(made, scene))
+                touch: touch(made, scene), anchor: anchor)
                 // The buttons lie below the house, not on it.
                 .padding(.bottom, controlsHeight > 0 ? controlsHeight + 8 : 0)
         } else {
@@ -306,7 +324,7 @@ struct HouseScreen: View {
         return HouseBlueprint(
             model: made, scene: scene, floor: floor, room: options.room.flatMap { made.rooms[$0].floor == floor ? $0 : nil },
             automation: shownOptions.automation, picked: options.picked, watched: watched, active: true, editing: editing,
-            pointer: HouseMarks.hasPointer, below: controlsHeight, lens: $lens, touch: touch(made, scene))
+            pointer: HouseMarks.hasPointer, below: controlsHeight, lens: $lens, touch: touch(made, scene), anchor: anchor)
     }
 
     // MARK: Over the drawing
@@ -403,8 +421,10 @@ struct HouseScreen: View {
             device: { id in
                 if editing { options.picked = options.picked == id ? nil : id } else if let d = scene.device(id) { act(d, scene) }
             },
-            hold: { sheet = $0 },
+            hold: { open($0) },
             place: { at, floor, room in
+                // A tap beside the question is a no.
+                if asking != nil { return stopAsking() }
                 if editing, let candidate = placing {
                     let height = HouseScene.height(for: candidate.id, in: room.map { made.rooms[$0] })
                     drop(candidate.id, at: at, height: height, floor: floor, in: made)
@@ -488,16 +508,79 @@ struct HouseScreen: View {
             return
         }
         guard d.cameraID == nil else { return watch(d) }
+        if HouseAsk.takes(d) { return ask(d) }
         if ["light", "switch", "fan", "input_boolean"].contains(d.domain),
            case .command(let command) = EntityControl.tap(
                shown: entities.store.shown(d.id), reported: entities.store.states[d.id], show: .auto, busy: entities.queue.isBusy(d.id)) {
             model.sendEntityCommand(entity: d.id, action: command.action, value: command.value)
         } else {
-            sheet = d.id
+            open(d.id)
+        }
+    }
+
+    private func open(_ id: String) {
+        stopAsking()
+        sheet = id
+    }
+
+    // MARK: Asking beside the icon
+
+    /// The first tap on a door. It moves nothing: the gateway is told what
+    /// is wanted and answers with a question, and where it would not ask,
+    /// this does.
+    private func ask(_ d: HouseDevice) {
+        guard asking?.device != d.id else { return }
+        stopAsking()
+        switch HouseAsk.about(d, reported: entities.store.states[d.id]) {
+        case .failure(let why): hint = why.text
+        case .success(let next):
+            asking = next
+            entities.askedBeside = d.id
+            if !next.local { model.sendEntityCommand(entity: d.id, action: next.command.action, value: next.command.value) }
+        }
+    }
+
+    private func face(_ a: HouseAsk) -> HouseAsk.Face { a.face(entities.queue, notice: entities.notices[a.device]) }
+
+    private func answerYes() {
+        guard var a = asking else { return }
+        if a.local, !a.sent {
+            model.sendEntityCommand(entity: a.device, action: a.command.action, value: a.command.value)
+        } else if let prompt = a.prompt(in: entities.queue) {
+            model.confirmEntityPrompt(id: prompt.id, code: nil)
+            // Too soon after it appeared: it still stands.
+            guard entities.queue.prompt?.id != prompt.id else { return }
+        } else {
+            return
+        }
+        a.sent = true
+        asking = a
+    }
+
+    /// Nothing is to happen, unless it was confirmed already.
+    private func stopAsking() {
+        guard let a = asking else { return }
+        if !(a.local && a.sent) { model.withdrawEntityCommand(a.device) }
+        doneAsking()
+    }
+
+    private func doneAsking() {
+        asking = nil
+        if entities.askedBeside != nil { entities.askedBeside = nil }
+    }
+
+    @ViewBuilder private func question(_ scene: HouseScene) -> some View {
+        if let a = asking {
+            HouseAskPlace(anchor: anchor, device: a.device, below: controlsHeight, moving: seen) {
+                HouseAskCard(ask: a, face: face(a), prompt: a.prompt(in: entities.queue), yes: answerYes, no: stopAsking)
+            }
+            .id(a.device)
+            .transition(.opacity)
         }
     }
 
     private func startEditing() {
+        stopAsking()
         editing = true
         watched = nil
         options.automation = nil

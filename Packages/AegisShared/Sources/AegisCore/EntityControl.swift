@@ -125,6 +125,8 @@ public enum EntityControl {
             if show == .slider, state.has(.position) { return .slider(.position, toggle: false) }
             return .buttons
         case "lock": return .lock
+        // A door that a reader guards: all one can do is unlock it for a moment.
+        case "button": return state.has(.unlock) ? .lock : .value
         case "climate": return .thermostat
         // A state outside the contract is shown as text, with no buttons.
         case "alarm_control_panel": return alarmPhase(state).isKnown ? .alarm : .value
@@ -238,9 +240,11 @@ public enum EntityControl {
         EntityCommand(action: "set", value: ["hvac_mode": .string(mode)])
     }
 
-    /// Lock or unlock, the opposite of what is shown.
+    /// Lock or unlock, the opposite of what is shown. A door behind a reader
+    /// locks by itself: only unlock.
     public static func lockCommand(_ shown: EntityState) -> EntityCommand {
-        EntityCommand(action: ["locked", "locking"].contains(shown.state) ? "unlock" : "lock")
+        if shown.domain == "button" { return EntityCommand(action: "unlock") }
+        return EntityCommand(action: ["locked", "locking"].contains(shown.state) ? "unlock" : "lock")
     }
 
     public static let armModes = ["home", "away", "night"]
@@ -259,7 +263,7 @@ public enum EntityControl {
     /// flight or waiting for a confirmation, and whose unanswered command
     /// is let go after `EntityCommandQueue.guardedAnswerTimeout`. Scenes
     /// and scripts are among them, so a second tap cannot run one twice.
-    public static let guardedDomains: Set<String> = ["lock", "alarm_control_panel", "cover", "scene", "script", "automation"]
+    public static let guardedDomains: Set<String> = ["lock", "button", "alarm_control_panel", "cover", "scene", "script", "automation"]
 
     /// Whether to show `action` before the gateway confirms it: only for
     /// a direct-tier entity and an action that is not a security one, or
@@ -325,6 +329,8 @@ public enum EntityControl {
         case "open": return EntityGuess(state: "opening", attributes: [:], accepts: ["opening", "open"])
         case "close": return EntityGuess(state: "closing", attributes: [:], accepts: ["closing", "closed"])
         case "lock": return EntityGuess(state: "locking", attributes: [:], accepts: ["locking", "locked"])
+        // Such a door reports whether it is open, never that it is unlocked.
+        case "unlock" where base.domain == "button": return nil
         case "unlock": return EntityGuess(state: "unlocking", attributes: [:], accepts: ["unlocking", "unlocked"])
         case "arm":
             let mode = value?["mode"]?.stringValue ?? "away"
