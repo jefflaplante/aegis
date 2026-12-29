@@ -19,24 +19,128 @@ struct HousePanel: View {
     let editing: Bool
     let act: (HouseDevice) -> Void
     let properties: (HouseDevice) -> Void
-    let putIn: (HouseCandidate) -> Void
+    let putIn: (HouseCandidate, Int) -> Void
+    /// The rooms are the headings of one list, on a Mac; else they are a
+    /// list of their own under the devices.
+    var byRoom = Self.groupsByRoom
+
+    static let groupsByRoom: Bool = {
+        #if os(macOS)
+        true
+        #else
+        false
+        #endif
+    }()
 
     @State private var query = ""
+    @State private var showsAutomations = false
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                if editing { editor } else {
-                    devices
-                    if !scene.automations(in: room).isEmpty { automations }
+                if byRoom, !editing {
+                    if let room { oneRoom(made.rooms[room]) } else { whole }
+                } else {
+                    if editing { editor } else {
+                        devices
+                        if !scene.automations(in: room).isEmpty { automations }
+                    }
+                    if !byRoom { rooms }
                 }
-                rooms
             }
             .padding(14)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .background(Theme.deep)
         .overlay(alignment: .topLeading) { Rectangle().fill(Theme.line).frame(maxWidth: .infinity, maxHeight: 1) }
+    }
+
+    // MARK: By room
+
+    /// Every room with something in it. The automations come first, as one
+    /// line: they are not to be looked for under a hundred devices.
+    @ViewBuilder private var whole: some View {
+        if !scene.automations.isEmpty {
+            let open = showsAutomations || automation != nil
+            VStack(alignment: .leading, spacing: 4) {
+                Button {
+                    showsAutomations = !open
+                    if open { automation = nil }
+                } label: {
+                    line(Text("Automations"), count: scene.automations.count, symbol: open ? "chevron.down" : "chevron.right")
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Automations")
+                .accessibilityValue("\(scene.automations.count), \(open ? "shown" : "hidden")")
+                .accessibilityAddTraits(.isHeader)
+                if open { automationRows }
+            }
+        }
+        let groups = scene.groups(in: made)
+        if groups.isEmpty { Text("No devices are placed in this house yet.").font(Theme.body(12)).foregroundStyle(Theme.faint) }
+        ForEach(groups) { g in
+            VStack(alignment: .leading, spacing: 4) {
+                heading(g)
+                ForEach(g.devices) { device($0, detail: $0.spot.outside ? $0.spot.room.map { "by \(made.rooms[$0].name)" } : nil) }
+            }
+        }
+    }
+
+    /// The picked room, also one with nothing in it.
+    @ViewBuilder private func oneRoom(_ r: HouseModel.Room) -> some View {
+        let here = scene.devices.filter { $0.spot.room == r.id }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        VStack(alignment: .leading, spacing: 4) {
+            Button { room = nil } label: { line(Text("All rooms"), count: nil, symbol: "chevron.left") }
+                .buttonStyle(.plain)
+            roomHeading(r, count: here.count)
+            if here.isEmpty { Text("No devices in this room.").font(Theme.body(12)).foregroundStyle(Theme.faint) }
+            ForEach(here) { device($0, detail: $0.spot.outside ? "outside" : nil) }
+        }
+        if !scene.automations(in: r.id).isEmpty { automations }
+    }
+
+    private func line(_ text: Text, count: Int?, symbol: String) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: symbol).font(.system(size: Theme.scaled(10), weight: .semibold)).frame(width: 12)
+            text.font(Theme.body(13))
+            Spacer()
+            if let count { Text("\(count)").font(Theme.mono(11)).foregroundStyle(Theme.dim) }
+        }
+        .foregroundStyle(Theme.accent)
+        .frame(minHeight: max(Theme.minTarget, 28))
+        .contentShape(Rectangle())
+    }
+
+    /// Over a group: its floor, where that begins, and its room, which a
+    /// click picks.
+    @ViewBuilder private func heading(_ g: HouseScene.Group) -> some View {
+        if let f = g.opensFloor, made.floors.count > 1 {
+            HUDLabel(text: made.floors[f].name, color: Theme.dim, size: 10).padding(.top, 6).accessibilityAddTraits(.isHeader)
+        }
+        switch g.place {
+        case .room(let r): roomHeading(made.rooms[r], count: g.devices.count)
+        case .outside: HUDLabel(text: "Outside", color: Theme.dim, size: 10).padding(.top, 6).accessibilityAddTraits(.isHeader)
+        case .nowhere: HUDLabel(text: "In no room", color: Theme.dim, size: 10).padding(.top, 6).accessibilityAddTraits(.isHeader)
+        }
+    }
+
+    private func roomHeading(_ r: HouseModel.Room, count: Int) -> some View {
+        Button { room = room == r.id ? nil : r.id } label: {
+            VStack(spacing: 3) {
+                HStack {
+                    Text(verbatim: r.name).font(Theme.heading(13)).foregroundStyle(room == r.id ? Theme.accent : Theme.text)
+                    Spacer()
+                    Text("\(count)").font(Theme.mono(11)).foregroundStyle(Theme.dim)
+                }
+                Rectangle().fill(room == r.id ? Theme.accent.opacity(0.6) : Theme.line).frame(height: 1)
+            }
+            .frame(minHeight: max(Theme.minTarget, 26))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(r.name)
+        .accessibilityValue("\(HouseScene.spokenSize(r)), \(count) devices")
+        .accessibilityAddTraits(room == r.id ? [.isHeader, .isSelected] : .isHeader)
     }
 
     // MARK: Devices
@@ -50,11 +154,11 @@ struct HousePanel: View {
                 Text(room == nil ? "No devices are placed in this house yet." : "No devices in this room.")
                     .font(Theme.body(12)).foregroundStyle(Theme.faint)
             }
-            ForEach(shown) { device($0) }
+            ForEach(shown) { device($0, detail: room == nil || $0.spot.outside ? $0.place(in: made) : nil) }
         }
     }
 
-    private func device(_ d: HouseDevice) -> some View {
+    private func device(_ d: HouseDevice, detail: String?) -> some View {
         let place = d.place(in: made), notice = entities.notices[d.id]?.text
         return HStack(spacing: 10) {
             Button { act(d) } label: {
@@ -62,7 +166,7 @@ struct HousePanel: View {
                     HouseBadge(look: d.look, size: 28).accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 1) {
                         Text(verbatim: d.name).font(Theme.body(13)).foregroundStyle(Theme.text).lineLimit(2)
-                        Text(verbatim: notice ?? [d.status, room == nil || d.spot.outside ? place : nil].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
+                        Text(verbatim: notice ?? [d.status, detail].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
                             .font(Theme.body(11)).foregroundStyle(notice == nil ? Theme.dim : Theme.warn)
                     }
                     Spacer(minLength: 0)
@@ -82,11 +186,15 @@ struct HousePanel: View {
     private var automations: some View {
         VStack(alignment: .leading, spacing: 4) {
             HUDLabel(text: "Automations", color: Theme.dim, size: 10).accessibilityAddTraits(.isHeader)
-            Text(hub.houses[house]?.contents.state?.relations == true
-                ? "Tap one to see what it touches." : "The gateway cannot say what these touch.")
-                .font(Theme.body(11)).foregroundStyle(Theme.faint)
-            ForEach(scene.automations(in: room)) { row($0) }
+            automationRows
         }
+    }
+
+    @ViewBuilder private var automationRows: some View {
+        Text(hub.houses[house]?.contents.state?.relations == true
+            ? "Tap one to see what it touches." : "The gateway cannot say what these touch.")
+            .font(Theme.body(11)).foregroundStyle(Theme.faint)
+        ForEach(scene.automations(in: room)) { row($0) }
     }
 
     private func row(_ a: HouseAutomation) -> some View {
@@ -197,7 +305,10 @@ struct HousePanel: View {
                     try? await Task.sleep(nanoseconds: 300_000_000)
                     if !Task.isCancelled { model.searchHouse(house, query: query) }
                 }
-            if let placing, let room { HUDButton(title: "Put in \(made.rooms[room].name)", prominent: true) { putIn(placing) } }
+            if let placing {
+                if let room { HUDButton(title: "Put in \(made.rooms[room].name)", prominent: true) { putIn(placing, room) } }
+                if byRoom { roomMenu(placing) }
+            }
             ForEach(hub.candidates) { c in
                 let look = HouseShow.Look(symbol: EntityIcon.symbol(state: nil, id: c.id), glyph: 0xA9C6D8, fill: 0x0A111B, border: 0x4A7390)
                 choice(c.name, c.area ?? c.id, HouseBadge(look: look, size: 24), chosen: placing?.id == c.id) {
@@ -207,12 +318,44 @@ struct HousePanel: View {
             if hub.candidatesMore, !hub.searching { HUDButton(title: "More") { model.searchHouse(house, query: query, more: true) } }
             if hub.candidates.isEmpty, !hub.searching { Text("Nothing found.").font(Theme.body(12)).foregroundStyle(Theme.faint) }
             HUDLabel(text: "In the house", color: Theme.dim, size: 10).accessibilityAddTraits(.isHeader)
-            ForEach(scene.devices) { d in
-                choice(d.name, d.place(in: made), HouseBadge(look: d.look, size: 24), chosen: picked == d.id) {
-                    picked = picked == d.id ? nil : d.id
+            if byRoom {
+                ForEach(scene.groups(in: made)) { g in
+                    VStack(alignment: .leading, spacing: 4) {
+                        heading(g)
+                        ForEach(g.devices) { placed($0, detail: $0.spot.outside ? $0.spot.room.map { "by \(made.rooms[$0].name)" } : $0.status) }
+                    }
                 }
+            } else {
+                ForEach(scene.devices) { placed($0, detail: $0.place(in: made)) }
             }
         }
+    }
+
+    private func placed(_ d: HouseDevice, detail: String?) -> some View {
+        choice(d.name, detail, HouseBadge(look: d.look, size: 24), chosen: picked == d.id) { picked = picked == d.id ? nil : d.id }
+    }
+
+    /// Every room, also those with nothing in them, which the list leaves
+    /// out: without pointing at the drawing.
+    private func roomMenu(_ candidate: HouseCandidate) -> some View {
+        Menu {
+            ForEach(made.floors) { f in
+                Section(f.name) {
+                    ForEach(f.rooms.map { made.rooms[$0] }.filter { !$0.quiet }) { r in Button(r.name) { putIn(candidate, r.id) } }
+                }
+            }
+        } label: {
+            HStack(spacing: 6) {
+                Text("Put in…").font(Theme.body(13))
+                Image(systemName: "chevron.up.chevron.down").font(.system(size: Theme.scaled(10)))
+            }
+            .foregroundStyle(Theme.accent)
+            .frame(minHeight: max(Theme.minTarget, 28))
+            .contentShape(Rectangle())
+        }
+        .menuStyle(.button).buttonStyle(.plain)
+        .fixedSize()
+        .accessibilityLabel("Put \(candidate.name) in a room")
     }
 
     private func choice(_ name: String, _ detail: String?, _ badge: HouseBadge, chosen: Bool, _ action: @escaping () -> Void) -> some View {

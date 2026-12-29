@@ -124,6 +124,38 @@ struct HouseScene: Equatable {
         /// Icons at any distance: to place devices, one has to take hold of
         /// them.
         var icons = false
+        /// Every device an icon one can click, however small the house.
+        var pointer = false
+    }
+
+    /// Devices that belong together in a list.
+    struct Group: Equatable, Identifiable {
+        enum Place: Hashable { case room(Int), outside, nowhere }
+        var place: Place
+        var devices: [HouseDevice]
+        /// The first of its floor: the floor's name goes over it.
+        var opensFloor: Int?
+        var id: Place { place }
+    }
+
+    /// The devices by room, in the order of the plan's floors and rooms and
+    /// by name in each; then what is outside, and last what is in no room.
+    /// A room with nothing in it is not among them, nor its floor.
+    func groups(in made: HouseModel) -> [Group] {
+        let sorted = devices.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        let inside = Dictionary(grouping: sorted.filter { !$0.spot.outside && $0.spot.room != nil }, by: { $0.spot.room! })
+        var all: [Group] = []
+        for f in made.floors {
+            var opens: Int? = f.index
+            for r in f.rooms {
+                guard let here = inside[r] else { continue }
+                all.append(Group(place: .room(r), devices: here, opensFloor: opens))
+                opens = nil
+            }
+        }
+        for (place, rest) in [(Group.Place.outside, sorted.filter(\.spot.outside)), (.nowhere, sorted.filter { !$0.spot.outside && $0.spot.room == nil })]
+        where !rest.isEmpty { all.append(Group(place: place, devices: rest)) }
+        return all
     }
 
     /// Those that touch the room, or all.
@@ -155,8 +187,8 @@ struct HouseScene: Equatable {
             if d.id == o.picked { (look.border, look.heavy, look.opacity) = (0xFFFFFF, true, 1) }
             show.badges.append(.init(
                 id: d.id, floor: d.spot.floor, at: at(d), look: look, dot: dot.look, dotSize: dot.size, room: Self.side(d, in: model),
-                near: o.icons || (o.room != nil && d.spot.room == o.room),
-                beside: d.spot.outside ? d.spot.room : nil))
+                near: (o.icons && !o.pointer) || (o.room != nil && d.spot.room == o.room),
+                beside: d.spot.outside ? d.spot.room : nil, pointer: o.pointer))
             if o.icons, d.spot.outside, let wall = model.wall(nearest: d.spot.point, floor: d.spot.floor) {
                 show.tethers.append(.init(floor: d.spot.floor, from: at(d), to: HouseFrame.world(wall, model.mark(d.spot).z)))
             }

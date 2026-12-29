@@ -156,6 +156,50 @@ final class HouseSceneTests: XCTestCase {
         XCTAssertFalse(scene(live: false).devices.contains(where: \.isAlarming))
     }
 
+    /// The list by room: floors and rooms as the plan has them, names in
+    /// order, empty rooms left out, outside and nowhere at the end.
+    func testDevicesAreListedByRoom() throws {
+        let made = HouseModel(SampleHouse.plan)
+        var contents = HouseContents()
+        var all = DemoHouse.placements(in: made)
+        all.append(HousePlaced(entity: "sensor.lost", floor: made.floors[0].id, x: 400, y: 400, z: 1))
+        contents.take(HouseStateIn(plan: "p", rev: 1, placements: all.shuffled()))
+        let names = ["light.den": "Zebra lamp", "switch.desk_lamp": "a lamp"]
+        let scene = HouseScene(model: made, contents: contents, states: { id in names[id].map { EntityState(id: id, name: $0, state: "on") } }, live: true)
+        let groups = scene.groups(in: made)
+        XCTAssertEqual(groups.flatMap(\.devices).count, all.count, "each device once")
+        XCTAssertEqual(groups.suffix(2).map(\.place), [.outside, .nowhere])
+        XCTAssertEqual(groups.last?.devices.map(\.id), ["sensor.lost"])
+        let rooms = groups.compactMap { g -> Int? in if case .room(let r) = g.place { return r } else { return nil } }
+        XCTAssertEqual(rooms, made.floors.flatMap(\.rooms).filter { r in all.contains { made.spot($0.placement)?.room == r && !$0.isOutside } })
+        XCTAssertLessThan(rooms.count, made.rooms.count, "a room with nothing in it is not listed")
+        XCTAssertEqual(groups.compactMap(\.opensFloor), made.floors.filter { f in f.rooms.contains(where: rooms.contains) }.map(\.index))
+        let den = try XCTUnwrap(made.room(named: "Den")?.id)
+        XCTAssertEqual(groups.first { $0.place == .room(den) }?.devices.map(\.name), ["a lamp", "Zebra lamp"])
+        // Nothing upstairs: no heading for that floor either.
+        contents.take(HouseStateIn(plan: "p", rev: 2, placements: all.filter { made.spot($0.placement)?.floor == 0 }))
+        let low = HouseScene(model: made, contents: contents, states: { _ in nil }, live: true).groups(in: made)
+        XCTAssertEqual(low.compactMap(\.opensFloor), [0])
+        XCTAssertTrue(HouseScene().groups(in: made).isEmpty)
+    }
+
+    /// On a Mac every device of the overview is an icon; with fingers none.
+    func testAPointerMeetsIcons() throws {
+        let made = HouseModel(SampleHouse.plan)
+        var contents = HouseContents()
+        contents.take(HouseStateIn(plan: "p", rev: 1, placements: DemoHouse.placements(in: made)))
+        let scene = HouseScene(model: made, contents: contents, states: { _ in nil }, live: true)
+        let fit = HouseBlueprint.Fit(model: made, floor: 0, room: nil, size: CGSize(width: 1000, height: 700), tight: false)
+        func marks(_ pointer: Bool) -> [HouseBlueprint.Mark] {
+            HouseBlueprint.marks(scene, made, floor: 0, fit, whole: fit.scale, room: nil, focus: 0, editing: false, pointer: pointer)
+        }
+        XCTAssertTrue(marks(true).allSatisfy { $0.size >= HouseMarks.small })
+        XCTAssertTrue(marks(false).allSatisfy { $0.size < HouseMarks.small })
+        XCTAssertTrue(HouseMarks.hasPointer)
+        XCTAssertTrue(scene.show(in: made, .init(pointer: true)).badges.allSatisfy(\.pointer))
+        XCTAssertFalse(scene.show(in: made, .init()).badges.contains(where: \.pointer))
+    }
+
     func testOnlyThePickedRoomIsNear() {
         let den = made.room(named: "Den")!.id, s = scene()
         XCTAssertFalse(s.show(in: made, .init()).badges.contains(where: \.near))

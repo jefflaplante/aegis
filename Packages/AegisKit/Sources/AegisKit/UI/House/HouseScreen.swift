@@ -229,7 +229,7 @@ struct HouseScreen: View {
                 HousePanel(
                     house: spec.house, made: made, scene: scene, model: model, hub: hub, entities: entities, room: $options.room,
                     automation: $options.automation, picked: $options.picked, placing: $placing, editing: editing,
-                    act: { act($0, scene) }, properties: { sheet = $0.id }, putIn: { put($0, in: made) })
+                    act: { act($0, scene) }, properties: { sheet = $0.id }, putIn: { put($0, room: $1, in: made) })
                     .frame(width: wide ? min(330, geo.size.width * 0.4) : nil, height: wide ? nil : geo.size.height * 0.44)
             }
         }
@@ -255,6 +255,7 @@ struct HouseScreen: View {
         var o = options
         o.still = reduceMotion
         o.icons = editing
+        o.pointer = HouseMarks.hasPointer
         o.automation = o.automation ?? flashed
         return o
     }
@@ -264,7 +265,7 @@ struct HouseScreen: View {
         return HouseBlueprint(
             model: made, scene: scene, floor: floor, room: options.room.flatMap { made.rooms[$0].floor == floor ? $0 : nil },
             automation: shownOptions.automation, picked: options.picked, active: true, editing: editing,
-            below: controlsHeight, lens: $lens, touch: touch(made, scene))
+            pointer: HouseMarks.hasPointer, below: controlsHeight, lens: $lens, touch: touch(made, scene))
     }
 
     // MARK: Over the drawing
@@ -407,8 +408,8 @@ struct HouseScreen: View {
     }
 
     /// The chosen device into the chosen room, without pointing.
-    private func put(_ candidate: HouseCandidate, in made: HouseModel) {
-        guard let r = options.room.map({ made.rooms[$0] }) else { return }
+    private func put(_ candidate: HouseCandidate, room: Int, in made: HouseModel) {
+        let r = made.rooms[room]
         drop(candidate.id, at: r.label, height: HouseScene.height(for: candidate.id, in: r), floor: r.floor, in: made)
     }
 

@@ -446,6 +446,64 @@ final class HouseStageTests: XCTestCase {
         }
     }
 
+    /// Under a pointer: a hundred icons in the overview, each where a click
+    /// finds it, clear of the others, and the rooms between them. The house
+    /// comes to rest again.
+    func testACrowdUnderAPointer() async throws {
+        let model = HouseModel(SampleHouse.plan), stage = try HouseStage(model), view = SIMD2<Float>(1100, 760)
+        var show = HouseShow()
+        show.apart = 0.55
+        let rooms = model.rooms.filter { !$0.quiet }
+        for i in 0..<100 {
+            let r = rooms[i % rooms.count], a = Double(i) * 2.4, reach = min(r.size.x, r.size.y) * 0.4 * Double(i % 7) / 7
+            let at = HouseFrame.world(r.label + PlanPoint(cos(a), sin(a)) * reach, r.z.lowerBound + HouseModel.markHeight)
+            let look = HouseShow.Look(symbol: "lightbulb", glyph: 0xA9C6D8, fill: 0x0A111B, border: 0x4A7390)
+            show.badges.append(.init(id: "d\(i)", floor: r.floor, at: at, look: look, room: Float(r.area).squareRoot(), pointer: true))
+        }
+        settle(stage, show)
+        stage.frame(animated: false)
+        let device = try XCTUnwrap(MTLCreateSystemDefaultDevice())
+        let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm_srgb, width: 2200, height: 1520, mipmapped: false)
+        d.usage = [.renderTarget, .shaderRead]
+        let t = try XCTUnwrap(device.makeTexture(descriptor: d))
+        var cpu: [Double] = []
+        func draw() async {
+            await withCheckedContinuation { go in
+                let a = CACurrentMediaTime()
+                do { try stage.draw(into: t, points: view, dt: 1 / 60, done: { go.resume() }) } catch { go.resume() }
+                cpu.append(CACurrentMediaTime() - a)
+            }
+        }
+        for _ in 0..<120 {
+            stage.camera.turn(0.02)
+            await draw()
+        }
+        print("a frame with 100 icons, CPU ms: median \(cpu.sorted()[60] * 1000), 95 % \(cpu.sorted()[114] * 1000)")
+        var frames = 0
+        while stage.needsFrame, frames < 400 {
+            await draw()
+            frames += 1
+        }
+        XCTAssertLessThan(frames, 150)
+        XCTAssertFalse(stage.needsFrame)
+        let marks = stage.marksShown(in: view)
+        XCTAssertEqual(marks.count, 100)
+        var close = 0
+        for (i, a) in marks.enumerated() {
+            XCTAssertGreaterThanOrEqual(a.size, HouseMarks.small)
+            XCTAssertEqual(stage.badge(at: a.at, in: view), a.id)
+            for b in marks[(i + 1)...] where simd_distance(a.at, b.at) < (a.size + b.size) / 2 - 8 { close += 1 }
+        }
+        print("pairs more than 8 points over each other: \(close), largest way moved \(marks.map(\.moved).max() ?? 0)")
+        // Between the icons, the rooms.
+        var free = 0
+        for x in stride(from: Float(0), to: view.x, by: 11) {
+            for y in stride(from: Float(0), to: view.y, by: 11) where stage.badge(at: SIMD2(x, y), in: view) == nil && stage.room(at: SIMD2(x, y), in: view) != nil { free += 1 }
+        }
+        XCTAssertGreaterThan(free, 100)
+        _ = try await picture(stage, 2200, 1520, name: "crowd")
+    }
+
     func testDraws() async throws {
         let model = HouseModel(SampleHouse.plan), stage = try HouseStage(model)
         var show = HouseShow()
