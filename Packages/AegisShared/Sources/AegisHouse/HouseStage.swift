@@ -266,7 +266,7 @@ public final class HouseStage {
         let transform = camera.transform
         eye.transform = Transform(matrix: transform)
         eye.components.set(PerspectiveCameraComponent(
-            near: max(0.05, camera.pose.distance * 0.02), far: 900,
+            near: near, far: 900,
             fieldOfViewInDegrees: HouseCamera.fieldOfView, fieldOfViewOrientation: .vertical))
         if lit {
             lit = false
@@ -321,6 +321,9 @@ public final class HouseStage {
         badges[id] = held
     }
 
+    /// Nothing nearer to the eye is drawn.
+    private var near: Float { max(0.05, camera.pose.distance * 0.02) }
+
     private func place(_ turn: simd_quatf, _ view: SIMD2<Float>) {
         let from = camera.eye, ahead = camera.forward
         let k = 2 * tan(HouseCamera.fieldOfView * .pi / 360) / max(1, view.y)
@@ -342,10 +345,13 @@ public final class HouseStage {
             let on = depth > 0.2 && isShown(held.badge.floor)
             held.entity.isEnabled = on
             guard on else { continue }
-            // A little towards the eye, off the wall it sits on.
-            held.entity.position = at - ahead * min(0.1, depth * 0.2) + (right * held.aside.x - up * held.aside.y) * k * depth
+            // Seen in the same place and size, but close before the eye, the
+            // nearest first: else the glass of a window in front of it, or
+            // of one floor up, is drawn over it and takes its colour.
+            let close = min(depth, near * (2 + depth / (depth + 20))), seen = at + (right * held.aside.x - up * held.aside.y) * k * depth
+            held.entity.position = from + (seen - from) * close / depth
             held.entity.orientation = turn
-            held.entity.scale = SIMD3(repeating: k * depth * held.size)
+            held.entity.scale = SIMD3(repeating: k * close * held.size)
         }
         // The ground goes with the lowest floor, which stands in it. The
         // light on it is that of the house as it stands, also with the
@@ -386,8 +392,10 @@ public final class HouseStage {
         }.min { $0.d < $1.d }?.id
     }
 
-    /// The point of a floor under a point of the view, and its room. Where
-    /// there is no room, the point at the height of the floor `outside`.
+    /// The point of a floor under a point of the view, and its room; with
+    /// `height`, where something that far above the floor is seen there, as
+    /// `HouseModel.mark` has it. Where there is no room, the point at the
+    /// height of the floor `outside`.
     public func ground(
         at p: SIMD2<Float>, in size: SIMD2<Float>, height: Float = 0, outside: Int? = nil
     ) -> (floor: Int, point: PlanPoint, room: Int?)? {
@@ -395,10 +403,8 @@ public final class HouseStage {
         var best: (t: Float, floor: Int, point: PlanPoint, room: Int?)?
         for f in model.floors where isShown(f.index) {
             for r in f.rooms {
-                let room = model.rooms[r], y = Float(room.z.lowerBound) + lift(f.index).y + height
-                guard abs(ray.along.y) > 1e-4 else { continue }
-                let t = (y - ray.from.y) / ray.along.y
-                guard t > 0.05, t < (best?.t ?? .infinity) else { continue }
+                let room = model.rooms[r], up = lift(f.index).y
+                guard let t = Self.meets(ray, room, height, lift: up), t > 0.05, t < (best?.t ?? .infinity) else { continue }
                 let w = HouseFrame.plan(ray.from + ray.along * t), q = PlanPoint(w.x, w.y)
                 if room.contains(q) { best = (t, f.index, q, r) }
             }
@@ -412,6 +418,21 @@ public final class HouseStage {
             }
         }
         return best.map { ($0.floor, $0.point, $0.room) }
+    }
+
+    /// How far along a ray the points `height` above a room's floor are,
+    /// which may slope to the west, or those under its ceiling.
+    private static func meets(_ ray: (from: SIMD3<Float>, along: SIMD3<Float>), _ room: HouseModel.Room, _ height: Float, lift: Float) -> Float? {
+        /// With the plane y = level + rise * (west of the room's east edge).
+        func plane(_ level: Float, _ rise: Float) -> Float? {
+            let k = ray.along.y + rise * ray.along.z
+            guard abs(k) > 1e-4 else { return nil }
+            return (level + lift + rise * (-ray.from.z - Float(room.low.y)) - ray.from.y) / k
+        }
+        guard let s = room.slope, room.high.y > room.low.y else { return plane(Float(room.z.lowerBound) + height, 0) }
+        guard let t = plane(Float(s.x) + height, Float((s.y - s.x) / (room.high.y - room.low.y))) else { return nil }
+        let top = Float(room.z.upperBound - HouseModel.markClear)
+        return height > 0 && ray.from.y + ray.along.y * t - lift > top ? plane(top, 0) : t
     }
 
     /// The room seen under a point of the view: its floor, or a wall of it as

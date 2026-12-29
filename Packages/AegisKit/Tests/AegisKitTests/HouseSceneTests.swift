@@ -56,6 +56,33 @@ final class HouseSceneTests: XCTestCase {
         XCTAssertEqual(HouseScene.height(for: "light.new", in: nil), 2.4)
     }
 
+    /// A light, a sensor, a lock and a switch: at one height over their
+    /// floors, however high each is stored, in any view.
+    func testDevicesAreAtOneHeight() throws {
+        var s = scene { $0["binary_sensor.hall_motion"]?.state = "on" }
+        let usual = s.show(in: made, .init(icons: true))
+        for i in s.devices.indices { s.devices[i].spot.z += [-1, 0.7, 3][i % 3] }
+        let odd = s.show(in: made, .init(icons: true))
+        XCTAssertEqual(odd.badges, usual.badges)
+        XCTAssertEqual(odd.lamps, usual.lamps)
+        XCTAssertEqual(odd.tethers, usual.tethers)
+        XCTAssertEqual(odd.pulses, usual.pulses)
+        XCTAssertEqual(s.show(in: made, .init(floor: 0)).badges.map(\.at), usual.badges.map(\.at))
+        XCTAssertEqual(s.show(in: made, .init(apart: 1)).badges.map(\.at), usual.badges.map(\.at))
+        for b in usual.badges {
+            let d = try XCTUnwrap(s.device(b.id))
+            XCTAssertEqual(Double(b.at.y) - made.level(of: d.spot), HouseModel.markHeight, accuracy: 1e-5, b.id)
+        }
+        XCTAssertFalse(usual.pulses.isEmpty)
+        for p in usual.pulses { XCTAssertEqual(p.at, usual.badges.first { $0.id == p.id }?.at) }
+        for t in usual.tethers { XCTAssertEqual(t.from.y, t.to.y) }
+
+        // A lamp and a switch that is one shine from the same height.
+        let den = usual.lamps.filter { $0.room == made.room(named: "Den")?.id }
+        XCTAssertEqual(den.count, 2)
+        XCTAssertEqual(den.first?.at.y, den.last?.at.y)
+    }
+
     func testThePlanShowsWhatIsOutside() {
         let size = CGSize(width: 900, height: 600), gate = PlanPoint(-6, 3)
         let whole = HouseBlueprint.Fit(model: made, floor: 0, room: nil, size: size, tight: false)

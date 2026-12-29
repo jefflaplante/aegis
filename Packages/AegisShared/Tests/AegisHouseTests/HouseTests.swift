@@ -373,4 +373,25 @@ final class HouseTests: XCTestCase {
         }
         lap("every parameter at both ends")
     }
+
+    /// Whatever is stored, a device is drawn at one height over its floor,
+    /// and a lamp shines from under its own ceiling.
+    func testDevicesAreDrawnAtOneHeight() throws {
+        var m = HouseModel(SampleHouse.plan)
+        let den = try XCTUnwrap(m.room(named: "Den")), loft = try XCTUnwrap(m.room(named: "Loft")), workshop = try XCTUnwrap(m.room(named: "Workshop"))
+        for r in [den, loft, workshop] {
+            for z in [-3, 0, 1.3, 2.6, 40.0] {
+                let s = HouseModel.Spot(floor: r.floor, room: r.id, point: r.label, z: z)
+                XCTAssertEqual(m.mark(s).z - r.ground(at: r.label), HouseModel.markHeight, accuracy: 1e-9, r.name)
+                XCTAssertEqual(m.lamp(s).z, r.z.upperBound - 0.15, accuracy: 1e-9, r.name)
+                let out = HouseModel.Spot(floor: r.floor, room: r.id, point: PlanPoint(-2, 2), z: z, outside: true)
+                XCTAssertEqual(m.mark(out).z, r.z.lowerBound + HouseModel.markHeight, accuracy: 1e-9)
+                XCTAssertEqual(m.lamp(out).z, r.z.lowerBound + HouseModel.porch, accuracy: 1e-9)
+            }
+        }
+        // A floor that climbs up to the ceiling: under it, never in it.
+        m.rooms[workshop.id].slope = PlanPoint(0, 2.4)
+        let high = HouseModel.Spot(floor: 0, room: workshop.id, point: PlanPoint(2, 3.8), z: 0)
+        XCTAssertEqual(m.mark(high).z, workshop.z.upperBound - 0.1, accuracy: 1e-9)
+    }
 }

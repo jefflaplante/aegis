@@ -94,6 +94,30 @@ extension HouseModel {
         return s.outside ? r.z.lowerBound : r.ground(at: s.point)
     }
 
+    /// How far above its floor every device is drawn in 3D: just under where
+    /// the walls of a floor looked at by itself are cut. The stored height is
+    /// how high a device hangs, which differs from one to the next, and is
+    /// not drawn.
+    public static let markHeight = 1.2
+    /// At least this far under the ceiling, where a sloping floor climbs up
+    /// to it.
+    static let markClear = 0.1
+
+    /// Where a device is drawn in 3D, in the plan's frame.
+    public func mark(_ s: Spot) -> SIMD3<Double> {
+        let ground = level(of: s), z = ground + Self.markHeight
+        guard !s.outside, let r = s.room.map({ rooms[$0] }) else { return SIMD3(s.point.x, s.point.y, z) }
+        return SIMD3(s.point.x, s.point.y, max(ground, min(z, r.z.upperBound - Self.markClear)))
+    }
+
+    /// Where a lamp shines from: under its room's ceiling; outside, as high
+    /// as one by a door.
+    public func lamp(_ s: Spot) -> SIMD3<Double> {
+        let ground = level(of: s)
+        guard !s.outside, let r = s.room.map({ rooms[$0] }) else { return SIMD3(s.point.x, s.point.y, ground + Self.porch) }
+        return SIMD3(s.point.x, s.point.y, max(ground, r.z.upperBound - 0.15))
+    }
+
     // MARK: The ground
 
     /// The floor one walks into: heights are counted from it.
