@@ -24,16 +24,31 @@ struct CameraScrubber: View {
     /// The finger is at a moment, and has let go of it.
     let onScrub: (Date) -> Void
     let onRelease: (Date) -> Void
+    /// The part to save, while it is chosen.
+    var clip: CameraClipEdit?
 
-    @Environment(\.layoutDirection) private var direction
+    private struct Grab {
+        var part: CameraClipRange.Part
+        /// How far from the handle the finger took it.
+        var offset: Double
+        var marks: [Date]
+        var ran = false
+    }
+
+    @State private var grab: Grab?
+    /// Raised when a handle catches on something or can go no further.
+    @State private var caught = 0
+    @State private var held: Date?
     @State private var finger: Double?
     @State private var pinch: Double?
     @State private var edge: Task<Void, Never>?
 
     #if os(iOS)
     static let reach: Double = 22
+    static let handle: Double = 44
     #else
     static let reach: Double = 6
+    static let handle: Double = 24
     #endif
     static let height: CGFloat = 44
 
@@ -48,7 +63,7 @@ struct CameraScrubber: View {
                     .contentShape(Rectangle())
                     .gesture(SpatialTapGesture().onEnded { tap in
                         let x = Double(tap.location.x)
-                        if let event = lane.event(at: x, in: visible, now: now, reach: Self.reach) {
+                        if clip == nil, let event = lane.event(at: x, in: visible, now: now, reach: Self.reach) {
                             onSelect(event)
                         } else {
                             onGo(allowed(lane.date(x)))
@@ -67,6 +82,7 @@ struct CameraScrubber: View {
             .frame(height: Self.height)
             CameraTickScale(window: window)
         }
+        .sensoryFeedback(.selection, trigger: caught)
         .accessibilityElement()
         .accessibilityLabel("\(name), recordings")
         .accessibilityValue(head.map { "\($0.formatted(date: .omitted, time: .standard)), showing \(window.name)" } ?? "Live, showing \(window.name)")
@@ -77,6 +93,25 @@ struct CameraScrubber: View {
         .accessibilityZoomAction { action in
             window.step(closer: action.direction == .zoomIn, about: head ?? now)
         }
+        .overlay { if let clip { spoken(clip) } }
+    }
+
+    /// The handles for VoiceOver.
+    private func spoken(_ clip: CameraClipEdit) -> some View {
+        GeometryReader { geometry in
+            ForEach([CameraClipRange.Part.start, .end], id: \.self) { part in
+                let date = clip.range.wrappedValue.moment(part)
+                Color.clear
+                    .frame(width: 44, height: Self.height)
+                    .position(x: CameraLane(range: window.range, width: Double(geometry.size.width)).x(date), y: Self.height / 2)
+                    .accessibilityElement()
+                    .accessibilityLabel(part == .start ? "Start of the clip" : "End of the clip")
+                    .accessibilityValue(date.formatted(date: .omitted, time: .standard))
+                    .accessibilityHint("Swipe up or down to move by 1 second")
+                    .accessibilityAdjustableAction { way in clip.nudge(part, way == .increment ? 1 : -1) }
+            }
+        }
+        .allowsHitTesting(false)
     }
 
     private var spokenStep: TimeInterval {
@@ -97,14 +132,21 @@ struct CameraScrubber: View {
         DragGesture(minimumDistance: 3)
             .onChanged { value in
                 let x = Double(value.location.x)
+                if finger == nil { grab = take(Double(value.startLocation.x), width: width) }
                 finger = x
-                onScrub(allowed(CameraLane(range: window.range, width: width).date(x)))
+                follow(x, width: width)
                 // At the edge of a part of the day it goes on beyond it.
                 if !window.whole, x < 8 || x > width - 8 { run(width: width) } else { halt() }
             }
             .onEnded { value in
                 halt()
                 finger = nil
+                held = nil
+                if let grab {
+                    self.grab = nil
+                    clip?.done(grab.ran)
+                    return
+                }
                 onRelease(allowed(CameraLane(range: window.range, width: width).date(Double(value.location.x))))
             }
     }
@@ -113,11 +155,56 @@ struct CameraScrubber: View {
         guard edge == nil else { return }
         edge = Task { @MainActor in
             while !Task.isCancelled, let x = finger {
+                let before = window, range = clip?.range.wrappedValue
                 window.move(by: (x < width / 2 ? -1 : 1) * window.range.duration * 0.02)
-                onScrub(allowed(CameraLane(range: window.range, width: width).date(x)))
+                follow(x, width: width)
+                // Not past a handle that has stopped.
+                if grab != nil, clip?.range.wrappedValue.interval == range?.interval { window = before } else { grab?.ran = true }
                 try? await Task.sleep(nanoseconds: 33_000_000)
             }
         }
+    }
+
+    private func follow(_ x: Double, width: Double) {
+        if grab == nil { onScrub(allowed(CameraLane(range: window.range, width: width).date(x))) } else { pull(x, width: width) }
+    }
+
+    /// Where `date` is on the bar, also beyond its ends.
+    private func place(_ date: Date, width: Double) -> Double {
+        date.timeIntervalSince(window.range.start) / max(window.range.duration, 1) * width
+    }
+
+    private func take(_ x: Double, width: Double) -> Grab? {
+        guard let clip else { return nil }
+        let range = clip.range.wrappedValue
+        let start = place(range.start, width: width), end = place(range.end, width: width)
+        guard let part = CameraClipRange.part(at: x, start: start, end: end, handle: Self.handle) else { return nil }
+        let own = range.moment(part)
+        return Grab(part: part, offset: x - (part == .end ? end : start), marks: clip.marks.filter { abs($0.timeIntervalSince(own)) > 0.05 })
+    }
+
+    private func pull(_ x: Double, width: Double) {
+        guard let grab, let clip else { return }
+        let second = width / max(window.range.duration, 1), reach = 6 / second
+        let wanted = window.range.start.addingTimeInterval((x - grab.offset) / second)
+        var range = clip.range.wrappedValue
+        let old = range, length = range.length
+        var to = wanted
+        // It does not catch while the timeline runs under it.
+        if edge == nil {
+            to = CameraClipRange.snap(wanted, to: grab.marks, reach: reach)
+            if grab.part == .whole, to == wanted {
+                to = CameraClipRange.snap(wanted.addingTimeInterval(length), to: grab.marks, reach: reach).addingTimeInterval(-length)
+            }
+        }
+        range.grow(now: Date())
+        range.move(grab.part, to: to)
+        guard range.interval != old.interval else { return }
+        let now = to != wanted ? to : range.stop(grab.part) != nil ? range.moment(grab.part) : nil
+        if let now, now != held { caught += 1 }
+        held = now
+        clip.range.wrappedValue = range
+        clip.moved(grab.part)
     }
 
     private func halt() {
@@ -178,6 +265,7 @@ struct CameraScrubber: View {
             context.stroke(
                 Path(CGRect(x: from - 1.5, y: bar.minY - 2.5, width: to - from + 3, height: bar.height + 5)), with: .color(.white), lineWidth: 1)
         }
+        if let clip { draw(clip, context, size) }
         if window.range.contains(now) {
             context.fill(Path(CGRect(x: lane.x(now) - 0.5, y: 4, width: 1, height: size.height - 8)), with: .color(Theme.ok.opacity(0.8)))
         }
@@ -192,6 +280,39 @@ struct CameraScrubber: View {
             context.fill(grip, with: .color(.white))
         }
     }
+
+    /// The chosen part in a frame, its handles outside of it, the rest dark.
+    private func draw(_ clip: CameraClipEdit, _ context: GraphicsContext, _ size: CGSize) {
+        let range = clip.range.wrappedValue, width = Double(size.width)
+        let from = place(range.start, width: width), to = place(range.end, width: width)
+        for (a, b) in [(0, min(from, width)), (max(to, 0), width)] where b > a {
+            context.fill(Path(CGRect(x: a, y: 0, width: b - a, height: size.height)), with: .color(.black.opacity(0.55)))
+        }
+        let frame = CGRect(x: from, y: 1, width: max(to - from, 1), height: size.height - 2)
+        context.fill(Path(frame), with: .color(Theme.accent.opacity(0.12)))
+        for y in [frame.minY, frame.maxY - 2] {
+            context.fill(Path(CGRect(x: from, y: y, width: frame.width, height: 2)), with: .color(Theme.accent))
+        }
+        for part in [CameraClipRange.Part.start, .end] {
+            let bar = CGRect(x: part == .start ? from - 12 : to, y: 1, width: 12, height: size.height - 2)
+            let corners = part == .start ? RectangleCornerRadii(topLeading: 5, bottomLeading: 5) : RectangleCornerRadii(bottomTrailing: 5, topTrailing: 5)
+            context.fill(UnevenRoundedRectangle(cornerRadii: corners).path(in: bar), with: .color(clip.selected == part ? .white : Theme.accent))
+            context.fill(Path(CGRect(x: bar.midX - 1, y: bar.midY - 7, width: 2, height: 14)), with: .color(Theme.void))
+        }
+    }
+}
+
+/// How the part to save is chosen on the timeline.
+struct CameraClipEdit {
+    let range: Binding<CameraClipRange>
+    let selected: CameraClipRange.Part
+    /// What the handles catch on.
+    let marks: [Date]
+    /// A finger moved a part, and has let go of it, maybe after the timeline
+    /// ran on under it.
+    let moved: (CameraClipRange.Part) -> Void
+    let done: (Bool) -> Void
+    let nudge: (CameraClipRange.Part, TimeInterval) -> Void
 }
 
 /// The times under it.
@@ -247,154 +368,3 @@ struct CameraFootageLegend: View {
         }
     }
 }
-
-// MARK: Saving a part
-
-/// Chooses the part of a recording to save, fetches it and hands it over.
-struct CameraClipPanel: View {
-    let model: AppModel
-    let camera: LiveCamera
-    @State var range: CameraClipRange
-    let onClose: () -> Void
-
-    private enum Step: Equatable { case choosing, loading, ready(URL), failed(String) }
-
-    @State private var step = Step.choosing
-    @State private var work: Task<Void, Never>?
-    @State private var sharing = false
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                HUDLabel(text: "Save clip", color: Theme.accent, size: 11)
-                Spacer()
-                CameraControl(symbol: "xmark", label: "Cancel saving") { close() }
-            }
-            row("From", range.start, earlier: { range.moveStart(by: -5) }, later: { range.moveStart(by: 5) })
-            row("To", range.end, earlier: { range.moveEnd(by: -5, now: Date()) }, later: { range.moveEnd(by: 5, now: Date()) })
-            Text(verbatim: "\(Int(range.length.rounded())) seconds, up to \(Int(range.longest / 60)) minutes. It may begin a few seconds earlier.")
-                .font(Theme.body(11)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
-            switch step {
-            case .choosing:
-                HUDButton(title: "Save", symbol: "square.and.arrow.down", prominent: true) { fetch() }.frame(minHeight: 44)
-            case .loading:
-                HStack(spacing: 8) {
-                    ProgressView().controlSize(.small).tint(Theme.accent)
-                    Text("Fetching the recording").font(Theme.body(12)).foregroundStyle(Theme.text)
-                }
-                .frame(minHeight: 44)
-            case .ready(let url):
-                HUDButton(title: "Save", symbol: "square.and.arrow.up", prominent: true) { hand(url) }.frame(minHeight: 44)
-            case .failed(let reason):
-                Text(verbatim: reason).font(Theme.body(12)).foregroundStyle(Theme.warn).fixedSize(horizontal: false, vertical: true)
-                HUDButton(title: "Try again") { fetch() }.frame(minHeight: 44)
-            }
-        }
-        .padding(14)
-        .frame(width: 300)
-        .background(Theme.void, in: ChamferedRect(cut: 10))
-        .overlay(ChamferedRect(cut: 10).strokeBorder(Theme.accent.opacity(0.6), lineWidth: 1))
-        .accessibilityElement(children: .contain)
-        .accessibilityAddTraits(.isModal)
-        .onDisappear { clean() }
-        #if os(iOS)
-        .sheet(isPresented: $sharing, onDismiss: { close() }) {
-            if case .ready(let url) = step { CameraShareSheet(url: url).presentationDetents([.medium, .large]) }
-        }
-        #endif
-    }
-
-    private func row(_ title: String, _ date: Date, earlier: @escaping () -> Void, later: @escaping () -> Void) -> some View {
-        HStack(spacing: 0) {
-            Text(verbatim: title).font(Theme.body(12)).foregroundStyle(Theme.dim).frame(width: 44, alignment: .leading)
-            CameraControl(symbol: "minus", label: "\(title): 5 seconds earlier", action: earlier)
-            Text(verbatim: date.formatted(date: .omitted, time: .standard))
-                .font(Theme.mono(13)).monospacedDigit().foregroundStyle(Theme.text).frame(maxWidth: .infinity)
-            CameraControl(symbol: "plus", label: "\(title): 5 seconds later", action: later)
-        }
-        .disabled(step == .loading)
-        .onChange(of: range) { if step != .loading { clean(); step = .choosing } }
-    }
-
-    /// "Front door 2026-01-31 14.05.09.mp4", without what a file system
-    /// does not take.
-    static func fileName(_ camera: String, _ date: Date) -> String {
-        let safe = String(camera.map { $0.isLetter || $0.isNumber || $0 == " " || $0 == "-" ? $0 : " " }).trimmingCharacters(in: .whitespaces)
-        let format = DateFormatter()
-        format.locale = Locale(identifier: "en_US_POSIX")
-        format.dateFormat = "yyyy-MM-dd HH.mm.ss"
-        return "\(safe.isEmpty ? "Camera" : String(safe.prefix(60))) \(format.string(from: date)).mp4"
-    }
-
-    private func fetch() {
-        guard let api = model.mediaAPI else {
-            step = .failed(CameraFailure.notConnected.message)
-            return
-        }
-        step = .loading
-        let range = self.range
-        work = Task {
-            do {
-                let url = try await api.cameraClip(id: camera.id, from: range.start, to: range.end, name: Self.fileName(camera.title, range.start))
-                guard !Task.isCancelled else {
-                    try? FileManager.default.removeItem(at: url.deletingLastPathComponent())
-                    return
-                }
-                step = .ready(url)
-                hand(url)
-            } catch {
-                guard !Task.isCancelled else { return }
-                step = .failed(CameraFootageFailure(error).message)
-            }
-        }
-    }
-
-    private func hand(_ url: URL) {
-        #if os(macOS)
-        let panel = NSSavePanel()
-        panel.nameFieldStringValue = url.lastPathComponent
-        panel.allowedContentTypes = [.mpeg4Movie]
-        let done: (NSApplication.ModalResponse) -> Void = { answer in
-            guard answer == .OK, let to = panel.url else { return }
-            do {
-                // The panel has asked whether to replace a file.
-                if FileManager.default.fileExists(atPath: to.path) {
-                    _ = try FileManager.default.replaceItemAt(to, withItemAt: url)
-                } else {
-                    try FileManager.default.copyItem(at: url, to: to)
-                }
-                close()
-            } catch {
-                step = .failed(error.localizedDescription)
-            }
-        }
-        if let window = NSApp.keyWindow { panel.beginSheetModal(for: window, completionHandler: done) } else { panel.begin(completionHandler: done) }
-        #else
-        sharing = true
-        #endif
-    }
-
-    private func clean() {
-        if case .ready(let url) = step { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
-    }
-
-    private func close() {
-        work?.cancel()
-        onClose()
-    }
-}
-
-#if os(iOS)
-private struct CameraShareSheet: UIViewControllerRepresentable {
-    let url: URL
-
-    func makeUIViewController(context: Context) -> UIActivityViewController {
-        UIActivityViewController(activityItems: [url], applicationActivities: nil)
-    }
-
-    func updateUIViewController(_ sheet: UIActivityViewController, context: Context) {}
-}
-#else
-import AppKit
-import UniformTypeIdentifiers
-#endif

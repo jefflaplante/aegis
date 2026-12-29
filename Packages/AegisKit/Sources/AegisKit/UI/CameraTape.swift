@@ -168,6 +168,9 @@ final class CameraTape: ObservableObject {
     /// It began later than asked, where the next recording begins.
     @Published private(set) var note: String?
 
+    /// It plays only this, over and over.
+    var loop: DateInterval?
+
     private var source: CameraTapeSource?
     private var camera = ""
     private let client = String(UUID().uuidString.filter(\.isHexDigit).prefix(12))
@@ -258,6 +261,7 @@ final class CameraTape: ObservableObject {
         scrubbing = false
         wantsPlay = false
         note = nil
+        loop = nil
         phase = .idle
     }
 
@@ -362,6 +366,10 @@ final class CameraTape: ObservableObject {
         if case .failed = phase { return }
         objectWillChange.send()
         if stream.finished {
+            if wantsPlay, let loop {
+                go(to: loop.start)
+                return
+            }
             phase = .ended
             return
         }
@@ -392,6 +400,10 @@ final class CameraTape: ObservableObject {
     private func tick() {
         guard let shown, !scrubbing, !going, coming == nil else { return }
         if phase != .starting, let date = shown.date, abs(date.timeIntervalSince(time)) > 0.05 { time = date }
+        if wantsPlay, phase == .playing, let loop, time > loop.end.addingTimeInterval(-0.1) {
+            go(to: loop.start)
+            return
+        }
         // Near the end of what is loaded AVPlayer goes back to 1x by itself.
         let rate: Float = fast ? 2 : 1
         if wantsPlay, shown.player.timeControlStatus == .playing, shown.player.rate != rate { shown.player.rate = rate }
@@ -425,6 +437,22 @@ final class CameraTape: ObservableObject {
     }
 
     private var pausedAt: Date?
+
+    /// Stops playing, and does not try again what has failed.
+    func rest() {
+        switch phase {
+        case .failed, .ended, .idle: wantsPlay = false
+        default: if wantsPlay { toggle() }
+        }
+    }
+
+    /// Plays from `date`, whatever it did before.
+    func play(from date: Date) {
+        scrubbing = false
+        wantsPlay = true
+        pausedAt = nil
+        go(to: date)
+    }
 
     func toggleFast() {
         fast.toggle()

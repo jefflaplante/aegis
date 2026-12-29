@@ -1634,9 +1634,18 @@ never reaches it. Setting it up is all on the gateway (Conduit's
   pinching it, or the scroll wheel, does that too. An empty outline on the
   timeline is a time without video; hatching has video, but Conduit was not
   watching for detections. On a Mac the space bar plays and pauses, the arrows
-  go 10 seconds, and with Shift from detection to detection. Save clip fetches
-  up to five minutes as an MP4 file. Without that user everything is as
+  go 10 seconds, and with Shift from detection to detection. Without that user everything is as
   described before this point, with stills only.
+- **Saving a clip.** The scissors zoom the timeline in and put a frame with
+  two handles around the detection, or around 30 seconds where there is none.
+  Drag a handle to trim and the middle to move it; the picture shows the
+  moment under the handle, and at the edge the timeline runs on. The handles
+  catch on detections and on the playhead, and stop at five minutes and where
+  the video ends. Play goes over the chosen part again and again. On a keyboard
+  I and O set the start and the end at the playhead, the arrows move the handle
+  used last by a second, Return saves and Escape leaves. The MP4 file begins
+  and ends where the handles were; it keeps up to a few seconds of video from
+  before the start inside, which players skip.
 - **The owner's, and the family's if the owner says so.** A household
   member sees cameras only after `conduit member set <name> --cameras on`
   on the gateway: then camera tiles the owner shares, and ones on the

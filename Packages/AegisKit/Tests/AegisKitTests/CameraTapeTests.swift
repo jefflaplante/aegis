@@ -182,7 +182,7 @@ final class CameraTapeTests: XCTestCase {
         tape.stop()
         XCTAssertNil(tape.shown)
         let start = CACurrentMediaTime()
-        let file = try await api.cameraClip(id: camera, from: first, to: first.addingTimeInterval(30), name: "Clip.mp4")
+        let (file, _) = try await api.cameraClip(id: camera, from: first, to: first.addingTimeInterval(30), name: "Clip.mp4")
         defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
         report.append(String(format: "clip of 30 s: %.2f s", CACurrentMediaTime() - start))
         let clip = AVURLAsset(url: file), length = try await clip.load(.duration).seconds
@@ -191,6 +191,75 @@ final class CameraTapeTests: XCTestCase {
         let playable = try await clip.load(.isPlayable)
         XCTAssertTrue(playable)
         print(report.joined(separator: "\n"))
+    }
+
+    /// The time of the minute written in a picture, in seconds.
+    private static func number(_ image: CGImage) throws -> Double {
+        let w = image.width, h = image.height
+        var bytes = [UInt8](repeating: 0, count: w * h)
+        try bytes.withUnsafeMutableBytes { buffer in
+            let context = try XCTUnwrap(CGContext(
+                data: buffer.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w, space: CGColorSpaceCreateDeviceGray(),
+                bitmapInfo: CGImageAlphaInfo.none.rawValue))
+            context.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+        }
+        var number = 0
+        for bit in 0..<10 { number = number << 1 | (bytes[(h - h / 18) * w + w * bit / 10 + w / 20] > 128 ? 1 : 0) }
+        return Double(number) / 15
+    }
+
+    /// A saved clip begins and ends where it was chosen, and the chosen part
+    /// plays over and over.
+    @MainActor
+    func testAClipIsWhatWasChosen() async throws {
+        let env = ProcessInfo.processInfo.environment
+        guard let gateway = env["AEGIS_FOOTAGE_GATEWAY"].flatMap(URL.init), let token = env["AEGIS_TEST_TOKEN"], let camera = env["AEGIS_FOOTAGE_CAMERA"]
+        else { throw XCTSkip("Set AEGIS_FOOTAGE_GATEWAY, AEGIS_TEST_TOKEN and AEGIS_FOOTAGE_CAMERA.") }
+        let api = MediaAPI(endpoint: Endpoint(baseURL: gateway.absoluteString, useTailnet: false), token: token, session: .shared)
+        let base = Date(timeIntervalSince1970: (Date().timeIntervalSince1970 - 300).rounded())
+        for (offset, length) in [(0.0, 30.0), (1.4, 12), (2.7, 5), (33.3, 2), (0.5, 90)] {
+            let range = DateInterval(start: base.addingTimeInterval(offset), duration: length)
+            let (file, start) = try await api.cameraClip(id: camera, from: range.start, to: range.end, name: "Clip.mp4")
+            defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
+            let early = range.start.timeIntervalSince(try XCTUnwrap(start))
+            let url = await CameraClipSaver.trimmed(file, start: start, to: range)
+            let asset = AVURLAsset(url: url), long = try await asset.load(.duration).seconds
+            let generator = AVAssetImageGenerator(asset: asset)
+            generator.requestedTimeToleranceBefore = CMTime.zero
+            generator.requestedTimeToleranceAfter = CMTime.zero
+            func off(_ at: Double) async throws -> Double {
+                let image = try await generator.image(at: CMTime(seconds: at, preferredTimescale: 90000)).image
+                let said = range.start.timeIntervalSince1970 + at
+                return (try Self.number(image) - said.truncatingRemainder(dividingBy: 60)).remainder(dividingBy: 60)
+            }
+            let first = try await off(0), last = try await off(length - 0.15)
+            print(String(format: "LOG clip %.1f s: came %.2f s early; saved %.2f s, first picture off by %.2f s, last by %.2f s", length, early, long, first, last))
+            XCTAssertEqual(long, length, accuracy: 0.15)
+            XCTAssertEqual(first, 0, accuracy: 0.15)
+            XCTAssertEqual(last, 0, accuracy: 0.15)
+        }
+        let bench = Bench(), tape = bench.tape, chosen = DateInterval(start: base.addingTimeInterval(7), duration: 3)
+        let hub = CameraHub()
+        tape.play(source: CameraTapeSource(hub: hub) { api }, camera: camera, at: chosen.start, paused: true)
+        try await bench.wait("paused") { tape.phase == .paused }
+        tape.loop = chosen
+        tape.play(from: chosen.start)
+        try await bench.wait("plays") { tape.phase == .playing }
+        var rounds = 0, before = tape.time, waits = 0.0
+        let begin = CACurrentMediaTime()
+        while CACurrentMediaTime() - begin < 11 {
+            let time = tape.time
+            if time < before { rounds += 1 }
+            if tape.phase != .playing { waits += 0.02 }
+            XCTAssertGreaterThan(time.timeIntervalSince(chosen.start), -0.3)
+            XCTAssertLessThan(time.timeIntervalSince(chosen.end), 0.3)
+            before = time
+            try await Task.sleep(nanoseconds: 20_000_000)
+        }
+        print(String(format: "LOG loop of 3 s: %d rounds in 11 s, %.1f s of them waiting", rounds, waits))
+        XCTAssertGreaterThanOrEqual(rounds, 2)
+        tape.stop()
+        XCTAssertNil(tape.loop)
     }
 
     func testFailuresSayWhatToDo() {
@@ -203,8 +272,8 @@ final class CameraTapeTests: XCTestCase {
 
     @MainActor
     func testTheFileNameOfAClip() {
-        XCTAssertTrue(CameraClipPanel.fileName("Side/Door: 1", Date(timeIntervalSince1970: 0)).hasPrefix("Side Door  1 19"))
-        XCTAssertTrue(CameraClipPanel.fileName("../", Date()).hasPrefix("Camera 20"))
+        XCTAssertTrue(CameraClipSaver.fileName("Side/Door: 1", Date(timeIntervalSince1970: 0)).hasPrefix("Side Door  1 19"))
+        XCTAssertTrue(CameraClipSaver.fileName("../", Date()).hasPrefix("Camera 20"))
     }
 }
 #endif

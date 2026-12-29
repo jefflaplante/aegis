@@ -36,6 +36,12 @@ struct CameraLiveView: View {
     @State private var resumes = true
     /// A part of the recording is being saved.
     @State private var clip: CameraClipRange?
+    /// The handle the keys move.
+    @State private var clipPart = CameraClipRange.Part.start
+    @StateObject private var saver = CameraClipSaver()
+    /// What the timeline showed before.
+    @State private var wider: CameraTimeWindow?
+    @State private var resting: Task<Void, Never>?
     /// 100% was chosen, and the stream that has it is on its way.
     @State private var sharpening = false
     /// The size it is drawn at, as a part of its own.
@@ -138,7 +144,7 @@ struct CameraLiveView: View {
         }
         .overlay { marks }
         .overlay { flashes }
-        .overlay { clipPanel }
+        .modifier(CameraClipSheet(saver: saver))
         .coordinateSpace(.named(CameraLiveHost.space))
         .background(keys)
         .accessibilityElement(children: .contain)
@@ -148,7 +154,7 @@ struct CameraLiveView: View {
             guard now == .closing else { return }
             feed.hold(true)
             tape.setMuted(true)
-            clip = nil
+            endClip()
             withAnimation(CameraFlight.closing) {
                 zoom = .fit
                 offset = .zero
@@ -159,11 +165,13 @@ struct CameraLiveView: View {
         }
         .task { if case .recording(let event?) = stage { watch(event) } }
         .onChange(of: tape.time) { _, time in
-            if !tape.scrubbing, stage.isRecording { stretch.follow(time) }
+            guard !tape.scrubbing, stage.isRecording else { return }
+            if let clip, stretch.range.start <= clip.start, stretch.range.end >= clip.end { return }
+            stretch.follow(time)
         }
         .onChange(of: tape.phase) { _, now in
             // It has caught up with the present.
-            if now == .ended, stage.isRecording, Date().timeIntervalSince(tape.time) < 60 { show(.live) }
+            if now == .ended, clip == nil, stage.isRecording, Date().timeIntervalSince(tape.time) < 60 { show(.live) }
             if case .failed(.nothing) = now { model.refreshCameraFootage(maxAge: 3) }
         }
         .onChange(of: tape.note) { _, note in if note != nil { model.refreshCameraFootage(maxAge: 3) } }
@@ -205,7 +213,6 @@ struct CameraLiveView: View {
             #endif
         }
         .onChange(of: camera) { _, now in
-            clip = nil
             show(now.event.map { Self.stage(for: $0, hub: hub) } ?? .live)
             picked = Self.otherDay(now.event) ?? picked
             touch()
@@ -226,6 +233,7 @@ struct CameraLiveView: View {
     }
 
     private func show(_ next: CameraStage) {
+        endClip()
         stage = next
         zoom = .fit
         offset = .zero
@@ -314,14 +322,119 @@ struct CameraLiveView: View {
         tape.setMuted(!on)
     }
 
-    @ViewBuilder
-    private var clipPanel: some View {
-        if let clip, plays {
-            ZStack {
-                Color.black.opacity(0.55).ignoresSafeArea().onTapGesture { self.clip = nil }.accessibilityHidden(true)
-                CameraClipPanel(model: model, camera: camera, range: clip) { self.clip = nil }
-            }
+    // MARK: Choosing a part to save
+
+    private func beginClip(day: DateInterval, now: Date, shown: [CameraEvent]) {
+        let time = tape.time, near = CameraClipRange.around
+        func covers(_ event: CameraEvent) -> Bool {
+            time >= event.start.addingTimeInterval(-near) && time <= (event.end ?? now).addingTimeInterval(near)
         }
+        let event = stage.event.flatMap { covers($0) ? $0 : nil } ?? shown.first(where: covers)
+        guard let range = CameraClipRange(
+            around: time, event: event, longest: hub.footage?.longestClip ?? 300, day: day, missing: missing(day, now: now), now: Date())
+        else { return }
+        tape.rest()
+        if tape.fast { tape.toggleFast() }
+        wider = stretch.day == day ? stretch : CameraTimeWindow(day: day)
+        stretch = range.window(day: day)
+        clipPart = .start
+        clip = range
+        if tape.phase == .paused || tape.phase == .waiting, range.interval.contains(time) {
+            touch()
+        } else {
+            place(at: range.start)
+        }
+    }
+
+    private func endClip() {
+        guard clip != nil else { return }
+        clip = nil
+        saver.reset()
+        resting?.cancel()
+        if tape.scrubbing { restClip() }
+        tape.loop = nil
+        if let wider, wider.day == stretch.day { stretch = wider }
+        wider = nil
+        touch()
+    }
+
+    private func setClip(_ range: CameraClipRange) {
+        clip = range
+        saver.reset()
+        if tape.loop != nil { tape.loop = range.interval }
+        touch()
+    }
+
+    /// Shows the moment under a handle.
+    private func watchClip(_ part: CameraClipRange.Part) {
+        guard let clip else { return }
+        resting?.cancel()
+        clipPart = part == .whole ? clipPart : part
+        // Where the video ends there is no picture of the very end.
+        scrub(to: clip.moment(part).addingTimeInterval(part == .end && clip.stop(.end) == .recorded ? -0.25 : 0))
+    }
+
+    /// The finger let go: it stays there, paused.
+    private func restClip() {
+        tape.release(source: CameraTapeSource(model), camera: camera.id, play: false)
+        touch()
+    }
+
+    private func nudgeClip(_ part: CameraClipRange.Part, _ seconds: TimeInterval) {
+        guard var range = clip else { return }
+        range.grow(now: Date())
+        range.move(part, to: range.moment(part).addingTimeInterval(seconds))
+        if range != clip { setClip(range) }
+        watchClip(part)
+        resting = Task {
+            try? await Task.sleep(nanoseconds: 400_000_000)
+            if !Task.isCancelled { restClip() }
+        }
+    }
+
+    private func markClip(_ part: CameraClipRange.Part) {
+        guard var range = clip else { return }
+        range.grow(now: Date())
+        range.mark(part, at: tape.time)
+        clipPart = part
+        setClip(range)
+    }
+
+    private func playClip() {
+        guard let clip else { return }
+        resting?.cancel()
+        if tape.running, !tape.scrubbing {
+            tape.toggle()
+        } else {
+            tape.loop = clip.interval
+            let inside = tape.time >= clip.start && tape.time < clip.end.addingTimeInterval(-0.5)
+            tape.play(from: inside ? tape.time : clip.start)
+        }
+        touch()
+    }
+
+    private func saveClip() {
+        guard let clip else { return }
+        tape.rest()
+        saver.save(api: model.mediaAPI, camera: camera, range: clip) { endClip() }
+        touch()
+    }
+
+    private func clipEdit(_ range: CameraClipRange, shown: [CameraEvent], now: Date) -> CameraClipEdit {
+        CameraClipEdit(
+            range: Binding(get: { clip ?? range }, set: { if clip != nil { setClip($0) } }), selected: clipPart,
+            marks: shown.flatMap { [$0.start, $0.end ?? now] } + [tape.time],
+            moved: { watchClip($0) }, done: { ran in
+                // Both handles are in view again.
+                if ran, let clip, clip.start < stretch.range.start || clip.end > stretch.range.end {
+                    stretch.show(max(clip.length * 1.3, stretch.range.duration), with: clip.start.addingTimeInterval(clip.length / 2))
+                }
+                restClip()
+            }, nudge: { nudgeClip($0, $1) })
+    }
+
+    private func clipControls(_ range: CameraClipRange) -> some View {
+        CameraClipBar(saver: saver, playing: tape.running && !tape.scrubbing, onPlay: { playClip() }, onSave: { saveClip() }, onCancel: { endClip() })
     }
 
     private func touch() {
@@ -350,7 +463,7 @@ struct CameraLiveView: View {
                     .background(shade(.top))
                 Spacer(minLength: 0)
                 VStack(spacing: 8) {
-                    if layout == .wide, others.count > 1 { switcher }
+                    if layout == .wide, clip == nil, others.count > 1 { switcher }
                     if keeps { dayBar(day: day, now: now, scale: layout == .wide) }
                 }
                 .padding(.horizontal, 12)
@@ -831,43 +944,57 @@ struct CameraLiveView: View {
         let held = events.days[day.start], shown = shownEvents(day), head = stage.isRecording ? tape.time : stage.event?.start
         let window = Binding(get: { stretch.day == day ? stretch : CameraTimeWindow(day: day) }, set: { stretch = $0 })
         return VStack(spacing: 0) {
+            if let clip { CameraClipTimes(range: clip, selected: clipPart, day: day).padding(.horizontal, 10).padding(.bottom, 4) }
             CameraScrubber(
                 name: camera.title, window: window, events: shown, kinds: kinds, missing: missing(day, now: now),
                 unheard: held?.known == true ? held?.log.gaps(now: now) ?? [] : [], current: stage.event, head: head, now: now,
-                onSelect: { show(Self.stage(for: $0, hub: hub)) }, onGo: { go(to: $0) }, onScrub: { scrub(to: $0) },
-                onRelease: { release(at: $0) })
+                onSelect: { show(Self.stage(for: $0, hub: hub)) },
+                onGo: { if clip == nil { go(to: $0) } else { place(at: $0) } }, onScrub: { scrub(to: $0) },
+                onRelease: { if clip == nil { release(at: $0) } else { restClip() } },
+                clip: clip.map { clipEdit($0, shown: shown, now: now) })
                 .padding(.horizontal, 10)
-            HStack(spacing: 0) {
-                CameraControl(symbol: "backward.end.fill", label: "Previous detection", enabled: neighbor(shown, later: false) != nil) {
-                    step(later: false)
-                }
-                CameraControl(symbol: "gobackward.10", label: "Back 10 seconds") { jump(-10) }
-                CameraControl(symbol: tape.running ? "pause.fill" : "play.fill", label: tape.running ? "Pause" : "Play", enabled: stage.isRecording) {
-                    tape.toggle()
-                    touch()
-                }
-                CameraControl(symbol: "goforward.10", label: "Forward 10 seconds", enabled: stage.isRecording) { jump(10) }
-                CameraControl(symbol: "forward.end.fill", label: "Next detection", enabled: neighbor(shown, later: true) != nil) {
-                    step(later: true)
-                }
-                Spacer(minLength: 0)
-                textControl(tape.fast ? "2x" : "1x", label: "Speed", value: tape.fast ? "Double" : "Normal", on: tape.fast, enabled: stage.isRecording) {
-                    tape.toggleFast()
-                    touch()
-                }
-                CameraControl(symbol: "scissors", label: "Save clip", enabled: stage.isRecording) {
-                    if tape.running { tape.toggle() }
-                    clip = CameraClipRange(around: tape.time, event: stage.event, longest: hub.footage?.longestClip ?? 300, now: Date())
-                    touch()
-                }
-                textControl(window.wrappedValue.name, label: "Part of the day", value: window.wrappedValue.name, on: !window.wrappedValue.whole) {
-                    // Closer with each press, and from the closest back to all.
-                    var next = window.wrappedValue
-                    let before = next
-                    next.step(closer: true, about: head ?? now)
-                    window.wrappedValue = next == before ? CameraTimeWindow(day: day) : next
-                    touch()
-                }
+            if let clip { clipControls(clip) } else { transport(day: day, now: now, shown: shown, head: head, window: window) }
+        }
+    }
+
+    /// The playhead, while a part is chosen.
+    private func place(at date: Date) {
+        resting?.cancel()
+        scrub(to: date)
+        restClip()
+    }
+
+    private func transport(
+        day: DateInterval, now: Date, shown: [CameraEvent], head: Date?, window: Binding<CameraTimeWindow>
+    ) -> some View {
+        HStack(spacing: 0) {
+            CameraControl(symbol: "backward.end.fill", label: "Previous detection", enabled: neighbor(shown, later: false) != nil) {
+                step(later: false)
+            }
+            CameraControl(symbol: "gobackward.10", label: "Back 10 seconds") { jump(-10) }
+            CameraControl(symbol: tape.running ? "pause.fill" : "play.fill", label: tape.running ? "Pause" : "Play", enabled: stage.isRecording) {
+                tape.toggle()
+                touch()
+            }
+            CameraControl(symbol: "goforward.10", label: "Forward 10 seconds", enabled: stage.isRecording) { jump(10) }
+            CameraControl(symbol: "forward.end.fill", label: "Next detection", enabled: neighbor(shown, later: true) != nil) {
+                step(later: true)
+            }
+            Spacer(minLength: 0)
+            textControl(tape.fast ? "2x" : "1x", label: "Speed", value: tape.fast ? "Double" : "Normal", on: tape.fast, enabled: stage.isRecording) {
+                tape.toggleFast()
+                touch()
+            }
+            CameraControl(symbol: "scissors", label: "Save clip", enabled: stage.isRecording) {
+                beginClip(day: day, now: now, shown: shown)
+            }
+            textControl(window.wrappedValue.name, label: "Part of the day", value: window.wrappedValue.name, on: !window.wrappedValue.whole) {
+                // Closer with each press, and from the closest back to all.
+                var next = window.wrappedValue
+                let before = next
+                next.step(closer: true, about: head ?? now)
+                window.wrappedValue = next == before ? CameraTimeWindow(day: day) : next
+                touch()
             }
         }
     }
@@ -960,14 +1087,21 @@ struct CameraLiveView: View {
             // A question over the camera is answered first.
             guard flight.covers, decisions?.asking != true, model.entityHub.queue.prompt == nil else { return false }
             switch key {
-            case .close where clip != nil: clip = nil
+            case .close where clip != nil: endClip()
             case .close where wentFull && window.styleMask.contains(.fullScreen):
                 wentFull = false
                 window.toggleFullScreen(nil)
             case .close: model.closeCamera()
             // The arrows go through the video where there is some, with Shift
             // through the detections.
+            case .play where clip != nil: playClip()
+            case .earlier where clip != nil: nudgeClip(clipPart, -1)
+            case .later where clip != nil: nudgeClip(clipPart, 1)
+            case .markIn where clip != nil: markClip(.start)
+            case .markOut where clip != nil: markClip(.end)
+            case .save where clip != nil: saveClip()
             case _ where clip != nil: return false
+            case .markIn, .markOut, .save: return false
             case .play:
                 guard stage.isRecording else { return false }
                 tape.toggle()
@@ -981,14 +1115,21 @@ struct CameraLiveView: View {
         }
         #else
         ZStack {
-            Button("Close") { if clip != nil { clip = nil } else { model.closeCamera() } }.keyboardShortcut(.cancelAction)
-            if plays, clip == nil {
+            Button("Close") { if clip != nil { endClip() } else { model.closeCamera() } }.keyboardShortcut(.cancelAction)
+            if clip != nil {
+                Button("Play or pause the clip") { playClip() }.keyboardShortcut(.space, modifiers: [])
+                Button("Start here") { markClip(.start) }.keyboardShortcut("i", modifiers: [])
+                Button("End here") { markClip(.end) }.keyboardShortcut("o", modifiers: [])
+                Button("1 second earlier") { nudgeClip(clipPart, -1) }.keyboardShortcut(.leftArrow, modifiers: [])
+                Button("1 second later") { nudgeClip(clipPart, 1) }.keyboardShortcut(.rightArrow, modifiers: [])
+                Button("Save clip") { saveClip() }.keyboardShortcut(.return, modifiers: [])
+            } else if plays {
                 Button("Play or pause") { if stage.isRecording { tape.toggle() } }.keyboardShortcut(.space, modifiers: [])
                 Button("Back 10 seconds") { jump(-10) }.keyboardShortcut(.leftArrow, modifiers: [])
                 Button("Forward 10 seconds") { if stage.isRecording { jump(10) } }.keyboardShortcut(.rightArrow, modifiers: [])
                 Button("Previous detection") { step(later: false) }.keyboardShortcut(.leftArrow, modifiers: .shift)
                 Button("Next detection") { step(later: true) }.keyboardShortcut(.rightArrow, modifiers: .shift)
-            } else if keeps, clip == nil {
+            } else if keeps {
                 Button("Previous detection") { step(later: false) }.keyboardShortcut(.leftArrow, modifiers: [])
                 Button("Next detection") { step(later: true) }.keyboardShortcut(.rightArrow, modifiers: [])
             }

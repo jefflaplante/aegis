@@ -101,24 +101,99 @@ final class CameraFootageTests: XCTestCase {
         }
     }
 
-    func testTheClipKeepsItsBounds() {
-        let at = day.start.addingTimeInterval(1000)
-        var clip = CameraClipRange(around: at, event: nil, longest: 300, now: day.end)
-        XCTAssertEqual(clip.length, 30)
-        clip.moveEnd(by: 1000, now: day.end)
-        XCTAssertEqual(clip.length, 300)
-        clip.moveStart(by: -100)
-        XCTAssertEqual(clip.length, 300)
-        clip.moveStart(by: 1000)
-        XCTAssertEqual(clip.length, CameraClipRange.shortest)
-        let event = CameraEvent(id: 1, camera: "a", kinds: [.person], start: at, end: at.addingTimeInterval(20))
-        clip = CameraClipRange(around: at, event: event, longest: 300, now: day.end)
-        XCTAssertEqual(clip.start, at.addingTimeInterval(-5))
-        XCTAssertEqual(clip.length, 30)
+    private func clip(_ at: Date, event: CameraEvent? = nil, missing: [DateInterval] = [], now: Date? = nil) throws -> CameraClipRange {
+        try XCTUnwrap(CameraClipRange(around: at, event: event, longest: 300, day: day, missing: missing, now: now ?? day.end.addingTimeInterval(60)))
+    }
+
+    func testAClipBeginsAroundWhatIsWatched() throws {
+        let at = day.start.addingTimeInterval(4000)
+        XCTAssertEqual(try clip(at).interval, DateInterval(start: at.addingTimeInterval(-15), duration: 30))
+        var event = CameraEvent(id: 1, camera: "a", kinds: [.person], start: at, end: at.addingTimeInterval(20))
+        XCTAssertEqual(try clip(at, event: event).interval, DateInterval(start: at.addingTimeInterval(-5), duration: 30))
+        // One too long to save whole: around what is shown of it.
+        event.end = at.addingTimeInterval(1200)
+        let shown = at.addingTimeInterval(600)
+        XCTAssertEqual(try clip(shown, event: event).interval, DateInterval(start: shown.addingTimeInterval(-15), duration: 30))
         // Not later than what is recorded already.
-        clip = CameraClipRange(around: at, event: nil, longest: 300, now: at.addingTimeInterval(10))
-        XCTAssertLessThanOrEqual(clip.end, at)
-        XCTAssertGreaterThanOrEqual(clip.length, CameraClipRange.shortest)
+        event.end = nil
+        for event in [event, nil] {
+            var new = try clip(at, event: event, now: at.addingTimeInterval(10))
+            XCTAssertEqual(new.interval, DateInterval(start: at.addingTimeInterval(-35), duration: 30))
+            // More comes in while it is chosen, up to where the video ends.
+            new.move(.end, to: at.addingTimeInterval(20))
+            XCTAssertEqual(new.end, at.addingTimeInterval(-5))
+            new.grow(now: at.addingTimeInterval(60))
+            new.move(.end, to: at.addingTimeInterval(20))
+            XCTAssertEqual(new.end, at.addingTimeInterval(20))
+            new.grow(now: day.end.addingTimeInterval(500))
+            XCTAssertEqual(new.within.end, day.end)
+        }
+        XCTAssertNil(CameraClipRange(around: at, event: nil, longest: 300, day: day, missing: [], now: day.start.addingTimeInterval(16)))
+        XCTAssertNil(CameraClipRange(around: at, event: nil, longest: 300, day: day, missing: [day], now: day.end))
+    }
+
+    func testTheHandlesStopAtTheirLimits() throws {
+        let at = day.start.addingTimeInterval(4000)
+        var range = try clip(at)
+        XCTAssertNil(range.stop(.end))
+        range.move(.end, to: at.addingTimeInterval(1000))
+        XCTAssertEqual(range.length, 300)
+        XCTAssertEqual(range.stop(.end), .longest)
+        range.move(.start, to: at.addingTimeInterval(-1000))
+        XCTAssertEqual(range.length, 300)
+        range.move(.start, to: at.addingTimeInterval(1000))
+        XCTAssertEqual(range.length, CameraClipRange.shortest)
+        // Not over a part without video.
+        let holes = [DateInterval(start: at.addingTimeInterval(-60), duration: 40), DateInterval(start: at.addingTimeInterval(50), duration: 10)]
+        range = try clip(at, missing: holes)
+        range.move(.start, to: at.addingTimeInterval(-100))
+        range.move(.end, to: at.addingTimeInterval(100))
+        XCTAssertEqual(range.interval, DateInterval(start: holes[0].end, end: holes[1].start))
+        XCTAssertEqual(range.stop(.start), .recorded)
+        XCTAssertEqual(range.stop(.end), .recorded)
+        // Moved as a whole it keeps its length.
+        range.move(.start, to: at)
+        range.move(.whole, to: at.addingTimeInterval(-500))
+        XCTAssertEqual(range.interval, DateInterval(start: holes[0].end, duration: 50))
+        range.move(.whole, to: at.addingTimeInterval(500))
+        XCTAssertEqual(range.interval, DateInterval(start: at, duration: 50))
+    }
+
+    func testMarkingAtThePlayhead() throws {
+        let at = day.start.addingTimeInterval(4000)
+        var range = try clip(at)
+        range.mark(.start, at: at)
+        XCTAssertEqual(range.interval, DateInterval(start: at, duration: 15))
+        // Beyond the end, the end goes along.
+        range.mark(.start, at: at.addingTimeInterval(60))
+        XCTAssertEqual(range.interval, DateInterval(start: at.addingTimeInterval(60), duration: 15))
+        range.mark(.end, at: at)
+        XCTAssertEqual(range.interval, DateInterval(start: at.addingTimeInterval(-15), duration: 15))
+        range.mark(.end, at: at.addingTimeInterval(1000))
+        XCTAssertEqual(range.interval, DateInterval(start: at.addingTimeInterval(700), duration: 300))
+        range.mark(.end, at: day.end.addingTimeInterval(100))
+        XCTAssertEqual(range.end, day.end)
+        XCTAssertEqual(range.length, 300)
+    }
+
+    func testFindingTheHandles() throws {
+        typealias R = CameraClipRange
+        XCTAssertEqual(R.part(at: 90, start: 100, end: 160, handle: 44), .start)
+        XCTAssertEqual(R.part(at: 130, start: 100, end: 160, handle: 44), .whole)
+        XCTAssertEqual(R.part(at: 170, start: 100, end: 160, handle: 44), .end)
+        XCTAssertNil(R.part(at: 40, start: 100, end: 160, handle: 44))
+        // However short it is, each handle has its 44 points.
+        for width in [1.0, 4, 20, 200] {
+            let at = stride(from: 0.0, to: 500, by: 0.5).map { R.part(at: $0, start: 200, end: 200 + width, handle: 44) }
+            XCTAssertGreaterThanOrEqual(at.filter { $0 == .start }.count, 88, "\(width)")
+            XCTAssertGreaterThanOrEqual(at.filter { $0 == .end }.count, 88, "\(width)")
+        }
+        let at = day.start.addingTimeInterval(4000), marks = [at, at.addingTimeInterval(3)]
+        XCTAssertEqual(R.snap(at.addingTimeInterval(2), to: marks, reach: 2), marks[1])
+        XCTAssertEqual(R.snap(at.addingTimeInterval(6), to: marks, reach: 2), at.addingTimeInterval(6))
+        let window = try clip(at).window(day: day)
+        XCTAssertEqual(window.range.duration, 180)
+        XCTAssertTrue(window.range.contains(at))
     }
 
     func testSteppingThroughDetectionsFromAMoment() {

@@ -126,7 +126,7 @@ public struct CameraTimeWindow: Equatable, Sendable {
     public private(set) var range: DateInterval
 
     /// The shortest stretch.
-    public static let closest: TimeInterval = 180
+    public static let closest: TimeInterval = 60
     /// The stretches the buttons go through, after the whole day.
     public static let steps: [TimeInterval] = [6 * 3600, 3600, 900, 180]
 
@@ -235,35 +235,121 @@ extension CameraFootage {
     public static let widest = 4096
 }
 
-/// The part of a recording to save.
+/// The part of a recording to save, as it is chosen on the timeline: a start
+/// and an end that keep within the longest clip and within one stretch of
+/// recorded video.
 public struct CameraClipRange: Equatable, Sendable {
+    public enum Part: Sendable { case start, end, whole }
+    /// Why a handle goes no further.
+    public enum Stop: Sendable { case longest, recorded }
+
     public private(set) var start: Date
     public private(set) var end: Date
     public let longest: TimeInterval
-    public static let shortest: TimeInterval = 5
+    /// The recorded video around it.
+    public private(set) var within: DateInterval
+    /// Where that stretch ends once all of it is recorded.
+    private let limit: Date
+    /// Nothing can be fetched yet of the last seconds.
+    private static let delay: TimeInterval = 15
+    public static let shortest: TimeInterval = 2
+    /// The video before and after a detection.
+    public static let around: TimeInterval = 5
 
-    /// Around a detection, or around the moment that is shown.
-    public init(around date: Date, event: CameraEvent?, longest: TimeInterval, now: Date) {
+    /// Around the detection that is shown at `date`, or around `date`. Nil
+    /// where too little was recorded.
+    public init?(around date: Date, event: CameraEvent?, longest: TimeInterval, day: DateInterval, missing: [DateInterval], now: Date) {
+        let last = min(day.end, now.addingTimeInterval(-Self.delay))
+        guard last > day.start else { return nil }
+        let date = min(max(date, day.start), last)
+        // At the edge of a gap the video is on the other side of it.
+        let from = missing.filter { $0.start <= date && $0.end > day.start }.map(\.end).max() ?? day.start
+        let to = missing.filter { $0.start > max(date, from) }.map(\.start).min() ?? day.end
+        guard min(to, last).timeIntervalSince(max(from, day.start)) >= Self.shortest else { return nil }
+        within = DateInterval(start: max(from, day.start), end: min(to, last))
+        limit = min(to, day.end)
         self.longest = max(longest, Self.shortest)
-        var from = date.addingTimeInterval(-15), to = date.addingTimeInterval(15)
+        var a = date.addingTimeInterval(-15), b = date.addingTimeInterval(15)
         if let event {
-            from = event.start.addingTimeInterval(-5)
-            to = (event.end ?? date).addingTimeInterval(5)
+            let first = event.start.addingTimeInterval(-Self.around), final = (event.end ?? now).addingTimeInterval(Self.around)
+            // A longer one is not saved whole: then it is what is shown of it.
+            if final.timeIntervalSince(first) <= self.longest { (a, b) = (first, final) }
         }
-        let last = now.addingTimeInterval(-15)
-        end = min(max(to, from.addingTimeInterval(Self.shortest)), last)
-        start = min(from, end.addingTimeInterval(-Self.shortest))
-        if end.timeIntervalSince(start) > self.longest { end = start.addingTimeInterval(self.longest) }
+        // What is not recorded yet is made up for before it.
+        if b > within.end, within.end < limit { a = min(a, within.end.addingTimeInterval(-30)) }
+        a = min(max(a, within.start), within.end.addingTimeInterval(-Self.shortest))
+        start = a
+        end = min(max(b, a.addingTimeInterval(Self.shortest)), within.end, a.addingTimeInterval(self.longest))
     }
 
     public var length: TimeInterval { end.timeIntervalSince(start) }
+    public var interval: DateInterval { DateInterval(start: start, end: end) }
 
-    public mutating func moveStart(by seconds: TimeInterval) {
-        start = min(max(start.addingTimeInterval(seconds), end.addingTimeInterval(-longest)), end.addingTimeInterval(-Self.shortest))
+    /// More has been recorded since.
+    public mutating func grow(now: Date) {
+        within.end = max(within.end, min(limit, now.addingTimeInterval(-Self.delay)))
     }
 
-    public mutating func moveEnd(by seconds: TimeInterval, now: Date) {
-        end = max(min(end.addingTimeInterval(seconds), start.addingTimeInterval(longest), now.addingTimeInterval(-15)), start.addingTimeInterval(Self.shortest))
+    /// The moment to look at while `part` is moved.
+    public func moment(_ part: Part) -> Date { part == .end ? end : start }
+
+    /// Moves a handle, or all of it by its start, as far as it goes.
+    public mutating func move(_ part: Part, to date: Date) {
+        switch part {
+        case .start:
+            start = min(max(date, within.start, end.addingTimeInterval(-longest)), end.addingTimeInterval(-Self.shortest))
+        case .end:
+            end = max(min(date, within.end, start.addingTimeInterval(longest)), start.addingTimeInterval(Self.shortest))
+        case .whole:
+            let length = self.length
+            start = max(min(date, within.end.addingTimeInterval(-length)), within.start)
+            end = start.addingTimeInterval(length)
+        }
+    }
+
+    /// Sets a handle at a moment. The other one goes along where the moment is
+    /// beyond it or too far from it.
+    public mutating func mark(_ part: Part, at date: Date) {
+        guard part != .whole else { return move(.whole, to: date) }
+        let date = min(max(date, within.start), within.end), length = self.length
+        if part == .start {
+            start = min(date, within.end.addingTimeInterval(-Self.shortest))
+            if end.timeIntervalSince(start) < Self.shortest { end = min(start.addingTimeInterval(length), within.end) }
+            end = min(end, start.addingTimeInterval(longest))
+        } else {
+            end = max(date, within.start.addingTimeInterval(Self.shortest))
+            if end.timeIntervalSince(start) < Self.shortest { start = max(end.addingTimeInterval(-length), within.start) }
+            start = max(start, end.addingTimeInterval(-longest))
+        }
+    }
+
+    /// What holds `part` where it is, outwards.
+    public func stop(_ part: Part) -> Stop? {
+        if part != .end, start.timeIntervalSince(within.start) < 0.01 { return .recorded }
+        if part != .start, within.end.timeIntervalSince(end) < 0.01 { return .recorded }
+        return part != .whole && length > longest - 0.01 ? .longest : nil
+    }
+
+    /// The nearest of `marks` at most `reach` away, or `date`.
+    public static func snap(_ date: Date, to marks: [Date], reach: TimeInterval) -> Date {
+        marks.filter { abs($0.timeIntervalSince(date)) <= reach }
+            .min { abs($0.timeIntervalSince(date)) < abs($1.timeIntervalSince(date)) } ?? date
+    }
+
+    /// The part under a finger at `x`. The handles lie outside of what they
+    /// hold, so that they stay apart however short it is.
+    public static func part(at x: Double, start: Double, end: Double, handle: Double) -> Part? {
+        let inside = min(8, (end - start) / 4)
+        if x >= start - handle + inside, x <= start + inside { return .start }
+        if x >= end - inside, x <= end + handle - inside { return .end }
+        return x > start && x < end ? .whole : nil
+    }
+
+    /// The stretch of the day to choose it in.
+    public func window(day: DateInterval) -> CameraTimeWindow {
+        var window = CameraTimeWindow(day: day)
+        window.show(max(length * 4, 180), with: start.addingTimeInterval(length / 2))
+        return window
     }
 }
 

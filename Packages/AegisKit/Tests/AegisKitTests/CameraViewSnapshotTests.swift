@@ -86,14 +86,22 @@ final class CameraViewSnapshotTests: XCTestCase {
             window.show(length, with: head)
             return window
         }
-        let clip = CameraClipRange(around: head, event: event, longest: 300, now: Date())
+        let clip = try XCTUnwrap(CameraClipRange(around: head, event: event, longest: 300, day: day, missing: missing, now: Date()))
+        let edit = CameraClipEdit(range: .constant(clip), selected: .start, marks: [], moved: { _ in }, done: { _ in }, nudge: { _, _ in })
         let view = VStack(spacing: 18) {
             ForEach(windows.indices, id: \.self) { i in
                 CameraScrubber(
                     name: "Front door", window: .constant(windows[i]), events: events, kinds: Set(CameraDetection.Kind.allCases), missing: missing,
                     unheard: unheard, current: event, head: head, now: Date(), onSelect: { _ in }, onGo: { _ in }, onScrub: { _ in }, onRelease: { _ in })
             }
-            CameraClipPanel(model: AppModel(), camera: LiveCamera(id: "demo-front-door", title: "Front door"), range: clip) {}
+VStack(spacing: 0) {
+                CameraClipTimes(range: clip, selected: .start, day: day)
+                CameraScrubber(
+                    name: "Front door", window: .constant(clip.window(day: day)), events: events, kinds: Set(CameraDetection.Kind.allCases), missing: missing,
+                    unheard: unheard, current: event, head: head, now: Date(), onSelect: { _ in }, onGo: { _ in }, onScrub: { _ in }, onRelease: { _ in },
+                    clip: edit)
+                CameraClipBar(saver: CameraClipSaver(), playing: false, onPlay: {}, onSave: {}, onCancel: {})
+            }
         }
         .padding(12).frame(width: 402).background(Color.black).environment(\.colorScheme, .dark)
         let host = NSHostingView(rootView: view)

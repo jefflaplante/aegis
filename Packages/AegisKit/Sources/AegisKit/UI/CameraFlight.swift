@@ -500,7 +500,7 @@ extension CameraProbe: NSViewRepresentable {
 /// Keys for the open camera, before anything behind it hears of them. A
 /// button's shortcut would do if no text field had the keyboard.
 struct CameraKeys: NSViewRepresentable {
-    enum Key { case close, earlier, later, play, earlierDetection, laterDetection }
+    enum Key { case close, earlier, later, play, earlierDetection, laterDetection, markIn, markOut, save }
     /// Returns whether it took the key.
     let press: (Key, NSWindow) -> Bool
 
@@ -524,7 +524,14 @@ struct CameraKeys: NSViewRepresentable {
                 case 49 where !shift: key = .play
                 case 123: key = shift ? .earlierDetection : .earlier
                 case 124: key = shift ? .laterDetection : .later
-                default: return event
+                case 36 where !shift, 76 where !shift: key = .save
+                default:
+                    // By the letter, wherever it is on the keyboard.
+                    switch event.charactersIgnoringModifiers {
+                    case "i": key = .markIn
+                    case "o": key = .markOut
+                    default: return event
+                    }
                 }
                 return self.press?(key, window) == true ? nil : event
             }

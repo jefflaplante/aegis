@@ -187,7 +187,7 @@ extension MediaAPI {
     }
 
     /// Saves a part of a recording as an MP4 file in the temporary folder.
-    func cameraClip(id: String, from: Date, to: Date, name: String) async throws -> URL {
+    func cameraClip(id: String, from: Date, to: Date, name: String) async throws -> (URL, start: Date?) {
         guard CameraID.isValid(id) else { throw CameraFailure.unknownCamera }
         func millis(_ date: Date) -> Int64 { Int64((date.timeIntervalSince1970 * 1000).rounded()) }
         let request = try cameraRequest("api/cameras/\(id)/footage/clip", query: "from=\(millis(from))&to=\(millis(to))&quality=high", timeout: 300)
@@ -200,7 +200,8 @@ extension MediaAPI {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let to = folder.appendingPathComponent(name)
         try FileManager.default.moveItem(at: file, to: to)
-        return to
+        let start = http.value(forHTTPHeaderField: "X-Camera-Captured-At").flatMap(Double.init).map { Date(timeIntervalSince1970: $0 / 1000) }
+        return (to, start)
     }
 }
 
