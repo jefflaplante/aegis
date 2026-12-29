@@ -64,6 +64,8 @@ final class ParityTests: XCTestCase {
     ]
     private static let onlyAegisHealth: Set<String> = ["askCoach"]
 
+    private static let logFood = "UIApplicationShortcutItemType: dev.aegis.ios.logfood"
+
     /// What the food screens offer only when an app hands it to them.
     func testTheFoodScreensOffersAreInBothApps() throws {
         let model = try source(of: "Packages/AegisShared/Sources/AegisFood/Sync")
@@ -96,7 +98,12 @@ final class ParityTests: XCTestCase {
         }
         let aegis = try declared("AegisIOS"), health = try declared("AegisHealthIOS")
         XCTAssertEqual(aegis.subtracting(health).subtracting(Self.onlyAegis), [])
-        XCTAssertEqual(health.subtracting(aegis).subtracting(Self.onlyAegisHealth), [])
+        XCTAssertEqual(health.subtracting(aegis).subtracting(Self.onlyAegisHealth), [Self.logFood])
+        // Aegis sets the same quick action while it runs, so that it can
+        // take it away on a household member's connection.
+        let shared = try source(of: "Packages/AegisShared/Sources/AegisFitness")
+        XCTAssertTrue(shared.contains(#"static let type = "dev.aegis.ios.logfood""#))
+        XCTAssertTrue(shared.contains("FoodShortcut.offer("))
         XCTAssertTrue(try block("AegisHealthWatch").contains("Apps/watchOS/LiftIntents.swift"))
     }
 }
