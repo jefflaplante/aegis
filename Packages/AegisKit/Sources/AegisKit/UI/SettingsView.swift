@@ -19,6 +19,8 @@ struct SettingsView: View {
     @ObservedObject private var focus = FocusModel.shared
     #endif
     @State private var token = ""
+    /// A pasted invite link.
+    @State private var invite = ""
     @State private var authKey = ""
     @Environment(\.openURL) private var openURL
 
@@ -56,6 +58,14 @@ struct SettingsView: View {
                     }
 
                     HUDPanel(title: "Gateway") {
+                        if !model.demoActive {
+                            HStack(alignment: .bottom, spacing: 10) {
+                                HUDField(
+                                    label: "Invite", placeholder: "Paste the link you were given, or fill in the rest",
+                                    text: $invite, onSubmit: openInvite)
+                                HUDButton(title: "Open", enabled: !invite.isEmpty, action: openInvite)
+                            }
+                        }
                         HUDField(label: "Address", placeholder: "https://conduit.your-tailnet.ts.net", text: $draft.endpoint.baseURL)
                         HUDField(
                             label: "Access token",
@@ -308,6 +318,12 @@ struct SettingsView: View {
                     .accessibilityHidden(true))
         }
         .transition(.opacity)
+    }
+
+    private func openInvite() {
+        guard !invite.isEmpty else { return }
+        model.openInvite(GatewayInvite(text: invite))
+        invite = ""
     }
 
     private var tailnetLabel: String {

@@ -64,6 +64,11 @@ targets:
         # peers here, both raise the local network prompt.
         NSLocalNetworkUsageDescription: Aegis connects to your Conduit server and to your tailnet's devices on this network.
         NSSpeechRecognitionUsageDescription: Aegis turns what you say into text on this Mac.
+        # An invite to a Conduit server opens the app at aegis://invite?….
+        CFBundleURLTypes:
+          - CFBundleURLName: $(PRODUCT_BUNDLE_IDENTIFIER).invite
+            CFBundleURLSchemes:
+              - aegis
         NSAppTransportSecurity:
           # Allows http://localhost for a gateway on this machine. Every
           # other host still requires TLS.
@@ -171,7 +176,8 @@ targets:
         # widgets draw from (GlanceStore in AegisCore). The same name is
         # in the widget extension's Info.plist and in both entitlements.
         AegisAppGroup: group.$(AEGIS_IOS_BUNDLE_PREFIX).ios
-        # A tap on a widget opens the app at aegis://widget/<name>.
+        # A tap on a widget opens the app at aegis://widget/<name>, an
+        # invite to a Conduit server at aegis://invite?….
         CFBundleURLTypes:
           - CFBundleURLName: $(AEGIS_IOS_BUNDLE_PREFIX).ios.widget
             CFBundleURLSchemes:

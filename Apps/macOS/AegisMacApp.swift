@@ -19,6 +19,8 @@ struct AegisMacApp: App {
         WindowGroup(id: "main") {
             RootView(model: model)
                 .frame(minWidth: 760, minHeight: 560)
+                // An invite link opens in the window there is.
+                .handlesExternalEvents(preferring: ["*"], allowing: ["*"])
         }
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1320, height: 820)

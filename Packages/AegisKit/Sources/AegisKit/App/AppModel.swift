@@ -433,6 +433,9 @@ public final class AppModel: ObservableObject {
     /// Set when the gateway presented a TLS certificate this device does
     /// not trust; Config shows it and offers to trust it.
     @Published public private(set) var untrustedCertificate: UntrustedCertificate?
+
+    /// An invite link that was opened (AppModel+Invite).
+    @Published var pendingInvite: PendingInvite?
     /// Wall-display mode: full screen, no controls, voice only. On when the
     /// setting is on or the app was launched with `--kiosk`.
     @Published public private(set) var kiosk = false
@@ -667,11 +670,15 @@ public final class AppModel: ObservableObject {
         if !on { FlapSound.shared.stop() }
     }
 
-    public func applySettings(_ next: AppSettings, token: String?, tailnetAuthKey: String?) {
+    /// `pinGiven`: the certificate in `next` came with the new address (an
+    /// invite), so it is not the old gateway's left in the form.
+    public func applySettings(
+        _ next: AppSettings, token: String?, tailnetAuthKey: String?, pinGiven: Bool = false
+    ) {
         var next = next
         // A typed fingerprint is stored as bare hex; anything else is dropped.
         next.endpoint.pinnedFingerprint = CertificateFingerprint.normalize(next.endpoint.pinnedFingerprint) ?? ""
-        if next.endpoint.normalizedBase != settings.endpoint.normalizedBase,
+        if !pinGiven, next.endpoint.normalizedBase != settings.endpoint.normalizedBase,
            next.endpoint.pinnedFingerprint == settings.endpoint.pinnedFingerprint {
             // A different gateway: the old one's certificate is not its.
             next.endpoint.pinnedFingerprint = ""
@@ -694,6 +701,9 @@ public final class AppModel: ObservableObject {
         if token != nil || endpointChanged { switchIdentityIfNeeded() }
         connect()
     }
+
+    /// The tailnet node's state, from a start outside `connect`.
+    func noteTailnet(_ status: TailnetStatus) { tailnet = status }
 
     // MARK: Demo
 

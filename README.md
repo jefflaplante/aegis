@@ -353,6 +353,22 @@ Conduit can serve a household: the owner invites members (`conduit member
 invite <name>`), each with a member token of their own. Aegis works for
 both, and for a gateway or install without members nothing changes.
 
+### Opening an invite
+
+The invite is a QR code and the same as a link (`aegis://invite?…`). With
+Aegis installed, point the camera at the code, open the link, or paste it in
+**Config > Gateway > Invite**. Aegis shows the server's address, and what it
+would leave if it is connected already, and sends nothing before **Connect**.
+Then it exchanges the invite's one-use code for a token of this device's own
+(`POST /api/invite`, Conduit's docs/rich-client.md "Invites") and connects.
+
+- The link names the server's certificate; a server with another one is sent
+  nothing. Redirects are not followed, and a plain `http` address is refused
+  outside a tailnet.
+- A used, expired or withdrawn invite says so. Nothing changes on the device
+  until there is a token.
+- The demo opens no invites: quit it first.
+
 ### Signed in as a member
 
 Once an install has members, Conduit's first frame (`gateway_info`) says

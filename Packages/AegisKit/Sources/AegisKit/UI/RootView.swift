@@ -222,12 +222,19 @@ struct InterfaceView: View {
         }
         // The focus timer's face, from the header or the corner.
         .modifier(FocusHost(model: model))
-        #if os(iOS)
-        // A tap on a Home Screen or Lock Screen widget.
+        // An invite, or a tap on a Home Screen or Lock Screen widget.
         .onOpenURL { url in
+            if model.openInvite(url) { return }
+            #if os(iOS)
             if model.openWidget(url) { pane = .training }
+            #endif
         }
-        #endif
+        .overlay {
+            if let pending = model.pendingInvite {
+                InviteView(model: model, pending: pending)
+                    .id(RootView.buildIdentity(model))
+            }
+        }
         // A device command the gateway wants confirmed, or a code for:
         // above everything, the canvas and notifications included.
         // Under the confirmation, which a command sent from the card may raise.
