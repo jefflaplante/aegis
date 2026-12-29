@@ -127,7 +127,7 @@ final class HouseStageTests: XCTestCase {
         _ = try await picture(stage, 1800, 1200, name: "plan-apart")
         let walker = HouseWalker(model)
         // From the room that is best connected: a plan may have places with
-        // no way in, a crawl space under the house for one.
+        // no way in.
         let rooms = model.rooms.filter { !$0.quiet }
         let spots = rooms.compactMap { r in walker.standing(near: r.label, floor: r.floor).map { (r, $0) } }
         var best = (rooms: Set<Int>(), room: 0, at: PlanPoint())
