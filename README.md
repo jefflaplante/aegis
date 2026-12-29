@@ -1567,6 +1567,14 @@ on it opens the house over the window.
 - **Points and icons.** From afar a device is a point in the color of its
   state, larger with a ring for motion, a leak or an open lock. A tap there
   goes to the room. Near a room the points grow into icons, and those switch.
+  On an iPad and a Mac the icons and the room names grow with the rooms, up
+  to a limit; icons that would lie on each other move apart.
+- **Furniture.** The plan says what stands where and which way it faces, and
+  the app builds each piece from its kind and size: seats, tables, beds,
+  shelves, kitchen and laundry appliances, baths and showers. Counters that
+  touch share one worktop with the sink and the hob set into it. A kind the
+  app does not know is a plain box. The blueprint draws the same pieces as
+  symbols.
 - **States.** A lamp lights its own room and no other, and so does a switch,
   unless its properties say it is not a light. Blinds and garage
   doors stand where they are, fans turn, motion pulses. An unavailable
@@ -2154,7 +2162,7 @@ Packages/AegisShared/        what Aegis and Aegis Health share
   Sources/AegisFitness/  what the logs need from the iPhone: Apple Health, scanner, widgets, reminders
   Sources/AegisSettings/ the settings panels both apps show
   Sources/AegisFocus/    the focus timer: its rules, tape and Live Activity
-  Sources/AegisHouse/    a house plan as geometry: rooms, walls and stairs as triangles, ways on foot
+  Sources/AegisHouse/    a house plan as geometry: rooms, walls, stairs and furniture as triangles, ways on foot
   Sources/AegisWatchKit/ the workout on the watch
   Tests/                 a test target for each
 Packages/AegisKit/           Aegis, the Conduit client

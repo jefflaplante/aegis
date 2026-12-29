@@ -59,7 +59,16 @@ public class HouseTouchView: HousePlatformView {
     public override func hitTest(_ point: NSPoint) -> NSView? { hands == nil ? nil : super.hitTest(point) }
     public override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
-    private var travelled: Float = 0
+    /// The window is dragged by its bar, never by the house.
+    public override var mouseDownCanMoveWindow: Bool { false }
+
+    private var travelled: Float = 0, last = SIMD2<Float>()
+    /// How far the pointer went since the last event.
+    private func went(_ e: NSEvent) -> SIMD2<Float> {
+        let p = point(e)
+        defer { last = p }
+        return p - last
+    }
     private func point(_ e: NSEvent) -> SIMD2<Float> {
         let p = convert(e.locationInWindow, from: nil)
         return SIMD2(Float(p.x), Float(p.y))
@@ -67,11 +76,11 @@ public class HouseTouchView: HousePlatformView {
 
     public override func mouseDown(with event: NSEvent) {
         window?.makeFirstResponder(self)
-        travelled = 0
+        (travelled, last) = (0, point(event))
         held = hands?.grab(point(event), size) ?? false
     }
     public override func mouseDragged(with event: NSEvent) {
-        let d = SIMD2(Float(event.deltaX), Float(event.deltaY))
+        let d = went(event)
         travelled += simd_length(d)
         if held {
             if travelled > 3 { hands?.carry(point(event), size, false) }
@@ -93,9 +102,9 @@ public class HouseTouchView: HousePlatformView {
         released()
         touched()
     }
-    public override func rightMouseDown(with event: NSEvent) { travelled = 0 }
+    public override func rightMouseDown(with event: NSEvent) { (travelled, last) = (0, point(event)) }
     public override func rightMouseDragged(with event: NSEvent) {
-        let d = SIMD2(Float(event.deltaX), Float(event.deltaY))
+        let d = went(event)
         travelled += simd_length(d)
         panned(by: d)
     }

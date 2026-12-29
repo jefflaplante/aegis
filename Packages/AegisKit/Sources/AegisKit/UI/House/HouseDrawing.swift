@@ -69,7 +69,7 @@ struct HouseModelDrawing: View {
             tap: { p, size in
                 if let id = stage.badge(at: p, in: size) { return touch.device(id) }
                 // A point stands for its room: too small to mean one device.
-                if let id = stage.badge(at: p, in: size, icons: false, reach: 14), let d = scene.device(id), d.spot.room != nil {
+                if let id = stage.badge(at: p, in: size, icons: false), let d = scene.device(id), d.spot.room != nil {
                     return touch.place(d.spot.point, d.spot.floor, d.spot.room)
                 }
                 // To put a device down, the spot itself; else the room it shows.

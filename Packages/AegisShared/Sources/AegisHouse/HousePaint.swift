@@ -56,11 +56,11 @@ final class HousePaint {
         resource = try TextureResource(from: texture)
     }
 
-    /// Where a corner of a face is in the texture: the middles of the outer
-    /// texels, so that neighbours never mix.
+    /// Where a corner of a face is in the texture: one texel in from its
+    /// patch, so that neighbours never mix, not even along an edge.
     func corner(_ face: Int, _ k: Int) -> SIMD2<Float> {
-        let p = Float(Self.patch), at = SIMD2(Float(face % columns), Float(face / columns)) * p + 0.5
-        let q = at + (k == 1 ? SIMD2(p - 1, 0) : k == 2 ? SIMD2(0, p - 1) : .zero)
+        let p = Float(Self.patch), at = SIMD2(Float(face % columns), Float(face / columns)) * p + 1.5
+        let q = at + (k == 1 ? SIMD2(p - 3, 0) : k == 2 ? SIMD2(0, p - 3) : .zero)
         return SIMD2(q.x / Float(columns * Self.patch), 1 - q.y / Float(rows * Self.patch))
     }
 
@@ -101,6 +101,10 @@ final class HousePaint {
         case .stair: SIMD3(0.27, 0.49, 0.80)
         case .rail: SIMD3(0.55, 0.72, 0.95)
         case .glass: SIMD3(0.36, 0.72, 0.95)
+        case .soft: SIMD3(0.36, 0.58, 0.88)
+        case .top: SIMD3(0.46, 0.66, 0.90)
+        case .bright: SIMD3(0.66, 0.80, 0.95)
+        case .dark: SIMD3(0.07, 0.15, 0.29)
         }
     }
 
@@ -116,7 +120,7 @@ final class HousePaint {
         uint i = at.y / 8 * u.columns + at.x / 8;
         if (i >= u.faces) { out.write(float4(0), at); return; }
         const device Face &f = faces[i];
-        float2 k = float2(at % 8) / 7;
+        float2 k = (float2(at % 8) - 1) / 5;
         float3 p = f.a.xyz + f.u.xyz * k.x + f.v.xyz * k.y, n = f.n.xyz;
         int surface = int(f.n.w), room = int(f.a.w);
         float3 c = f.color.rgb * (0.62 + 0.20 * n.y + 0.13 * n.x + 0.10 * n.z);

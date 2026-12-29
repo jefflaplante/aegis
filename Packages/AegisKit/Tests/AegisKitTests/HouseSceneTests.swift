@@ -103,6 +103,14 @@ final class HouseSceneTests: XCTestCase {
         XCTAssertTrue(s.show(in: made, .init(icons: true)).badges.allSatisfy(\.near), "editing takes hold of any")
     }
 
+    func testThePlanShowsTheFloorOfThePickedRoom() {
+        let loft = made.room(named: "Loft")!, s = scene()
+        XCTAssertNotEqual(loft.floor, HouseScreen.mainFloor(made, s))
+        XCTAssertEqual(HouseScreen.planFloor(.init(room: loft.id), made, s), loft.floor)
+        XCTAssertEqual(HouseScreen.planFloor(.init(), made, s), HouseScreen.mainFloor(made, s))
+        XCTAssertEqual(HouseScreen.planFloor(.init(floor: 0, room: loft.id), made, s), 0, "a floor that was chosen stays")
+    }
+
     // MARK: The plan under the fingers
 
     func testThePlanZoomsAroundTheFingersWithinLimits() {

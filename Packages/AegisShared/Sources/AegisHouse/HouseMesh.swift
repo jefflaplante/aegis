@@ -4,6 +4,9 @@ import simd
 /// What a surface is, for its colour. The shader knows the first two by number.
 public enum HouseSurface: UInt8, Sendable, CaseIterable {
     case wall, floor, object, door, stair, rail, glass
+    /// Cushions and bedding; worktops and table tops; metal and china; what
+    /// is black: a hob, a screen, a toe kick.
+    case soft, top, bright, dark
 }
 
 /// Triangles in the scene's frame, three corners each, grouped so that the
@@ -22,11 +25,38 @@ public struct HouseMesh: Sendable {
     public var parts: [Part] = []
     /// Edge lines, two ends each.
     public var lines: [SIMD3<Float>] = []
+    /// What becomes of each corner and line end in the cut-away view.
+    public var cuts: [Cut] = [], lineCuts: [Cut] = []
+
+    /// How a shape is cut where the walls are.
+    public enum Cut: Sendable, Equatable {
+        /// What is above comes down to the cut and closes it: a wall.
+        case press
+        /// A face above the cut is gone.
+        case vanish
+        /// The lid of a cupboard: it closes the cut, while its foot (metres)
+        /// is below it.
+        case lid(foot: Float)
+    }
 
     /// The positions with everything above `top` pressed down to it: the
     /// cut-away view.
     public func positions(below top: Float) -> [SIMD3<Float>] {
-        positions.map { SIMD3($0.x, min($0.y, top), $0.z) }
+        positions.indices.map { Self.pressed(positions, cuts, $0, below: top, corners: 3) }
+    }
+
+    /// One corner of a shape of `n`; one that is gone shrinks to a point.
+    @inline(__always)
+    static func pressed(_ p: [SIMD3<Float>], _ cuts: [Cut], _ i: Int, below top: Float, corners n: Int) -> SIMD3<Float> {
+        var q = p[i]
+        guard q.y > top else { return q }
+        let first = i - i % n
+        switch cuts.isEmpty ? .press : cuts[i] {
+        case .press: break
+        case .vanish: if (first..<first + n).allSatisfy({ p[$0].y > top }) { q = p[first] }
+        case .lid(let foot): if foot >= top { q = p[first] }
+        }
+        return SIMD3(q.x, min(q.y, top), q.z)
     }
 
     /// The edge lines as thin three-sided bars, for a renderer without
@@ -58,28 +88,40 @@ public struct HouseMesh: Sendable {
 struct HouseMesher {
     var roomAt: (PlanPoint) -> Int?
     private struct Key: Hashable { var room: Int; var surface: UInt8 }
-    private var faces: [Key: (p: [SIMD3<Float>], n: [SIMD3<Float>])] = [:]
-    private var lines: [SIMD3<Float>] = []
+    private typealias Faces = (p: [SIMD3<Float>], n: [SIMD3<Float>], cut: [HouseMesh.Cut])
+    private var faces: [Key: Faces] = [:]
+    private var lines: [SIMD3<Float>] = [], lineCuts: [HouseMesh.Cut] = []
     private var drawn = Set<[Int32]>()
 
     init(roomAt: @escaping (PlanPoint) -> Int?) { self.roomAt = roomAt }
 
     /// a, b, c run counter-clockwise seen from where n points.
     mutating func triangle(_ a: SIMD3<Double>, _ b: SIMD3<Double>, _ c: SIMD3<Double>,
-                           _ n: SIMD3<Double>, _ room: Int?, _ surface: HouseSurface) {
+                           _ n: SIMD3<Double>, _ room: Int?, _ surface: HouseSurface, _ cut: HouseMesh.Cut = .press) {
         let w = HouseFrame.world(n)
-        faces[Key(room: room ?? -1, surface: surface.rawValue), default: ([], [])].p +=
-            [HouseFrame.world(a), HouseFrame.world(b), HouseFrame.world(c)]
-        faces[Key(room: room ?? -1, surface: surface.rawValue)]!.n += [w, w, w]
+        Self.add(&faces[Key(room: room ?? -1, surface: surface.rawValue), default: ([], [], [])],
+                 HouseFrame.world(a), HouseFrame.world(b), HouseFrame.world(c), w, cut)
     }
 
-    mutating func line(_ a: SIMD3<Double>, _ b: SIMD3<Double>) {
+    private static func add(_ f: inout Faces, _ a: SIMD3<Float>, _ b: SIMD3<Float>, _ c: SIMD3<Float>,
+                            _ n: SIMD3<Float>, _ cut: HouseMesh.Cut) {
+        f.p.append(a)
+        f.p.append(b)
+        f.p.append(c)
+        for _ in 0..<3 {
+            f.n.append(n)
+            f.cut.append(cut)
+        }
+    }
+
+    mutating func line(_ a: SIMD3<Double>, _ b: SIMD3<Double>, _ cut: HouseMesh.Cut = .press) {
         let p = HouseFrame.world(a), q = HouseFrame.world(b)
         // Neighbouring pieces share edges; once each is enough.
         let k = { (v: SIMD3<Float>) in [Int32((v.x * 1000).rounded()), Int32((v.y * 1000).rounded()), Int32((v.z * 1000).rounded())] }
         let s = k(p), t = k(q)
         guard s != t, drawn.insert(s.lexicographicallyPrecedes(t) ? s + t : t + s).inserted else { return }
         lines += [p, q]
+        lineCuts += [cut, cut]
     }
 
     /// A flat or sloping face, seen from above or from below.
@@ -130,13 +172,23 @@ struct HouseMesher {
         }
     }
 
+    /// Closes a cupboard where the walls are cut. Whole, it is just inside.
+    mutating func lid(_ ring: [PlanPoint], at z: Double, foot: Double, room: Int?) {
+        let cut = HouseMesh.Cut.lid(foot: Float(foot)), up = SIMD3<Double>(0, 0, 1)
+        for (a, b, c) in PlaneTriangulator.triangles(PlaneClipper.union([ring])[0]) {
+            triangle(SIMD3(a, z), SIMD3(b, z), SIMD3(c, z), up, room, .top, cut)
+        }
+        for i in ring.indices { line(SIMD3(ring[i], z), SIMD3(ring[(i + 1) % ring.count], z), cut) }
+    }
+
     func mesh() -> HouseMesh {
         var m = HouseMesh()
-        m.lines = lines
+        (m.lines, m.lineCuts) = (lines, lineCuts)
         for (k, f) in faces.sorted(by: { ($0.key.room, $0.key.surface) < ($1.key.room, $1.key.surface) }) {
             let start = m.positions.count
             m.positions += f.p
             m.normals += f.n
+            m.cuts += f.cut
             m.parts.append(.init(room: k.room < 0 ? nil : k.room, surface: HouseSurface(rawValue: k.surface)!,
                                  vertices: start..<m.positions.count))
         }

@@ -211,6 +211,19 @@ final class HouseStageTests: XCTestCase {
         settle(stage, show)
         stage.frame(animated: false)
         _ = try await picture(stage, 1800, 1200, name: "plan-apart")
+        // Rooms from close by, as "floor:room" or by number, from all sides.
+        for wanted in (ProcessInfo.processInfo.environment["HOUSE_ROOMS"] ?? "").split(separator: ",") {
+            let key = wanted.split(separator: ":").map(String.init)
+            guard key.count == 2, let room = model.room(named: key[1], floor: key[0]) else { continue }
+            show.lamps = [.init(id: "l", room: room.id, at: HouseFrame.world(room.label, room.z.lowerBound + 2.3), color: SIMD3(1, 0.9, 0.75), level: 1)]
+            (show.floor, show.room, show.apart) = (room.floor, room.id, 0)
+            settle(stage, show)
+            for turn in 0..<2 {
+                if turn == 1 { stage.camera.turn(.pi) }
+                stage.frame(room: room.id, animated: false)
+                _ = try await picture(stage, 1800, 1200, name: "room-\(key[0])-\(key[1].filter(\.isLetter))-\(turn)")
+            }
+        }
     }
 
     /// What a frame costs at the size of a large window. Measured only when

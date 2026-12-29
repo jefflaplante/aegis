@@ -25,6 +25,8 @@ public final class HouseStage {
         let entity: ModelEntity
         var badge: HouseShow.Badge
         var growth: Float?, goal: Float = 0
+        /// Points across it as drawn last, and how far it had to move aside.
+        var size: Float = 0, aside = SIMD2<Float>()
         var isIcon: Bool { HouseMarks.isIcon(goal) }
         var look: HouseShow.Look { HouseMarks.isIcon(growth ?? goal) ? badge.look : badge.dot }
     }
@@ -249,7 +251,7 @@ public final class HouseStage {
         }
         // What has yet to grow or shrink does so in the frames after this.
         if mark(points) { dirty = true }
-        place(Transform(matrix: transform).rotation, height: points.y)
+        place(Transform(matrix: transform).rotation, points)
         let output = try RealityRenderer.CameraOutput(.singleProjection(colorTexture: target))
         try renderer.updateAndRender(
             deltaTime: TimeInterval(dt), cameraOutput: output, whenScheduled: { _ in scheduled() }, onComplete: { _ in done() })
@@ -291,18 +293,31 @@ public final class HouseStage {
         badges[id] = held
     }
 
-    private func place(_ turn: simd_quatf, height: Float) {
+    private func place(_ turn: simd_quatf, _ view: SIMD2<Float>) {
         let from = camera.eye, ahead = camera.forward
-        let k = 2 * tan(HouseCamera.fieldOfView * .pi / 360) / max(1, height)
+        let k = 2 * tan(HouseCamera.fieldOfView * .pi / 360) / max(1, view.y)
+        // The nearest first, and the same ones in the same order each time.
+        let shown = badges.values.compactMap { held -> (id: String, at: SIMD2<Float>, depth: Float, size: Float, growth: Float)? in
+            guard isShown(held.badge.floor), let at = camera.project(held.badge.at + lift(held.badge.floor), in: view), at.depth > 0.2
+            else { return nil }
+            let icon = HouseMarks.icon(scale: 1 / (k * at.depth), view: max(view.x, view.y)), growth = held.growth ?? 0
+            return (held.badge.id, at.at, at.depth, HouseMarks.size(growth, dot: held.badge.dotSize, icon: icon), growth)
+        }.sorted { $0.id < $1.id }
+        let apart = HouseMarks.spread(at: shown.map(\.at), size: shown.map(\.size), growth: shown.map(\.growth), move: !show.holdsMarks)
+        for (i, s) in shown.enumerated() {
+            badges[s.id]?.size = apart.size[i]
+            badges[s.id]?.aside = apart.offset[i]
+        }
+        let right = turn.act(SIMD3<Float>(1, 0, 0)), up = turn.act(SIMD3<Float>(0, 1, 0))
         for held in badges.values {
             let at = held.badge.at + lift(held.badge.floor), depth = simd_dot(at - from, ahead)
             let on = depth > 0.2 && isShown(held.badge.floor)
             held.entity.isEnabled = on
             guard on else { continue }
             // A little towards the eye, off the wall it sits on.
-            held.entity.position = at - ahead * min(0.1, depth * 0.2)
+            held.entity.position = at - ahead * min(0.1, depth * 0.2) + (right * held.aside.x - up * held.aside.y) * k * depth
             held.entity.orientation = turn
-            held.entity.scale = SIMD3(repeating: k * depth * HouseMarks.size(held.growth ?? 0, dot: held.badge.dotSize))
+            held.entity.scale = SIMD3(repeating: k * depth * held.size)
         }
         for held in fans.values {
             held.entity.position = held.fan.at + lift(held.fan.floor) + SIMD3(0, 0.12, 0)
@@ -324,12 +339,12 @@ public final class HouseStage {
 
     /// The device under a point of the view: one drawn as an icon, or
     /// (`icons` false) one drawn as a point.
-    public func badge(at p: SIMD2<Float>, in size: SIMD2<Float>, icons: Bool = true, reach: Float = 24) -> String? {
+    public func badge(at p: SIMD2<Float>, in size: SIMD2<Float>, icons: Bool = true) -> String? {
         badges.values.compactMap { held -> (id: String, d: Float)? in
             guard held.isIcon == icons, held.entity.isEnabled, isShown(held.badge.floor),
                   let at = camera.project(held.badge.at + lift(held.badge.floor), in: size) else { return nil }
-            let d = simd_length(at.at - p)
-            return d <= reach ? (held.badge.id, d + at.depth * 0.02) : nil
+            let d = simd_length(at.at + held.aside - p)
+            return d <= HouseMarks.reach(held.size, icon: icons) ? (held.badge.id, d + at.depth * 0.02) : nil
         }.min { $0.d < $1.d }?.id
     }
 

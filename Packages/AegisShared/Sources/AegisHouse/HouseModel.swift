@@ -51,6 +51,17 @@ public struct HouseModel: Sendable {
 
     public struct Object: Sendable, Equatable {
         public var type: String, ring: [PlanPoint], z: ClosedRange<Double>
+        /// The side it looks to, along one of its sides.
+        public var front: PlanPoint?
+        public var isRound = false
+        public var traits: Set<HousePlan.Trait> = [], glass: [PlanPoint] = []
+    }
+
+    /// A path of the blueprint: a thing from above, or a railing.
+    public struct Symbol: Sendable, Equatable {
+        public var points: [PlanPoint], closed: Bool
+        /// Drawn thinner: inside it, or overhead.
+        public var faint = false
     }
 
     public struct Floor: Sendable, Identifiable {
@@ -73,6 +84,7 @@ public struct HouseModel: Sendable {
         public var panels: [Panel] = []
         public var windows: [Window] = []
         public var objects: [Object] = []
+        public var symbols: [Symbol] = []
         /// The tip of a pointed roof, when this floor has one.
         public var peak: Double?
         public var mesh = HouseMesh(), glass = HouseMesh()
@@ -190,7 +202,7 @@ public struct HouseModel: Sendable {
         }
         F.solid = Clip.subtract(union(doors + openings), from: W)
         F.outline = Clip.union(W.map(\.outer))
-        F.objects = areas(Layer.objects).compactMap { e in e.z.map { Object(type: e.type ?? "", ring: e.ring, z: $0) } }
+        F.objects = areas(Layer.objects).compactMap { e in e.z.map { Object(type: e.type ?? "", ring: e.ring, z: $0, front: e.front, isRound: e.isRound, traits: e.traits, glass: e.glass) } }
         F.windows = windows.map { e in
             let m = PlaneMath.middle(e.ring)
             return Window(ring: e.ring, z: e.z!, middle: m, room: beside(e.ring, roomAt).compactMap { $0 }.first)
@@ -247,22 +259,8 @@ public struct HouseModel: Sendable {
                   !leaves.contains(where: { PlaneMath.length(PlaneMath.middle($0.ring) - m) < 0.1 }) else { continue }
             mesh.prism(Clip.union([e.ring]), base + 0.01, base + 2.1, .door)
         }
-        for e in entities where e.floor == F.id && e.layer == Layer.railing {
-            if e.isClosed {
-                mesh.prism(Clip.union([e.ring]), base, base + 0.98, .rail)
-                continue
-            }
-            for (a, b) in zip(e.points, e.points.dropFirst()) {
-                let d = b - a, l = PlaneMath.length(d)
-                guard l > 0.05 else { continue }
-                let n = PlanPoint(-d.y, d.x) / l * 0.018
-                for h in [0.12, 0.5, 0.88] {
-                    mesh.prism([PlanePolygon(outer: [b + n, a + n, a - n, b - n])], base + h, base + h + 0.04, .rail,
-                               .init(edges: h > 0.8, foot: false))
-                }
-            }
-        }
-        for o in F.objects { furnish(&mesh, o, F.solid) }
+        rail(&mesh, &F, entities.filter { $0.floor == F.id && $0.layer == Layer.railing }, roomAt)
+        furnish(&mesh, &glass, &F, own)
 
         for e in doors {
             let c = PlaneMath.middle(e.ring), sides = beside(e.ring, roomAt)
@@ -294,43 +292,53 @@ public struct HouseModel: Sendable {
         return [roomAt(c + n), roomAt(c - n)]
     }
 
-    /// Furniture, a little more than a box where its type says how.
-    private static func furnish(_ m: inout HouseMesher, _ o: Object, _ solid: [PlanePolygon]) {
-        let whole = PlaneClipper.union([o.ring]), z0 = o.z.lowerBound, z1 = o.z.upperBound, h = z1 - z0, t = o.type
-        guard o.ring.count == 4 else { return m.prism(whole, z0, z1, .object) }
-        let a = o.ring[0], u = o.ring[1] - a, v = o.ring[3] - a, A = PlaneMath.length(u), B = PlaneMath.length(v)
-        func box(_ u0: Double, _ v0: Double, _ u1: Double, _ v1: Double) -> [PlanePolygon] {
-            let r = [a + u * u0 + v * v0, a + u * u1 + v * v0, a + u * u1 + v * v1, a + u * u0 + v * v1]
-            return [PlanePolygon(outer: PlaneMath.signedArea(r) > 0 ? r : r.reversed())]
+    private static func rail(_ m: inout HouseMesher, _ F: inout Floor, _ entities: [HousePlan.Entity], _ roomAt: (PlanPoint) -> Int?) {
+        let railing = HouseRailing(entities, walls: F.solid)
+        guard let first = railing.paths.first ?? railing.posts.first.map({ [$0] }) else { return }
+        let steps = F.steps, base = F.base
+        let solids = railing.solids { p in
+            // Beside a stair it stands on the step next to it.
+            steps.filter { s in
+                PlaneMath.contains(s.ring, p) || s.ring.indices.contains { PlaneMath.length(PlaneMath.nearest(p, s.ring[$0], s.ring[($0 + 1) % s.ring.count]) - p) < 0.12 }
+            }.map(\.z.upperBound).max() ?? base
         }
-        let seat = t.contains("dining chair") || t.contains("bar stool")
-        if seat || ((t.contains("table") || t.contains("desk")) && t != "side table") {
-            let top = seat ? z0 + min(0.46, h * 0.55) : z1, k = min(0.05 / A, 0.2), l = min(0.05 / B, 0.2)
-            m.prism(whole, max(z0, top - 0.045), top, .object, .init(under: true, foot: false))
-            for (x, y) in [(0, 0), (1 - k, 0), (0, 1 - l), (1 - k, 1 - l)] {
-                m.prism(box(x, y, x + k, y + l), z0, top - 0.045, .object, .init(edges: false))
+        m.add(solids, .plan, room: roomAt(first[0]) ?? first.last.flatMap(roomAt))
+        for path in railing.paths { F.symbols.append(.init(points: path, closed: false)) }
+        for p in railing.posts {
+            let r = HouseRailing.post / 2
+            F.symbols.append(.init(points: HouseSolids.rect(p.x - r, p.y - r, p.x + r, p.y + r), closed: true))
+        }
+    }
+
+    private static func furnish(_ m: inout HouseMesher, _ glass: inout HouseMesher, _ F: inout Floor, _ rooms: [Room]) {
+        let given = F.objects
+        func room(_ p: PlanPoint) -> Room? { rooms.first { $0.contains(p) } }
+        for i in given.indices {
+            let at = room(PlaneMath.middle(given[i].ring))
+            F.objects[i].front = HouseFurniture.front(of: given[i], among: given, walls: F.solid, middle: at?.label)
+        }
+        let counters = HouseCounters(F.objects, walls: F.solid)
+        counters.build(&m) { room($0)?.id }
+        for r in counters.runs {
+            for p in r.outline { F.symbols += p.rings.map { .init(points: $0, closed: true) } }
+        }
+        for o in F.objects where !HouseCounters.isCounter(o) {
+            let middle = PlaneMath.middle(o.ring), at = room(middle)
+            var o = o
+            let worktop = HouseFurniture.Kind(o.type, height: 1) == .sink ? HouseCounters.worktop(under: o, given) : nil
+            if let worktop { o.z = min(o.z.lowerBound, worktop - 0.1)...worktop }
+            guard let thing = HouseFurniture(o) else {
+                m.prism(PlaneClipper.union([o.ring]), o.z.lowerBound, o.z.upperBound, .object, .init(room: at?.id))
+                F.symbols.append(.init(points: o.ring, closed: true))
+                continue
             }
-            if seat { m.prism(box(0, 0, 1, l), top, z1, .object) }
-        } else if t.contains("sofa") || t.hasPrefix("chair") || t.contains("task") {
-            // The back goes on the side nearest a wall, a long one if it can.
-            let sides = [PlanPoint(0.5, 0), PlanPoint(1, 0.5), PlanPoint(0.5, 1), PlanPoint(0, 0.5)]
-            let middle = a + u * 0.5 + v * 0.5
-            var best = (Int.max, 0)
-            for (i, s) in sides.enumerated() {
-                let p = a + u * s.x + v * s.y, d = (p - middle) / max(1e-6, PlaneMath.length(p - middle)) * 0.05
-                var k = 0
-                while k < 30, !solid.contains(point: p + d * Double(k)) { k += 1 }
-                if (i % 2 == 1 ? B : A) < max(A, B) - 0.15 { k += 6 }
-                if (k, i) < best { best = (k, i) }
+            let solids = thing.solids(floor: o.z.lowerBound - (at?.ground(at: middle) ?? F.base), sunk: worktop != nil)
+            m.add(solids, thing.stand, room: at?.id, cut: .vanish)
+            glass.add(glass: solids, thing.stand, room: at?.id)
+            if let lid = thing.lid, o.z.upperBound > F.base + 1.1 {
+                m.lid(lid, at: o.z.upperBound - 0.004, foot: o.z.lowerBound, room: at?.id)
             }
-            let k = min(0.22 / (best.1 % 2 == 1 ? A : B), 0.35), low = z0 + min(0.43, h * 0.5)
-            m.prism(whole, z0 + 0.05, low, .object)
-            m.prism([box(0, 0, 1, k), box(1 - k, 0, 1, 1), box(0, 1 - k, 1, 1), box(0, 0, k, 1)][best.1], low, z1, .object,
-                    .init(foot: false))
-        } else if t == "bed" {
-            m.prism(whole, z0 + min(0.12, h * 0.2), z0 + min(0.6, h), .object)
-        } else {
-            m.prism(whole, z0, z1, .object)
+            F.symbols += thing.symbol
         }
     }
 }

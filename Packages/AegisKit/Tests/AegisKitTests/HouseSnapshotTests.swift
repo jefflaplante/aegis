@@ -81,6 +81,25 @@ final class HouseSnapshotTests: XCTestCase {
         XCTAssertGreaterThan(warm(whole), warm(old) * 2 + 20)
     }
 
+    /// Another plan as a blueprint, floor by floor: HOUSE_PLAN names its
+    /// file and AEGIS_SNAPSHOT_DIR where the pictures go.
+    func testDrawsAnotherPlan() async throws {
+        let env = ProcessInfo.processInfo.environment
+        guard let path = env["HOUSE_PLAN"], env["AEGIS_SNAPSHOT_DIR"] != nil else { throw XCTSkip("no HOUSE_PLAN") }
+        let key = HouseLook.key("home"), was = UserDefaults.standard.string(forKey: key)
+        UserDefaults.standard.set("blueprint", forKey: key)
+        defer { UserDefaults.standard.set(was, forKey: key) }
+        let made = HouseModel(try HousePlan(data: Data(contentsOf: URL(fileURLWithPath: path))))
+        let model = await demo(), hub = model.houseHub
+        hub.update("home") { $0.model = made }
+        for floor in made.floors.indices {
+            var spec = HouseSpec()
+            spec.floor = made.floors[floor].id
+            let screen = HouseScreen(spec: spec, model: model, hub: hub, entities: model.entityHub)
+            _ = try draw(screen, CGSize(width: 2000, height: 1500), "plan-\(floor)")
+        }
+    }
+
     func testSaysWhyThereIsNoHouse() async throws {
         let model = await demo(), hub = model.houseHub
         XCTAssertNil(hub.message("home"))

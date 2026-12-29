@@ -100,6 +100,9 @@ public struct HouseShow: Equatable, Sendable {
     public var floor: Int?
     /// 0 one on the other, 1 far apart.
     public var apart: Float = 0
+    /// Marks stay right where their devices are, also on top of each other:
+    /// they are being moved.
+    public var holdsMarks = false
     /// Nothing moves by itself.
     public var still = false
 

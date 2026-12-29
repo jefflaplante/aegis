@@ -135,7 +135,7 @@ struct HouseScene: Equatable {
     func show(in model: HouseModel, _ o: Options) -> HouseShow {
         var show = HouseShow()
         (show.floor, show.room, show.apart) = (o.floor, o.room, Float(o.apart))
-        (show.still, show.runs) = (o.still, o.runs)
+        (show.still, show.runs, show.holdsMarks) = (o.still, o.runs, o.icons)
         func at(_ d: HouseDevice) -> SIMD3<Float> { HouseFrame.world(d.spot.point, d.spot.z) }
         let links = links(o.automation), linked = Set((links.from + links.to).map(\.id))
         for d in devices {

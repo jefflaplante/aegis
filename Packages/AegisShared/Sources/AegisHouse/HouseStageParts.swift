@@ -36,13 +36,13 @@ struct HouseFloorEntity {
         whole = Float(max(f.top, f.peak ?? f.top) - f.base) + 0.5
         cut = whole
         let corners = f.mesh.positions.indices.map { paint.corner(range.lowerBound + $0 / 3, $0 % 3) }
-        solidMesh = try HouseFlatMesh(f.mesh.positions, uv: corners, topology: .triangle)
+        solidMesh = try HouseFlatMesh(f.mesh.positions, uv: corners, topology: .triangle, cuts: f.mesh.cuts)
         solid = ModelEntity(mesh: try solidMesh.resource(), materials: [paint.material(alpha: 1)])
         root.addChild(solid)
         if f.mesh.lines.isEmpty {
             (edgeMesh, edges) = (nil, nil)
         } else {
-            let mesh = try HouseFlatMesh(f.mesh.lines, uv: nil, topology: .line)
+            let mesh = try HouseFlatMesh(f.mesh.lines, uv: nil, topology: .line, cuts: f.mesh.lineCuts)
             edgeMesh = mesh
             edges = ModelEntity(mesh: try mesh.resource(), materials: [HouseShapes.glow(SIMD3(0.70, 0.86, 1), 0.55)])
             root.addChild(edges!)
@@ -50,7 +50,7 @@ struct HouseFloorEntity {
         if f.glass.positions.isEmpty {
             (glassMesh, glass) = (nil, nil)
         } else {
-            let mesh = try HouseFlatMesh(f.glass.positions, uv: nil, topology: .triangle)
+            let mesh = try HouseFlatMesh(f.glass.positions, uv: nil, topology: .triangle, cuts: f.glass.cuts)
             glassMesh = mesh
             glass = ModelEntity(mesh: try mesh.resource(), materials: [HouseShapes.glow(SIMD3(0.36, 0.72, 0.95), 0.34)])
             root.addChild(glass!)
@@ -200,9 +200,12 @@ struct HouseFloorEntity {
 final class HouseFlatMesh {
     private let positions: [SIMD3<Float>]
     private let mesh: LowLevelMesh
+    private let cuts: [HouseMesh.Cut], corners: Int
 
-    init(_ positions: [SIMD3<Float>], uv: [SIMD2<Float>]?, topology: MTLPrimitiveType) throws {
+    init(_ positions: [SIMD3<Float>], uv: [SIMD2<Float>]?, topology: MTLPrimitiveType, cuts: [HouseMesh.Cut] = []) throws {
         self.positions = positions
+        self.cuts = cuts
+        corners = topology == .line ? 2 : 3
         var d = LowLevelMesh.Descriptor()
         d.vertexCapacity = positions.count
         d.indexCapacity = positions.count
@@ -233,10 +236,9 @@ final class HouseFlatMesh {
     func press(below top: Float) {
         mesh.replaceUnsafeMutableBytes(bufferIndex: 0) { raw in
             let out = raw.bindMemory(to: Float.self)
-            for (i, p) in positions.enumerated() {
-                out[3 * i] = p.x
-                out[3 * i + 1] = min(p.y, top)
-                out[3 * i + 2] = p.z
+            for i in positions.indices {
+                let p = HouseMesh.pressed(positions, cuts, i, below: top, corners: corners)
+                (out[3 * i], out[3 * i + 1], out[3 * i + 2]) = (p.x, p.y, p.z)
             }
         }
     }
