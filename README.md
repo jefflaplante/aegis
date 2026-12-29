@@ -1304,7 +1304,7 @@ each one there.
 | Fan | on or off, with the speed | A switch, and a speed slider when the fan has speeds | No |
 | Cover (blind, garage door) | open, closed, opening or closing, with the position in between ("opening · 40%") | Open, Stop (when the device can stop) and Close. `show: "slider"` gives a position slider instead | Yes |
 | Thermostat | the mode and the current temperature ("heat · 20.5 °C") | The target with − and +, and a mode chip that opens the modes (only when the device reports a mode capability) | Yes |
-| Lock | locked, unlocked, locking, unlocking or jammed | Lock or Unlock, the opposite of what the lock last reported | Yes, every command (once allowed) |
+| Lock | locked, unlocked, locking, unlocking or jammed, and "door open" or "door closed" where Conduit knows it | Lock or Unlock, the opposite of what the lock last reported; only Unlock for a door that locks itself again, then "Unlock sent" | Yes, every command (once allowed) |
 | Door behind a UniFi Access reader | open or closed; never "locked", which Home Assistant does not say | Unlock, for the moment the door is set to; then "Unlock sent" | Yes, every command (once allowed) |
 | Alarm panel | disarmed, armed and its mode ("armed, away"), arming, pending, disarming or triggered | Arm home, Arm away and Arm night when disarmed; Disarm when armed, triggered, arming (exit delay) or pending (entry delay) | Once allowed: arming asks, then asks for a code if the panel needs one to arm. Disarming always asks for a code |
 | Scene | only when it last ran | Activate | Yes |
@@ -1656,15 +1656,16 @@ on it opens the house over the window.
   walls stop it, so nothing indoors or round the corner is lit. The plan
   shows the same pool of light. The ground is there only where it is lit.
 - **Control.** A tap turns a light, a switch or a fan over; everything else
-  opens its card. Locks and alarms ask first, as elsewhere.
-- **Doors.** A garage door and a door behind a UniFi Access reader
+  opens its card, but for doors and locks. Alarms ask first, as elsewhere.
+- **Doors.** A garage door, a lock and a door behind a UniFi Access reader
   (home contract v1.10) ask beside their icon: "Unlock Side gate?", "Open
   Garage door?", and Stop while it moves. The first tap does nothing yet; the
   second, on that card, answers the gateway's own confirmation. A tap
   elsewhere, Cancel or Escape means no, and the card goes away when the door
   moves meanwhile. The icon shows open, closed, opening and closing, and a
-  question mark where nobody knows; then nothing can be sent. Press and hold
-  for the full card.
+  question mark where nobody knows; then nothing can be sent to a garage door.
+  A lock whose door stands open is drawn as an open door. Press and hold for
+  the full card.
 - **Cameras.** The cameras of the gateway's camera system can stand in the
   house too, inside or out (`house.cameras.v1`; see Cameras). A tap opens
   the live picture over the drawing, without sound: the last still at once,

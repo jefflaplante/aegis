@@ -243,7 +243,7 @@ public enum EntityControl {
     /// Lock or unlock, the opposite of what is shown. A door behind a reader
     /// locks by itself: only unlock.
     public static func lockCommand(_ shown: EntityState) -> EntityCommand {
-        if shown.domain == "button" { return EntityCommand(action: "unlock") }
+        if shown.unlocksOnly || shown.domain == "button" { return EntityCommand(action: "unlock") }
         return EntityCommand(action: ["locked", "locking"].contains(shown.state) ? "unlock" : "lock")
     }
 
@@ -329,8 +329,8 @@ public enum EntityControl {
         case "open": return EntityGuess(state: "opening", attributes: [:], accepts: ["opening", "open"])
         case "close": return EntityGuess(state: "closing", attributes: [:], accepts: ["closing", "closed"])
         case "lock": return EntityGuess(state: "locking", attributes: [:], accepts: ["locking", "locked"])
-        // Such a door reports whether it is open, never that it is unlocked.
-        case "unlock" where base.domain == "button": return nil
+        // Unlocked for a moment, which may be over before anything reports it.
+        case "unlock" where base.unlocksOnly || base.domain == "button": return nil
         case "unlock": return EntityGuess(state: "unlocking", attributes: [:], accepts: ["unlocking", "unlocked"])
         case "arm":
             let mode = value?["mode"]?.stringValue ?? "away"

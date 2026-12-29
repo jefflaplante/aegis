@@ -292,6 +292,26 @@ final class HouseGatewayTests: XCTestCase {
         await wait("somebody went through") { device(gate)?.status == "open" }
         await wait("closed again", 12) { device(gate)?.status == "closed" }
 
+        // A lock of the custom integration. An older gateway says that it
+        // can be locked, and nothing of its door.
+        let alley = "lock.alley_door", p = try XCTUnwrap(made.place(at: room.label, height: 1.05, floor: room.floor))
+        model.changeHouse("home", entity: alley, to: HousePlaced(entity: alley, p))
+        await wait("the lock") { device(alley)?.state?.state == "locked" }
+        let knows = entities.store.states[alley]?.unlocksOnly == true
+        XCTAssertEqual(device(alley)?.status, knows ? "locked · door closed" : "locked")
+        XCTAssertTrue(HouseAsk.takes(try XCTUnwrap(device(alley))))
+        let unlocks = try await calls(alley).count, ask2 = try await tap(alley), asked = try await calls(alley).count
+        XCTAssertEqual(asked, unlocks)
+        XCTAssertEqual(ask2.command.action, "unlock")
+        await confirm(model, alley)
+        if knows { await wait("said") { entities.notices[alley]?.text == "Unlock sent" } }
+        await wait("unlocked") { entities.store.states[alley]?.state == "unlocked" }
+        XCTAssertEqual(try about(alley).command.action, knows ? "unlock" : "lock")
+        await wait("locked again", 12) { entities.store.states[alley]?.state == "locked" }
+        let sent = try await calls(alley)
+        XCTAssertEqual(sent.count, unlocks + 1)
+        XCTAssertEqual(sent.last, "lock.unlock")
+
         // The overhead door: open, stopped on its way, closed.
         for (action, service, status) in [("open", "cover.open_cover", "opening"), ("stop", "cover.stop_cover", "open"), ("close", "cover.close_cover", "closing")] {
             try await Task.sleep(nanoseconds: 700_000_000)
