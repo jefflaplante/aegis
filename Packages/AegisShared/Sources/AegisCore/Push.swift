@@ -13,7 +13,7 @@ extension Capability {
 }
 
 /// What a connection declares: push.v1 is added only where the gateway
-/// offers it (owner connections while it has an APNs key).
+/// offers it (while it has an APNs key; not to a guest).
 public enum PushNegotiation {
     public static func capabilities(_ declared: [String], supports: [String]?) -> [String] {
         guard supports?.contains(Capability.pushV1) == true, !declared.contains(Capability.pushV1) else {
@@ -24,13 +24,18 @@ public enum PushNegotiation {
 }
 
 /// The kinds a notification can be about. A device may turn the first
-/// five off; `approval_done` and `test` are not switches.
+/// six off; `approval_done` and `test` are not switches.
 public enum PushKind: String, CaseIterable, Sendable {
-    case approval, question, reply, notify, relay
+    case approval, question, reply, notify, relay, reminder
     case approvalDone = "approval_done"
     case test
 
-    public static let switches: [PushKind] = [.approval, .question, .reply, .notify, .relay]
+    public static let switches: [PushKind] = [.approval, .question, .reply, .notify, .relay, .reminder]
+
+    /// What this app tells the gateway of its kinds. Naming `reminder` says
+    /// that it has words for one: without it a due reminder is announced as
+    /// a note.
+    public static let known = ["reminder": true]
 }
 
 /// APNs environment a build's token belongs to.

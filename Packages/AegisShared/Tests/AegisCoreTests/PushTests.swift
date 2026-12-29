@@ -30,6 +30,19 @@ final class PushTests: XCTestCase {
             ["type": "push_unregister", "request_id": "push-1", "device_id": "d-1"])
     }
 
+    /// Every kind the gateway may name has its words in the app.
+    func testEveryKindHasWords() throws {
+        var root = URL(fileURLWithPath: #filePath)
+        for _ in 0..<5 { root.deleteLastPathComponent() }
+        let words = try String(contentsOf: root.appendingPathComponent("Apps/iOS/en.lproj/Localizable.strings"), encoding: .utf8)
+        for kind in PushKind.allCases {
+            for part in ["TITLE", "BODY"] {
+                XCTAssertTrue(words.contains("\"PUSH_\(kind.rawValue.uppercased())_\(part)\" = "), "\(kind) \(part)")
+            }
+        }
+        XCTAssertTrue(PushKind.known.keys.allSatisfy { PushKind.switches.map(\.rawValue).contains($0) })
+    }
+
     func testTokenHex() {
         XCTAssertEqual(PushToken.hex(Data([0x00, 0xab, 0x0f])), "00ab0f")
     }
@@ -39,6 +52,7 @@ final class PushTests: XCTestCase {
         XCTAssertEqual(PushPayload(userInfo: info), PushPayload(kind: .approval, nid: "0123abcd"))
         XCTAssertEqual(PushPayload(userInfo: ["c": ["v": 1, "k": "test"]]), PushPayload(kind: .test, nid: ""))
         XCTAssertEqual(PushPayload(userInfo: ["c": ["k": "reply", "n": "../x"]])?.nid, "")
+        XCTAssertEqual(PushPayload(userInfo: ["c": ["k": "reminder", "n": "ab"]]), PushPayload(kind: .reminder, nid: "ab"))
         XCTAssertNil(PushPayload(userInfo: ["c": ["k": "unknown"]]))
         XCTAssertNil(PushPayload(userInfo: ["water": true]))
     }

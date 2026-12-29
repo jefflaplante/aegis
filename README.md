@@ -703,7 +703,8 @@ iPhone app registers with it after it connects, asks once for permission
 to show notifications, and from then on is told when an approval waits, a
 question needs an answer, a reply finished while no Aegis of yours was in
 front (after 30 seconds), a queued device call is waiting, or someone in
-the household relayed a message. Nothing comes while an Aegis of yours is
+the household relayed a message, or when a reminder is due. Apart from a
+reminder, nothing comes while an Aegis of yours is
 open in front, on any device: every app tells the gateway when it comes to
 the front and when it leaves (the Mac too, which registers no token of its
 own). The watch shows the phone's notifications.
@@ -716,7 +717,8 @@ approval that is answered elsewhere replaces its notification with
 "Approval settled".
 
 Config > Notifications says how it stands on this device and has a button
-that sends a test notification. Owner sign-ins only, for now; a gateway
+that sends a test notification. Household members have the same on
+their own iPhones, about their own chats; guests do not. A gateway
 without a push key offers none of this and the app asks for nothing.
 
 ### The same threads on every device

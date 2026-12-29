@@ -20,6 +20,9 @@
 "PUSH_RELAY_TITLE" = "Message from home";
 "PUSH_RELAY_BODY" = "Someone in your household sent you a message.";
 
+"PUSH_REMINDER_TITLE" = "Reminder";
+"PUSH_REMINDER_BODY" = "Something you asked to be reminded of is due.";
+
 "PUSH_TEST_TITLE" = "Aegis";
 "PUSH_TEST_BODY" = "Test notification from your gateway. Push works.";
 

@@ -9,7 +9,7 @@ import AppKit
 #endif
 
 // Push notifications (AegisCore Push.swift; Conduit's docs/push.md). The
-// gateway wakes the phone when something needs the owner and no app of
+// gateway wakes the phone when something needs its person and no app of
 // theirs is in front. Here: the device token reaches the gateway over the
 // app's own connection, every app says whether it is in front, and a tap
 // on a notification asks the gateway which thread to open.
@@ -146,7 +146,7 @@ extension AppModel {
                 requestID: "push-\(UUID().uuidString.prefix(8))", deviceID: PushInstall.id, platform: "ios",
                 topic: Bundle.main.bundleIdentifier ?? "", environment: environment, token: facts.token,
                 deviceName: device.name, appVersion: Self.clientVersion, osVersion: device.systemVersion,
-                authorized: allowed)
+                kinds: PushKind.known, authorized: allowed)
             self.pushRequests.insert(frame.requestID)
             self.sendPush(frame)
         }
@@ -182,7 +182,7 @@ extension AppModel {
         if pushAuthorized == false {
             return "Notifications are off for Aegis. Turn them on in the Settings app to be told when an approval or a question waits."
         }
-        return PushBridge.shared.token == nil ? "Waiting for a push token from Apple." : "This iPhone is told when an approval, a question or a long reply waits and no Aegis is open."
+        return PushBridge.shared.token == nil ? "Waiting for a push token from Apple." : "This iPhone is told when an approval, a question or a long reply waits and no Aegis is open, and when a reminder is due."
         #else
         return "Notifications go to your iPhone; this Mac tells the gateway when you are looking at it."
         #endif
