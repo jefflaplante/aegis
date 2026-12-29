@@ -199,8 +199,8 @@ public struct MemberAccess: Codable, Equatable, Sendable {
             // one, so a member declares surface.flap.v1 like the owner. So
             // with surface.media.v1: a shared tile's slider and buttons
             // are drawn, and disabled like its other actions. So with
-            // surface.layout.v1: a shared tile's size is drawn; resetting
-            // a tile is the owner's, and the gateway refuses it to a member.
+            // surface.layout.v1: page layouts, tile sizes and resetting a
+            // tile work on the member's own home as on the owner's.
             // With cameras.wall.v1 a shared tile's cameras are drawn as the
             // owner sees them, where the member may see cameras at all.
             default: return true
