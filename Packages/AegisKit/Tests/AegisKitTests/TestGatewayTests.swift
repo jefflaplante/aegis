@@ -21,6 +21,14 @@ final class TestGatewayTests: XCTestCase {
         XCTAssertNil(parse("localhost:18990"))
     }
 
+    func testTheAddressMayComeFromTheEnvironment() {
+        func parse(_ address: String) -> TestGateway? {
+            TestGateway.parse(arguments: ["xctest"], environment: ["AEGIS_TEST_GATEWAY": address, "AEGIS_TEST_TOKEN": "tok"])
+        }
+        XCTAssertNotNil(parse("http://localhost:18990"))
+        XCTAssertNil(parse("https://gateway.example"))
+    }
+
     func testItsSettingsDialDirectly() {
         let settings = TestGateway(baseURL: "http://localhost:18990", token: "tok").settings
         XCTAssertEqual(settings.endpoint.baseURL, "http://localhost:18990")

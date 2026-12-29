@@ -151,7 +151,8 @@ struct EntityFace: Equatable {
     /// text is redrawn every half minute; other devices are not.
     var showsLastRun: Bool {
         guard let state else { return false }
-        return EntityControl.runDomains.contains(state.domain) && state.text("last_run") != nil
+        return EntityControl.runDomains.contains(state.domain)
+            && (state.text("last_run") ?? state.text("last_triggered")) != nil
     }
 
     var statusText: String {
@@ -249,6 +250,7 @@ enum EntityIcon {
         case "climate": return "thermometer.medium"
         // SF Symbols 1.0 (macOS 11, iOS 13), well under this package's minimums.
         case "scene": return "sparkles"
+        case "automation": return "bolt.badge.clock"
         case "script": return value == "running" ? "play.circle.fill" : "play.circle"
         case "alarm_control_panel":
             switch AlarmPhase(state: value) {

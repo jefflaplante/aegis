@@ -148,6 +148,7 @@ struct InterfaceView: View {
             if !model.showSettings {
                 // A camera's live view, opened from its tile.
                 CameraLiveHost(model: model, hub: model.cameraHub)
+                HouseHost(model: model, hub: model.houseHub)
             }
             if model.showSettings {
                 SettingsView(model: model)
@@ -269,6 +270,8 @@ struct InterfaceView: View {
                    let number = Int(flag.dropFirst("--demo-page=".count)) {
                     model.showHomePage(number: number)
                 }
+                // --demo-house: the house over the window.
+                if arguments.contains("--demo-house") { model.houseHub.open = HouseSpec() }
                 // --demo-threads=12: that many open threads, one waiting
                 // on the user.
                 if let flag = arguments.first(where: { $0.hasPrefix("--demo-threads=") }),

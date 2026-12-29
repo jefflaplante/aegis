@@ -1619,6 +1619,42 @@ bound node its own value, dimmed. An Aegis build from before home devices
 draws nothing for an `entity` node, so a tile of devices appears as an
 empty frame, and it draws a bound node as if it had no `source`.
 
+## House view
+
+A house you can turn, walk through and switch, drawn from a floor plan the
+gateway keeps (Conduit's `docs/rich-client.md`, "House view"; capability
+`house.v1`). It is a home tile or a canvas node (`{"type": "house"}`); a tap
+on it opens the house over the window.
+
+- **Two drawings.** 3D (RealityKit; macOS 15 and iOS 18) and Plan, a
+  blueprint drawn on its own. The switch is remembered on each device. An
+  older system shows the blueprint only.
+- **3D.** Drag to turn, pinch or scroll to zoom; pick a floor, or pull the
+  floors apart. Walk puts you inside: tap the floor to go there, drag to
+  look, W A S D on a Mac, a thumb pad on a phone. Tour visits every room and
+  lights it in the drawing only; it sends nothing.
+- **States.** A lamp lights its own room and no other. Blinds and garage
+  doors stand where they are, fans turn, motion pulses. An unavailable
+  device is faint, and without a connection nothing is drawn as on.
+- **Control.** A tap turns a light, a switch or a fan over; everything else
+  opens its card. Locks, doors and alarms ask first, as elsewhere.
+- **Automations.** Choose one to see what starts it and what it touches;
+  Run and the switch are beside it. The lines move when the gateway says it
+  ran, not when Run is pressed.
+- **Edit** (the owner). Search for a device, tap where it goes, drag it,
+  remove it; Undo takes back the last changes.
+- **Members** see a house on a tile the owner shares, with the devices they
+  were granted, and change nothing.
+- **For VoiceOver** the list beside the drawing holds every room, device and
+  automation; the drawing itself is hidden from it.
+
+The tile takes no drag, so the page scrolls under it, and draws at most 30
+frames a second; the full view 60. Nothing is drawn while nothing moves, or
+while the house is out of sight.
+
+**Demo:** `--demo` has an invented house on the House page;
+`--demo --demo-house` opens it over the window.
+
 ## Cameras
 
 A `camera` node shows one of your UniFi Protect cameras: a still picture that
@@ -2177,6 +2213,7 @@ Packages/AegisShared/        what Aegis and Aegis Health share
   Sources/AegisFitness/  what the logs need from the iPhone: Apple Health, scanner, widgets, reminders
   Sources/AegisSettings/ the settings panels both apps show
   Sources/AegisFocus/    the focus timer: its rules, tape and Live Activity
+  Sources/AegisHouse/    a house plan as geometry: rooms, walls and stairs as triangles, ways on foot
   Sources/AegisWatchKit/ the workout on the watch
   Tests/                 a test target for each
 Packages/AegisKit/           Aegis, the Conduit client

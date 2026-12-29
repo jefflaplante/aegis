@@ -842,6 +842,11 @@ struct HomeTileView: View, Equatable {
                 spec: spec, key: tile.id, title: tile.title, detail: widget.detail, shared: inputs.shared,
                 notice: inputs.notice, model: model, hub: model.cameraHub, kiosk: inputs.kiosk, onClose: closer,
                 collapsed: folded, onToggle: toggle, dragID: drag, menu: inputs.shared ? nil : menu)
+        } else if let widget = tile.widget, let root = SceneNode(widget.root), let spec = HouseSpec.filling(root) {
+            HouseTile(
+                spec: spec, title: tile.title, detail: widget.detail, shared: inputs.shared, notice: inputs.notice,
+                model: model, hub: model.houseHub, kiosk: inputs.kiosk, onClose: closer, collapsed: folded,
+                onToggle: toggle, dragID: drag, menu: inputs.shared ? nil : menu)
         } else if let widget = tile.widget, let root = SceneNode(widget.root), let spec = CameraTimelineSpec.filling(root) {
             CameraTimelineTile(
                 spec: spec, title: tile.title, detail: widget.detail, shared: inputs.shared, notice: inputs.notice,

@@ -176,7 +176,8 @@ public struct SceneNodeView: View, Equatable {
         // The subtree walk runs only for a node that has an address.
         if node.type == "link" || (node.string("href") != nil
             && (node.contains(type: EntityNodeSpec.nodeType) || node.contains(type: CameraNodeSpec.nodeType)
-                || node.contains(type: CameraWallSpec.nodeType) || node.contains(type: CameraTimelineSpec.nodeType))) {
+                || node.contains(type: CameraWallSpec.nodeType) || node.contains(type: CameraTimelineSpec.nodeType)
+                || node.contains(type: HouseSpec.nodeType))) {
             // A link draws its own arrow and handles its own address. A
             // device row or a camera, or anything holding one, takes taps
             // itself, so an address on it is ignored: a link there would
@@ -260,6 +261,7 @@ public struct SceneNodeView: View, Equatable {
         case EntityNodeSpec.nodeType: RegisteredNodeView(kind: .entity, node: node) { EmptyView() }
         case CameraNodeSpec.nodeType: RegisteredNodeView(kind: .camera, node: node) { EmptyView() }
         case CameraTimelineSpec.nodeType: RegisteredNodeView(kind: .cameraTimeline, node: node) { EmptyView() }
+        case HouseSpec.nodeType: RegisteredNodeView(kind: .house, node: node) { EmptyView() }
         case CameraWallSpec.nodeType: RegisteredNodeView(kind: .cameraWall, node: node) { EmptyView() }
         // A split-flap board (FlapBoardView.swift).
         case FlapBoardSpec.nodeType: FlapBoardNodeView(node: node)

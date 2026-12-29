@@ -393,6 +393,8 @@ public final class AppModel: ObservableObject {
     public let entityHub = EntityHub()
     /// Cameras the gateway relays (AppModel+Cameras).
     public let cameraHub = CameraHub()
+    /// The house view (AppModel+House).
+    public let houseHub = HouseHub()
     var entityTicker: Task<Void, Never>?
     var entityNoticeTimers: [String: Task<Void, Never>] = [:]
     /// Failed attempts in a row since the gateway was last reached, and
@@ -732,6 +734,7 @@ public final class AppModel: ObservableObject {
         savedViews = SavedViewList(all: SavedViewsDemo.views)
         startDemoEntities()
         startDemoBoard()
+        startDemoHouse()
         startDemoMusic()
         updateCameraSupport()
         household = HouseholdState(items: HouseholdDemo.items(now: Date()))
@@ -907,6 +910,7 @@ public final class AppModel: ObservableObject {
         connection = .idle
         focusWentOffline()
         entitiesWentOffline()
+        houseWentOffline()
     }
 
     static var clientName: String {
@@ -951,6 +955,7 @@ public final class AppModel: ObservableObject {
             } else {
                 focusWentOffline()
                 entitiesWentOffline()
+                houseWentOffline()
                 // A view being opened gets no answer now.
                 savedViewsWentOffline()
                 pluginButtons.reset()
@@ -994,6 +999,7 @@ public final class AppModel: ObservableObject {
             // Push registration and presence (AppModel+Push).
             pushConnected()
             focusConnected()
+            houseSupportChanged()
             if !info.assistantName.isEmpty, info.assistantName != assistantName {
                 assistantName = info.assistantName
                 refreshWake() // the default wake phrase follows the name
@@ -1168,7 +1174,8 @@ public final class AppModel: ObservableObject {
              .threadMemoGet, .threadMessage, .approvalResolved, .turnWait:
             break // taken before routing (AppModel+ThreadSync)
 
-        case .pushResult, .pushResolved, .focusState, .focusResult:
+        case .pushResult, .pushResolved, .focusState, .focusResult, .houseState, .houseChanged, .houseResult,
+             .houseEntities:
             break // taken before routing (AppModel+Push)
 
         case .healthCheck, .unknown:

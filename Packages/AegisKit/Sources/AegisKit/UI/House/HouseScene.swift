@@ -1,0 +1,215 @@
+import AegisCore
+import AegisHouse
+import Foundation
+import simd
+
+/// A device where it is in the house, with its state: what both views and
+/// the list draw from. Pure, so the rules are tested without a view.
+struct HouseDevice: Identifiable, Equatable {
+    var id: String
+    var name: String
+    var placed: HousePlaced
+    var spot: HouseModel.Spot
+    /// Nil: the gateway has not said.
+    var state: EntityState?
+    /// The state is the present one.
+    var live: Bool
+
+    var domain: String { EntityID.domain(of: id) }
+    var available: Bool { live && state?.available == true }
+    var symbol: String { EntityIcon.symbol(state: state, id: id) }
+
+    /// Doing its thing.
+    var isActive: Bool {
+        guard available, let state else { return false }
+        return ["on", "open", "opening", "closing", "unlocked", "unlocking", "heat", "cool", "heat_cool", "auto", "playing"]
+            .contains(state.state)
+    }
+
+    var isLight: Bool { domain == "light" }
+
+    var look: HouseShow.Look {
+        if !available {
+            return .init(symbol: symbol, glyph: 0x66809A, fill: 0x0A111B, border: 0x3A4E5F, opacity: 0.55)
+        }
+        if let state, EntityControl.isAlert(state) {
+            return .init(symbol: symbol, glyph: 0xFF5A78, fill: 0x0A111B, border: 0xFF5A78, heavy: true)
+        }
+        if isLight, isActive { return .init(symbol: symbol, glyph: 0x04070C, fill: 0xFFD9A0, border: 0xFFD9A0) }
+        if isActive { return .init(symbol: symbol, glyph: 0x5BE1FF, fill: 0x0A111B, border: 0x5BE1FF) }
+        return .init(symbol: symbol, glyph: 0xA9C6D8, fill: 0x0A111B, border: 0x4A7390)
+    }
+
+    var status: String {
+        guard live else { return "not connected" }
+        guard let state else { return "no state yet" }
+        guard state.available else { return "unavailable" }
+        return EntityControl.shortValue(state, sigDigits: nil)
+    }
+
+    /// 0 to 1, for a light that is on.
+    var brightness: Double {
+        guard isLight, isActive, let state else { return 0 }
+        return max(0.15, min(1, (state.brightness ?? 100) / 100))
+    }
+
+    /// 0 closed, 1 open.
+    var openness: Double {
+        guard let state else { return 0 }
+        if let p = state.position { return min(1, max(0, p / 100)) }
+        return ["open", "opening"].contains(state.state) ? 1 : 0
+    }
+
+    var isMotion: Bool {
+        domain == "binary_sensor" && ["motion", "occupancy", "presence"].contains(state?.deviceClass ?? "")
+    }
+    var isGarage: Bool { domain == "cover" && (["garage", "garage_door", "gate"].contains(state?.deviceClass ?? "") || id.contains("garage")) }
+}
+
+struct HouseScene: Equatable {
+    var devices: [HouseDevice] = []
+    var automations: [HouseAutomation] = []
+
+    init() {}
+
+    init(model: HouseModel, contents: HouseContents, states: (String) -> EntityState?, live: Bool) {
+        devices = contents.placements.compactMap { p in
+            guard let spot = model.spot(p.placement) else { return nil }
+            let state = states(p.entity)
+            let name = [p.label, state?.name].compactMap { $0 }.first { !$0.isEmpty } ?? p.entity
+            return HouseDevice(id: p.entity, name: name, placed: p, spot: spot, state: state, live: live)
+        }
+        automations = contents.state?.automations ?? []
+    }
+
+    func device(_ id: String) -> HouseDevice? { devices.first { $0.id == id } }
+
+    struct Options: Equatable {
+        var floor: Int?
+        var room: Int?
+        var apart: Double = 0
+        var walking = false
+        var still = false
+        var automation: String?
+        var picked: String?
+        var runs = 0
+        /// The tour lights the room it is in, in the drawing only.
+        var glow: Int?
+    }
+
+    /// Those that touch the room, or all.
+    func automations(in room: Int?) -> [HouseAutomation] {
+        guard let room else { return automations }
+        return automations.filter { a in (a.triggers + a.targets).contains { device($0)?.spot.room == room } }
+    }
+
+    /// The device ids the automation starts from and acts on.
+    func links(_ id: String?) -> (from: [HouseDevice], to: [HouseDevice]) {
+        guard let a = automations.first(where: { $0.id == id }) else { return ([], []) }
+        return (a.triggers.compactMap(device), a.targets.compactMap(device))
+    }
+
+    func show(in model: HouseModel, _ o: Options) -> HouseShow {
+        var show = HouseShow()
+        (show.floor, show.room, show.apart) = (o.floor, o.room, Float(o.apart))
+        (show.walking, show.still, show.runs) = (o.walking, o.still, o.runs)
+        func at(_ d: HouseDevice) -> SIMD3<Float> { HouseFrame.world(d.spot.point, d.spot.z) }
+        let links = links(o.automation), linked = Set((links.from + links.to).map(\.id))
+        for d in devices {
+            var look = d.look
+            if linked.contains(d.id) { (look.border, look.heavy, look.opacity) = (0xFFB85C, true, 1) }
+            if d.id == o.picked { (look.border, look.heavy, look.opacity) = (0xFFFFFF, true, 1) }
+            show.badges.append(.init(id: d.id, floor: d.spot.floor, at: at(d), look: look))
+            if d.isLight, let room = d.spot.room {
+                show.lamps.append(.init(
+                    id: d.id, room: room, at: at(d), color: Self.color(kelvin: d.state?.number("color_temp_k")), level: Float(d.brightness)))
+            }
+            if d.domain == "fan" {
+                let speed = d.isActive ? (d.state?.percentage ?? 60) / 100 : 0
+                show.fans.append(.init(id: d.id, floor: d.spot.floor, at: at(d), speed: Float(speed)))
+            }
+            if d.isMotion, d.isActive { show.pulses.append(.init(id: d.id, floor: d.spot.floor, at: at(d))) }
+            if d.domain == "cover", let c = Self.cover(d, in: model) {
+                if !show.covers.contains(where: { $0.floor == c.floor && $0.index == c.index && $0.isDoor == c.isDoor }) {
+                    show.covers.append(c)
+                }
+            }
+        }
+        if let glow = o.glow, model.rooms.indices.contains(glow) {
+            let r = model.rooms[glow]
+            show.lamps.append(.init(
+                id: "tour", room: glow, at: HouseFrame.world(r.label, r.z.upperBound - 0.4), color: Self.color(kelvin: 2900), level: 0.8))
+        }
+        for a in links.from {
+            for b in links.to where a.id != b.id && show.arcs.count < 40 {
+                show.arcs.append(.init(from: at(a), fromFloor: a.spot.floor, to: at(b), toFloor: b.spot.floor))
+            }
+        }
+        return show
+    }
+
+    /// The overhead door or the window that a cover moves: the nearest one.
+    static func cover(_ d: HouseDevice, in model: HouseModel) -> HouseShow.Cover? {
+        let f = model.floors[d.spot.floor]
+        func nearest(_ all: [(Int, PlanPoint)]) -> Int? {
+            all.min { simd_distance($0.1, d.spot.point) < simd_distance($1.1, d.spot.point) }?.0
+        }
+        let doors = f.panels.enumerated().filter { $0.element.isOverhead }.map { ($0.offset, $0.element.middle) }
+        if d.isGarage, let i = nearest(doors) {
+            return .init(floor: f.index, index: i, isDoor: true, open: Float(d.openness), faint: !d.available)
+        }
+        let windows = f.windows.enumerated().filter { $0.element.room == nil || $0.element.room == d.spot.room }
+            .map { ($0.offset, $0.element.middle) }
+        return nearest(windows).map { .init(floor: f.index, index: $0, isDoor: false, open: Float(d.openness), faint: !d.available) }
+    }
+
+    /// A lamp's colour, from candle to daylight.
+    static func color(kelvin: Double?) -> SIMD3<Float> {
+        let t = Float(min(1, max(0, ((kelvin ?? 2900) - 2200) / 4300)))
+        return SIMD3(1, 0.80, 0.52) * (1 - t) + SIMD3(0.92, 0.96, 1) * t
+    }
+
+    /// How high a new device goes over the floor of its room.
+    static func height(for id: String, in room: HouseModel.Room?) -> Double {
+        let ceiling = room.map { $0.z.upperBound - $0.z.lowerBound } ?? 2.4
+        switch EntityID.domain(of: id) {
+        case "light", "fan": return max(1, ceiling - 0.15)
+        case "binary_sensor", "camera": return min(2.1, ceiling)
+        case "lock": return 1.05
+        case "cover": return 1.5
+        default: return 1.3
+        }
+    }
+
+    /// "12′ 4″ × 10′ 0″, ceiling 8′ 0″": inside the walls.
+    static func size(_ r: HouseModel.Room) -> String {
+        "\(feet(r.size.x - 0.1)) × \(feet(r.size.y - 0.1)), ceiling \(feet(r.z.upperBound - r.z.lowerBound))"
+    }
+    static func feet(_ m: Double) -> String {
+        let inches = Int((max(0, m) / 0.0254).rounded())
+        return "\(inches / 12)′ \(inches % 12)″"
+    }
+    static func spokenSize(_ r: HouseModel.Room) -> String {
+        func say(_ m: Double) -> String {
+            let inches = Int((max(0, m) / 0.0254).rounded())
+            return "\(inches / 12) feet \(inches % 12)"
+        }
+        return "\(say(r.size.x - 0.1)) by \(say(r.size.y - 0.1)), ceiling \(say(r.z.upperBound - r.z.lowerBound))"
+    }
+}
+
+/// How the house is drawn on this device, remembered.
+enum HouseLook {
+    static func key(_ house: String) -> String { "house.look.\(house)" }
+
+    /// 3D needs RealityKit's own renderer: older systems get the blueprint.
+    static var canModel: Bool {
+        if #available(macOS 15, iOS 18, *) { return true }
+        return false
+    }
+
+    static func resolved(_ stored: String, spec: HouseSpec) -> HouseSpec.Look {
+        guard canModel else { return .blueprint }
+        return HouseSpec.Look(rawValue: stored) ?? spec.look
+    }
+}

@@ -4,6 +4,9 @@ import Foundation
 ///
 ///     AEGIS_TEST_TOKEN=<token> Aegis --test-gateway=http://localhost:18990
 ///
+/// A test bundle takes no arguments, so there the address is
+/// AEGIS_TEST_GATEWAY.
+///
 /// With both set, the app talks to that gateway with that token and
 /// nothing else: the saved settings are neither read nor written and the
 /// Keychain is not touched, so a test run can never change or use the
@@ -16,14 +19,15 @@ public struct TestGateway: Equatable, Sendable {
 
     public static let flag = "--test-gateway="
     public static let tokenVariable = "AEGIS_TEST_TOKEN"
+    public static let addressVariable = "AEGIS_TEST_GATEWAY"
 
     /// What this process was launched with, read once.
     public static let current = parse(
         arguments: ProcessInfo.processInfo.arguments, environment: ProcessInfo.processInfo.environment)
 
     public static func parse(arguments: [String], environment: [String: String]) -> TestGateway? {
-        guard let argument = arguments.first(where: { $0.hasPrefix(flag) }) else { return nil }
-        let address = String(argument.dropFirst(flag.count))
+        let argument = arguments.first { $0.hasPrefix(flag) }.map { String($0.dropFirst(flag.count)) }
+        guard let address = argument ?? environment[addressVariable] else { return nil }
         let token = (environment[tokenVariable] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         guard !token.isEmpty, let url = URL(string: address), let scheme = url.scheme?.lowercased(),
               scheme == "http" || scheme == "https",

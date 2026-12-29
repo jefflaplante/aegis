@@ -18,6 +18,7 @@ extension SceneNodeDrawing {
         register(.camera) { CameraNodeView(node: $0) }
         register(.cameraTimeline) { CameraTimelineNodeView(node: $0) }
         register(.cameraWall) { CameraWallNodeView(node: $0) }
+        register(.house) { HouseNodeView(node: $0) }
         register(.sourced) { SourcedNodeView(node: $0) }
     }
 }

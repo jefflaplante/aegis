@@ -130,6 +130,7 @@ enum DemoContent {
           {"type": "entity", "entity": "scene.movie_night", "label": "Movies"},
           {"type": "entity", "entity": "script.goodnight"}
         ]}},
+        {"id": "house", "slot": "home", "page": "house", "title": "House", "order": 4, "span": 2, "root": {"type": "house"}},
         {"id": "readings", "slot": "home", "page": "house", "title": "Readings", "order": 6, "root": {"type": "stack", "axis": "v", "gap": 10, "children": [
           {"type": "grid", "columns": 2, "gap": 12, "children": [
             {"type": "metric", "label": "Outdoor", "source": {"entity": "sensor.outdoor_temperature"}},
