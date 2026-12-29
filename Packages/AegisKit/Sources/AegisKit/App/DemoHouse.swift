@@ -64,13 +64,14 @@ enum DemoHouse {
         ("light.den", "Den", 0.5, 0.5, 2.3), ("switch.desk_lamp", "Den", 0.8, 0.8, 0.9),
         ("light.hall", "Hall", 0.5, 0.6, 2.4), ("binary_sensor.hall_motion", "Hall", 0.5, 0.35, 2.1),
         ("lock.front_door", "Hall", 0.4, 0.04, 1.1), ("climate.hallway", "Hall", 0.05, 0.75, 1.5),
-        ("light.studio", "Studio", 0.35, 0.5, 2.4), ("fan.studio", "Studio", 0.65, 0.5, 2.3),
+        (HousePlaced.camera("demo-garage"), "Workshop", 0.1, 0.9, 2.1), ("light.studio", "Studio", 0.35, 0.5, 2.4), ("fan.studio", "Studio", 0.65, 0.5, 2.3),
         ("cover.studio_blind", "Studio", 0.6, 0.96, 1.6), ("light.sunroom", "Sunroom", 0.5, 0.5, 2.4),
         ("light.loft", "Loft", 0.5, 0.5, 2.1), ("sensor.loft_temperature", "Loft", 0.1, 0.3, 1.5),
     ]
 
     /// Outside: before the front door, and behind the house.
-    private static let outside: [(id: String, at: PlanPoint)] = [("light.porch", PlanPoint(5.9, -0.9)), ("light.yard", PlanPoint(8.4, 7.8))]
+    private static let outside: [(id: String, at: PlanPoint)] = [("light.porch", PlanPoint(5.9, -0.9)), ("light.yard", PlanPoint(8.4, 7.8)),
+        (HousePlaced.camera("demo-front-door"), PlanPoint(4.6, -0.9)), (HousePlaced.camera("demo-side-gate"), PlanPoint(2.2, 7.6))]
 
     static func placements(in model: HouseModel) -> [HousePlaced] {
         places.compactMap { p in
@@ -84,7 +85,10 @@ enum DemoHouse {
 
     static func candidates(_ query: String, placed: [HousePlaced]) -> [HouseCandidate] {
         let there = Set(placed.map(\.entity)), all = DemoEntities.snapshot.entities + entities
-        return all.filter { !there.contains($0.id) && $0.domain != "automation" }
+        let cameras = DemoCameras.list().map { HouseCandidate(id: HousePlaced.camera($0.id), name: $0.name, domain: "camera", area: "UniFi camera") }
+        return cameras.filter { c in
+            !there.contains(c.id) && (query.isEmpty || "\(c.name) \(c.area ?? "")".localizedCaseInsensitiveContains(query))
+        } + all.filter { !there.contains($0.id) && $0.domain != "automation" }
             .filter { query.isEmpty || "\($0.name) \($0.id)".localizedCaseInsensitiveContains(query) }
             .map { HouseCandidate(id: $0.id, name: $0.name, area: $0.area, controllable: $0.controllable) }
     }

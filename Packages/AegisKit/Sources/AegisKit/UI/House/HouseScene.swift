@@ -14,10 +14,17 @@ struct HouseDevice: Identifiable, Equatable {
     var state: EntityState?
     /// The state is the present one.
     var live: Bool
+    /// For a camera of the gateway's, what is known of it.
+    var camera: HouseCameras.Known?
+    var camerasListed = false
 
-    var domain: String { EntityID.domain(of: id) }
-    var available: Bool { live && state?.available == true }
+    var cameraID: String? { HousePlaced.camera(in: id) }
+    var domain: String { cameraID == nil ? EntityID.domain(of: id) : "camera" }
+    var available: Bool { live && (cameraID == nil ? state?.available == true : camera?.online == true) }
+    /// The name it has without one given in the house.
+    var ownName: String? { state?.name ?? camera?.name }
     var symbol: String {
+        if cameraID != nil { return available ? "video.fill" : "video.slash.fill" }
         if isLight, domain != "light" { return isActive ? "lightbulb.fill" : "lightbulb" }
         return EntityIcon.symbol(state: state, id: id)
     }
@@ -71,6 +78,10 @@ struct HouseDevice: Identifiable, Equatable {
 
     var status: String {
         guard live else { return "not connected" }
+        if cameraID != nil {
+            guard let camera else { return camerasListed ? "not found" : "no state yet" }
+            return camera.online ? "online" : "offline"
+        }
         guard let state else { return "no state yet" }
         guard state.available else { return "unavailable" }
         return EntityControl.shortValue(state, sigDigits: nil)
@@ -101,12 +112,15 @@ struct HouseScene: Equatable {
 
     init() {}
 
-    init(model: HouseModel, contents: HouseContents, states: (String) -> EntityState?, live: Bool) {
+    init(model: HouseModel, contents: HouseContents, states: (String) -> EntityState?, cameras: HouseCameras = HouseCameras(), live: Bool) {
         devices = contents.placements.compactMap { p in
             guard let spot = model.spot(p.placement) else { return nil }
             let state = states(p.entity)
-            let name = [p.label, state?.name].compactMap { $0 }.first { !$0.isEmpty } ?? p.entity
-            return HouseDevice(id: p.entity, name: name, placed: p, spot: spot, state: state, live: live)
+            let camera = p.camera.flatMap { cameras.known[$0] }
+            let name = [p.label, state?.name, camera?.name].compactMap { $0 }.first { !$0.isEmpty } ?? (p.camera == nil ? p.entity : "Camera")
+            return HouseDevice(
+                id: p.entity, name: name, placed: p, spot: spot, state: state, live: live && (p.camera == nil || cameras.available),
+                camera: camera, camerasListed: cameras.listed)
         }
         automations = contents.state?.automations ?? []
     }
@@ -120,10 +134,44 @@ struct HouseScene: Equatable {
         var still = false
         var automation: String?
         var picked: String?
+        /// The camera whose picture is open.
+        var watched: String?
         var runs = 0
         /// Icons at any distance: to place devices, one has to take hold of
         /// them.
         var icons = false
+        /// Every device an icon one can click, however small the house.
+        var pointer = false
+    }
+
+    /// Devices that belong together in a list.
+    struct Group: Equatable, Identifiable {
+        enum Place: Hashable { case room(Int), outside, nowhere }
+        var place: Place
+        var devices: [HouseDevice]
+        /// The first of its floor: the floor's name goes over it.
+        var opensFloor: Int?
+        var id: Place { place }
+    }
+
+    /// The devices by room, in the order of the plan's floors and rooms and
+    /// by name in each; then what is outside, and last what is in no room.
+    /// A room with nothing in it is not among them, nor its floor.
+    func groups(in made: HouseModel) -> [Group] {
+        let sorted = devices.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        let inside = Dictionary(grouping: sorted.filter { !$0.spot.outside && $0.spot.room != nil }, by: { $0.spot.room! })
+        var all: [Group] = []
+        for f in made.floors {
+            var opens: Int? = f.index
+            for r in f.rooms {
+                guard let here = inside[r] else { continue }
+                all.append(Group(place: .room(r), devices: here, opensFloor: opens))
+                opens = nil
+            }
+        }
+        for (place, rest) in [(Group.Place.outside, sorted.filter(\.spot.outside)), (.nowhere, sorted.filter { !$0.spot.outside && $0.spot.room == nil })]
+        where !rest.isEmpty { all.append(Group(place: place, devices: rest)) }
+        return all
     }
 
     /// Those that touch the room, or all.
@@ -142,7 +190,9 @@ struct HouseScene: Equatable {
         var show = HouseShow()
         (show.floor, show.room, show.apart) = (o.floor, o.room, Float(o.apart))
         (show.still, show.runs, show.holdsMarks) = (o.still, o.runs, o.icons)
-        func at(_ d: HouseDevice) -> SIMD3<Float> { HouseFrame.world(d.spot.point, d.spot.z) }
+        // All at one height, whatever is stored: see `markHeight`.
+        func at(_ d: HouseDevice) -> SIMD3<Float> { HouseFrame.world(model.mark(d.spot)) }
+        func lamp(_ d: HouseDevice) -> SIMD3<Float> { HouseFrame.world(model.lamp(d.spot)) }
         let links = links(o.automation), linked = Set((links.from + links.to).map(\.id))
         for d in devices {
             var look = d.look, dot = d.dot
@@ -150,21 +200,22 @@ struct HouseScene: Equatable {
                 (look.border, look.heavy, look.opacity) = (0xFFB85C, true, 1)
                 dot = Self.linkedDot
             }
+            if d.id == o.watched { (look.border, look.glyph, look.heavy, look.opacity) = (0x5BE1FF, 0x5BE1FF, true, 1) }
             if d.id == o.picked { (look.border, look.heavy, look.opacity) = (0xFFFFFF, true, 1) }
             show.badges.append(.init(
                 id: d.id, floor: d.spot.floor, at: at(d), look: look, dot: dot.look, dotSize: dot.size, room: Self.side(d, in: model),
-                near: o.icons || (o.room != nil && d.spot.room == o.room),
-                beside: d.spot.outside ? d.spot.room : nil))
+                near: (o.icons && !o.pointer) || (o.room != nil && d.spot.room == o.room),
+                beside: d.spot.outside ? d.spot.room : nil, pointer: o.pointer))
             if o.icons, d.spot.outside, let wall = model.wall(nearest: d.spot.point, floor: d.spot.floor) {
-                show.tethers.append(.init(floor: d.spot.floor, from: at(d), to: HouseFrame.world(wall, d.spot.z)))
+                show.tethers.append(.init(floor: d.spot.floor, from: at(d), to: HouseFrame.world(wall, model.mark(d.spot).z)))
             }
             if d.isLight, let room = d.spot.room {
                 show.lamps.append(.init(
-                    id: d.id, room: d.spot.outside ? HouseShow.Lamp.outside : room, at: at(d), color: Self.color(kelvin: d.state?.number("color_temp_k")), level: Float(d.brightness)))
+                    id: d.id, room: d.spot.outside ? HouseShow.Lamp.outside : room, at: lamp(d), color: Self.color(kelvin: d.state?.number("color_temp_k")), level: Float(d.brightness)))
             }
             if d.domain == "fan" {
                 let speed = d.isActive ? (d.state?.percentage ?? 60) / 100 : 0
-                show.fans.append(.init(id: d.id, floor: d.spot.floor, at: at(d), speed: Float(speed)))
+                show.fans.append(.init(id: d.id, floor: d.spot.floor, at: lamp(d), speed: Float(speed)))
             }
             if d.isMotion, d.isActive { show.pulses.append(.init(id: d.id, floor: d.spot.floor, at: at(d))) }
             if d.domain == "cover", let c = Self.cover(d, in: model) {
@@ -210,11 +261,13 @@ struct HouseScene: Equatable {
         return SIMD3(1, 0.80, 0.52) * (1 - t) + SIMD3(0.92, 0.96, 1) * t
     }
 
-    /// How high a new device goes over the floor of its room; outside, over
-    /// the floor inside.
+    /// How high a new device is stored over the floor of its room; outside,
+    /// over the floor inside. This Aegis draws all at one height; one from
+    /// before draws them there.
     static func height(for id: String, in room: HouseModel.Room?) -> Double {
         if room == nil, EntityID.domain(of: id) == "light" { return HouseModel.porch }
         let ceiling = room.map { $0.z.upperBound - $0.z.lowerBound } ?? 2.4
+        if HousePlaced.camera(in: id) != nil { return min(2.1, ceiling) }
         switch EntityID.domain(of: id) {
         case "light", "fan": return max(1, ceiling - 0.15)
         case "binary_sensor", "camera": return min(2.1, ceiling)

@@ -9,6 +9,9 @@ extension Capability {
     /// This client draws `house` nodes. In `gateway_info.supports` once a
     /// plan is stored that this connection may see.
     public static let houseV1 = "house.v1"
+    /// It also draws the gateway's cameras placed in a house
+    /// (`HousePlaced.camera`); no other client is sent one.
+    public static let houseCamerasV1 = "house.cameras.v1"
 }
 
 /// `{"type": "house", "house": "home", "view": "3d", "floor": "ground"}`.
@@ -75,6 +78,20 @@ public struct HousePlaced: Codable, Equatable, Sendable, Identifiable {
     public static let showsLight = "light", showsSwitch = "switch"
 
     public var id: String { entity }
+
+    private static let cameraPrefix = "camera:"
+    /// What a camera of `/api/cameras` is placed under. No home entity has
+    /// a colon in its id.
+    public static func camera(_ id: String) -> String { cameraPrefix + id }
+    /// The camera placed under this id; nil for a home entity, a Home
+    /// Assistant `camera.*` included.
+    public static func camera(in entity: String) -> String? {
+        guard entity.hasPrefix(cameraPrefix) else { return nil }
+        let id = String(entity.dropFirst(cameraPrefix.count))
+        return CameraID.isValid(id) ? id : nil
+    }
+    public var camera: String? { Self.camera(in: entity) }
+
     public var isOutside: Bool { ox != nil && oy != nil }
 
     /// A light, or a switch that turns one on: most do, so a switch is one

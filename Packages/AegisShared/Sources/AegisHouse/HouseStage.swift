@@ -29,8 +29,10 @@ public final class HouseStage {
         var growth: Float?, goal: Float = 0
         /// Points across it as drawn last, and how far it had to move aside.
         var size: Float = 0, aside = SIMD2<Float>()
-        var isIcon: Bool { HouseMarks.isIcon(goal) }
-        var look: HouseShow.Look { HouseMarks.isIcon(growth ?? goal) ? badge.look : badge.dot }
+        /// It has been moved aside before, so `aside` is where it was.
+        var settled = false
+        var isIcon: Bool { badge.pointer || HouseMarks.isIcon(goal) }
+        var look: HouseShow.Look { badge.pointer || HouseMarks.isIcon(growth ?? goal) ? badge.look : badge.dot }
     }
     private var pictures: [HouseShow.Look: UnlitMaterial] = [:]
     private var fans: [String: (entity: Entity, fan: HouseShow.Fan, speed: Float)] = [:]
@@ -120,7 +122,7 @@ public final class HouseStage {
                 if held.look != was { held.entity.model?.materials = [material(held.look)] }
                 badges[id] = held
             } else {
-                let held = Mark(entity: ModelEntity(mesh: Self.square, materials: [material(badge.dot)]), badge: badge)
+                let held = Mark(entity: ModelEntity(mesh: Self.square, materials: [material(badge.pointer ? badge.look : badge.dot)]), badge: badge)
                 things.addChild(held.entity)
                 badges[id] = held
             }
@@ -266,7 +268,7 @@ public final class HouseStage {
         let transform = camera.transform
         eye.transform = Transform(matrix: transform)
         eye.components.set(PerspectiveCameraComponent(
-            near: max(0.05, camera.pose.distance * 0.02), far: 900,
+            near: near, far: 900,
             fieldOfViewInDegrees: HouseCamera.fieldOfView, fieldOfViewOrientation: .vertical))
         if lit {
             lit = false
@@ -278,7 +280,7 @@ public final class HouseStage {
         }
         // What has yet to grow or shrink does so in the frames after this.
         if mark(points) { dirty = true }
-        place(Transform(matrix: transform).rotation, points)
+        if place(Transform(matrix: transform).rotation, points, dt) { dirty = true }
         let output = try RealityRenderer.CameraOutput(.singleProjection(colorTexture: target))
         try renderer.updateAndRender(
             deltaTime: TimeInterval(dt), cameraOutput: output, whenScheduled: { _ in scheduled() }, onComplete: { _ in done() })
@@ -315,26 +317,53 @@ public final class HouseStage {
     private func grow(_ id: String, to growth: Float) {
         guard var held = badges[id], held.growth != growth else { return }
         // It starts out drawn as a point.
-        let was = held.growth == nil ? held.badge.dot : held.look
+        let was = held.growth == nil && !held.badge.pointer ? held.badge.dot : held.look
         held.growth = growth
         if held.look != was { held.entity.model?.materials = [material(held.look)] }
         badges[id] = held
     }
 
-    private func place(_ turn: simd_quatf, _ view: SIMD2<Float>) {
+    /// Nothing nearer to the eye is drawn.
+    private var near: Float { max(0.05, camera.pose.distance * 0.02) }
+
+    /// What the icons moved apart for last, and for how many frames since.
+    private var crowd: [SIMD2<Float>] = [], calm = 0
+    /// So many frames after the last movement they stay where they are,
+    /// come what may: a house at rest is not drawn again.
+    static let settling = 90
+
+    /// True: the icons are still making room for each other.
+    private func place(_ turn: simd_quatf, _ view: SIMD2<Float>, _ dt: Float) -> Bool {
         let from = camera.eye, ahead = camera.forward
         let k = 2 * tan(HouseCamera.fieldOfView * .pi / 360) / max(1, view.y)
         // The nearest first, and the same ones in the same order each time.
+        let pointer = show.badges.contains { $0.pointer }
         let shown = badges.values.compactMap { held -> (id: String, at: SIMD2<Float>, depth: Float, size: Float, growth: Float)? in
             guard isShown(held.badge.floor), let at = camera.project(held.badge.at + lift(held.badge.floor), in: view), at.depth > 0.2
             else { return nil }
             let icon = HouseMarks.icon(scale: 1 / (k * at.depth), view: max(view.x, view.y)), growth = held.growth ?? 0
-            return (held.badge.id, at.at, at.depth, HouseMarks.size(growth, dot: held.badge.dotSize, icon: icon), growth)
+            let size = pointer ? HouseMarks.pointed(growth, icon: icon) : HouseMarks.size(growth, dot: held.badge.dotSize, icon: icon)
+            return (held.badge.id, at.at, at.depth, size, growth)
         }.sorted { $0.id < $1.id }
-        let apart = HouseMarks.spread(at: shown.map(\.at), size: shown.map(\.size), growth: shown.map(\.growth), move: !show.holdsMarks)
+        let at = shown.map(\.at)
+        var apart = HouseMarks.spread(
+            at: at, size: shown.map(\.size), growth: shown.map { pointer ? 1 : $0.growth }, move: !show.holdsMarks && !pointer)
+        var moving = false
+        if pointer, !show.holdsMarks {
+            calm = at == crowd ? calm + 1 : 0
+            crowd = at
+            let was = shown.map { s in badges[s.id].flatMap { $0.settled ? $0.aside : nil } }
+            if calm < Self.settling || was.contains(where: { $0 == nil }) {
+                apart.offset = HouseMarks.settle(at: at, size: apart.size, from: was, pull: 1 - exp(-min(0.1, dt) * 5))
+                moving = zip(apart.offset, was).contains { simd_distance($0, $1 ?? .zero) > 0.05 }
+            } else {
+                apart.offset = was.map { $0 ?? .zero }
+            }
+        }
         for (i, s) in shown.enumerated() {
             badges[s.id]?.size = apart.size[i]
             badges[s.id]?.aside = apart.offset[i]
+            badges[s.id]?.settled = pointer && !show.holdsMarks
         }
         let right = turn.act(SIMD3<Float>(1, 0, 0)), up = turn.act(SIMD3<Float>(0, 1, 0))
         for held in badges.values {
@@ -342,10 +371,13 @@ public final class HouseStage {
             let on = depth > 0.2 && isShown(held.badge.floor)
             held.entity.isEnabled = on
             guard on else { continue }
-            // A little towards the eye, off the wall it sits on.
-            held.entity.position = at - ahead * min(0.1, depth * 0.2) + (right * held.aside.x - up * held.aside.y) * k * depth
+            // Seen in the same place and size, but close before the eye, the
+            // nearest first: else the glass of a window in front of it, or
+            // of one floor up, is drawn over it and takes its colour.
+            let close = min(depth, near * (2 + depth / (depth + 20))), seen = at + (right * held.aside.x - up * held.aside.y) * k * depth
+            held.entity.position = from + (seen - from) * close / depth
             held.entity.orientation = turn
-            held.entity.scale = SIMD3(repeating: k * depth * held.size)
+            held.entity.scale = SIMD3(repeating: k * close * held.size)
         }
         // The ground goes with the lowest floor, which stands in it. The
         // light on it is that of the house as it stands, also with the
@@ -371,6 +403,7 @@ public final class HouseStage {
             }
         }
         for arc in arcs { arc.place(from: lift(arc.arc.fromFloor), to: lift(arc.arc.toFloor), dots: burst > 0 ? 3.3 - burst : nil) }
+        return moving
     }
 
     // MARK: Picking
@@ -382,12 +415,23 @@ public final class HouseStage {
             guard held.isIcon == icons, held.entity.isEnabled, isShown(held.badge.floor),
                   let at = camera.project(held.badge.at + lift(held.badge.floor), in: size) else { return nil }
             let d = simd_length(at.at + held.aside - p)
-            return d <= HouseMarks.reach(held.size, icon: icons) ? (held.badge.id, d + at.depth * 0.02) : nil
+            return d <= HouseMarks.reach(held.size, icon: icons, pointer: held.badge.pointer) ? (held.badge.id, d + at.depth * 0.02) : nil
         }.min { $0.d < $1.d }?.id
     }
 
-    /// The point of a floor under a point of the view, and its room. Where
-    /// there is no room, the point at the height of the floor `outside`.
+    /// Where the devices are drawn, in points, and how far each had to move
+    /// aside.
+    func marksShown(in size: SIMD2<Float>) -> [(id: String, at: SIMD2<Float>, size: Float, moved: Float)] {
+        badges.values.compactMap { held in
+            guard held.entity.isEnabled, let at = camera.project(held.badge.at + lift(held.badge.floor), in: size) else { return nil }
+            return (held.badge.id, at.at + held.aside, held.size, simd_length(held.aside))
+        }.sorted { $0.id < $1.id }
+    }
+
+    /// The point of a floor under a point of the view, and its room; with
+    /// `height`, where something that far above the floor is seen there, as
+    /// `HouseModel.mark` has it. Where there is no room, the point at the
+    /// height of the floor `outside`.
     public func ground(
         at p: SIMD2<Float>, in size: SIMD2<Float>, height: Float = 0, outside: Int? = nil
     ) -> (floor: Int, point: PlanPoint, room: Int?)? {
@@ -395,10 +439,8 @@ public final class HouseStage {
         var best: (t: Float, floor: Int, point: PlanPoint, room: Int?)?
         for f in model.floors where isShown(f.index) {
             for r in f.rooms {
-                let room = model.rooms[r], y = Float(room.z.lowerBound) + lift(f.index).y + height
-                guard abs(ray.along.y) > 1e-4 else { continue }
-                let t = (y - ray.from.y) / ray.along.y
-                guard t > 0.05, t < (best?.t ?? .infinity) else { continue }
+                let room = model.rooms[r], up = lift(f.index).y
+                guard let t = Self.meets(ray, room, height, lift: up), t > 0.05, t < (best?.t ?? .infinity) else { continue }
                 let w = HouseFrame.plan(ray.from + ray.along * t), q = PlanPoint(w.x, w.y)
                 if room.contains(q) { best = (t, f.index, q, r) }
             }
@@ -412,6 +454,21 @@ public final class HouseStage {
             }
         }
         return best.map { ($0.floor, $0.point, $0.room) }
+    }
+
+    /// How far along a ray the points `height` above a room's floor are,
+    /// which may slope to the west, or those under its ceiling.
+    private static func meets(_ ray: (from: SIMD3<Float>, along: SIMD3<Float>), _ room: HouseModel.Room, _ height: Float, lift: Float) -> Float? {
+        /// With the plane y = level + rise * (west of the room's east edge).
+        func plane(_ level: Float, _ rise: Float) -> Float? {
+            let k = ray.along.y + rise * ray.along.z
+            guard abs(k) > 1e-4 else { return nil }
+            return (level + lift + rise * (-ray.from.z - Float(room.low.y)) - ray.from.y) / k
+        }
+        guard let s = room.slope, room.high.y > room.low.y else { return plane(Float(room.z.lowerBound) + height, 0) }
+        guard let t = plane(Float(s.x) + height, Float((s.y - s.x) / (room.high.y - room.low.y))) else { return nil }
+        let top = Float(room.z.upperBound - HouseModel.markClear)
+        return height > 0 && ray.from.y + ray.along.y * t - lift > top ? plane(top, 0) : t
     }
 
     /// The room seen under a point of the view: its floor, or a wall of it as

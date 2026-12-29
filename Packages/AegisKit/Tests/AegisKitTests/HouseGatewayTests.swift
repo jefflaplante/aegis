@@ -1,5 +1,9 @@
 import AegisCore
 import AegisHouse
+#if os(macOS)
+import AppKit
+#endif
+import SwiftUI
 import XCTest
 import simd
 @testable import AegisKit
@@ -160,6 +164,65 @@ final class HouseGatewayTests: XCTestCase {
         await wait("hall light again", 15) { model.entityHub.store.shown("light.hall")?.isOn == true }
         XCTAssertEqual(contents().placements.count, 7)
     }
+
+    #if os(macOS)
+    /// With cameras behind the gateway: one is found, placed, moved and
+    /// named, its live picture plays over the house, stops for the whole
+    /// camera view and plays again after it, and it is taken out.
+    func testACameraInTheHouse() async throws {
+        let model = try await start(member: false), hub = model.houseHub
+        defer { model.disconnect() }
+        guard model.cameraHub.available else { throw XCTSkip("The gateway has no cameras.") }
+        let made = try XCTUnwrap(hub.houses["home"]?.model), den = try XCTUnwrap(made.room(named: "Den"))
+        func contents() -> HouseContents { hub.houses["home"]!.contents }
+        func device(_ id: String) -> HouseDevice? {
+            HouseScene(
+                model: made, contents: contents(), states: { _ in nil }, cameras: HouseCameras(model.cameraHub), live: hub.live).device(id)
+        }
+        model.refreshCameraList(maxAge: 0)
+        await wait("cameras") { !model.cameraHub.cameras.isEmpty }
+        model.searchHouse("home", query: "unifi")
+        await wait("candidates") { !hub.candidates.isEmpty && !hub.searching }
+        let found = try XCTUnwrap(hub.candidates.first), camera = try XCTUnwrap(HousePlaced.camera(in: found.id))
+        XCTAssertEqual(found.domain, "camera")
+        XCTAssertEqual(found.name, model.cameraHub.cameras[camera]?.name)
+
+        let at = try XCTUnwrap(made.place(at: den.label, height: 2.1, floor: den.floor))
+        model.changeHouse("home", entity: found.id, to: HousePlaced(entity: found.id, at))
+        await wait("placed") { hub.changes.isEmpty && contents().placed(found.id) != nil }
+        XCTAssertNil(hub.notice)
+        XCTAssertEqual(device(found.id)?.name, found.name)
+        XCTAssertEqual(device(found.id)?.status, "online")
+        let porch = try XCTUnwrap(made.place(at: PlanPoint(5.5, -1.2), height: 2.1, floor: 0, outside: true))
+        var out = try XCTUnwrap(contents().placed(found.id)).moved(to: porch)
+        out.label = "Step"
+        model.changeHouse("home", entity: found.id, to: out)
+        await wait("outside") { hub.changes.isEmpty && contents().placed(found.id)?.isOutside == true }
+        XCTAssertEqual(device(found.id)?.name, "Step")
+
+        let feed = CameraLiveFeed(), d = try XCTUnwrap(device(found.id))
+        let panel = HouseCameraPanel(device: d, camera: camera, model: model, hub: model.cameraHub, running: true, feed: feed) {}
+        let host = NSHostingView(rootView: panel.frame(width: 420, height: 260).environment(\.scenePhase, .active))
+        let w = NSWindow(contentRect: NSRect(x: 80, y: 80, width: 420, height: 260), styleMask: [.titled], backing: .buffered, defer: false)
+        w.isReleasedWhenClosed = false
+        w.contentView = host
+        w.orderFrontRegardless()
+        await wait("a still", 10) { model.cameraHub.shot(camera).image != nil }
+        await wait("live, with a frame on the layer", 20) { feed.shown.phase == .playing && feed.shown.picture }
+        XCTAssertTrue(feed.muted)
+        XCTAssertTrue(feed.shown.player.isMuted)
+        model.openCamera(CameraNodeSpec(camera: camera, label: "Step"))
+        await wait("stopped under the whole view") { feed.shown.player.currentItem == nil }
+        model.closeCamera()
+        await wait("live again", 20) { feed.shown.phase == .playing && feed.shown.picture }
+        w.contentView = nil
+        w.close()
+        await wait("stopped with the panel") { feed.shown.player.currentItem == nil }
+
+        model.changeHouse("home", entity: found.id, to: nil)
+        await wait("out") { hub.changes.isEmpty && contents().placed(found.id) == nil }
+    }
+    #endif
 
     /// After the owner's: what a member granted a lamp, a plug and the
     /// workshop door sees of the same house.

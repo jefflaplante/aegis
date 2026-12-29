@@ -91,8 +91,8 @@ struct HouseModelDrawing: View {
             },
             carry: { p, size, ended in
                 guard let held, let device = scene.device(held) else { return }
-                let height = Float(device.spot.z - model.level(of: device.spot))
-                if let at = stage.ground(at: p, in: size, height: height, outside: device.spot.floor) { touch.move(held, at.point, at.floor, ended) }
+                // At the height it is drawn at, so that it stays under the finger.
+                if let at = stage.ground(at: p, in: size, height: Float(HouseModel.markHeight), outside: device.spot.floor) { touch.move(held, at.point, at.floor, ended) }
                 else if ended { touch.move(held, device.spot.point, device.spot.floor, true) }
                 if ended { self.held = nil }
             })

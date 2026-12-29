@@ -208,8 +208,8 @@ final class HouseStageTests: XCTestCase {
         for f in model.floors[0].rooms {
             let r = model.rooms[f]
             let at = try XCTUnwrap(stage.camera.project(HouseFrame.world(r.label, r.ground(at: r.label)), in: size)).at
-            guard r.slope == nil else { continue }
             XCTAssertEqual(stage.ground(at: at, in: size)?.room, r.id, r.name)
+            guard r.slope == nil else { continue }
             XCTAssertEqual(stage.room(at: at, in: size), r.id, r.name)
             // The far wall seen inside the room is the room's too, though
             // the floor behind it is not.
@@ -221,6 +221,38 @@ final class HouseStageTests: XCTestCase {
             XCTAssertEqual(stage.room(at: up, in: size), r.id, r.name)
         }
         XCTAssertNil(stage.room(at: SIMD2(2, 2), in: size))
+    }
+
+    /// A device held where it is seen stays there: in every room, on a
+    /// sloping floor, up where that nears the ceiling, with the floors apart,
+    /// and outside.
+    func testAHeldDeviceStaysUnderTheFinger() throws {
+        for slope in [nil, PlanPoint(0, 0.3), PlanPoint(0, 2.4), PlanPoint(2.4, 0)] {
+            var model = HouseModel(SampleHouse.plan)
+            let workshop = try XCTUnwrap(model.room(named: "Workshop")).id
+            model.rooms[workshop].slope = slope
+            let stage = try HouseStage(model), size = SIMD2<Float>(900, 600)
+            for (floor, apart) in [(0, 0), (1, 0), (nil, 0.55)] as [(Int?, Float)] {
+                var show = HouseShow()
+                (show.floor, show.apart, show.still) = (floor, apart, true)
+                settle(stage, show)
+                stage.camera.aspect = 1.5
+                stage.frame(animated: false)
+                let spots = model.rooms.filter { floor == nil || $0.floor == floor }.flatMap { r in
+                    [0.1, 0.5, 0.9].map { k in HouseModel.Spot(floor: r.floor, room: r.id, point: HouseModel.clamp(r.low + r.size * PlanPoint(0.5, k), into: r), z: 9) }
+                }
+                for s in spots {
+                    let at = HouseFrame.world(model.mark(s)) + SIMD3(0, show.layout(of: s.floor, count: model.floors.count).lift, 0)
+                    let p = try XCTUnwrap(stage.camera.project(at, in: size)).at
+                    let hit = try XCTUnwrap(stage.ground(at: p, in: size, height: Float(HouseModel.markHeight)))
+                    // With all floors shown another one may be in front.
+                    if floor == nil, hit.floor != s.floor { continue }
+                    // And behind a floor that climbs, that one is.
+                    if slope != nil, s.room != workshop, hit.room == workshop { continue }
+                    XCTAssertEqual(simd_distance(hit.point, s.point), 0, accuracy: 0.02, "\(model.rooms[s.room!].name) \(String(describing: slope))")
+                }
+            }
+        }
     }
 
     /// Opened while devices are being moved, or in a room: an icon at once,
@@ -235,6 +267,39 @@ final class HouseStageTests: XCTestCase {
         settle(stage, show)
         _ = try await picture(stage)
         XCTAssertEqual(drawn, ["", "lightbulb"])
+    }
+
+    /// Devices by a window show whole and in their own colour, where they
+    /// are, from near and from as far as one can go.
+    func testDevicesShowAtAnyDistance() async throws {
+        let model = HouseModel(SampleHouse.plan), stage = try HouseStage(model)
+        let studio = try XCTUnwrap(model.room(named: "Studio")).id, windows = model.floors[0].windows.filter { $0.room == studio }
+        XCTAssertFalse(windows.isEmpty)
+        for apart in [0, 0.55] as [Float] {
+            var show = HouseShow()
+            (show.still, show.apart) = (true, apart)
+            show.badges = windows.enumerated().flatMap { i, w in
+                [-0.9, 0.9].map { d in
+                    .init(id: "\(i) \(d)", floor: 0, at: HouseFrame.world(w.middle + PlanPoint(0, d), 1.2), look: .init(symbol: "x", glyph: 0, fill: 0, border: 0))
+                }
+            }
+            settle(stage, show)
+            for turn in 0..<4 {
+                stage.camera.turn(.pi / 2)
+                stage.frame(animated: false)
+                if turn == 3 {
+                    var far = stage.camera.pose
+                    far.distance = HouseCamera.distances.upperBound * 0.8
+                    stage.camera.show(far, animated: false)
+                }
+                let seen = try await picture(stage)
+                for b in show.badges {
+                    let at = b.at + SIMD3(0, show.layout(of: 0, count: 2).lift, 0)
+                    let c = try color(seen, stage, at)
+                    XCTAssertGreaterThan(c.min(), 250, "window \(b.id) m, turned \(turn), floors \(apart) apart")
+                }
+            }
+        }
     }
 
     /// Points from afar, icons in the room picked or close by; a finger
@@ -300,6 +365,18 @@ final class HouseStageTests: XCTestCase {
             .init(id: "\(r.id)", room: r.id, at: HouseFrame.world(r.label, r.z.lowerBound + 2.2), color: SIMD3(1, 0.82, 0.55), level: 1)
         }
         if ProcessInfo.processInfo.environment["HOUSE_OUTSIDE"] == "only" { show.lamps = [] }
+        // Devices, three in a room, when asked: HOUSE_MARKS=1.
+        if ProcessInfo.processInfo.environment["HOUSE_MARKS"] != nil {
+            show.holdsMarks = true
+            show.badges = model.rooms.flatMap { r in
+                [0.2, 0.5, 0.8].map { k in
+                    let p = HouseModel.clamp(r.low + r.size * PlanPoint(k, k), into: r)
+                    let at = model.mark(.init(floor: r.floor, room: r.id, point: p, z: 0))
+                    return .init(id: "\(r.id) \(k)", floor: r.floor, at: HouseFrame.world(at), look: .init(symbol: "x", glyph: 0, fill: 0xFFD9A0, border: 0xFFFFFF),
+                                 room: Float(r.area).squareRoot(), near: true)
+                }
+            }
+        }
         let within = show.lamps
         for floor in model.floors.indices {
             show.floor = floor
@@ -367,6 +444,64 @@ final class HouseStageTests: XCTestCase {
             func ms(_ v: [Double], _ q: Double) -> String { String(format: "%.2f", v[Int(Double(v.count - 1) * q)] * 1000) }
             print("\(name) \(w)x\(h): CPU ms median \(ms(cpu, 0.5)) p95 \(ms(cpu, 0.95)); to finished ms median \(ms(all, 0.5)) p95 \(ms(all, 0.95))")
         }
+    }
+
+    /// Under a pointer: a hundred icons in the overview, each where a click
+    /// finds it, clear of the others, and the rooms between them. The house
+    /// comes to rest again.
+    func testACrowdUnderAPointer() async throws {
+        let model = HouseModel(SampleHouse.plan), stage = try HouseStage(model), view = SIMD2<Float>(1100, 760)
+        var show = HouseShow()
+        show.apart = 0.55
+        let rooms = model.rooms.filter { !$0.quiet }
+        for i in 0..<100 {
+            let r = rooms[i % rooms.count], a = Double(i) * 2.4, reach = min(r.size.x, r.size.y) * 0.4 * Double(i % 7) / 7
+            let at = HouseFrame.world(r.label + PlanPoint(cos(a), sin(a)) * reach, r.z.lowerBound + HouseModel.markHeight)
+            let look = HouseShow.Look(symbol: "lightbulb", glyph: 0xA9C6D8, fill: 0x0A111B, border: 0x4A7390)
+            show.badges.append(.init(id: "d\(i)", floor: r.floor, at: at, look: look, room: Float(r.area).squareRoot(), pointer: true))
+        }
+        settle(stage, show)
+        stage.frame(animated: false)
+        let device = try XCTUnwrap(MTLCreateSystemDefaultDevice())
+        let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm_srgb, width: 2200, height: 1520, mipmapped: false)
+        d.usage = [.renderTarget, .shaderRead]
+        let t = try XCTUnwrap(device.makeTexture(descriptor: d))
+        var cpu: [Double] = []
+        func draw() async {
+            await withCheckedContinuation { go in
+                let a = CACurrentMediaTime()
+                do { try stage.draw(into: t, points: view, dt: 1 / 60, done: { go.resume() }) } catch { go.resume() }
+                cpu.append(CACurrentMediaTime() - a)
+            }
+        }
+        for _ in 0..<120 {
+            stage.camera.turn(0.02)
+            await draw()
+        }
+        print("a frame with 100 icons, CPU ms: median \(cpu.sorted()[60] * 1000), 95 % \(cpu.sorted()[114] * 1000)")
+        var frames = 0
+        while stage.needsFrame, frames < 400 {
+            await draw()
+            frames += 1
+        }
+        XCTAssertLessThan(frames, 150)
+        XCTAssertFalse(stage.needsFrame)
+        let marks = stage.marksShown(in: view)
+        XCTAssertEqual(marks.count, 100)
+        var close = 0
+        for (i, a) in marks.enumerated() {
+            XCTAssertGreaterThanOrEqual(a.size, HouseMarks.small)
+            XCTAssertEqual(stage.badge(at: a.at, in: view), a.id)
+            for b in marks[(i + 1)...] where simd_distance(a.at, b.at) < (a.size + b.size) / 2 - 8 { close += 1 }
+        }
+        print("pairs more than 8 points over each other: \(close), largest way moved \(marks.map(\.moved).max() ?? 0)")
+        // Between the icons, the rooms.
+        var free = 0
+        for x in stride(from: Float(0), to: view.x, by: 11) {
+            for y in stride(from: Float(0), to: view.y, by: 11) where stage.badge(at: SIMD2(x, y), in: view) == nil && stage.room(at: SIMD2(x, y), in: view) != nil { free += 1 }
+        }
+        XCTAssertGreaterThan(free, 100)
+        _ = try await picture(stage, 2200, 1520, name: "crowd")
     }
 
     func testDraws() async throws {

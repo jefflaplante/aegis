@@ -125,6 +125,12 @@ struct HouseSmall: View {
     let model: AppModel
     @ObservedObject var hub: HouseHub
     @ObservedObject var entities: EntityHub
+    @ObservedObject private var cameras: CameraHub
+
+    init(spec: HouseSpec, look: HouseSpec.Look, model: AppModel, hub: HouseHub, entities: EntityHub) {
+        (self.spec, self.look, self.model, self.hub, self.entities) = (spec, look, model, hub, entities)
+        cameras = model.cameraHub
+    }
 
     @State private var seen = false
     /// Turns for a little after it came into view, then rests.
@@ -137,7 +143,7 @@ struct HouseSmall: View {
             if let house = hub.houses[spec.house]?.model {
                 let scene = HouseScene(
                     model: house, contents: hub.houses[spec.house]?.contents ?? HouseContents(), states: { entities.store.shown($0) },
-                    live: hub.live)
+                    cameras: HouseCameras(cameras), live: hub.live)
                 drawing(house, scene)
                     .contentShape(Rectangle())
                     .onTapGesture { hub.open = spec }
@@ -154,6 +160,7 @@ struct HouseSmall: View {
         .background(Theme.void)
         .modifier(HouseSeen(seen: $seen))
         .onAppear { model.needHouse(spec.house) }
+        .modifier(HouseCameraList(model: model, on: seen && hub.live && hub.houses[spec.house]?.contents.placements.contains { $0.camera != nil } == true))
         .task(id: seen) {
             turning = seen && !reduceMotion && !ProcessInfo.processInfo.isLowPowerModeEnabled
             guard turning else { return }

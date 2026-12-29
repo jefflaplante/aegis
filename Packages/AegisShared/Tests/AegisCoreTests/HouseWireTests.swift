@@ -103,6 +103,24 @@ final class HouseWireTests: XCTestCase {
         XCTAssertNil(try sent(s.placements[1])["oy"])
     }
 
+    func testCamerasHaveIdsOfTheirOwn() throws {
+        XCTAssertEqual(HousePlaced.camera("65a0_B-1"), "camera:65a0_B-1")
+        XCTAssertEqual(HousePlaced.camera(in: "camera:65a0_B-1"), "65a0_B-1")
+        for other in ["camera.porch", "light.den", "camera:", "camera:../x", "camera:a b", ""] {
+            XCTAssertNil(HousePlaced.camera(in: other), other)
+        }
+        let frame = #"{"house":"home","rev":3,"placements":[{"entity":"camera:c1","floor":"g","x":1,"y":2,"z":2}]}"#
+        let state = try JSONDecoder().decode(HouseStateIn.self, from: Data(frame.utf8))
+        XCTAssertEqual(state.placements.first?.camera, "c1")
+        XCTAssertEqual(state.placements.first?.isLight, false)
+        // Told only that something changed: nothing to ask for again.
+        var contents = HouseContents()
+        contents.take(state)
+        XCTAssertTrue(contents.take(HouseChangedIn(rev: 4)))
+        XCTAssertEqual(contents.placements.count, 1)
+        XCTAssertTrue(Capability.declared.contains(Capability.houseCamerasV1))
+    }
+
     func testDeclared() { XCTAssertTrue(Capability.declared.contains(Capability.houseV1)) }
 
     /// Nothing about it goes to a gateway unless the owner said something.

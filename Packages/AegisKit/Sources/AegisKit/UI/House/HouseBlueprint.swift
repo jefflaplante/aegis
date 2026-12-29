@@ -13,9 +13,12 @@ struct HouseBlueprint: View {
     let room: Int?
     let automation: String?
     let picked: String?
+    var watched: String?
     /// Whether names and marks can be touched; false in a tile.
     let active: Bool
     let editing: Bool
+    /// Every device an icon one can click, at any zoom.
+    var pointer = false
     /// Kept free at the bottom, for the buttons that lie there.
     var below: CGFloat = 0
     /// Where fingers have moved the paper; nil: the floor or the room fits.
@@ -28,7 +31,8 @@ struct HouseBlueprint: View {
         GeometryReader { geo in
             let fit = fit(geo.size), whole = whole(geo.size).scale
             Drawing(
-                model: model, scene: scene, floor: floor, room: room, automation: automation, active: active, editing: editing, picked: picked,
+                model: model, scene: scene, floor: floor, room: room, automation: automation, active: active, editing: editing, pointer: pointer,
+                picked: picked, watched: watched,
                 whole: whole, fit: fit, focus: room == nil ? 0 : 1)
                 // By hand it follows the fingers at once.
                 .animation(reduceMotion || lens != nil ? nil : .easeInOut(duration: 0.45), value: fit)
@@ -108,24 +112,29 @@ struct HouseBlueprint: View {
     }
 
     private func device(at p: SIMD2<Float>, icons: Bool) -> HouseDevice? {
-        Self.marks(scene, model, floor: floor, fit(size), whole: whole(size).scale, room: room, focus: 1, editing: editing)
-            .filter { HouseMarks.isIcon($0.growth) == icons }
+        Self.marks(scene, model, floor: floor, fit(size), whole: whole(size).scale, room: room, focus: 1, editing: editing, pointer: pointer)
+            .filter { (pointer || HouseMarks.isIcon($0.growth)) == icons }
             .map { ($0, simd_distance($0.at, p)) }
-            .filter { $0.1 <= HouseMarks.reach($0.0.size, icon: icons) }.min { $0.1 < $1.1 }?.0.device
+            .filter { $0.1 <= HouseMarks.reach($0.0.size, icon: icons, pointer: pointer) }.min { $0.1 < $1.1 }?.0.device
     }
 
     /// Where the devices of a floor are drawn, and how large.
     struct Mark { var device: HouseDevice, at: SIMD2<Float>, size: Float, growth: Float }
 
     static func marks(
-        _ scene: HouseScene, _ model: HouseModel, floor: Int, _ fit: Fit, whole: CGFloat, room: Int?, focus: CGFloat, editing: Bool
+        _ scene: HouseScene, _ model: HouseModel, floor: Int, _ fit: Fit, whole: CGFloat, room: Int?, focus: CGFloat, editing: Bool,
+        pointer: Bool = false
     ) -> [Mark] {
         let icon = icon(fit)
         var all = scene.devices.filter { $0.spot.floor == floor }.map { d -> Mark in
-            let p = fit.point(d.spot.point), g = growth(d, model, fit, whole: whole, room: room, focus: focus, editing: editing)
-            return Mark(device: d, at: SIMD2(Float(p.x), Float(p.y)), size: HouseMarks.size(g, dot: d.dot.size, icon: icon), growth: g)
+            let p = fit.point(d.spot.point), g = growth(d, model, fit, whole: whole, room: room, focus: focus, editing: editing && !pointer)
+            let size = pointer ? HouseMarks.pointed(g, icon: icon) : HouseMarks.size(g, dot: d.dot.size, icon: icon)
+            return Mark(device: d, at: SIMD2(Float(p.x), Float(p.y)), size: size, growth: g)
         }
-        let apart = HouseMarks.spread(at: all.map(\.at), size: all.map(\.size), growth: all.map(\.growth), move: !editing)
+        let at = all.map(\.at)
+        var apart = HouseMarks.spread(at: at, size: all.map(\.size), growth: all.map { pointer ? 1 : $0.growth }, move: !editing && !pointer)
+        // Paper does not turn: worked out afresh, they end in the same places.
+        if pointer, !editing { apart.offset = HouseMarks.settle(at: at, size: apart.size, from: at.map { _ in nil }, pull: 0) }
         for i in all.indices {
             all[i].at += apart.offset[i]
             all[i].size = apart.size[i]
@@ -215,7 +224,9 @@ struct HouseBlueprint: View {
         let automation: String?
         let active: Bool
         let editing: Bool
+        let pointer: Bool
         let picked: String?
+        let watched: String?
         /// The scale at which the whole floor fits.
         let whole: CGFloat
         var fit: Fit
@@ -305,7 +316,7 @@ struct HouseBlueprint: View {
                 }
                 return
             }
-            for m in HouseBlueprint.marks(scene, model, floor: floor, fit, whole: whole, room: room, focus: focus, editing: editing) {
+            for m in HouseBlueprint.marks(scene, model, floor: floor, fit, whole: whole, room: room, focus: focus, editing: editing, pointer: pointer) {
                 mark(&c, m, linked: linked.contains(m.device.id))
             }
         }
@@ -398,11 +409,12 @@ struct HouseBlueprint: View {
             var look = d.look, dot = d.dot, size = CGFloat(m.size)
             if linked {
                 (look.border, look.heavy, look.opacity) = (0xFFB85C, true, 1)
-                size *= 1 + CGFloat(HouseScene.linkedDot.size / max(1, dot.size) - 1) * CGFloat(1 - growth)
+                if !pointer { size *= 1 + CGFloat(HouseScene.linkedDot.size / max(1, dot.size) - 1) * CGFloat(1 - growth) }
                 dot = HouseScene.linkedDot
             }
+            if d.id == watched { (look.border, look.glyph, look.heavy, look.opacity) = (0x5BE1FF, 0x5BE1FF, true, 1) }
             if d.id == picked { (look.border, look.heavy, look.opacity) = (0xFFFFFF, true, 1) }
-            if !HouseMarks.isIcon(growth) { look = dot.look }
+            if !pointer, !HouseMarks.isIcon(growth) { look = dot.look }
             let at = CGPoint(x: CGFloat(m.at.x), y: CGFloat(m.at.y)), stroke = max(1, size / CGFloat(HouseMarks.icon))
             func circle(_ size: CGFloat) -> Path { Path(ellipseIn: CGRect(x: at.x - size / 2, y: at.y - size / 2, width: size, height: size)) }
             var c = c

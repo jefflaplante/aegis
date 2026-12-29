@@ -2,6 +2,8 @@ import Foundation
 import simd
 
 /// When a device is an icon and when a point, the same in both drawings.
+/// Under a mouse, on a Mac, it is always an icon: a small one in the
+/// overview, which grows with the zoom.
 ///
 /// The change follows the zoom and nothing else: it has no moment at which
 /// it flips, so it cannot flicker, and a pinch grows the icons by hand.
@@ -14,6 +16,17 @@ public enum HouseMarks {
     public static let crowded: Float = 30
     /// Points across the point of something to look at: an open lock, motion.
     public static let alarm: Float = 17
+
+    /// This computer has a pointer that hits a small icon.
+    public static let hasPointer: Bool = {
+        #if os(macOS)
+        true
+        #else
+        false
+        #endif
+    }()
+    /// Points across an icon in the overview under a pointer.
+    public static let small: Float = 26
 
     /// 0 a point, 1 an icon. `room` is how large the room is on screen,
     /// `view` the shorter side of the drawing, and `zoom` how much closer it
@@ -40,8 +53,14 @@ public enum HouseMarks {
         return dot + (icon - dot) * growth
     }
 
-    /// How far from its middle a finger still means a mark this large.
-    public static func reach(_ size: Float, icon: Bool) -> Float { icon ? max(24, size / 2 + 4) : max(14, size / 2 + 8) }
+    /// Points across a mark under a pointer: never less than a small icon.
+    public static func pointed(_ growth: Float, icon: Float) -> Float { small + (icon - small) * growth }
+
+    /// How far from its middle a finger still means a mark this large. A
+    /// pointer means what it is on: the room is next to the icon.
+    public static func reach(_ size: Float, icon: Bool, pointer: Bool = false) -> Float {
+        pointer ? size / 2 + 2 : icon ? max(24, size / 2 + 4) : max(14, size / 2 + 8)
+    }
 
     /// Icons that would lie on each other: smaller first, then moved apart.
     /// `at` and `size` in points; `growth` 0 for what is no icon. Phones
@@ -78,6 +97,54 @@ public enum HouseMarks {
         }
         return (offset, size)
     }
+
+    /// How far icons may be moved from their places, in their own size.
+    public static let farthest: Float = 2.5
+
+    /// Icons under a pointer, moved apart from where they were (`from`, or
+    /// nil at first). A turning house takes one icon past another: worked
+    /// out afresh for each frame, both would jump to the other side at that
+    /// moment. So they go on from their last places, round each other, and
+    /// are drawn back to their own as soon as there is room. `pull`: how
+    /// much of the way back they go this time, 0 to 1.
+    public static func settle(at p: [SIMD2<Float>], size: [Float], from: [SIMD2<Float>?], pull: Float) -> [SIMD2<Float>] {
+        var offset = p.indices.map { (from[$0] ?? .zero) * (1 - pull) }
+        let who = p.indices.filter { p[$0].x.isFinite && p[$0].y.isFinite && size[$0] > 0 }
+        for _ in 0..<(from.contains { $0 == nil } ? 60 : 8) {
+            var moved = false
+            for (n, i) in who.enumerated() {
+                for j in who[(n + 1)...] {
+                    let want = (size[i] + size[j]) / 2 + 2
+                    var d = p[j] + offset[j] - p[i] - offset[i]
+                    guard abs(d.x) < want, abs(d.y) < want else { continue }
+                    let l = simd_length(d)
+                    guard l < want else { continue }
+                    d = l > 0.5 ? d / l : SIMD2(cos(Float(n) * 2.4), sin(Float(n) * 2.4))
+                    var push = d * (want - l) / 2
+                    // On the wrong sides of each other: also sideways, or
+                    // they would stay there.
+                    let own = p[j] - p[i], wrong = simd_dot(d, own)
+                    if wrong < 0 { push += SIMD2(-d.y, d.x) * min(1.5, -wrong * 0.1) }
+                    offset[i] -= push
+                    offset[j] += push
+                    moved = true
+                }
+            }
+            for i in who {
+                let l = simd_length(offset[i]), most = size[i] * farthest
+                if l > most { offset[i] *= most / l }
+            }
+            if !moved { break }
+        }
+        // Squeezed out of a crowd, one slides and does not leap.
+        for i in who {
+            guard let was = from[i] else { continue }
+            let step = offset[i] - was, l = simd_length(step)
+            if l > leap { offset[i] = was + step * leap / l }
+        }
+        return offset
+    }
+    private static let leap: Float = 5
 
     private static func ramp(_ v: Float, _ from: Float, _ to: Float) -> Float {
         guard v.isFinite else { return 0 }

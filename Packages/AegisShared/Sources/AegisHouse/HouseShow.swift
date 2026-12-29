@@ -28,15 +28,17 @@ public struct HouseShow: Equatable, Sendable {
         public var room: Float
         /// An icon however far away.
         public var near: Bool
+        /// Always an icon, small from afar: there is a pointer to hit it.
+        public var pointer: Bool
         /// It is outside the house, next to this room.
         public var beside: Int?
         public init(
             id: String, floor: Int, at: SIMD3<Float>, look: Look, dot: Look? = nil, dotSize: Float = HouseMarks.dot, room: Float = 3,
-            near: Bool = false, beside: Int? = nil
+            near: Bool = false, beside: Int? = nil, pointer: Bool = false
         ) {
             (self.id, self.floor, self.at, self.look) = (id, floor, at, look)
             (self.dot, self.dotSize, self.room, self.near) = (dot ?? look.point(look.border), dotSize, room, near)
-            self.beside = beside
+            (self.beside, self.pointer) = (beside, pointer)
         }
     }
 
