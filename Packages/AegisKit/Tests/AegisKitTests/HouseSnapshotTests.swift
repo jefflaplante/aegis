@@ -43,10 +43,10 @@ final class HouseSnapshotTests: XCTestCase {
         UserDefaults.standard.set("blueprint", forKey: key)
         defer { UserDefaults.standard.set(was, forKey: key) }
         let model = await demo(), hub = model.houseHub, made = try XCTUnwrap(hub.houses["home"]?.model)
-        func screen(room: Int? = nil, automation: String? = nil, editing: Bool = false, watched: String? = nil) -> some View {
+        func screen(room: Int? = nil, automation: String? = nil, editing: Bool = false, watched: String? = nil, asking: String? = nil) -> some View {
             HouseScreen(
                 spec: HouseSpec(), model: model, hub: hub, entities: model.entityHub, room: room, automation: automation, editing: editing,
-                watched: watched)
+                watched: watched, asking: asking)
         }
         let den = made.room(named: "Den")?.id, wide = CGSize(width: 1200, height: 760), phone = CGSize(width: 390, height: 800)
         let whole = try draw(screen(), wide, "wide")
@@ -54,6 +54,11 @@ final class HouseSnapshotTests: XCTestCase {
         _ = try draw(screen(automation: "automation.close_up"), wide, "automation")
         _ = try draw(screen(editing: true), wide, "edit")
         _ = try draw(screen(room: den), phone, "phone")
+        // What a tap on a door asks, beside it.
+        for door in ["cover.workshop_door", "button.side_door"] {
+            _ = try draw(screen(asking: door), wide, "ask-\(door)")
+            _ = try draw(screen(asking: door), phone, "ask-\(door)-phone")
+        }
         let camera = HousePlaced.camera("demo-front-door")
         model.updateCameraSupport()
         // Its last picture is there at once.

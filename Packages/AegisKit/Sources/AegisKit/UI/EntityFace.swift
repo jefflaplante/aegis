@@ -247,6 +247,10 @@ enum EntityIcon {
         case "lock":
             if value == "jammed" { return "exclamationmark.lock.fill" }
             return ["locked", "locking"].contains(value) ? "lock.fill" : "lock.open.fill"
+        case "button":
+            // A door behind a reader; the gateway sends no other button.
+            if !["open", "closed"].contains(value) { return "door.left.hand.closed" }
+            return value == "open" ? "door.left.hand.open" : "door.left.hand.closed"
         case "climate": return "thermometer.medium"
         // SF Symbols 1.0 (macOS 11, iOS 13), well under this package's minimums.
         case "scene": return "sparkles"

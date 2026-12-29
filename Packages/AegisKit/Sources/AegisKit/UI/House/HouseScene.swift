@@ -25,6 +25,16 @@ struct HouseDevice: Identifiable, Equatable {
     var ownName: String? { state?.name ?? camera?.name }
     var symbol: String {
         if cameraID != nil { return available ? "video.fill" : "video.slash.fill" }
+        if isGarage || isDoor {
+            // A door never looks closed when nobody knows.
+            guard available, let state else { return "questionmark" }
+            switch state.state {
+            case "opening": return "arrow.up.to.line"
+            case "closing": return "arrow.down.to.line"
+            case "open", "closed": break
+            default: return "questionmark"
+            }
+        }
         if isLight, domain != "light" { return isActive ? "lightbulb.fill" : "lightbulb" }
         return EntityIcon.symbol(state: state, id: id)
     }
@@ -72,6 +82,7 @@ struct HouseDevice: Identifiable, Equatable {
             return .init(symbol: symbol, glyph: 0xFF5A78, fill: 0x0A111B, border: 0xFF5A78, heavy: true)
         }
         if isLight, isActive { return .init(symbol: symbol, glyph: 0x04070C, fill: 0xFFD9A0, border: 0xFFD9A0) }
+        if isGarage, isMoving { return .init(symbol: symbol, glyph: 0xFFB85C, fill: 0x0A111B, border: 0xFFB85C, heavy: true) }
         if isActive { return .init(symbol: symbol, glyph: 0x5BE1FF, fill: 0x0A111B, border: 0x5BE1FF) }
         return .init(symbol: symbol, glyph: 0xA9C6D8, fill: 0x0A111B, border: 0x4A7390)
     }
@@ -84,7 +95,7 @@ struct HouseDevice: Identifiable, Equatable {
         }
         guard let state else { return "no state yet" }
         guard state.available else { return "unavailable" }
-        return EntityControl.shortValue(state, sigDigits: nil)
+        return isGarage ? EntityControl.readout(state) : EntityControl.shortValue(state, sigDigits: nil)
     }
 
     /// 0 to 1, for a light that is on.
@@ -103,6 +114,11 @@ struct HouseDevice: Identifiable, Equatable {
     var isMotion: Bool {
         domain == "binary_sensor" && ["motion", "occupancy", "presence"].contains(state?.deviceClass ?? "")
     }
+    /// A door that a reader guards.
+    var isDoor: Bool { domain == "button" }
+    var isMoving: Bool { available && ["opening", "closing"].contains(state?.state ?? "") }
+    /// Open, closed or on its way, and not only that it answers.
+    var knowsPosition: Bool { available && (state?.position != nil || ["open", "closed", "opening", "closing"].contains(state?.state ?? "")) }
     var isGarage: Bool { domain == "cover" && (["garage", "garage_door", "gate"].contains(state?.deviceClass ?? "") || id.contains("garage")) }
 }
 
@@ -248,7 +264,7 @@ struct HouseScene: Equatable {
         }
         let doors = f.panels.enumerated().filter { $0.element.isOverhead }.map { ($0.offset, $0.element.middle) }
         if d.isGarage, let i = nearest(doors) {
-            return .init(floor: f.index, index: i, isDoor: true, open: Float(d.openness), faint: !d.available)
+            return .init(floor: f.index, index: i, isDoor: true, open: Float(d.openness), faint: !d.knowsPosition)
         }
         let windows = f.windows.enumerated().filter { $0.element.room == nil || $0.element.room == d.spot.room }
             .map { ($0.offset, $0.element.middle) }
@@ -271,7 +287,7 @@ struct HouseScene: Equatable {
         switch EntityID.domain(of: id) {
         case "light", "fan": return max(1, ceiling - 0.15)
         case "binary_sensor", "camera": return min(2.1, ceiling)
-        case "lock": return 1.05
+        case "lock", "button": return 1.05
         case "cover": return 1.5
         default: return 1.3
         }

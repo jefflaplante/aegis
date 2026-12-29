@@ -30,6 +30,8 @@ enum DemoHouse {
         EntityState(
             id: "sensor.loft_temperature", name: "Loft temperature", state: "unavailable",
             attributes: ["device_class": .string("temperature"), "unit": .string("°C")], available: false),
+        EntityState(
+            id: "button.side_door", name: "Side door", state: "closed", capabilities: ["unlock"], controllable: true, tier: .locked),
         automation("automation.hall_light", "Hall light on motion", ago: 6 * 60),
         automation("automation.close_up", "Close up at night", ago: 11 * 3600),
         automation("automation.fan_when_warm", "Fan when it is warm", ago: 26 * 3600, on: false),
@@ -61,6 +63,7 @@ enum DemoHouse {
     /// Room, height over its floor, and where in its box.
     private static let places: [(id: String, room: String, x: Double, y: Double, height: Double)] = [
         ("light.workshop", "Workshop", 0.5, 0.5, 2.5), ("cover.workshop_door", "Workshop", 0.5, 0.05, 1.2),
+        ("button.side_door", "Workshop", 0.95, 0.2, 1.05),
         ("light.den", "Den", 0.5, 0.5, 2.3), ("switch.desk_lamp", "Den", 0.8, 0.8, 0.9),
         ("light.hall", "Hall", 0.5, 0.6, 2.4), ("binary_sensor.hall_motion", "Hall", 0.5, 0.35, 2.1),
         ("lock.front_door", "Hall", 0.4, 0.04, 1.1), ("climate.hallway", "Hall", 0.05, 0.75, 1.5),
@@ -125,7 +128,7 @@ extension AppModel {
             if member {
                 state.editable = false
                 state.automations = []
-                state.placements.removeAll { $0.entity.hasPrefix("lock.") || $0.entity.hasPrefix("cover.") }
+                state.placements.removeAll { $0.entity.hasPrefix("lock.") || $0.entity.hasPrefix("cover.") || $0.entity.hasPrefix("button.") }
             }
             self.houseHub.update(state.house) {
                 $0.contents.restart(state)

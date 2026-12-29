@@ -1,0 +1,161 @@
+import AegisCore
+import AegisHouse
+import CoreGraphics
+import XCTest
+@testable import AegisKit
+
+/// Doors asked about beside their icon: what the first tap may do, and what
+/// it never does.
+@MainActor
+final class HouseAskTests: XCTestCase {
+    private let made = HouseModel(SampleHouse.plan)
+
+    private func door(_ state: String, tier: EntityTier = .locked, allowed: Bool = true, available: Bool = true, can: [String] = ["unlock"]) -> EntityState {
+        EntityState(id: "button.side_gate", name: "Side gate", state: state, capabilities: can, available: available, controllable: allowed, tier: tier)
+    }
+    private func garage(_ state: String, tier: EntityTier = .confirm, position: Double? = nil, available: Bool = true, stops: Bool = true) -> EntityState {
+        var attributes: [String: JSONValue] = ["device_class": .string("garage")]
+        if let position { attributes["position"] = .number(position) }
+        return EntityState(
+            id: "cover.big_door", name: "Big door", state: state, attributes: attributes, capabilities: stops ? ["position", "stop"] : ["position"],
+            available: available, controllable: true, tier: tier)
+    }
+    private func device(_ state: EntityState, live: Bool = true, label: String? = nil) throws -> HouseDevice {
+        let room = try XCTUnwrap(made.room(named: "Workshop"))
+        var placed = HousePlaced(entity: state.id, try XCTUnwrap(made.place(at: room.label, height: 1.2, floor: room.floor)))
+        placed.label = label
+        return HouseDevice(id: state.id, name: label ?? state.name, placed: placed, spot: try XCTUnwrap(made.spot(placed.placement)), state: state, live: live)
+    }
+    private func about(_ state: EntityState, live: Bool = true) throws -> Result<HouseAsk, HouseAsk.Refusal> {
+        HouseAsk.about(try device(state, live: live), reported: state)
+    }
+    private func action(_ state: EntityState) throws -> String? { try? about(state).get().command.action }
+
+    func testWhatATapAsks() throws {
+        for state in ["open", "closed", "unknown"] { XCTAssertEqual(try action(door(state)), "unlock", state) }
+        XCTAssertEqual(try action(garage("closed")), "open")
+        XCTAssertEqual(try action(garage("open")), "close")
+        XCTAssertEqual(try action(garage("opening")), "stop")
+        XCTAssertEqual(try action(garage("closing")), "stop")
+        XCTAssertNil(try action(garage("closing", stops: false)))
+        // Nothing where nobody knows, or nobody may.
+        XCTAssertNil(try action(garage("unknown")))
+        XCTAssertNil(try action(garage("closed", available: false)))
+        XCTAssertNil(try action(door("closed", available: false)))
+        XCTAssertNil(try action(door("closed", allowed: false)))
+        XCTAssertNil(try action(door("closed", can: [])))
+        XCTAssertNil(try? about(garage("closed"), live: false).get())
+        XCTAssertThrowsError(try about(door("closed", allowed: false)).get()) { XCTAssertTrue("\($0)".contains("does not allow")) }
+        // Its own name, whatever the house calls it.
+        let named = try HouseAsk.about(device(door("closed"), label: "Pantry"), reported: door("closed")).get()
+        XCTAssertEqual(named.question, "Unlock Side gate?")
+        XCTAssertFalse(HouseAsk.takes(try device(EntityState(id: "cover.blind", name: "Blind", state: "open"))))
+    }
+
+    /// Who asks: the gateway, always, but for a cover it moves at once.
+    func testNoFirstTapMovesADoor() throws {
+        for tier in [EntityTier.direct, .confirm, .locked] {
+            XCTAssertFalse(try about(door("closed", tier: tier)).get().local)
+            for state in ["open", "closed", "opening"] {
+                XCTAssertEqual(try about(garage(state, tier: tier)).get().local, tier == .direct)
+            }
+        }
+    }
+
+    func testTheWayOfAnUnlock() throws {
+        let state = door("closed"), t = Date(timeIntervalSince1970: 1000)
+        var store = EntityStore(), queue = EntityCommandQueue()
+        store.apply(EntityStateIn(snapshot: true, entities: [state]))
+        var ask = try about(state).get()
+        XCTAssertNotNil(queue.send(entity: state.id, command: ask.command, requestID: "a", now: t, store: &store))
+        XCTAssertEqual(ask.face(queue, notice: nil), .question(ready: false))
+        XCTAssertNil(ask.prompt(in: queue))
+        let asked = EntityResultIn(requestID: "a", entity: state.id, ok: false, needs: .confirm, prompt: "Unlock it?", confirmToken: "ct")
+        XCTAssertNil(queue.result(asked, now: t, store: &store))
+        XCTAssertEqual(ask.face(queue, notice: nil), .question(ready: true))
+        // The second half of a double tap is no answer.
+        XCTAssertNil(queue.confirm(id: "a", code: nil, requestID: "b", now: t.addingTimeInterval(0.2), store: &store))
+        XCTAssertEqual(queue.confirm(id: "a", code: nil, requestID: "b", now: t.addingTimeInterval(1), store: &store)?.confirmToken, "ct")
+        ask.sent = true
+        XCTAssertEqual(ask.face(queue, notice: nil), .sending)
+        XCTAssertEqual(store.shown(state.id)?.state, "closed", "nothing says it is unlocked")
+        let said = queue.result(EntityResultIn(requestID: "b", entity: state.id, ok: true), now: t.addingTimeInterval(2), store: &store)
+        XCTAssertEqual(said, EntityNotice(entity: state.id, text: "Unlock sent", isAcknowledgement: true))
+        XCTAssertEqual(ask.face(queue, notice: said), .said("Unlock sent", good: true))
+        XCTAssertEqual(ask.face(queue, notice: nil), .over)
+        XCTAssertTrue(ask.stands(door("open")), "once sent, the door may move")
+    }
+
+    /// A no, before and after the gateway asked, and an old token.
+    func testANoIsANo() throws {
+        let state = door("closed"), t = Date(timeIntervalSince1970: 1000)
+        var store = EntityStore(), queue = EntityCommandQueue()
+        store.apply(EntityStateIn(snapshot: true, entities: [state]))
+        let asked = EntityResultIn(requestID: "a", entity: state.id, ok: false, needs: .confirm, prompt: "Unlock it?", confirmToken: "ct")
+        _ = queue.send(entity: state.id, command: EntityCommand(action: "unlock"), requestID: "a", now: t, store: &store)
+        queue.withdraw(state.id)
+        XCTAssertNil(queue.result(asked, now: t, store: &store))
+        XCTAssertNil(queue.prompt, "the late question does not come up")
+        XCTAssertTrue(queue.isIdle)
+
+        _ = queue.send(entity: state.id, command: EntityCommand(action: "unlock"), requestID: "a", now: t.addingTimeInterval(5), store: &store)
+        _ = queue.result(asked, now: t.addingTimeInterval(5), store: &store)
+        queue.withdraw(state.id)
+        XCTAssertNil(queue.confirm(id: "a", code: nil, requestID: "b", now: t.addingTimeInterval(7), store: &store))
+
+        // The gateway did not take the token any more: it asks again.
+        _ = queue.send(entity: state.id, command: EntityCommand(action: "unlock"), requestID: "c", now: t.addingTimeInterval(10), store: &store)
+        _ = queue.result(.init(requestID: "c", entity: state.id, ok: false, needs: .confirm, confirmToken: "old"), now: t.addingTimeInterval(10), store: &store)
+        XCTAssertNotNil(queue.confirm(id: "c", code: nil, requestID: "d", now: t.addingTimeInterval(12), store: &store))
+        // On its way: too late to take back.
+        queue.withdraw(state.id)
+        XCTAssertTrue(queue.isAwaitingAnswer(state.id))
+        _ = queue.result(.init(requestID: "d", entity: state.id, ok: false, needs: .confirm, confirmToken: "new"), now: t.addingTimeInterval(13), store: &store)
+        XCTAssertEqual(queue.prompt?.token, "new")
+        var ask = try about(state).get()
+        ask.sent = true
+        XCTAssertEqual(ask.face(queue, notice: nil), .question(ready: true))
+    }
+
+    func testAMovedDoorTakesTheQuestionAway() throws {
+        let ask = try about(garage("closed")).get()
+        XCTAssertTrue(ask.stands(garage("closed")))
+        for state in [garage("opening"), garage("open"), garage("closed", available: false)] { XCTAssertFalse(ask.stands(state)) }
+        XCTAssertFalse(ask.stands(nil))
+        XCTAssertTrue(try about(door("closed")).get().stands(door("open")), "unlock is unlock, open or not")
+    }
+
+    func testDoorsLookLikeWhatTheyAre() throws {
+        func symbol(_ s: EntityState) throws -> String { try device(s).symbol }
+        let all = try ["open", "closed", "opening", "closing", "unknown"].map { try symbol(garage($0)) }
+        XCTAssertEqual(Set(all).count, 5)
+        XCTAssertEqual(try symbol(garage("closed", available: false)), "questionmark", "not a closed door")
+        XCTAssertNotEqual(try symbol(door("open")), try symbol(door("closed")))
+        XCTAssertEqual(try symbol(door("unknown")), "questionmark")
+        XCTAssertEqual(try device(garage("opening", position: 30)).status, "opening · 30%")
+        // The door drawn follows, and is faint where nobody knows.
+        func cover(_ s: EntityState) throws -> HouseShow.Cover { try XCTUnwrap(HouseScene.cover(try device(s), in: made)) }
+        XCTAssertEqual(try cover(garage("open")).open, 1)
+        XCTAssertEqual(try cover(garage("closing", position: 40)).open, 0.4, accuracy: 0.001)
+        XCTAssertFalse(try cover(garage("closed")).faint)
+        XCTAssertTrue(try cover(garage("unknown")).faint)
+        XCTAssertTrue(try cover(garage("closed", available: false)).faint)
+    }
+
+    /// Beside the icon, whole in the view and never on the icon.
+    func testTheCardStaysOffTheIcon() {
+        let card = CGSize(width: 230, height: 110)
+        for view in [CGSize(width: 1100, height: 700), CGSize(width: 390, height: 420), CGSize(width: 520, height: 340)] {
+            for x in stride(from: CGFloat(20), to: view.width, by: 30) {
+                for y in stride(from: CGFloat(20), to: view.height - 60, by: 30) {
+                    let c = HouseAsk.place(card, beside: CGPoint(x: x, y: y), across: 40, in: view, below: 44)
+                    let r = CGRect(x: c.x - card.width / 2, y: c.y - card.height / 2, width: card.width, height: card.height)
+                    XCTAssertTrue(CGRect(origin: .zero, size: view).contains(r), "\(view) \(x) \(y)")
+                    XCTAssertFalse(r.intersects(CGRect(x: x - 20, y: y - 20, width: 40, height: 40)), "\(view) \(x) \(y)")
+                }
+            }
+            let lost = HouseAsk.place(card, beside: nil, across: 0, in: view, below: 44)
+            XCTAssertEqual(lost.x, view.width / 2)
+        }
+    }
+}

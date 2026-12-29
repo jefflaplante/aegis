@@ -22,6 +22,9 @@ public final class EntityHub: ObservableObject {
     /// The device whose card of full controls is open (a tile or a pill
     /// held down), if any.
     @Published public internal(set) var detail: EntityNodeSpec?
+    /// The device whose confirmation shows beside its icon in the house, and
+    /// so not over everything.
+    @Published var askedBeside: String?
     /// Demo mode only: changes the invented power reading now and then.
     var demoTicker: Task<Void, Never>?
     /// The readings `spark` nodes on the home screen and every thread's
@@ -197,6 +200,11 @@ extension AppModel {
 
     public func cancelEntityPrompt(id: String) {
         updateEntities { _, queue in queue.cancel(id: id, now: Date()) }
+    }
+
+    /// Takes back a command that the gateway asks about first.
+    func withdrawEntityCommand(_ entity: String) {
+        updateEntities { _, queue in queue.withdraw(entity) }
     }
 
     private func transmit(_ outgoing: EntityOutgoing) {

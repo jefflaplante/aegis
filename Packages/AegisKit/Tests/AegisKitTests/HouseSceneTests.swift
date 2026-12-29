@@ -19,7 +19,7 @@ final class HouseSceneTests: XCTestCase {
 
     func testEveryDemoDeviceIsInItsRoom() {
         let s = scene()
-        XCTAssertEqual(s.devices.count, 19)
+        XCTAssertEqual(s.devices.count, 20)
         XCTAssertEqual(s.device("light.loft")?.spot.room, made.room(named: "Loft")?.id)
         XCTAssertTrue(s.devices.allSatisfy { $0.state != nil || $0.cameraID != nil }, "\(s.devices.filter { $0.state == nil }.map(\.id))")
     }
@@ -203,7 +203,7 @@ final class HouseSceneTests: XCTestCase {
             order.append(HouseScreen.top(there))
             there.remove(order.last!)
         }
-        XCTAssertEqual(order, [.camera, .sheet, .picture, .placing, .editing, .room, .house])
+        XCTAssertEqual(order, [.camera, .sheet, .question, .picture, .placing, .editing, .room, .house])
         XCTAssertEqual(HouseScreen.top([]), .house)
     }
 

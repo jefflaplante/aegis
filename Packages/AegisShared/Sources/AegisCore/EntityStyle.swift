@@ -190,6 +190,11 @@ extension EntityControl {
         }
     }
 
+    /// What is said once the gateway has passed a door's unlock on. Whether
+    /// the door is locked nobody reports, so nothing claims it.
+    public static let unlockSentText = "Unlock sent"
+    public static let unlockNoAnswerText = "No answer from the gateway. The door may still have unlocked."
+
     /// Open or close, the opposite of where the cover is or is going.
     public static func coverCommand(_ state: EntityState) -> EntityCommand {
         EntityCommand(action: ["open", "opening"].contains(state.state) ? "close" : "open")

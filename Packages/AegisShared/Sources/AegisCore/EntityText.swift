@@ -100,6 +100,7 @@ extension EntityControl {
         case "climate": return "thermostat"
         case "alarm_control_panel": return "alarm"
         case "binary_sensor": return "sensor"
+        case "button": return "door"
         default: return domain.replacingOccurrences(of: "_", with: " ")
         }
     }

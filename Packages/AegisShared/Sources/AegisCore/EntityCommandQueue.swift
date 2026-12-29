@@ -238,6 +238,15 @@ public struct EntityCommandQueue: Equatable, Sendable {
         return true
     }
 
+    /// The user thought better of a command the gateway has not carried out:
+    /// one it is to ask about first, or is asking about now. Its answer, if
+    /// it still comes, is ignored. A command already confirmed goes on.
+    public mutating func withdraw(_ entity: String) {
+        pending = pending.filter { !($0.value.entity == entity && $0.value.attempt == 0) }
+        if prompt?.entity == entity { prompt = nil }
+        deferred[entity] = nil
+    }
+
     // MARK: Gateway
 
     /// An `entity_result` arrived. Returns a notice for a row, if any. A
@@ -255,6 +264,10 @@ public struct EntityCommandQueue: Equatable, Sendable {
         case .done:
             // A scene or script run was accepted (not finished): say so
             // briefly, since no state change may follow it.
+            // So with a door: its state says nothing of the lock.
+            if sent.command.action == "unlock", EntityID.domain(of: sent.entity) == "button" {
+                return EntityNotice(entity: sent.entity, text: EntityControl.unlockSentText, isAcknowledgement: true)
+            }
             guard sent.command.action == "run" else { return nil }
             return EntityNotice(
                 entity: sent.entity, text: EntityControl.runAcknowledgement(domain: EntityID.domain(of: sent.entity)),
@@ -351,7 +364,8 @@ public struct EntityCommandQueue: Equatable, Sendable {
             notices.removeAll { $0.entity == entity }
             // A scene or script may have run all the same: say so.
             let text = EntityControl.runDomains.contains(EntityID.domain(of: entity))
-                ? EntityControl.runNoAnswerText : "No answer from the gateway"
+                ? EntityControl.runNoAnswerText
+                : EntityID.domain(of: entity) == "button" ? EntityControl.unlockNoAnswerText : "No answer from the gateway"
             notices.append(EntityNotice(entity: entity, text: text))
         }
         if let open = prompt, now.timeIntervalSince(open.shownAt) >= Self.promptLifetime {

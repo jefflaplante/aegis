@@ -31,6 +31,7 @@ struct HouseModelDrawing: View {
     var idle: Float = 0
     var editing = false
     var touch = HouseTouch()
+    var anchor: HouseAnchor?
 
     @State private var held: String?
 
@@ -40,6 +41,9 @@ struct HouseModelDrawing: View {
                 HouseStageView(
                     stage: stage, show: scene.show(in: model, options), running: running, framesPerSecond: active ? 60 : 30,
                     idle: idle, hands: active ? hands(stage) : nil)
+                    .onGeometryChange(for: CGSize.self) { $0.size } action: { size in
+                        anchor?.find = { [weak stage] id in stage?.mark(id, in: SIMD2(Float(size.width), Float(size.height))) }
+                    }
                     .onChange(of: options.floor) { _, _ in frame(stage, animated: true) }
                     .onChange(of: options.apart) { _, _ in frame(stage, animated: false) }
                     .onChange(of: options.room) { _, room in

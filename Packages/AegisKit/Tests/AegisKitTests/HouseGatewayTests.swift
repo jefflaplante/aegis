@@ -224,6 +224,92 @@ final class HouseGatewayTests: XCTestCase {
     }
     #endif
 
+    /// What the pretend Home Assistant was asked to do to `entity`.
+    private func calls(_ entity: String) async throws -> [String] {
+        let home = try XCTUnwrap(ProcessInfo.processInfo.environment["AEGIS_TEST_HOME"].flatMap(URL.init(string:)))
+        let (data, _) = try await URLSession.shared.data(from: home.appendingPathComponent("test/calls"))
+        return String(decoding: data, as: UTF8.self).split(separator: "\n").filter { $0.contains("\"\(entity)\"") }.map { String($0.prefix { $0 != " " }) }
+    }
+
+    /// Doors behind a reader and the overhead door, as Home Assistant has
+    /// them: found once each, and nothing happens at the first tap. With
+    /// AEGIS_TEST_HOME, the address of the pretend Home Assistant.
+    func testDoorsInTheHouse() async throws {
+        guard ProcessInfo.processInfo.environment["AEGIS_TEST_HOME"] != nil else { throw XCTSkip("Needs a pretend Home Assistant.") }
+        let model = try await start(member: false), hub = model.houseHub, entities = model.entityHub
+        defer { model.disconnect() }
+        let made = try XCTUnwrap(hub.houses["home"]?.model), room = try XCTUnwrap(made.room(named: "Workshop"))
+        let gate = "button.side_gate_unlock", store = "button.store_room_unlock", garage = "cover.workshop_door"
+
+        model.searchHouse("home", query: "")
+        await wait("candidates") { hub.candidates.contains { $0.id == gate } }
+        let ids = Set(hub.candidates.map(\.id))
+        XCTAssertTrue(ids.contains(store))
+        XCTAssertTrue(ids.isDisjoint(with: ["binary_sensor.side_gate", "binary_sensor.store_room", "switch.access_evacuation", "button.vacuum_dock"]), "\(ids)")
+        XCTAssertEqual(hub.candidates.first { $0.id == gate }?.name, "Side gate")
+        for id in [gate, store, garage] {
+            let p = try XCTUnwrap(made.place(at: room.label, height: HouseScene.height(for: id, in: room), floor: room.floor))
+            model.changeHouse("home", entity: id, to: HousePlaced(entity: id, p))
+        }
+        await wait("placed") { hub.changes.isEmpty }
+        XCTAssertNil(hub.notice)
+        func device(_ id: String) -> HouseDevice? {
+            hub.houses["home"].flatMap { h in
+                HouseScene(model: made, contents: h.contents, states: { entities.store.shown($0) }, live: hub.live).device(id)
+            }
+        }
+        await wait("states") { device(gate)?.status == "closed" && device(garage)?.status == "closed" && device(store)?.status == "closed" }
+        for id in [gate, store, garage] { XCTAssertTrue(HouseAsk.takes(try XCTUnwrap(device(id))), "\(id) is not taken for a door") }
+        func about(_ id: String) throws -> HouseAsk { try HouseAsk.about(XCTUnwrap(device(id)), reported: entities.store.states[id]).get() }
+        func tap(_ id: String) async throws -> HouseAsk {
+            let ask = try about(id)
+            XCTAssertFalse(ask.local)
+            model.sendEntityCommand(entity: id, action: ask.command.action, value: ask.command.value)
+            await wait("a question about \(id)") { ask.prompt(in: entities.queue) != nil }
+            return ask
+        }
+
+        // Not on the owner's list: seen, and refused by both.
+        XCTAssertThrowsError(try about(store))
+        model.sendEntityCommand(entity: store, action: "unlock", value: nil)
+        XCTAssertTrue(entities.queue.isIdle)
+
+        // The first tap and a no: nothing happened.
+        let before = try await calls(gate).count
+        _ = try await tap(gate)
+        model.withdrawEntityCommand(gate)
+        XCTAssertTrue(entities.queue.isIdle)
+        try await Task.sleep(nanoseconds: 700_000_000)
+        var ask = try await tap(gate)
+        let after = try await calls(gate).count
+        XCTAssertEqual(after, before, "asking presses nothing")
+        await confirm(model, gate)
+        ask.sent = true
+        await wait("unlock sent") { ask.face(entities.queue, notice: entities.notices[gate]) == .said("Unlock sent", good: true) }
+        let pressed = try await calls(gate)
+        XCTAssertEqual(pressed.count, before + 1)
+        XCTAssertEqual(pressed.last, "button.press")
+        await wait("somebody went through") { device(gate)?.status == "open" }
+        await wait("closed again", 12) { device(gate)?.status == "closed" }
+
+        // The overhead door: open, stopped on its way, closed.
+        for (action, service, status) in [("open", "cover.open_cover", "opening"), ("stop", "cover.stop_cover", "open"), ("close", "cover.close_cover", "closing")] {
+            try await Task.sleep(nanoseconds: 700_000_000)
+            let n = try await calls(garage).count, ask = try await tap(garage)
+            XCTAssertEqual(ask.command.action, action)
+            let asked = try await calls(garage).count
+            XCTAssertEqual(asked, n)
+            await confirm(model, garage)
+            await wait(status) { device(garage)?.state?.state == status }
+            await wait("the call") { !entities.queue.isBusy(garage) }
+            let done = try await calls(garage)
+            XCTAssertEqual(done.last, service)
+            XCTAssertEqual(done.count, n + 1)
+        }
+        await wait("closed", 12) { device(garage)?.state?.state == "closed" }
+        XCTAssertEqual(device(garage)?.openness, 0)
+    }
+
     /// After the owner's: what a member granted a lamp, a plug and the
     /// workshop door sees of the same house.
     func testAMembersHouse() async throws {
