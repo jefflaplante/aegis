@@ -983,6 +983,7 @@ public final class AppModel: ObservableObject {
             gatewayTook(start.requestID, userMessageID: start.userMessageID)
             adopt(sessionKey: start.sessionKey)
             busy = true
+            waitEnded(start.requestID)
             append(ChatItem(id: start.requestID, role: .assistant, text: "", streaming: true, local: true))
 
         case .streamDelta(let delta):

@@ -231,9 +231,11 @@ public enum MirrorText {
 
 /// What became of a message sent while a turn was running.
 public enum SteerNote {
+    public static let waiting = "Waiting for the running turn"
+
     public static func text(command: String) -> String? {
         switch command {
-        case "queued": return "Waiting for the running turn"
+        case "queued": return waiting
         case "steered": return "Added to the running turn"
         case "dropped": return "Dropped: the turn was stopped"
         default: return nil

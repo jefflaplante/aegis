@@ -99,7 +99,7 @@ struct ChatView: View {
     private var messageHint: String {
         // A turn runs in this thread on another device: a message now
         // waits behind it.
-        if model.activeBusyElsewhere { return "Working on another device. Message \(model.assistantName)" }
+        if model.activeBusyElsewhere, !model.activeWaitsHere { return "Working on another device. Message \(model.assistantName)" }
         let typed = "Message \(model.assistantName)"
         guard voice.wakeArmed, voice.wakeProblem == nil, let phrase = model.wakePhrase else { return typed }
         return "\(typed) or say \u{201C}\(phrase)\u{201D}"

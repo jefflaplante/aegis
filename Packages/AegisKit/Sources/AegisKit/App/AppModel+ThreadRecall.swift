@@ -36,6 +36,15 @@ extension AppModel {
         return thread.remoteBusy && !thread.busy
     }
 
+    /// The thread on screen is busy only because this device's own message
+    /// waits in it: the gateway runs one turn at a time for a household
+    /// member, and the running one is in another thread.
+    public var activeWaitsHere: Bool {
+        guard activeBusyElsewhere, liveNegotiated,
+              threads.first(where: { $0.id == activeThreadID })?.mirrorBy == nil else { return false }
+        return items.last { $0.role == .user }?.note == SteerNote.waiting
+    }
+
     // MARK: The open list
 
     func newSyncedThread() {

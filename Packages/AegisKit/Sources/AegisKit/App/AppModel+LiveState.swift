@@ -51,7 +51,7 @@ extension AppModel {
     /// Stop in the bar: at once for this device's own turn; a turn running
     /// on another device only after a confirmation.
     public func stopTapped() {
-        guard StopChoice.needsConfirmation(ownTurn: busy, elsewhere: activeBusyElsewhere) else {
+        guard StopChoice.needsConfirmation(ownTurn: busy, elsewhere: activeBusyElsewhere && !activeWaitsHere) else {
             stop()
             return
         }
@@ -61,7 +61,7 @@ extension AppModel {
     /// "Interrupt and send": `send` runs at once, or after a confirmation
     /// when it would stop a turn running on another device.
     public func interruptTapped(_ send: @escaping () -> Void) {
-        guard StopChoice.needsConfirmation(ownTurn: busy, elsewhere: activeBusyElsewhere) else {
+        guard StopChoice.needsConfirmation(ownTurn: busy, elsewhere: activeBusyElsewhere && !activeWaitsHere) else {
             send()
             return
         }

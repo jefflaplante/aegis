@@ -373,6 +373,14 @@ extension AppModel {
         return true
     }
 
+    /// The turn of a message that waited has started: its line no longer
+    /// says that it waits.
+    func waitEnded(_ requestID: String) {
+        guard let index = items.firstIndex(where: { $0.id == UserLineState.lineID(requestID) }),
+              items[index].note == SteerNote.waiting else { return }
+        items[index].note = nil
+    }
+
     /// A message of this device folded into the running turn: the gateway
     /// stores it before that turn's reply, which goes on streaming into
     /// the row it started in. The line moves before that row, as a message
