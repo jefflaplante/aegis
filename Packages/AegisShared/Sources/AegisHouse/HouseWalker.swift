@@ -62,6 +62,30 @@ public struct HouseWalker: Sendable {
         return grids[floor].at(i)
     }
 
+    /// One step by hand: where the feet are at `p`, coming from `feet` high
+    /// on `floor`; nil when something is in the way. Stairs lead to the
+    /// other floor.
+    public func step(to p: PlanPoint, floor: Int, feet: Double) -> (floor: Int, z: Double)? {
+        guard grids.indices.contains(floor), p.x.isFinite, p.y.isFinite else { return nil }
+        for s in stairs where s.from == floor || s.to == floor {
+            var best: (d: Double, z: Double)?
+            for (a, b) in zip(s.path, s.path.dropFirst()) {
+                let u = PlanPoint(a.x, a.y), v = PlanPoint(b.x, b.y) - u, l = simd_length_squared(v)
+                let k = l > 0 ? min(1, max(0, simd_dot(p - u, v) / l)) : 0, d = simd_length(u + v * k - p)
+                if d < 0.4, best == nil || d < best!.d { best = (d, a.z + (b.z - a.z) * k) }
+            }
+            if let z = best?.z, abs(z - feet) < 0.7, let low = s.path.first?.z, let high = s.path.last?.z {
+                return (z < (low + high) / 2 ? s.from : s.to, z)
+            }
+        }
+        let g = grids[floor]
+        guard g.width > 0 else { return nil }
+        let q = (p - g.low) / Self.cell, x = Int(q.x.rounded()), y = Int(q.y.rounded())
+        guard x >= 0, y >= 0, x < g.width, y < g.height, g.cost[y * g.width + x] > 0 else { return nil }
+        let z = model.ground(at: p, floor: floor)
+        return abs(z - feet) < 0.7 ? (floor, z) : nil
+    }
+
     // MARK: -
 
     private func free(_ floor: Int, _ p: PlanPoint) -> Int? {

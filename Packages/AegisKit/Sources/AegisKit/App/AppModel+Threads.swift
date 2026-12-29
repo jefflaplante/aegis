@@ -101,6 +101,8 @@ extension AppModel {
         if pushTake(frame) { return }
         // The shared focus timer (AppModel+Focus).
         if focusTake(frame) { return }
+        // The house view (AppModel+House).
+        if houseTake(frame) { return }
         // The answer to a button on a plugin's tile is said on the tile.
         if pluginButtonTake(frame) { return }
         guard let target = Threads.route(

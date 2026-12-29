@@ -10,7 +10,7 @@ import Foundation
 
 extension EntityControl {
     /// The domains whose entities are run rather than switched.
-    public static let runDomains: Set<String> = ["scene", "script"]
+    public static let runDomains: Set<String> = ["scene", "script", "automation"]
 
     /// The command a scene or script button sends: `run`, never a value.
     public static let run = EntityCommand(action: "run")
@@ -78,7 +78,7 @@ extension EntityControl {
     /// other domain, or when `last_run` is absent or not a usable time.
     public static func lastRunText(_ state: EntityState?, now: Date) -> String? {
         guard let state, runDomains.contains(state.domain) else { return nil }
-        return EntityRelativeTime.ran(state.text("last_run"), now: now)
+        return EntityRelativeTime.ran(state.text("last_run") ?? state.text("last_triggered"), now: now)
     }
 }
 

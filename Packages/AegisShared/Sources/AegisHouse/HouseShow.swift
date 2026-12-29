@@ -1,0 +1,105 @@
+import Foundation
+import simd
+
+/// What is to be seen in the house: the drawing's whole input besides the
+/// plan and the camera. Points are in the scene's frame, floors together.
+public struct HouseShow: Equatable, Sendable {
+    /// A light. It lights its own room and no other.
+    public struct Lamp: Equatable, Sendable {
+        public var id: String, room: Int, at: SIMD3<Float>
+        public var color: SIMD3<Float>
+        /// 0 off, 1 full.
+        public var level: Float
+        public init(id: String, room: Int, at: SIMD3<Float>, color: SIMD3<Float>, level: Float) {
+            (self.id, self.room, self.at, self.color, self.level) = (id, room, at, color, level)
+        }
+    }
+
+    /// A device's round mark.
+    public struct Badge: Equatable, Sendable {
+        public var id: String, floor: Int, at: SIMD3<Float>, look: Look
+        public init(id: String, floor: Int, at: SIMD3<Float>, look: Look) {
+            (self.id, self.floor, self.at, self.look) = (id, floor, at, look)
+        }
+    }
+
+    public struct Look: Hashable, Sendable {
+        /// An SF Symbol.
+        public var symbol: String
+        /// 0xRRGGBB.
+        public var glyph: UInt32, fill: UInt32, border: UInt32
+        public var heavy: Bool
+        public var opacity: Double
+        public init(symbol: String, glyph: UInt32, fill: UInt32, border: UInt32, heavy: Bool = false, opacity: Double = 1) {
+            (self.symbol, self.glyph, self.fill) = (symbol, glyph, fill)
+            (self.border, self.heavy, self.opacity) = (border, heavy, opacity)
+        }
+    }
+
+    public struct Fan: Equatable, Sendable {
+        public var id: String, floor: Int, at: SIMD3<Float>, speed: Float
+        public init(id: String, floor: Int, at: SIMD3<Float>, speed: Float) {
+            (self.id, self.floor, self.at, self.speed) = (id, floor, at, speed)
+        }
+    }
+
+    public struct Pulse: Equatable, Sendable {
+        public var id: String, floor: Int, at: SIMD3<Float>
+        public init(id: String, floor: Int, at: SIMD3<Float>) { (self.id, self.floor, self.at) = (id, floor, at) }
+    }
+
+    /// An overhead door (`HouseModel.Panel`) or a blind before a window.
+    public struct Cover: Equatable, Sendable {
+        public var floor: Int
+        /// Into the floor's `panels` or `windows`.
+        public var index: Int
+        public var isDoor: Bool
+        /// 0 closed, 1 open.
+        public var open: Float
+        /// Its state is not known: drawn faint.
+        public var faint: Bool
+        public init(floor: Int, index: Int, isDoor: Bool, open: Float, faint: Bool = false) {
+            (self.floor, self.index, self.isDoor, self.open, self.faint) = (floor, index, isDoor, open, faint)
+        }
+    }
+
+    /// From a trigger to a target of the automation looked at.
+    public struct Arc: Equatable, Sendable {
+        public var from: SIMD3<Float>, fromFloor: Int, to: SIMD3<Float>, toFloor: Int
+        public init(from: SIMD3<Float>, fromFloor: Int, to: SIMD3<Float>, toFloor: Int) {
+            (self.from, self.fromFloor, self.to, self.toFloor) = (from, fromFloor, to, toFloor)
+        }
+    }
+
+    public var lamps: [Lamp] = []
+    public var badges: [Badge] = []
+    public var fans: [Fan] = []
+    public var pulses: [Pulse] = []
+    public var covers: [Cover] = []
+    public var arcs: [Arc] = []
+    /// Counts the runs of that automation: a change sends the dots along.
+    public var runs = 0
+    /// The room picked.
+    public var room: Int?
+    /// The floor looked at; nil for all.
+    public var floor: Int?
+    /// 0 one on the other, 1 far apart.
+    public var apart: Float = 0
+    public var walking = false
+    /// Nothing moves by itself.
+    public var still = false
+
+    public init() {}
+
+    /// How far a floor is lifted, and where its walls are cut (above its own
+    /// base; nil: whole). `shown` 0 hidden, 1 whole, between: a ghost.
+    public func layout(of floor: Int, count: Int) -> (lift: Float, cut: Float?, shown: Float) {
+        if walking { return (0, nil, 1) }
+        if let chosen = self.floor {
+            if floor == chosen { return (0, 1.35, 1) }
+            return (0, 1.2, floor == chosen - 1 ? 0.13 : 0)
+        }
+        let lift = (Float(floor) - Float(count - 1) / 2) * apart * 3.1
+        return (lift, apart <= 0.04 ? nil : 1.25 + (1 - apart) * 2.2, 1)
+    }
+}

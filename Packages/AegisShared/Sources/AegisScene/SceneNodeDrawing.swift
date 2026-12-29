@@ -15,6 +15,8 @@ public enum SceneNodeDrawing {
         case cameraWall
         /// A `camera_timeline` node.
         case cameraTimeline
+        /// A `house` node.
+        case house
         /// A `metric`, `gauge` or `spark` with a usable `source`: its value
         /// is a home device's.
         case sourced

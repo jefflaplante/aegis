@@ -19,7 +19,7 @@ extension Inbound {
              .healthCheck, .unknown, .sharedItems, .sharedItem, .sharedResult, .sharedChanged, .relayNotice, .relayMutes,
              .threadOp, .threadAck, .threadArchived, .threadSettings, .threadHistory, .threadMessageGet, .threadMemos,
              .threadMemoGet, .surfaceItemResult, .surfaceAck, .surfaceSheet, .surfaceRefreshed, .pushResult, .pushResolved,
-             .focusState, .focusResult:
+             .focusState, .focusResult, .houseState, .houseChanged, .houseResult, .houseEntities:
             return nil
         }
     }
@@ -100,6 +100,10 @@ public enum WireCodec {
             case "camera_event": inbound = .cameraEvent(try CameraEventIn(from: decoder))
             case "focus_state": inbound = .focusState(try FocusSnapshot(from: decoder))
             case "focus_result": inbound = .focusResult(try FocusResultIn(from: decoder))
+            case "house_state": inbound = .houseState(try HouseStateIn(from: decoder))
+            case "house_changed": inbound = .houseChanged(try HouseChangedIn(from: decoder))
+            case "house_result": inbound = .houseResult(try HouseResultIn(from: decoder))
+            case "house_entities_list": inbound = .houseEntities(try HouseEntitiesListIn(from: decoder))
             case "system": inbound = .system(content ?? "")
             case "health_check": inbound = .healthCheck
             default: inbound = .unknown(type)

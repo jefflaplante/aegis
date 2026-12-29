@@ -1,0 +1,117 @@
+import AegisCore
+import AegisHouse
+import AegisScene
+import SwiftUI
+import simd
+
+/// What the view does with a touch, in both ways of drawing.
+struct HouseTouch {
+    var device: (String) -> Void = { _ in }
+    /// A place on a floor, and its room.
+    var place: (PlanPoint, Int, Int?) -> Void = { _, _, _ in }
+    /// A device dragged to a place; true at the end.
+    var move: (String, PlanPoint, Int, Bool) -> Void = { _, _, _, _ in }
+}
+
+#if canImport(RealityKit)
+/// The house in three dimensions.
+@available(macOS 15, iOS 18, *)
+struct HouseModelDrawing: View {
+    @ObservedObject var holder: HouseStageHolder
+    let model: HouseModel
+    let scene: HouseScene
+    let options: HouseScene.Options
+    let running: Bool
+    /// False in a tile: a picture that turns slowly.
+    let active: Bool
+    var idle: Float = 0
+    var editing = false
+    var touch = HouseTouch()
+
+    @State private var held: String?
+
+    var body: some View {
+        Group {
+            if let stage = holder.stage {
+                HouseStageView(
+                    stage: stage, show: scene.show(in: model, options), running: running, framesPerSecond: active ? 60 : 30,
+                    idle: idle, hands: active ? hands(stage) : nil)
+                    .onChange(of: options.floor) { _, _ in frame(stage, animated: true) }
+                    .onChange(of: options.apart) { _, _ in if !options.walking { frame(stage, animated: false) } }
+                    .onChange(of: options.walking) { _, on in if !on { frame(stage, animated: true) } }
+                    .onAppear { frame(stage, animated: false) }
+                    .accessibilityHidden(true) // the list beside it says all of this
+            } else if holder.failed {
+                Text("This device cannot draw the house in 3D.").font(Theme.body(12)).foregroundStyle(Theme.faint)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                Theme.void
+            }
+        }
+        .onAppear { holder.use(model, walks: active) }
+        .onChange(of: model.fingerprint) { _, _ in holder.use(model, walks: active) }
+    }
+
+    private func frame(_ stage: HouseStage, animated: Bool) {
+        guard !options.walking else { return }
+        stage.apply(scene.show(in: model, options))
+        stage.frame(animated: animated && !options.still)
+        stage.touch()
+    }
+
+    private func hands(_ stage: HouseStage) -> HouseHands {
+        HouseHands(
+            tap: { p, size in
+                if let id = badge(stage, p, size) { return touch.device(id) }
+                if let at = stage.ground(at: p, in: size) { touch.place(at.point, at.floor, at.room) }
+            },
+            grab: { p, size in
+                held = editing ? badge(stage, p, size) : nil
+                return held != nil
+            },
+            carry: { p, size, ended in
+                guard let held, let device = scene.device(held) else { return }
+                let room = device.spot.room.map { model.rooms[$0] }
+                let height = Float(device.spot.z - (room?.ground(at: device.spot.point) ?? 0))
+                if let at = stage.ground(at: p, in: size, height: height) { touch.move(held, at.point, at.floor, ended) }
+                else if ended { touch.move(held, device.spot.point, device.spot.floor, true) }
+                if ended { self.held = nil }
+            })
+    }
+
+    private func badge(_ stage: HouseStage, _ p: SIMD2<Float>, _ size: SIMD2<Float>) -> String? {
+        guard let id = stage.badge(at: p, in: size) else { return nil }
+        // On foot only what is in the same room: the rest is behind a wall.
+        if let here = stage.camera.standing {
+            guard scene.device(id)?.spot.room == model.room(at: here.at, floor: here.floor)?.id else { return nil }
+        }
+        return id
+    }
+}
+#endif
+
+/// Whether a drawing is seen: the page, the window, the app and the scroll.
+struct HouseSeen: ViewModifier {
+    @Binding var seen: Bool
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.homePageInView) private var pageInView
+    @Environment(\.windowInView) private var windowInView
+    @State private var onScreen = false
+    @State private var scrolled = true
+
+    func body(content: Content) -> some View {
+        let now = onScreen && scrolled && pageInView && AppShowing.now(windowInView: windowInView, scenePhase: scenePhase)
+        visible(content)
+            .onAppear { onScreen = true }
+            .onDisappear { onScreen = false }
+            .onChange(of: now, initial: true) { _, now in seen = now }
+    }
+
+    @ViewBuilder private func visible(_ content: Content) -> some View {
+        if #available(macOS 15, iOS 18, visionOS 2, *) {
+            content.onScrollVisibilityChange(threshold: 0.05) { scrolled = $0 }
+        } else {
+            content
+        }
+    }
+}

@@ -505,6 +505,20 @@ Instruments. After the reply, open Diagnostics and read:
 Reset before the run so the numbers are that reply's alone, and Copy as
 text afterwards to keep them.
 
+## The house view
+
+`HOUSE_MEASURE=1 swift test --package-path Packages/AegisShared --filter
+HouseStageTests/testMeasure` draws the invented house offscreen, every room
+lit and one lamp changing on each frame. On a Mac Studio (December 2026):
+
+| size | CPU, median / p95 | until finished, median / p95 |
+| --- | --- | --- |
+| 900 × 600 | 0.15 / 0.19 ms | 0.48 / 0.57 ms |
+| 2400 × 1500 | 0.18 / 0.44 ms | 0.76 / 1.06 ms |
+
+The scene takes about 80 ms to build. This is a debug build on a fast
+machine: it says nothing about a phone.
+
 ## Cost of measuring
 
 Recording an observation is one lock, an addition and a bucket increment

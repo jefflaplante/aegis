@@ -162,18 +162,18 @@ final class MembersTests: XCTestCase {
             member(GatewayFeatures()).capabilities(),
             [Capability.surfaceV1, Capability.surfaceHealthV1, Capability.sessionInfoV1, Capability.threadsV1, Capability.camerasWallV1, Capability.camerasEventsV1, Capability.surfaceFlapV1, Capability.surfaceMediaV1,
              Capability.surfaceRichV1, Capability.surfaceLayoutV1, Capability.surfaceCompactV1, Capability.surfaceBarsV1,
-             Capability.surfaceFormsV1])
+             Capability.surfaceFormsV1, Capability.houseV1])
         XCTAssertEqual(
             member(GatewayFeatures(homeScreen: true, entities: true, sharedSpace: true, relay: true)).capabilities(),
             [Capability.surfaceV1, Capability.surfaceHomeV1, Capability.surfaceHealthV1, Capability.sessionInfoV1, Capability.entities,
              Capability.sharedV1, Capability.threadsV1, Capability.camerasWallV1, Capability.camerasEventsV1, Capability.surfaceFlapV1, Capability.surfaceMediaV1,
              Capability.surfaceRichV1, Capability.surfaceLayoutV1, Capability.surfaceCompactV1, Capability.surfaceBarsV1,
-             Capability.surfaceFormsV1])
+             Capability.surfaceFormsV1, Capability.houseV1])
         XCTAssertEqual(
             member(GatewayFeatures(relay: true)).capabilities(),
             [Capability.surfaceV1, Capability.surfaceHealthV1, Capability.sessionInfoV1, Capability.sharedV1, Capability.threadsV1, Capability.camerasWallV1, Capability.camerasEventsV1, Capability.surfaceFlapV1, Capability.surfaceMediaV1,
              Capability.surfaceRichV1, Capability.surfaceLayoutV1, Capability.surfaceCompactV1, Capability.surfaceBarsV1,
-             Capability.surfaceFormsV1],
+             Capability.surfaceFormsV1, Capability.houseV1],
             "relay notices come with shared.v1")
     }
 

@@ -239,7 +239,7 @@ extension AppModel {
     /// `idle`. Its state arrives as `entity_state`, as from a gateway.
     func runDemoRun(_ base: EntityState) async {
         var next = base
-        next.attributes["last_run"] = .string(DemoEntities.timestamp(Date()))
+        next.attributes[base.domain == "automation" ? "last_triggered" : "last_run"] = .string(DemoEntities.timestamp(Date()))
         if base.domain == "script" { next.state = "running" }
         handleEntityState(EntityStateIn(snapshot: false, entities: [next]))
         guard base.domain == "script" else { return }

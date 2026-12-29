@@ -502,6 +502,11 @@ public enum Inbound: Equatable, Sendable {
     /// The shared focus timer (Focus.swift). Belongs to no session.
     case focusState(FocusSnapshot)
     case focusResult(FocusResultIn)
+    /// The house view (House.swift). Belongs to no session.
+    case houseState(HouseStateIn)
+    case houseChanged(HouseChangedIn)
+    case houseResult(HouseResultIn)
+    case houseEntities(HouseEntitiesListIn)
     /// Plain notices such as "Gateway is restarting".
     case system(String)
     case healthCheck

@@ -259,7 +259,7 @@ public enum EntityControl {
     /// flight or waiting for a confirmation, and whose unanswered command
     /// is let go after `EntityCommandQueue.guardedAnswerTimeout`. Scenes
     /// and scripts are among them, so a second tap cannot run one twice.
-    public static let guardedDomains: Set<String> = ["lock", "alarm_control_panel", "cover", "scene", "script"]
+    public static let guardedDomains: Set<String> = ["lock", "alarm_control_panel", "cover", "scene", "script", "automation"]
 
     /// Whether to show `action` before the gateway confirms it: only for
     /// a direct-tier entity and an action that is not a security one, or
