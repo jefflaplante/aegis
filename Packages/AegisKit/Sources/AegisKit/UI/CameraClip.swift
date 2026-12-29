@@ -14,7 +14,18 @@ import UniformTypeIdentifiers
 final class CameraClipSaver: ObservableObject {
     enum Step: Equatable { case choosing, loading, ready(URL), failed(String) }
 
+    /// What became of a clip that was kept.
+    struct Kept: Equatable {
+        var text: String
+        var name = ""
+        /// Where it is, on a Mac.
+        var file: URL?
+    }
+
     @Published private(set) var step = Step.choosing
+    /// Shown for a while after a clip was kept, also once choosing is over.
+    @Published private(set) var kept: Kept?
+    private var fading: Task<Void, Never>?
     /// The share sheet of a phone or tablet is open.
     @Published var sharing = false
     private var work: Task<Void, Never>?
@@ -23,13 +34,14 @@ final class CameraClipSaver: ObservableObject {
     /// Fetches `range` and hands it over; `saved` is called once it is kept.
     func save(api: MediaAPI?, camera: LiveCamera, range: CameraClipRange, saved: @escaping () -> Void) {
         self.saved = saved
+        dismiss()
         switch step {
         case .loading: return
         case .ready(let url): return hand(url)
         case .choosing, .failed: break
         }
         guard let api else {
-            step = .failed(CameraFailure.notConnected.message)
+            fail(CameraFailure.notConnected.message)
             return
         }
         step = .loading
@@ -46,10 +58,34 @@ final class CameraClipSaver: ObservableObject {
                 hand(url)
             } catch {
                 guard !Task.isCancelled else { return }
-                step = .failed(CameraFootageFailure(error).message)
+                fail(CameraFootageFailure(error).message)
             }
         }
     }
+
+    private func fail(_ reason: String) {
+        step = .failed(reason)
+        Self.say("The clip was not saved. \(reason)")
+    }
+
+    private func keep(_ kept: Kept) {
+        self.kept = kept
+        Self.say(kept.text)
+        saved()
+        fading?.cancel()
+        fading = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 10_000_000_000)
+            if !Task.isCancelled { self?.kept = nil }
+        }
+    }
+
+    func dismiss() {
+        fading?.cancel()
+        if kept != nil { kept = nil }
+    }
+
+    /// For VoiceOver.
+    private static func say(_ text: String) { AccessibilityNotification.Announcement(text).post() }
 
     /// Back to choosing, without what was fetched.
     func reset() {
@@ -96,35 +132,102 @@ final class CameraClipSaver: ObservableObject {
         return url
     }
 
+    #if os(macOS)
+    private static let folderKey = "cameraClipFolder"
+
     private func hand(_ url: URL) {
-        #if os(macOS)
-        let panel = NSSavePanel()
-        panel.nameFieldStringValue = url.lastPathComponent
+        let panel = NSSavePanel(), name = url.lastPathComponent
+        panel.nameFieldStringValue = name
         panel.allowedContentTypes = [.mpeg4Movie]
+        // Downloads the first time, then where the last one went.
+        panel.directoryURL = UserDefaults.standard.string(forKey: Self.folderKey).map { URL(fileURLWithPath: $0, isDirectory: true) }
+            ?? FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first?.resolvingSymlinksInPath()
+        var answered = false
         let done: (NSApplication.ModalResponse) -> Void = { [weak self] answer in
+            answered = true
             guard let self, answer == .OK, let to = panel.url else { return }
             do {
-                // The panel has asked whether to replace a file.
-                if FileManager.default.fileExists(atPath: to.path) {
-                    _ = try FileManager.default.replaceItemAt(to, withItemAt: url)
-                } else {
-                    try FileManager.default.copyItem(at: url, to: to)
-                }
-                self.saved()
+                try Self.write(url, to: to)
+                let folder = to.deletingLastPathComponent()
+                UserDefaults.standard.set(folder.path, forKey: Self.folderKey)
+                self.keep(Kept(
+                    text: "Saved to \(FileManager.default.displayName(atPath: folder.path))", name: to.lastPathComponent, file: to))
             } catch {
-                self.step = .failed(error.localizedDescription)
+                self.fail(error.localizedDescription)
             }
         }
         if let window = NSApp.keyWindow { panel.beginSheetModal(for: window, completionHandler: done) } else { panel.begin(completionHandler: done) }
-        #else
-        sharing = true
-        #endif
+        // An app that may not write gets no panel and no answer.
+        Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 3_000_000_000)
+            guard let self, !answered, !panel.isVisible, self.step == .ready(url) else { return }
+            self.fail("macOS did not open the window to save it in.")
+        }
     }
 
-    /// The share sheet is done with it.
-    func shared(_ kept: Bool) {
+    /// Copies into the file that was chosen, over what is in it: the sandbox
+    /// opens that one file, not the folder around it, and the panel has asked
+    /// whether to replace it.
+    static func write(_ url: URL, to: URL) throws {
+        guard copyfile(url.path, to.path, nil, copyfile_flags_t(COPYFILE_DATA)) == 0 else {
+            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+        }
+    }
+
+    static func reveal(_ file: URL) { NSWorkspace.shared.activateFileViewerSelecting([file]) }
+    #else
+    private func hand(_ url: URL) { sharing = true }
+
+    /// The share sheet is done with it, or was closed.
+    func shared(_ done: Bool, by activity: UIActivity.ActivityType?, error: Error?) {
         sharing = false
-        if kept { saved() }
+        if done {
+            keep(Kept(text: Self.outcome(activity)))
+        } else if let error {
+            fail(error.localizedDescription)
+        }
+    }
+
+    static func outcome(_ activity: UIActivity.ActivityType?) -> String {
+        switch activity {
+        case .saveToCameraRoll: return "Saved to Photos"
+        case .copyToPasteboard: return "Copied"
+        case .airDrop: return "Sent with AirDrop"
+        case .mail, .message: return "Sent"
+        case let other? where other.rawValue.contains("SaveToFiles"): return "Saved to Files"
+        default: return "Saved"
+        }
+    }
+    #endif
+}
+
+/// Says where a clip went.
+struct CameraClipNotice: View {
+    let kept: CameraClipSaver.Kept
+    let onClose: () -> Void
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.ok).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(verbatim: kept.text).font(Theme.body(13).weight(.semibold)).foregroundStyle(Theme.text)
+                if !kept.name.isEmpty {
+                    Text(verbatim: kept.name).font(Theme.body(11)).foregroundStyle(Theme.dim).truncationMode(.middle)
+                }
+            }
+            .lineLimit(1)
+            .accessibilityElement(children: .combine)
+            Spacer(minLength: 0)
+            #if os(macOS)
+            if let file = kept.file {
+                HUDButton(title: "Show in Finder", symbol: "folder") { CameraClipSaver.reveal(file) }.fixedSize().frame(minHeight: 44)
+            }
+            #endif
+            CameraControl(symbol: "xmark", label: "Dismiss", action: onClose)
+        }
+        .padding(.leading, 12)
+        .background(Theme.void.opacity(0.9), in: ChamferedRect(cut: 8))
+        .overlay(ChamferedRect(cut: 8).strokeBorder(Theme.ok.opacity(0.6), lineWidth: 1))
     }
 }
 
@@ -185,22 +288,18 @@ struct CameraClipBar: View {
     var body: some View {
         HStack(spacing: 8) {
             CameraControl(symbol: playing ? "pause.fill" : "play.fill", label: playing ? "Pause" : "Play the clip", action: onPlay)
-            Group {
-                switch saver.step {
-                case .loading:
-                    HStack(spacing: 6) {
-                        ProgressView().controlSize(.small).tint(Theme.accent)
-                        Text("Saving").font(Theme.body(12)).foregroundStyle(Theme.text)
-                    }
-                    .accessibilityElement(children: .combine)
-                case .failed(let reason):
-                    Text(verbatim: reason).font(Theme.body(11)).foregroundStyle(Theme.warn)
-                        .lineLimit(3).minimumScaleFactor(0.8).fixedSize(horizontal: false, vertical: true)
-                case .choosing, .ready:
-                    EmptyView()
-                }
+            if case .failed(let reason) = saver.step {
+                Text(verbatim: reason).font(Theme.body(11)).foregroundStyle(Theme.warn)
+                    .lineLimit(3).minimumScaleFactor(0.8).fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 0)
+            if saver.step == .loading {
+                HStack(spacing: 6) {
+                    ProgressView().controlSize(.small).tint(Theme.accent)
+                    Text("Fetching").font(Theme.body(12)).foregroundStyle(Theme.text).lineLimit(1)
+                }
+                .accessibilityElement(children: .combine)
+            }
             HUDButton(title: "Cancel", action: onCancel).fixedSize().frame(minHeight: 44)
             HUDButton(title: failed ? "Try again" : "Save", symbol: "square.and.arrow.down", prominent: true, action: onSave)
                 .fixedSize().frame(minHeight: 44).disabled(saver.step == .loading)
@@ -222,7 +321,7 @@ struct CameraClipSheet: ViewModifier {
         #if os(iOS)
         content.sheet(isPresented: $saver.sharing) {
             if case .ready(let url) = saver.step {
-                CameraShareSheet(url: url) { saver.shared($0) }.presentationDetents([.medium, .large])
+                CameraShareSheet(url: url) { saver.shared($0, by: $1, error: $2) }.presentationDetents([.medium, .large])
             }
         }
         #else
@@ -234,13 +333,14 @@ struct CameraClipSheet: ViewModifier {
 #if os(iOS)
 private struct CameraShareSheet: UIViewControllerRepresentable {
     let url: URL
-    let done: (Bool) -> Void
+    let done: (Bool, UIActivity.ActivityType?, Error?) -> Void
 
     func makeUIViewController(context: Context) -> UIActivityViewController {
         let sheet = UIActivityViewController(activityItems: [url], applicationActivities: nil)
-        sheet.completionWithItemsHandler = { activity, kept, _, _ in
-            // Without an activity the sheet itself was closed.
-            if kept || activity == nil { done(kept) }
+        sheet.completionWithItemsHandler = { activity, kept, _, error in
+            // Without an activity the sheet itself was closed; one that was
+            // given up goes back to the sheet.
+            if kept || activity == nil || error != nil { done(kept, activity, error) }
         }
         return sheet
     }

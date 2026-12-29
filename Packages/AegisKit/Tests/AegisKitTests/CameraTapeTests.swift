@@ -270,6 +270,28 @@ final class CameraTapeTests: XCTestCase {
         XCTAssertEqual(CameraFootageFailure(CameraFailure.upstream), .other(CameraFailure.upstream.message))
     }
 
+    /// Into the file that was chosen, whether it is there already or not.
+    @MainActor
+    func testAClipIsWrittenOverAnotherFile() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let from = folder.appendingPathComponent("a"), to = folder.appendingPathComponent("b")
+        try Data("short".utf8).write(to: from)
+        try CameraClipSaver.write(from, to: to)
+        try Data("something longer".utf8).write(to: to)
+        try CameraClipSaver.write(from, to: to)
+        XCTAssertEqual(try Data(contentsOf: to), Data("short".utf8))
+        XCTAssertThrowsError(try CameraClipSaver.write(from, to: folder.appendingPathComponent("none/b")))
+    }
+
+    /// The sandboxed app gets a save panel only with this. The tests are not
+    /// sandboxed and would not notice.
+    func testTheMacAppMayWriteWhatIsChosen() throws {
+        let project = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../../project.yml")
+        XCTAssertTrue(try String(contentsOf: project, encoding: .utf8).contains("com.apple.security.files.user-selected.read-write: true"))
+    }
+
     @MainActor
     func testTheFileNameOfAClip() {
         XCTAssertTrue(CameraClipSaver.fileName("Side/Door: 1", Date(timeIntervalSince1970: 0)).hasPrefix("Side Door  1 19"))

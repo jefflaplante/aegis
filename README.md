@@ -1643,7 +1643,9 @@ never reaches it. Setting it up is all on the gateway (Conduit's
   catch on detections and on the playhead, and stop at five minutes and where
   the video ends. Play goes over the chosen part again and again. On a keyboard
   I and O set the start and the end at the playhead, the arrows move the handle
-  used last by a second, Return saves and Escape leaves. The MP4 file begins
+  used last by a second, Return saves and Escape leaves. Save asks
+  where to put it (a Mac) or opens the share sheet with Save Video and Save to
+  Files, and then says where the clip went. The MP4 file begins
   and ends where the handles were; it keeps up to a few seconds of video from
   before the start inside, which players skip.
 - **The owner's, and the family's if the owner says so.** A household

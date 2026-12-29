@@ -217,6 +217,7 @@ struct CameraLiveView: View {
             picked = Self.otherDay(now.event) ?? picked
             touch()
         }
+        .onChange(of: saver.kept) { touch() }
         .onChange(of: feed.canSharpen) { settle() }
         .onChange(of: feed.shown.quality) { settle() }
         .onDisappear {
@@ -444,7 +445,7 @@ struct CameraLiveView: View {
 
     /// The controls go only from a live picture that plays.
     private var mayFade: Bool {
-        guard !voiceOver, !sharpening, clip == nil else { return false }
+        guard !voiceOver, !sharpening, clip == nil, saver.kept == nil else { return false }
         if stage.isRecording { return tape.phase == .playing && !tape.scrubbing }
         return stage == .live && (demo || feed.phase == .playing)
     }
@@ -944,6 +945,9 @@ struct CameraLiveView: View {
         let held = events.days[day.start], shown = shownEvents(day), head = stage.isRecording ? tape.time : stage.event?.start
         let window = Binding(get: { stretch.day == day ? stretch : CameraTimeWindow(day: day) }, set: { stretch = $0 })
         return VStack(spacing: 0) {
+            if let kept = saver.kept {
+                CameraClipNotice(kept: kept) { saver.dismiss() }.frame(maxWidth: 560).padding(.horizontal, 10).padding(.bottom, 8)
+            }
             if let clip { CameraClipTimes(range: clip, selected: clipPart, day: day).padding(.horizontal, 10).padding(.bottom, 4) }
             CameraScrubber(
                 name: camera.title, window: window, events: shown, kinds: kinds, missing: missing(day, now: now),

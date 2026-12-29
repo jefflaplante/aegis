@@ -76,8 +76,10 @@ targets:
         # The embedded tailnet node listens on loopback for this app only.
         com.apple.security.network.server: true
         com.apple.security.device.audio-input: true
-        # Reading image files the user picks to attach to a message.
-        com.apple.security.files.user-selected.read-only: true
+        # Reading image files the user picks to attach to a message, and
+        # writing a camera clip where the user says. Without writing, macOS
+        # does not open a save panel, and does not say so.
+        com.apple.security.files.user-selected.read-write: true
         # Xcode signs the app without a developer team ("Sign to Run
         # Locally"), so it and the embedded TailscaleKit framework have no
         # Team ID in common. The hardened runtime then refuses to load the

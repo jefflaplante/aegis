@@ -164,6 +164,7 @@ VStack(spacing: 0) {
                     name: "Front door", window: .constant(clip.window(day: day)), events: events, kinds: Set(CameraDetection.Kind.allCases), missing: missing,
                     unheard: unheard, current: event, head: head, now: Date(), onSelect: { _ in }, onGo: { _ in }, onScrub: { _ in }, onRelease: { _ in },
                     clip: edit)
+                CameraClipNotice(kept: .init(text: "Saved to Downloads", name: "Front door 2026-01-31 14.05.09.mp4", file: URL(fileURLWithPath: "/"))) {}
                 CameraClipBar(saver: CameraClipSaver(), playing: false, onPlay: {}, onSave: {}, onCancel: {})
             }
         }
