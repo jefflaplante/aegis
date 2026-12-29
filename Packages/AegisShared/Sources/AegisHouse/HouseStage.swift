@@ -231,8 +231,8 @@ public final class HouseStage {
         into target: MTLTexture, points: SIMD2<Float>, dt: Float, scheduled: @escaping @Sendable () -> Void = {},
         done: @escaping @Sendable () -> Void = {}
     ) throws {
+        reshape(points.x / max(1, points.y))
         dirty = false
-        camera.aspect = points.x / max(1, points.y)
         let transform = camera.transform
         eye.transform = Transform(matrix: transform)
         eye.components.set(PerspectiveCameraComponent(
@@ -324,14 +324,42 @@ public final class HouseStage {
         }
     }
 
+    /// What the camera was last told to show whole. A hand on the camera
+    /// ends it.
+    enum Fitted { case house, room(Int) }
+    var fitted: Fitted?
+    /// It turns by itself, in a tile: it has to fit from every side.
+    var turns = false {
+        didSet { if turns != oldValue, case .house = fitted { frame(animated: false) } }
+    }
+
+    /// The drawing has another shape (a turned phone, a resized window):
+    /// what was shown whole still is, unless someone has moved the camera.
+    func reshape(_ aspect: Float) {
+        guard abs(aspect - camera.aspect) > 0.001 else { return }
+        camera.aspect = aspect
+        dirty = true
+        guard !camera.isWalking else { return }
+        switch fitted {
+        case .house: frame(animated: false)
+        case .room(let r): frame(room: r, animated: false)
+        case nil: break
+        }
+    }
+
     public func frame(animated: Bool) {
-        camera.show(camera.framing(corners(), pitch: show.floor == nil ? 0.52 : 0.86), animated: animated)
+        fitted = .house
+        let pitch: Float = show.floor == nil ? 0.52 : 0.86
+        camera.show(
+            turns ? camera.framingAllRound(corners(), yaw: camera.pose.yaw, pitch: pitch) : camera.framing(corners(), pitch: pitch),
+            animated: animated)
         dirty = true
     }
 
     /// Straight from above, for the plan's sake.
     public func frame(room: Int, animated: Bool) {
         guard model.rooms.indices.contains(room) else { return }
+        fitted = .room(room)
         let r = model.rooms[room], up = lift(r.floor)
         var a = HouseFrame.world(r.low, r.z.lowerBound) + up, b = HouseFrame.world(r.high, r.z.lowerBound + 1.2) + up
         (a, b) = (simd_min(a, b), simd_max(a, b))

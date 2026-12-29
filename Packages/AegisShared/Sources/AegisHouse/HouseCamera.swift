@@ -139,6 +139,24 @@ public struct HouseCamera: Sendable {
         return pose
     }
 
+    /// The pose that keeps the points in the picture all the way round.
+    public func framingAllRound(_ points: [SIMD3<Float>], yaw: Float, pitch: Float) -> Pose {
+        var low = SIMD3<Float>(repeating: .infinity), high = -low
+        for p in points { (low, high) = (simd_min(low, p), simd_max(high, p)) }
+        var pose = Pose(target: points.isEmpty ? .zero : (low + high) / 2, yaw: yaw, pitch: pitch, distance: 3)
+        let t = tan(Float(42) * .pi / 360) * 0.94, tx = t * max(0.2, aspect)
+        for k in 0..<24 {
+            let b = Self.back(Float(k) * .pi / 12, pitch)
+            let r = simd_normalize(simd_cross(SIMD3<Float>(0, 1, 0), b)), u = simd_cross(b, r)
+            for p in points {
+                let c = p - pose.target, ahead = simd_dot(c, b)
+                pose.distance = max(pose.distance, ahead + abs(simd_dot(c, r)) / tx, ahead + abs(simd_dot(c, u)) / t)
+            }
+        }
+        pose.distance = min(Self.distances.upperBound, pose.distance)
+        return pose
+    }
+
     public mutating func show(_ to: Pose, animated: Bool) {
         walk = nil
         guard animated else {

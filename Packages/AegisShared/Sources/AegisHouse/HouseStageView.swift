@@ -53,6 +53,7 @@ public struct HouseStageView {
     @MainActor private func update(_ view: HouseLayerView) {
         view.hands = hands
         view.idle = idle
+        stage.turns = idle != 0
         view.rate = framesPerSecond
         if running { stage.apply(show) }
         view.running = running
@@ -214,7 +215,7 @@ public final class HouseLayerView: HousePlatformView {
         let size = CGSize(width: max(1, bounds.width * scale), height: max(1, bounds.height * scale))
         if metal.drawableSize != size {
             metal.drawableSize = size
-            stage.camera.aspect = Float(bounds.width / max(1, bounds.height))
+            stage.reshape(Float(bounds.width / max(1, bounds.height)))
             stage.touch()
         }
         CATransaction.commit()
@@ -224,6 +225,7 @@ public final class HouseLayerView: HousePlatformView {
     private var size: SIMD2<Float> { SIMD2(Float(bounds.width), Float(bounds.height)) }
 
     private func drag(by d: SIMD2<Float>) {
+        stage.fitted = nil
         if stage.camera.isWalking { stage.camera.look(by: d) } else { stage.camera.orbit(by: d) }
         stage.touch()
         wake()
@@ -231,6 +233,7 @@ public final class HouseLayerView: HousePlatformView {
 
     private func pan(by d: SIMD2<Float>) {
         guard !stage.camera.isWalking else { return drag(by: d) }
+        stage.fitted = nil
         stage.camera.pan(by: d, height: size.y)
         stage.touch()
         wake()
@@ -238,6 +241,7 @@ public final class HouseLayerView: HousePlatformView {
 
     private func zoom(by k: Float) {
         guard !stage.camera.isWalking else { return }
+        stage.fitted = nil
         stage.camera.zoom(by: k)
         stage.touch()
         wake()

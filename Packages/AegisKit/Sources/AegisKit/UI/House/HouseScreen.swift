@@ -18,6 +18,17 @@ struct HouseHost: View {
     }
 }
 
+/// The home screen under the open house: it rests, and its page wheel, which
+/// listens to the whole window, leaves the touches alone.
+struct CoveredByHouse: ViewModifier {
+    @ObservedObject var hub: HouseHub
+    @Environment(\.windowInView) private var windowInView
+
+    func body(content: Content) -> some View {
+        content.environment(\.windowInView, windowInView && hub.open == nil)
+    }
+}
+
 /// The house over the whole window: the drawing, and beside or under it the
 /// rooms, the devices and the automations as a list.
 struct HouseScreen: View {
@@ -37,7 +48,9 @@ struct HouseScreen: View {
     @State private var hint: String?
     /// The automation shown because it just ran, not because it was picked.
     @State private var flashed: String?
-    @State private var holder: AnyObject?
+    /// The stage in 3D. The screen's own, not the drawing's: a turned phone
+    /// makes the drawing afresh, and a walk goes on through that.
+    @State private var holder: AnyObject? = Self.newHolder()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(
@@ -52,6 +65,13 @@ struct HouseScreen: View {
         start.automation = automation
         _options = State(initialValue: start)
         _editing = State(initialValue: editing)
+    }
+
+    private static func newHolder() -> AnyObject? {
+        #if canImport(RealityKit)
+        if #available(macOS 15, iOS 18, *) { return HouseStageHolder() }
+        #endif
+        return nil
     }
 
     private var house: HouseHub.House? { hub.houses[spec.house] }
@@ -95,6 +115,12 @@ struct HouseScreen: View {
         }
         .modifier(HouseSeen(seen: $seen))
         .onAppear { model.needHouse(spec.house) }
+        // The plan came after the screen: open it as it would have opened.
+        .onChange(of: house?.model?.fingerprint) { was, _ in
+            guard was == nil, let floors = house?.model?.floors else { return }
+            options.floor = options.floor ?? spec.floor.flatMap { id in floors.first { $0.id == id }?.index }
+            if floors.count > 1 { options.apart = 0.55 }
+        }
         .onDisappear { (hub.notice, hub.candidates) = (nil, []) }
         .onChange(of: canEdit) { _, can in if !can { stopEditing() } }
         .onChange(of: ran) { was, now in noticeRuns(was, now) }
@@ -143,6 +169,7 @@ struct HouseScreen: View {
                             stored = next.rawValue
                         }))
                         .fixedSize()
+                        .accessibilityElement(children: .contain)
                         .accessibilityLabel("Way of drawing")
                 }
             }
@@ -156,7 +183,8 @@ struct HouseScreen: View {
 
     private func content(_ made: HouseModel, _ scene: HouseScene) -> some View {
         GeometryReader { geo in
-            let wide = geo.size.width > 760
+            // A phone on its side too: stacked, nothing is left of the house.
+            let wide = geo.size.width > 760 || (geo.size.width > 560 && geo.size.width > geo.size.height)
             let layout = wide ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
             layout {
                 drawing(made, scene)
@@ -168,7 +196,7 @@ struct HouseScreen: View {
                         house: spec.house, made: made, scene: scene, model: model, hub: hub, entities: entities, room: $options.room,
                         automation: $options.automation, picked: $options.picked, placing: $placing, editing: editing,
                         act: { act($0, scene) }, putIn: { put($0, in: made) })
-                        .frame(width: wide ? 330 : nil, height: wide ? nil : geo.size.height * 0.44)
+                        .frame(width: wide ? min(330, geo.size.width * 0.4) : nil, height: wide ? nil : geo.size.height * 0.44)
                 }
             }
         }
@@ -176,10 +204,12 @@ struct HouseScreen: View {
 
     @ViewBuilder private func drawing(_ made: HouseModel, _ scene: HouseScene) -> some View {
         #if canImport(RealityKit)
-        if look == .model, #available(macOS 15, iOS 18, *) {
-            HouseLargeModel(
-                keep: $holder, model: made, scene: scene, options: shownOptions, running: seen, editing: editing,
+        if look == .model, #available(macOS 15, iOS 18, *), let holder = holder as? HouseStageHolder {
+            HouseModelDrawing(
+                holder: holder, model: made, scene: scene, options: shownOptions, running: seen, active: true, editing: editing,
                 touch: touch(made, scene))
+                // The buttons lie below the house, not on it.
+                .padding(.bottom, options.walking ? 0 : options.floor == nil && made.floors.count > 1 ? 84 : 52)
         } else {
             blueprint(made, scene)
         }
@@ -199,7 +229,7 @@ struct HouseScreen: View {
         let floor = options.floor ?? Self.mainFloor(made, scene), t = touch(made, scene)
         return HouseBlueprint(
             model: made, scene: scene, floor: floor, room: options.room.flatMap { made.rooms[$0].floor == floor ? $0 : nil },
-            automation: shownOptions.automation, picked: options.picked, active: true, editing: editing, tapDevice: t.device,
+            automation: shownOptions.automation, picked: options.picked, active: true, editing: editing, below: made.floors.count > 1 ? 40 : 0, tapDevice: t.device,
             tapPlace: { t.place($0, floor, $1) }, move: { t.move($0, $1, floor, $2) })
     }
 
@@ -243,10 +273,15 @@ struct HouseScreen: View {
                     }
                     #endif
                     Spacer()
-                    HUDButton(title: options.glow == nil ? "Tour" : "Stop", symbol: options.glow == nil ? "figure.walk" : "stop.fill") {
-                        options.glow == nil ? tour(made) : stopTour()
+                    HStack(spacing: 8) {
+                        HUDButton(title: options.glow == nil ? "Tour" : "Stop", symbol: options.glow == nil ? "figure.walk" : "stop.fill") {
+                            options.glow == nil ? tour(made) : stopTour()
+                        }
+                        HUDButton(title: "Leave", symbol: "arrow.up.left.and.arrow.down.right", action: leave)
                     }
-                    HUDButton(title: "Leave", symbol: "arrow.up.left.and.arrow.down.right", action: leave)
+                    // Readable on a lit wall too.
+                    .padding(6)
+                    .background(ChamferedRect(cut: 9).fill(Theme.deep.opacity(0.88)))
                 }
             } else {
                 if look == .model, options.floor == nil, made.floors.count > 1 {
@@ -366,8 +401,7 @@ struct HouseScreen: View {
 
     private func enter(_ made: HouseModel, _ scene: HouseScene) {
         #if canImport(RealityKit)
-        guard #available(macOS 15, iOS 18, *), let stage else { return }
-        guard let walker = stage.walker else {
+        guard #available(macOS 15, iOS 18, *), let stage, let walker = stage.walker else {
             hint = "The way through the house is still being worked out."
             return
         }
@@ -441,28 +475,6 @@ struct HouseScreen: View {
         }
     }
 }
-
-#if canImport(RealityKit)
-@available(macOS 15, iOS 18, *)
-private struct HouseLargeModel: View {
-    @StateObject private var holder = HouseStageHolder()
-    /// Hands the stage to the screen, which steers the camera.
-    @Binding var keep: AnyObject?
-    let model: HouseModel
-    let scene: HouseScene
-    let options: HouseScene.Options
-    let running: Bool
-    let editing: Bool
-    let touch: HouseTouch
-
-    var body: some View {
-        HouseModelDrawing(
-            holder: holder, model: model, scene: scene, options: options, running: running, active: true, editing: editing, touch: touch)
-            .onAppear { keep = holder }
-            .onDisappear { keep = nil }
-    }
-}
-#endif
 
 /// Steps by thumb.
 struct HousePad: View {
