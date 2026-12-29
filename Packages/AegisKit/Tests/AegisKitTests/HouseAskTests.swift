@@ -310,5 +310,12 @@ final class HouseAskTests: XCTestCase {
         XCTAssertNil(ask.done(lock("locked")), "it did not")
         XCTAssertNil(ask.done(lock("unlocked", false)))
         XCTAssertNil(ask.done(nil))
+        // The answer is there before the new state is.
+        XCTAssertEqual(ask.after(.sending, lock("locked")), .nothing)
+        XCTAssertEqual(ask.after(.over, lock("locked")), .waits)
+        XCTAssertEqual(ask.after(.over, lock("unlocked")), .said("Unlocked"))
+        XCTAssertEqual(ask.after(.said("Unlock sent", good: true), lock("locked")), .said("Unlock sent"))
+        ask.refused = true
+        XCTAssertEqual(ask.after(.over, lock("locked")), .nothing, "nothing to wait for")
     }
 }

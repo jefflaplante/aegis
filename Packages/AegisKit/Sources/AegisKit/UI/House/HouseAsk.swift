@@ -19,6 +19,11 @@ struct HouseAsk: Equatable {
     /// What was said once it was done, while the camera's picture stays.
     var held: String?
 
+    /// It was sent, and not done.
+    var refused = false
+
+    /// The answer comes before the door's new state: how long to wait for it.
+    static let settling: TimeInterval = 6
     /// How long one can watch the door after it was unlocked.
     static let watching: TimeInterval = 15
 
@@ -69,6 +74,18 @@ struct HouseAsk: Equatable {
         guard sent, let state, state.available, Self.command(for: state) != command else { return nil }
         let words = EntityControl.readout(state)
         return words.prefix(1).uppercased() + words.dropFirst()
+    }
+
+    /// What becomes of a card with a picture once its door was answered.
+    enum After: Equatable { case nothing, waits, said(String) }
+
+    func after(_ face: Face, _ state: EntityState?) -> After {
+        guard sent, held == nil else { return .nothing }
+        switch face {
+        case .said(let text, true): return .said(text)
+        case .over where !refused: return done(state).map(After.said) ?? .waits
+        default: return .nothing
+        }
     }
 
     enum Face: Equatable {
@@ -171,15 +188,22 @@ struct HouseAskPlace<Card: View>: View {
 struct HouseAskWatch: ViewModifier {
     let over: Bool, stands: Bool
     /// What was said, for as long as the picture is to stay.
-    var said: String?, held = false
+    var after = HouseAsk.After.nothing, held = false
     var hold: (String) -> Void = { _ in }
+    var refused = false, refuse: () -> Void = {}
     let done: () -> Void, stop: () -> Void
 
     func body(content: Content) -> some View {
         content
             .onChange(of: over) { _, over in if over { done() } }
             .onChange(of: stands) { _, stands in if !stands { stop() } }
-            .onChange(of: said) { _, said in if let said { hold(said) } }
+            .onChange(of: refused) { _, refused in if refused { refuse() } }
+            .onChange(of: after) { _, after in if case .said(let text) = after { hold(text) } }
+            .task(id: after) {
+                guard after == .waits else { return }
+                try? await Task.sleep(nanoseconds: UInt64(HouseAsk.settling * 1_000_000_000))
+                if !Task.isCancelled { done() }
+            }
             .task(id: held) {
                 guard held else { return }
                 try? await Task.sleep(nanoseconds: UInt64(HouseAsk.watching * 1_000_000_000))
