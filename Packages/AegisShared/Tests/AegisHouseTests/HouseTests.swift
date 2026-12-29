@@ -394,4 +394,46 @@ final class HouseTests: XCTestCase {
         let high = HouseModel.Spot(floor: 0, room: workshop.id, point: PlanPoint(2, 3.8), z: 0)
         XCTAssertEqual(m.mark(high).z, workshop.z.upperBound - 0.1, accuracy: 1e-9)
     }
+
+    /// The door a lock belongs to: near it, and of the room it is in.
+    func testTheDoorOfALock() throws {
+        let m = HouseModel(SampleHouse.plan), g = m.floors[0]
+        let hall = try XCTUnwrap(m.room(named: "Hall")), den = try XCTUnwrap(m.room(named: "Den"))
+        XCTAssertEqual(g.doors.filter { $0.panel != nil }.map(\.kind).filter { $0 == .overhead }.count, 1)
+        XCTAssertGreaterThan(g.doors.count, 3)
+        for d in g.doors {
+            XCTAssertEqual(d.ring.count, 4)
+            if let p = d.panel { XCTAssertEqual(g.panels[p].middle.x, ((d.from + d.to) / 2).x, accuracy: 0.01) }
+        }
+        func door(_ p: PlanPoint, _ room: Int?, outside: Bool = false, floor: Int = 0) -> HouseModel.Door? {
+            m.door(at: .init(floor: floor, room: room, point: p, z: 1, outside: outside)).map { m.floors[floor].doors[$0] }
+        }
+        let front = try XCTUnwrap(g.panels.firstIndex { !$0.isOverhead })
+        XCTAssertEqual(door(PlanPoint(5.9, 0.3), hall.id)?.panel, front)
+        XCTAssertEqual(door(PlanPoint(5.3, -0.4), hall.id, outside: true)?.panel, front, "a keypad outside")
+        XCTAssertNil(door(PlanPoint(5.3, 1.4), hall.id).flatMap(\.panel), "too far from it")
+        XCTAssertNil(door(PlanPoint(5.3, 0.3), den.id), "another room's")
+        XCTAssertNil(door(PlanPoint(4.3, 1.2), hall.id, outside: true), "an inner door is not outside")
+        // An inner door is its leaf, wherever that stands.
+        let inner = try XCTUnwrap(door(PlanPoint(4.7, 1), hall.id))
+        XCTAssertNil(inner.panel)
+        XCTAssertEqual(inner.ring.map(\.x).max() ?? 0, 4.44, accuracy: 0.02)
+        XCTAssertNil(door(PlanPoint(5.3, 0.3), hall.id, floor: 9))
+        // The leaf swings into the house, from one side of the doorway.
+        let outer = try XCTUnwrap(g.doors.first { $0.panel == front })
+        XCTAssertEqual(outer.inwards, PlanPoint(0, 1))
+        XCTAssertEqual(PlaneMath.length(try XCTUnwrap(outer.swing.last) - outer.to), 0, accuracy: 0.001)
+        XCTAssertGreaterThan(outer.leaf.to.y, 0.8)
+        // The overhead door only for what may be at one.
+        let workshop = try XCTUnwrap(m.room(named: "Workshop"))
+        let up = try XCTUnwrap(g.doors.firstIndex { $0.kind == .overhead }), mid = (g.doors[up].from + g.doors[up].to) / 2
+        let spot = HouseModel.Spot(floor: 0, room: workshop.id, point: mid + g.doors[up].inwards * 0.3, z: 1, outside: false)
+        XCTAssertNil(m.door(at: spot))
+        XCTAssertEqual(m.door(at: spot, [.overhead]), up)
+        // A gap without a door counts too.
+        let gap = try XCTUnwrap(g.doors.firstIndex { $0.kind == .opening }), way = g.doors[gap]
+        let side = try XCTUnwrap(way.sides.compactMap { $0 }.first)
+        let by = HouseModel.Spot(floor: 0, room: side, point: (way.from + way.to) / 2, z: 1, outside: false)
+        XCTAssertEqual(m.door(at: by, [.hinged, .opening]), gap)
+    }
 }

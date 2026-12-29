@@ -86,6 +86,21 @@ public struct HouseShow: Equatable, Sendable {
         }
     }
 
+    /// A doorway to be seen: its door is not locked, stands open, or both.
+    public struct Doorway: Hashable, Sendable {
+        public var floor: Int
+        /// Into the floor's `doors`.
+        public var index: Int
+        public var unlocked: Bool, open: Bool
+        public init(floor: Int, index: Int, unlocked: Bool = false, open: Bool = false) {
+            (self.floor, self.index, self.unlocked, self.open) = (floor, index, unlocked, open)
+        }
+        /// 0xRRGGBB.
+        public static let red: UInt32 = 0xFF5A78, amber: UInt32 = 0xFFB85C
+        /// Not locked weighs more than open.
+        public var color: UInt32 { unlocked ? Self.red : Self.amber }
+    }
+
     /// From a trigger to a target of the automation looked at.
     public struct Arc: Equatable, Sendable {
         public var from: SIMD3<Float>, fromFloor: Int, to: SIMD3<Float>, toFloor: Int
@@ -106,6 +121,7 @@ public struct HouseShow: Equatable, Sendable {
     public var fans: [Fan] = []
     public var pulses: [Pulse] = []
     public var covers: [Cover] = []
+    public var doorways: [Doorway] = []
     public var arcs: [Arc] = []
     /// Counts the runs of that automation: a change sends the dots along.
     public var runs = 0

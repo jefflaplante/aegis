@@ -201,7 +201,7 @@ final class HouseGatewayTests: XCTestCase {
         XCTAssertEqual(device(found.id)?.name, "Step")
 
         let feed = CameraLiveFeed(), d = try XCTUnwrap(device(found.id))
-        let panel = HouseCameraPanel(device: d, camera: camera, model: model, hub: model.cameraHub, running: true, feed: feed) {}
+        let panel = HouseCameraPanel(name: d.name, online: d.available, camera: camera, model: model, hub: model.cameraHub, running: true, feed: feed)
         let host = NSHostingView(rootView: panel.frame(width: 420, height: 260).environment(\.scenePhase, .active))
         let w = NSWindow(contentRect: NSRect(x: 80, y: 80, width: 420, height: 260), styleMask: [.titled], backing: .buffered, defer: false)
         w.isReleasedWhenClosed = false
@@ -221,6 +221,112 @@ final class HouseGatewayTests: XCTestCase {
 
         model.changeHouse("home", entity: found.id, to: nil)
         await wait("out") { hub.changes.isEmpty && contents().placed(found.id) == nil }
+    }
+    #endif
+
+    /// A contact of an alarm panel: found, placed at a door, and its class
+    /// and state come through.
+    func testAContactAtADoor() async throws {
+        guard let home = ProcessInfo.processInfo.environment["AEGIS_TEST_HOME"] else { throw XCTSkip("Needs a pretend Home Assistant.") }
+        let model = try await start(member: false), hub = model.houseHub, entities = model.entityHub, id = "binary_sensor.zone_den"
+        defer { model.disconnect() }
+        func set(_ state: String) async throws { _ = try await URLSession.shared.data(from: XCTUnwrap(URL(string: "\(home)/test/set?id=\(id)&state=\(state)"))) }
+        try await set("off")
+        model.searchHouse("home", query: "zone")
+        await wait("candidates") { hub.candidates.contains { $0.id == id } }
+        let made = try XCTUnwrap(hub.houses["home"]?.model), den = try XCTUnwrap(made.room(named: "Den")), f = made.floors[den.floor]
+        let i = try XCTUnwrap(f.doors.firstIndex { $0.kind != .overhead && $0.sides.contains(den.id) }), d = f.doors[i], middle = (d.from + d.to) / 2
+        let inside = middle + simd_normalize(den.label - middle) * 0.3
+        model.changeHouse("home", entity: id, to: HousePlaced(entity: id, try XCTUnwrap(made.place(at: inside, height: 2.1, floor: den.floor))))
+        await wait("stored") { hub.changes.isEmpty }
+        XCTAssertNil(hub.notice)
+        func open() -> Bool {
+            HouseScene(model: made, contents: hub.houses["home"]!.contents, states: { entities.store.shown($0) }, live: hub.live)
+                .doorways(in: made).contains(.init(floor: den.floor, index: i, open: true))
+        }
+        await wait("the contact") { entities.store.states[id]?.deviceClass == "opening" }
+        XCTAssertFalse(open())
+        try await set("on")
+        await wait("open") { open() }
+        try await set("off")
+        await wait("closed") { !open() }
+        model.changeHouse("home", entity: id, to: nil)
+        await wait("out") { hub.changes.isEmpty }
+    }
+
+    #if os(macOS)
+    /// The camera chosen for a door is the gateway's to keep, and its live
+    /// picture is on the card, takes over from the open one, and stops with
+    /// the card.
+    func testACameraBesideADoor() async throws {
+        guard ProcessInfo.processInfo.environment["AEGIS_TEST_HOME"] != nil else { throw XCTSkip("Needs a pretend Home Assistant.") }
+        let model = try await start(member: false), hub = model.houseHub, entities = model.entityHub
+        defer { model.disconnect() }
+        guard model.cameraHub.available else { throw XCTSkip("The gateway has no cameras.") }
+        let made = try XCTUnwrap(hub.houses["home"]?.model), room = try XCTUnwrap(made.room(named: "Workshop")), door = "lock.front_door"
+        model.refreshCameraList(maxAge: 0)
+        await wait("cameras") { model.cameraHub.cameras.count > 1 }
+        let ids = model.cameraHub.cameras.values.filter(\.online).map(\.id).sorted(), near = ids[0], other = ids[1]
+        func scene() -> HouseScene {
+            HouseScene(
+                model: made, contents: hub.houses["home"]!.contents, states: { entities.store.shown($0) }, cameras: HouseCameras(model.cameraHub),
+                live: hub.live)
+        }
+        func camera() -> HouseDoorCamera? {
+            let s = scene()
+            return s.device(door).flatMap { HouseDoorCamera.of($0, in: s, cameras: HouseCameras(model.cameraHub)) }
+        }
+        func change(_ p: HousePlaced) async {
+            model.changeHouse("home", entity: p.entity, to: p)
+            await wait("stored") { hub.changes.isEmpty }
+            XCTAssertNil(hub.notice)
+        }
+        var placed = HousePlaced(entity: door, try XCTUnwrap(made.place(at: room.label, height: 1, floor: room.floor)))
+        await change(placed)
+        XCTAssertNil(camera())
+        await wait("the lock") { entities.store.states[door]?.available == true }
+        let beside = try XCTUnwrap(made.place(at: room.label + PlanPoint(0.5, 0), height: 2, floor: room.floor))
+        await change(HousePlaced(entity: HousePlaced.camera(near), beside))
+        XCTAssertEqual(camera()?.id, near)
+        guard hub.houses["home"]?.contents.state?.doorCameras == true else { return print("an older gateway: no choice is kept") }
+        for (choice, expected) in [(HousePlaced.camera(other), other), (HousePlaced.doorCameraNone, nil), (HousePlaced.doorCameraAuto, near)] {
+            placed.doorCamera = choice
+            await change(placed)
+            XCTAssertEqual(camera()?.id, expected, choice)
+        }
+        XCTAssertNil(hub.houses["home"]?.contents.placed(door)?.doorCamera, "taken back")
+
+        let feed = CameraLiveFeed(), panelFeed = CameraLiveFeed(), c = try XCTUnwrap(camera()), d = try XCTUnwrap(scene().device(door))
+        let ask = try HouseAsk.about(d, reported: entities.store.states[door]).get(), cameras = model.cameraHub
+        func panel(_ running: Bool) -> some View {
+            HouseCameraPanel(name: "Open", online: true, camera: other, model: model, hub: cameras, running: running, feed: panelFeed)
+                .frame(width: 300, height: 200)
+        }
+        func card() -> some View {
+            HouseAskCard(ask: ask, face: .question(ready: true), prompt: nil, yes: {}, no: {}, size: CGSize(width: 300, height: 169)) {
+                HouseCameraPanel(name: c.name, online: true, camera: c.id, model: model, hub: cameras, running: true, bare: true, feed: feed)
+            }
+        }
+        func show(_ asking: Bool) -> AnyView {
+            AnyView(VStack { panel(!asking); if asking { card() } }.frame(width: 420, height: 560).environment(\.scenePhase, .active))
+        }
+        let host = NSHostingView(rootView: show(false))
+        let w = NSWindow(contentRect: NSRect(x: 80, y: 80, width: 420, height: 560), styleMask: [.titled], backing: .buffered, defer: false)
+        w.isReleasedWhenClosed = false
+        w.contentView = host
+        w.orderFrontRegardless()
+        await wait("the open camera", 20) { panelFeed.shown.phase == .playing && panelFeed.shown.picture }
+        host.rootView = show(true)
+        await wait("live on the card", 20) { feed.shown.phase == .playing && feed.shown.picture }
+        XCTAssertTrue(feed.muted)
+        XCTAssertNil(panelFeed.shown.player.currentItem, "one stream at a time")
+        host.rootView = show(false)
+        await wait("stopped with the card") { feed.shown.player.currentItem == nil }
+        await wait("the open camera again", 20) { panelFeed.shown.phase == .playing && panelFeed.shown.picture }
+        w.contentView = nil
+        w.close()
+        for id in [door, HousePlaced.camera(near)] { model.changeHouse("home", entity: id, to: nil) }
+        await wait("out") { hub.changes.isEmpty }
     }
     #endif
 

@@ -309,10 +309,13 @@ struct HouseBlueprint: View {
             for w in f.well { c.stroke(path(w), with: line(0x2F536C), style: .init(lineWidth: 1, dash: [4, 4])) }
             for s in f.solid { c.fill(path(s), with: line(0xBFE9FA), style: .init(eoFill: true)) }
             for (i, w) in f.windows.enumerated() { window(&c, w, blind: blind(i, devices)) }
-            for (i, p) in f.panels.enumerated() { 
+            let ways = scene.doorways(in: model).filter { $0.floor == floor }
+            for (i, p) in f.panels.enumerated() {
                 let moves = overhead(i, devices)
-                door(&c, p, open: moves?.openness ?? 0, faint: moves.map { !$0.knowsPosition } ?? false)
+                let open = ways.contains { $0.open && f.doors[$0.index].panel == i }
+                door(&c, p, open: moves?.openness ?? (open ? 1 : 0), faint: moves.map { !$0.knowsPosition } ?? false)
             }
+            for w in ways { doorway(&c, w, f.doors[w.index]) }
             links(&c)
             if active || fit.scale > 14 { names(&c, f) }
             if editing { tethers(&c, devices) }
@@ -373,6 +376,26 @@ struct HouseBlueprint: View {
             }
         }
 
+        /// A door that is not locked, or stands open, over what is drawn of it.
+        private func doorway(_ c: inout GraphicsContext, _ w: HouseShow.Doorway, _ d: HouseModel.Door) {
+            let color = Color(hex: w.color), across = path([d.from, d.to], closed: false)
+            if w.open {
+                c.stroke(across, with: .color(color.opacity(0.35)), style: .init(lineWidth: 13, lineCap: .round))
+                if d.kind == .hinged {
+                    if d.stands {
+                        c.fill(path(d.ring), with: .color(color))
+                        c.stroke(path(d.ring), with: .color(color), lineWidth: 2.5)
+                    } else {
+                        c.fill(path([d.from] + d.swing), with: .color(color.opacity(0.3)))
+                        c.stroke(path([d.from, d.swing[0]], closed: false), with: .color(color), lineWidth: 3.5)
+                    }
+                }
+            } else if d.panel != nil {
+                c.stroke(path([d.from] + d.swing, closed: false), with: .color(color), lineWidth: 2)
+            }
+            c.stroke(across, with: .color(color), lineWidth: 4)
+        }
+
         private func links(_ c: inout GraphicsContext) {
             let l = scene.links(automation)
             for a in l.from where a.spot.floor == floor {
@@ -420,6 +443,7 @@ struct HouseBlueprint: View {
                 (look.border, look.heavy, look.opacity) = (0xFFB85C, true, 1)
                 if !pointer { size *= 1 + CGFloat(HouseScene.linkedDot.size / max(1, dot.size) - 1) * CGFloat(1 - growth) }
                 dot = HouseScene.linkedDot
+                if d.isUnlocked { dot.look.glyph = HouseShow.Doorway.red }
             }
             if d.id == watched { (look.border, look.glyph, look.heavy, look.opacity) = (0x5BE1FF, 0x5BE1FF, true, 1) }
             if d.id == picked { (look.border, look.heavy, look.opacity) = (0xFFFFFF, true, 1) }

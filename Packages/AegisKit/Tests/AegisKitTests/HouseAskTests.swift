@@ -203,4 +203,112 @@ final class HouseAskTests: XCTestCase {
             XCTAssertEqual(lost.x, view.width / 2)
         }
     }
+
+    // MARK: The camera beside the question
+
+    private let known: [String: HouseCameras.Known] = [
+        "bell": .init(name: "Bell", online: true), "bench": .init(name: "Bench", online: true), "attic": .init(name: "Attic", online: true),
+        "off": .init(name: "Old", online: false), "loose": .init(name: "Loose", online: true),
+    ]
+
+    private func scene(_ door: EntityState, camera choice: String? = nil, _ cameras: [(String, PlanPoint, Bool)]) throws -> HouseScene {
+        var s = HouseScene(), d = try device(door)
+        d.placed.doorCamera = choice
+        s.devices = [d] + cameras.map { id, away, outside in
+            var spot = d.spot
+            (spot.point, spot.outside) = (spot.point + away, outside)
+            var placed = d.placed
+            (placed.entity, placed.doorCamera) = (HousePlaced.camera(id), nil)
+            return HouseDevice(id: placed.entity, name: known[id]?.name ?? "Camera", placed: placed, spot: spot, live: true, camera: known[id])
+        }
+        return s
+    }
+
+    private func camera(_ s: HouseScene, available: Bool = true) -> String? {
+        HouseDoorCamera.of(s.devices[0], in: s, cameras: HouseCameras(known: known, available: available))?.id
+    }
+
+    func testWhichCameraGoesWithADoor() throws {
+        let lock = EntityState(id: "lock.side", name: "Side", state: "locked", capabilities: ["lock"], available: true, controllable: true, tier: .locked)
+        let bell = ("bell", PlanPoint(2, 0), true), bench = ("bench", PlanPoint(1, 0), false), off = ("off", PlanPoint(0.5, 0), true)
+        XCTAssertNil(camera(try scene(lock, [])))
+        XCTAssertEqual(camera(try scene(lock, [bench, bell])), "bell", "who wants in is outside")
+        XCTAssertEqual(camera(try scene(lock, [bench, ("bell", PlanPoint(3.5, 0), true)])), "bench", "unless it is much farther")
+        XCTAssertNil(camera(try scene(lock, [("bell", PlanPoint(4.1, 0), true)])), "too far")
+        var upstairs = try scene(lock, [bell])
+        upstairs.devices[1].spot.floor += 1
+        XCTAssertNil(camera(upstairs))
+        XCTAssertNil(camera(try scene(lock, [off, bell])), "not another place's picture instead")
+        XCTAssertNil(camera(try scene(lock, [bell]), available: false))
+        // The owner's word goes first, whether that camera is in the house or not.
+        XCTAssertEqual(camera(try scene(lock, camera: "camera:bench", [bench, bell])), "bench")
+        XCTAssertEqual(camera(try scene(lock, camera: "camera:loose", [bell])), "loose")
+        XCTAssertNil(camera(try scene(lock, camera: "none", [bell])))
+        XCTAssertNil(camera(try scene(lock, camera: "camera:sold", [bell])))
+        XCTAssertNil(camera(try scene(lock, camera: "camera:off", [bell])))
+        XCTAssertEqual(camera(try scene(lock, camera: "auto", [bell])), "bell")
+        // The garage door too; nothing for what is not asked about.
+        XCTAssertEqual(camera(try scene(garage("closed"), [bell])), "bell")
+        XCTAssertNil(camera(try scene(EntityState(id: "light.a", name: "A", state: "on"), [bell])))
+    }
+
+    func testWhatADoorsPropertiesOffer() throws {
+        let s = try scene(door("closed"), [("bell", PlanPoint(2, 0), true)]), all = HouseCameras(known: known)
+        let o = try XCTUnwrap(HouseDoorCameras(s.devices[0], in: s, cameras: all, keeps: true))
+        XCTAssertEqual(o.all.map(\.name), ["Attic", "Bell", "Bench", "Loose", "Old"])
+        XCTAssertEqual([nil, "auto", "none", "camera:bench", "camera:sold"].map(o.title), ["Automatic (Bell)", "Automatic (Bell)", "None", "Bench", "A camera that is gone"])
+        let alone = try scene(door("closed"), [])
+        XCTAssertEqual(HouseDoorCameras(alone.devices[0], in: alone, cameras: all, keeps: true)?.automaticTitle, "Automatic (none near)")
+        XCTAssertNil(HouseDoorCameras(s.devices[1], in: s, cameras: all, keeps: true), "a camera has none")
+        XCTAssertNil(HouseDoorCameras(s.devices[0], in: s, cameras: HouseCameras(known: known, available: false), keeps: true))
+    }
+
+    /// The picture makes the card larger, never so large that it leaves the
+    /// view, and it is whole.
+    func testThePictureFitsTheCardIntoTheView() throws {
+        for view in [CGSize(width: 1100, height: 700), CGSize(width: 390, height: 520), CGSize(width: 520, height: 340)] {
+            for shape in [16.0 / 9, 4.0 / 3, 0.75] {
+                for x in stride(from: CGFloat(20), to: view.width, by: 30) {
+                    for y in stride(from: CGFloat(20), to: view.height - 60, by: 30) {
+                        let at = CGPoint(x: x, y: y)
+                        let p = try XCTUnwrap(HouseDoorCamera.size(shape: shape, in: view, beside: at, across: 40, below: 44))
+                        XCTAssertEqual(p.width / p.height, shape, accuracy: 0.01)
+                        XCTAssertGreaterThanOrEqual(p.height, 80)
+                        let card = CGSize(width: max(240, p.width) + 24, height: p.height + 124)
+                        let c = HouseAsk.place(card, beside: at, across: 40, in: view, below: 44)
+                        let r = CGRect(x: c.x - card.width / 2, y: c.y - card.height / 2, width: card.width, height: card.height)
+                        XCTAssertTrue(CGRect(origin: .zero, size: view).contains(r), "\(view) \(shape) \(x) \(y)")
+                        if view.width > 1000 { XCTAssertFalse(r.intersects(CGRect(x: x - 20, y: y - 20, width: 40, height: 40))) }
+                    }
+                }
+            }
+        }
+        XCTAssertNil(HouseDoorCamera.size(shape: 1.78, in: CGSize(width: 390, height: 200), beside: nil, across: 0, below: 44), "no room")
+    }
+
+    /// Once it is done the words stay with the picture; a failure is said
+    /// as ever.
+    func testWordsStayWithThePicture() throws {
+        var ask = try about(door("closed")).get()
+        let queue = EntityCommandQueue()
+        XCTAssertEqual(ask.face(queue, notice: nil), .over)
+        (ask.sent, ask.held) = (true, "Unlock sent")
+        XCTAssertEqual(ask.face(queue, notice: nil), .said("Unlock sent", good: true))
+        XCTAssertTrue(ask.stands(door("open")))
+    }
+
+    /// A lock answers with its state alone: that is said, and the picture
+    /// stays with it.
+    func testWhatALockDidIsSaid() {
+        var ask = HouseAsk(device: "lock.a", name: "A", command: EntityCommand(action: "unlock"), local: false)
+        func lock(_ state: String, _ available: Bool = true) -> EntityState {
+            EntityState(id: "lock.a", name: "A", state: state, capabilities: ["lock", "unlock"], available: available, controllable: true)
+        }
+        XCTAssertNil(ask.done(lock("unlocked")), "nothing was sent")
+        ask.sent = true
+        XCTAssertEqual(ask.done(lock("unlocked")), "Unlocked")
+        XCTAssertNil(ask.done(lock("locked")), "it did not")
+        XCTAssertNil(ask.done(lock("unlocked", false)))
+        XCTAssertNil(ask.done(nil))
+    }
 }

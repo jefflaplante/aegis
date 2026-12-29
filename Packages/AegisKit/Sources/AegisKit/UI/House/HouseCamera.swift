@@ -46,26 +46,32 @@ struct HouseCameraList: ViewModifier {
 /// at once, then the stream, without sound. The whole camera view, with the
 /// recordings, comes out of it.
 struct HouseCameraPanel: View {
-    let device: HouseDevice
+    let name: String
+    /// Known to be on.
+    let online: Bool
     let camera: String
     let model: AppModel
     @ObservedObject var hub: CameraHub
     /// The app shows and nothing lies over the house.
     let running: Bool
+    /// Only the picture, in the size it is given: it takes no taps.
+    var bare = false
     let close: () -> Void
 
     @StateObject private var feed: CameraLiveFeed
 
     init(
-        device: HouseDevice, camera: String, model: AppModel, hub: CameraHub, running: Bool, feed: CameraLiveFeed? = nil,
-        close: @escaping () -> Void
+        name: String, online: Bool, camera: String, model: AppModel, hub: CameraHub, running: Bool, bare: Bool = false,
+        feed: CameraLiveFeed? = nil, close: @escaping () -> Void = {}
     ) {
-        (self.device, self.camera, self.model, self.hub, self.running, self.close) = (device, camera, model, hub, running, close)
+        (self.name, self.online, self.bare) = (name, online, bare)
+        (self.camera, self.model, self.hub, self.running, self.close) = (camera, model, hub, running, close)
         _feed = StateObject(wrappedValue: feed ?? CameraLiveFeed())
     }
 
     var body: some View {
-        Framed(device: device, camera: camera, model: model, hub: hub, shot: hub.shot(camera), feed: feed, streams: streams, close: close)
+        Framed(
+            name: name, camera: camera, model: model, hub: hub, shot: hub.shot(camera), feed: feed, streams: streams, bare: bare, close: close)
             .task(id: streams) {
                 guard streams else { return feed.stop() }
                 await feed.start(model: model, camera: camera, high: false)
@@ -73,27 +79,28 @@ struct HouseCameraPanel: View {
             .onDisappear { feed.stop() }
     }
 
-    private var streams: Bool { Self.streams(running: running, device: device, demo: model.demoActive, full: hub.live != nil) }
+    private var streams: Bool { Self.streams(running: running, online: online, demo: model.demoActive, full: hub.live != nil) }
 
     /// The gateway relays only so many streams, so none for a camera that is
     /// known to be off, nor for a panel nobody sees.
-    static func streams(running: Bool, device: HouseDevice, demo: Bool, full: Bool) -> Bool {
-        running && !demo && !full && device.available
+    static func streams(running: Bool, online: Bool, demo: Bool, full: Bool) -> Bool {
+        running && !demo && !full && online
     }
 
     private struct Framed: View {
-        let device: HouseDevice
+        let name: String
         let camera: String
         let model: AppModel
         let hub: CameraHub
         @ObservedObject var shot: CameraShot
         @ObservedObject var feed: CameraLiveFeed
         let streams: Bool
+        let bare: Bool
         let close: () -> Void
         @Environment(\.windowInView) private var windowInView
         @State private var place = UUID()
 
-        private var spec: CameraNodeSpec { CameraNodeSpec(camera: camera, label: device.name) }
+        private var spec: CameraNodeSpec { CameraNodeSpec(camera: camera, label: name) }
         private var live: Bool { streams && feed.shown.picture }
         private var word: (text: String, color: Color)? {
             guard streams else { return nil }
@@ -117,7 +124,7 @@ struct HouseCameraPanel: View {
                             .opacity(live ? 1 : 0)
                             .overlay(alignment: .bottomLeading) {
                                 if live {
-                                    Text(verbatim: device.name).font(Theme.body(14).weight(.bold)).foregroundStyle(.white)
+                                    Text(verbatim: name).font(Theme.body(14).weight(.bold)).foregroundStyle(.white)
                                         .shadow(radius: 3).padding(.horizontal, 12).padding(.bottom, 9)
                                 }
                             }
@@ -129,27 +136,39 @@ struct HouseCameraPanel: View {
                     if let word { CameraTag(text: word.text, color: word.color).padding(10).allowsHitTesting(false) }
                 }
                 .overlay {
-                    if streams, case .failed(let failure) = feed.phase, failure.retries {
+                    if streams, !bare, case .failed(let failure) = feed.phase, failure.retries {
                         HUDButton(title: "Try again") { Task { await feed.start(model: model, camera: camera, high: false) } }
                             .background(ChamferedRect(cut: 8).fill(Theme.deep.opacity(0.9)))
                     }
                 }
-                .aspectRatio(max(0.5, shot.shape ?? CameraFrameShape.standard), contentMode: .fit)
+                .allowsHitTesting(!bare)
+                .modifier(PictureShape(ratio: bare ? nil : max(0.5, shot.shape ?? CameraFrameShape.standard)))
                 .clipShape(ChamferedRect(cut: 8))
                 .overlay(ChamferedRect(cut: 8).strokeBorder(Theme.accent.opacity(0.7), lineWidth: 1))
                 .overlay(alignment: .topTrailing) {
-                    HStack(spacing: 6) {
-                        HUDIconButton(symbol: "arrow.up.left.and.arrow.down.right", label: "Whole camera view of \(device.name)") {
-                            model.openCamera(spec, from: place)
+                    if !bare {
+                        HStack(spacing: 6) {
+                            HUDIconButton(symbol: "arrow.up.left.and.arrow.down.right", label: "Whole camera view of \(name)") {
+                                model.openCamera(spec, from: place)
+                            }
+                            HUDIconButton(symbol: "xmark", label: "Close \(name)", action: close)
                         }
-                        HUDIconButton(symbol: "xmark", label: "Close \(device.name)", action: close)
+                        .background(ChamferedRect(cut: 6).fill(Theme.deep.opacity(0.8)))
+                        .padding(8)
                     }
-                    .background(ChamferedRect(cut: 6).fill(Theme.deep.opacity(0.8)))
-                    .padding(8)
                 }
                 .accessibilityElement(children: .contain)
-                .accessibilityLabel("\(device.name) camera")
+                .accessibilityLabel("\(name) camera")
         }
+    }
+}
+
+/// Its own shape, or the size it is given.
+private struct PictureShape: ViewModifier {
+    let ratio: Double?
+
+    func body(content: Content) -> some View {
+        if let ratio { content.aspectRatio(ratio, contentMode: .fit) } else { content }
     }
 }
 

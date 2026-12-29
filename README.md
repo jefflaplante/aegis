@@ -1666,6 +1666,29 @@ on it opens the house over the window.
   question mark where nobody knows; then nothing can be sent to a garage door.
   A lock whose door stands open is drawn as an open door. Press and hold for
   the full card.
+- **Who is at the door.** The card shows the live picture of the camera by the
+  door, with its name: the last still at once, then the stream, silent. The
+  buttons never wait for it. It is the nearest camera placed on that floor
+  within 4 m, one outside before one indoors, or the one chosen under
+  "Camera" in the door's properties (or None). Conduit keeps the choice for
+  every device. A camera behind a UniFi reader is not known to belong to its
+  door, as nothing says so: place it at the door or choose it. The picture
+  stays for 15 seconds after the door was unlocked. An open camera picture
+  waits meanwhile, and without a camera, or with one that is offline, the card
+  is only the question.
+- **Unlocked is red.** While Home Assistant says that a lock is unlocked, its
+  icon is red with an open padlock, in the drawing, the list and the card, and
+  so is the door it belongs to: the nearest one of its room within 1.2 m. A
+  door behind a reader that is only a button does not say, so it is never red.
+- **Open is amber.** A contact on a door (a `binary_sensor` of Home Assistant
+  with the class `door`, `garage_door` or `opening`, whatever makes it) lights
+  the nearest doorway of its room within 1.2 m while it says "open": an amber
+  frame, the leaf swung in, and an amber icon. `garage_door` goes with overhead
+  doors only, `door` with doors and gaps in the wall. A UniFi door that says it
+  is open does the same. Not locked weighs more than open: the doorway is red
+  then, its leaf still open. A cover moves the overhead door; a contact raises
+  it only where no cover is placed. An unavailable contact lights nothing and
+  is a question mark. A sensor without a class is not taken for a door's.
 - **Cameras.** The cameras of the gateway's camera system can stand in the
   house too, inside or out (`house.cameras.v1`; see Cameras). A tap opens
   the live picture over the drawing, without sound: the last still at once,
@@ -1677,10 +1700,14 @@ on it opens the house over the window.
 - **The list.** On a Mac it is one list by floor and room: the name of a
   room picks it, and rooms with nothing in them are left out (click those in
   the drawing). With a room picked it holds that room; "All rooms" goes back.
+  In a room the devices go by kind, then by name, with a thin line between
+  the kinds: lights (and switches shown as lights), switches, cameras, locks,
+  covers, fans, climate, alarm, sensors, the rest.
   On an iPhone and an iPad the rooms follow the devices.
 - **Properties.** Press and hold an icon (right-click on a Mac), or use the
   button in the list: the device's controls and, for the owner, what a switch
-  shows as (light or switch), its name in the house, its room, and Remove.
+  shows as (light or switch), which camera a door has, its name in the house,
+  its room, and Remove.
   The gateway keeps them for every device; Home Assistant is not changed. A
   Conduit from before "Shows as" draws every switch as a light and says it
   cannot store a choice.

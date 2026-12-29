@@ -19,6 +19,7 @@ struct HouseFloorEntity {
     private let solidMesh: HouseFlatMesh, glassMesh: HouseFlatMesh?, edgeMesh: HouseFlatMesh?
     private let paint: HousePaint
     private var covers: [Cover] = []
+    private var doorways: [HouseShow.Doorway: HouseDoorwayEntity] = [:]
     /// The whole height: a cut there takes nothing off.
     private let whole: Float
 
@@ -61,6 +62,18 @@ struct HouseFloorEntity {
     mutating func apply(_ show: HouseShow, count: Int) {
         goal = show.layout(of: floor.index, count: count)
         applyCovers(show.covers.filter { $0.floor == floor.index })
+        let now = Set(show.doorways.filter { $0.floor == floor.index && floor.doors.indices.contains($0.index) })
+        for (way, e) in doorways where !now.contains(way) {
+            e.root.removeFromParent()
+            doorways[way] = nil
+        }
+        for way in now where doorways[way] == nil {
+            let e = HouseDoorwayEntity(way, floor.doors[way.index])
+            e.cut(at: Float(floor.base) + cut)
+            e.root.isEnabled = alpha > 0.5
+            root.addChild(e.root)
+            doorways[way] = e
+        }
     }
 
     private mutating func applyCovers(_ wanted: [HouseShow.Cover]) {
@@ -171,6 +184,7 @@ struct HouseFloorEntity {
             glassMesh?.press(below: top)
             edgeMesh?.press(below: top)
             covers.forEach(move)
+            doorways.values.forEach { $0.cut(at: top) }
         }
         let nextAlpha = HouseStage.near(alpha, goal.shown, still ? 1 : dt * 6)
         if nextAlpha != alpha {
@@ -181,6 +195,7 @@ struct HouseFloorEntity {
             edges?.model?.materials = [HouseShapes.glow(SIMD3(0.70, 0.86, 1), 0.55 * alpha)]
             glass?.isEnabled = alpha > 0.5
             covers.forEach { $0.root.isEnabled = alpha > 0.5 }
+            doorways.values.forEach { $0.root.isEnabled = alpha > 0.5 }
         }
         for i in covers.indices {
             let next = still ? covers[i].show.open : HouseStage.near(covers[i].open, covers[i].show.open, dt * 1.6)
