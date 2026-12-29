@@ -132,6 +132,10 @@ final class HomePageWheelTests: XCTestCase {
         XCTAssertEqual(HomePageIcon.glyph(id: "board", name: "Board"), .splitFlap)
         XCTAssertEqual(HomePageIcon.glyph(id: "p4", name: "Vesta"), .splitFlap)
         XCTAssertEqual(HomePageIcon.glyph(id: "p8", name: "Hall flapboard"), .splitFlap)
+        // A flower for this one, also when it was renamed from another.
+        for id in ["maison", "p9", "house", "board"] { XCTAssertEqual(HomePageIcon.glyph(id: id, name: "Maison"), .fleurDeLis, id) }
+        XCTAssertEqual(HomePageIcon.glyph(id: "maison", name: "House"), .fleurDeLis)
+        XCTAssertNil(HomePageIcon.glyph(id: "p9", name: "Maisonette"))
         // It is no symbol.
         XCTAssertNil(HomePageIcon.symbol(id: "vestaboard", name: "Vestaboard"))
         // Tasks keep their columns.

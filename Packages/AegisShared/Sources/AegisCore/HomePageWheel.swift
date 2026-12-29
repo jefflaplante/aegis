@@ -85,12 +85,18 @@ public enum HomePageGlyph: Equatable, Sendable {
     case symbol(String)
     /// One flap of a split-flap board, as the board's preview draws it.
     case splitFlap
+    /// A fleur-de-lis in outline.
+    case fleurDeLis
 }
 
 /// The icon drawn for a home page on the wheel. Pages carry no icon: it is
 /// read off the page's id and name. Nil when neither says anything this
 /// knows, and the wheel draws the page's number instead.
 public enum HomePageIcon {
+    /// Words that count wherever they stand: a page renamed "Maison" gets
+    /// its flower whatever its id says.
+    static let first: [String: HomePageGlyph] = ["maison": .fleurDeLis]
+
     /// Words that name a page drawn with something other than a symbol.
     static let drawn: [String: HomePageGlyph] = [
         "vestaboard": .splitFlap, "vesta": .splitFlap, "flapboard": .splitFlap,
@@ -132,6 +138,9 @@ public enum HomePageIcon {
     /// "Casa" with the id "house" keeps its icon), then the name, each word
     /// by word in order.
     public static func glyph(id: String, name: String) -> HomePageGlyph? {
+        for word in words(name) + words(id) {
+            if let glyph = first[word] { return glyph }
+        }
         for text in [id, name] {
             for word in words(text) {
                 if let drawing = drawn[word] { return drawing }

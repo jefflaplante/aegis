@@ -501,6 +501,10 @@ struct HomePageWheelIcon: View {
                 SplitFlapOutline()
                     .stroke(style: StrokeStyle(lineWidth: 1.6, lineCap: .round, lineJoin: .round))
                     .frame(width: 14, height: 21)
+            case .fleurDeLis:
+                FleurDeLisOutline()
+                    .stroke(style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round))
+                    .frame(width: 22, height: 24)
             case nil:
                 Text("\(page.number)")
                     .font(.system(size: 17, weight: .medium, design: .monospaced))
