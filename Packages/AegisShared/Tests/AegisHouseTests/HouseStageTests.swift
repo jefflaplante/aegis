@@ -89,6 +89,42 @@ final class HouseStageTests: XCTestCase {
         XCTAssertFalse(stage.step(0.03), "nothing turns with Reduce Motion")
     }
 
+    /// A phone turned upright still shows the whole house; one whose owner
+    /// has moved the camera keeps where it looks from.
+    func testATurnedScreenStillShowsTheHouse() throws {
+        let stage = try HouseStage(HouseModel(SampleHouse.plan))
+        settle(stage, HouseShow())
+        stage.reshape(2)
+        stage.frame(animated: false)
+        let wide = stage.camera.pose
+        stage.reshape(0.8)
+        XCTAssertGreaterThan(stage.camera.pose.distance, wide.distance)
+        for p in stage.corners() {
+            let at = try XCTUnwrap(stage.camera.project(p, in: SIMD2(400, 500))).at
+            XCTAssertTrue((0...400).contains(at.x) && (0...500).contains(at.y), "\(at)")
+        }
+        stage.reshape(2)
+        XCTAssertEqual(stage.camera.pose.distance, wide.distance, accuracy: 0.01)
+        stage.fitted = nil // a hand on the camera
+        stage.reshape(0.8)
+        XCTAssertEqual(stage.camera.pose.distance, wide.distance, accuracy: 0.01)
+    }
+
+    func testATurningHouseFitsFromEverySide() throws {
+        let stage = try HouseStage(HouseModel(SampleHouse.plan))
+        settle(stage, HouseShow())
+        stage.reshape(1.5)
+        stage.turns = true
+        stage.frame(animated: false)
+        for _ in 0..<36 {
+            stage.camera.turn(.pi / 18)
+            for p in stage.corners() {
+                let at = try XCTUnwrap(stage.camera.project(p, in: SIMD2(600, 400))).at
+                XCTAssertTrue((0...600).contains(at.x) && (0...400).contains(at.y), "\(at)")
+            }
+        }
+    }
+
     func testPicksWhatIsUnderTheFinger() throws {
         let model = HouseModel(SampleHouse.plan), stage = try HouseStage(model), size = SIMD2<Float>(900, 600)
         var show = HouseShow()

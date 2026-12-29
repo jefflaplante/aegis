@@ -533,12 +533,14 @@ struct InterfaceView: View {
                     // A wall display shows the home screen; requests are spoken.
                     HomeView(model: model).equatable()
                         .modifier(CoveredByCanvas(covered: showsCanvas))
+                        .modifier(CoveredByHouse(hub: model.houseHub))
                 } else {
                     HUDSegments(options: paneOptions, selection: $pane)
                     switch pane {
                     case .home:
                         HomeView(model: model).equatable()
                             .modifier(CoveredByCanvas(covered: showsCanvas))
+                            .modifier(CoveredByHouse(hub: model.houseHub))
                     case .chat:
                         ChatView(model: model).id(model.activeThreadID)
                     case .activity:
@@ -567,6 +569,7 @@ struct InterfaceView: View {
                 // A wall display shows the home screen; requests are spoken.
                 HomeView(model: model).equatable()
                     .modifier(CoveredByCanvas(covered: showsCanvas))
+                    .modifier(CoveredByHouse(hub: model.houseHub))
             } else {
                 phonePanes
             }
@@ -692,6 +695,7 @@ struct InterfaceView: View {
                 case .home, .chat:
                     HomeView(model: model).equatable()
                         .modifier(CoveredByCanvas(covered: showsCanvas || chatCovers))
+                        .modifier(CoveredByHouse(hub: model.houseHub))
                         .opacity(chatCovers ? 0 : 1)
                         .accessibilityHidden(pane == .chat)
                 case .activity:
@@ -1085,6 +1089,7 @@ private struct StageTree: View, Equatable {
             ZStack {
                 HomeView(model: model).equatable()
                     .modifier(CoveredByCanvas(covered: canvas != nil))
+                    .modifier(CoveredByHouse(hub: model.houseHub))
                 if canvas != nil {
                     CanvasOverlay(model: model)
                         .equatable()

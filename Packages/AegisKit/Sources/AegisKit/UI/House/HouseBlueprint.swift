@@ -16,6 +16,8 @@ struct HouseBlueprint: View {
     /// Whether names and marks can be touched; false in a tile.
     let active: Bool
     let editing: Bool
+    /// Kept free at the bottom, for the buttons that lie there.
+    var below: CGFloat = 0
     let tapDevice: (String) -> Void
     let tapPlace: (PlanPoint, Int?) -> Void
     let move: (String, PlanPoint, Bool) -> Void
@@ -24,7 +26,7 @@ struct HouseBlueprint: View {
 
     var body: some View {
         GeometryReader { geo in
-            let fit = Fit(model: model, floor: floor, room: room, size: geo.size, tight: !active)
+            let fit = Fit(model: model, floor: floor, room: room, size: geo.size, tight: !active, below: below)
             Drawing(model: model, scene: scene, floor: floor, room: room, automation: automation, active: active, picked: picked, fit: fit)
                 .contentShape(Rectangle())
                 .gesture(active ? tapping(fit) : nil)
@@ -66,9 +68,9 @@ struct HouseBlueprint: View {
     /// From the plan's frame to the view's: north up, so x (north) goes up
     /// and y (west) to the left.
     struct Fit: Equatable, Animatable {
-        var scale: CGFloat, middle: CGPoint, size: CGSize
+        var scale: CGFloat, middle: CGPoint, size: CGSize, below: CGFloat
 
-        init(model: HouseModel, floor: Int, room: Int?, size: CGSize, tight: Bool) {
+        init(model: HouseModel, floor: Int, room: Int?, size: CGSize, tight: Bool, below: CGFloat = 0) {
             let rooms = model.floors[floor].rooms.map { model.rooms[$0] }
             let shown = room.flatMap { r in rooms.first { $0.id == r } }.map { [$0] } ?? rooms
             var low = PlanPoint(repeating: .infinity), high = -low
@@ -76,16 +78,17 @@ struct HouseBlueprint: View {
             if !low.x.isFinite { (low, high) = (PlanPoint(0, 0), PlanPoint(1, 1)) }
             let margin: CGFloat = tight ? 14 : 36, extra = room == nil ? 0.3 : 0.8
             let across = CGFloat(high.y - low.y + extra), up = CGFloat(high.x - low.x + extra)
-            scale = max(1, min((size.width - 2 * margin) / across, (size.height - 2 * margin) / up))
+            scale = max(1, min((size.width - 2 * margin) / across, (size.height - below - 2 * margin) / up))
             middle = CGPoint(x: (low.x + high.x) / 2, y: (low.y + high.y) / 2)
             self.size = size
+            self.below = below
         }
 
         func point(_ p: PlanPoint) -> CGPoint {
-            CGPoint(x: size.width / 2 - (p.y - middle.y) * scale, y: size.height / 2 - (p.x - middle.x) * scale)
+            CGPoint(x: size.width / 2 - (p.y - middle.y) * scale, y: (size.height - below) / 2 - (p.x - middle.x) * scale)
         }
         func plan(_ p: CGPoint) -> PlanPoint {
-            PlanPoint(middle.x - (p.y - size.height / 2) / scale, middle.y - (p.x - size.width / 2) / scale)
+            PlanPoint(middle.x - (p.y - (size.height - below) / 2) / scale, middle.y - (p.x - size.width / 2) / scale)
         }
         var animatableData: AnimatablePair<CGFloat, AnimatablePair<CGFloat, CGFloat>> {
             get { .init(scale, .init(middle.x, middle.y)) }
