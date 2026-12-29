@@ -124,6 +124,9 @@ public struct FoodGlance: Codable, Equatable, Sendable {
     public var logged: [String: MacroFigures]
     /// Water by day, and its settings. Nil in a file from before water.
     public var water: WaterGlance?
+    /// Whose log this is (`RecordsPerson.tag`). A tap on a widget carries
+    /// it, so it is logged to the same person whoever is signed in then.
+    public var person: String?
 
     public init(dayEnd: Int, doses: [CaffeineDose] = [], targets: [String: MacroFigures] = [:], logged: [String: MacroFigures] = [:]) {
         self.dayEnd = dayEnd

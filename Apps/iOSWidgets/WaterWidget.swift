@@ -18,9 +18,11 @@ struct LogWaterGlassIntent: AppIntent {
     static let description = IntentDescription("Logs one glass of water now, the size set in the app.")
 
     func perform() async throws -> some IntentResult {
-        let glance = FoodGlance.stored()
+        // Without the app's file nobody's log is on show (no one with a
+        // food log is signed in): the glass would be no one's.
+        guard let glance = FoodGlance.stored() else { throw GlanceIntentError.noLog }
         var taps = WaterTaps.stored()
-        taps.add(ml: glance?.water?.settings.glassMl ?? WaterSettings().glassMl, at: Date())
+        taps.add(ml: glance.water?.settings.glassMl ?? WaterSettings().glassMl, at: Date(), person: glance.person)
         taps.store()
         await WaterIntents.replan(glance, taps)
         return .result()
@@ -34,19 +36,26 @@ struct UndoWaterGlassIntent: AppIntent {
 
     func perform() async throws -> some IntentResult {
         var taps = WaterTaps.stored()
-        if taps.undo(at: Date()) {
+        let glance = FoodGlance.stored()
+        if taps.undo(at: Date(), person: glance?.person) {
             taps.store()
-            await WaterIntents.replan(FoodGlance.stored(), taps)
+            await WaterIntents.replan(glance, taps)
         }
         return .result()
     }
 }
 
+enum GlanceIntentError: Error, CustomLocalizedStringResourceConvertible {
+    case noLog
+
+    var localizedStringResource: LocalizedStringResource { "Open Aegis first." }
+}
+
 enum WaterIntents {
     /// The water reminders again, with the glasses tapped counted in.
     static func replan(_ glance: FoodGlance?, _ taps: WaterTaps) async {
-        guard let glance = glance?.adding(glasses: taps.taps), let water = glance.water else { return }
-        await WaterNudges.reschedule(glance.waterNudges(now: Date()), settings: water.settings)
+        guard let glance = glance?.adding(glasses: taps.of(glance?.person).taps), let water = glance.water else { return }
+        await WaterNudges.reschedule(glance.waterNudges(now: Date()), settings: water.settings, person: glance.person)
     }
 }
 

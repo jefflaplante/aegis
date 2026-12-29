@@ -241,8 +241,12 @@ public struct GatewayInfo: Decodable, Equatable, Sendable {
     /// Protocols the gateway honours for this connection's principal
     /// (`threads.v1`, ...). Nil from a gateway that does not say.
     public var supports: [String]?
+    /// The gateway's name for itself: the same at every address and for
+    /// everyone on it. Nil from an older one.
+    public var gatewayID: String?
 
     enum CodingKeys: String, CodingKey {
+        case gatewayID = "gateway_id"
         case assistantName = "assistant_name"
         case version
         case toolCount = "tool_count"
@@ -252,8 +256,10 @@ public struct GatewayInfo: Decodable, Equatable, Sendable {
 
     public init(
         assistantName: String, version: String? = nil, toolCount: Int? = nil, skillCount: Int? = nil,
-        principal: PrincipalInfo? = nil, features: GatewayFeatures? = nil, plugins: [String]? = nil
+        principal: PrincipalInfo? = nil, features: GatewayFeatures? = nil, plugins: [String]? = nil,
+        gatewayID: String? = nil
     ) {
+        self.gatewayID = gatewayID
         self.assistantName = assistantName
         self.version = version
         self.toolCount = toolCount
@@ -275,6 +281,8 @@ public struct GatewayInfo: Decodable, Equatable, Sendable {
         features = GatewayFeatures(json: try? c.decodeIfPresent(JSONValue.self, forKey: .features))
         plugins = try? c.decodeIfPresent([String].self, forKey: .plugins)
         supports = try? c.decodeIfPresent([String].self, forKey: .supports)
+        let id = (try? c.decodeIfPresent(String.self, forKey: .gatewayID)) ?? nil
+        gatewayID = id.flatMap { $0.isEmpty ? nil : $0 }
     }
 }
 

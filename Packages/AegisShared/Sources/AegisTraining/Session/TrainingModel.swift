@@ -104,14 +104,16 @@ public final class TrainingModel: ObservableObject {
     /// `fixture`: an empty store is filled with the demo's invented
     /// sessions, all of them queued to send (for trying the sync against
     /// a test gateway in the simulator).
-    public static func standard(demo: Bool, fixture: Bool = false, workout: WorkoutSession? = nil) -> TrainingModel {
+    public static func standard(
+        demo: Bool, fixture: Bool = false, person: RecordsPerson = .original, workout: WorkoutSession? = nil
+    ) -> TrainingModel {
         if demo, let store = try? TrainingStore() {
             try? TrainingDemo.load(into: store)
             // No notification in the demo: it would ask for permission.
             return TrainingModel(store: store, isDemo: true, surfaces: liveSurfaces(notifications: false))
         }
         do {
-            let store = try TrainingStore(url: TrainingStore.defaultURL())
+            let store = try TrainingStore(url: TrainingStore.defaultURL(for: person))
             if fixture, try store.snapshot().exercises.isEmpty {
                 try TrainingDemo.load(into: store)
                 try store.queueEverythingForSync()
@@ -122,6 +124,46 @@ public final class TrainingModel: ObservableObject {
             let model = TrainingModel(store: (try? TrainingStore()) ?? Self.emptyStore, surfaces: [])
             model.problem = "The training store could not be opened. Nothing logged now will be kept."
             return model
+        }
+    }
+
+    /// No one's pane: the gateway has not said who is signed in. Empty,
+    /// in memory, with no server.
+    public static func nobody() -> TrainingModel {
+        TrainingModel(store: (try? TrainingStore()) ?? emptyStore)
+    }
+
+    /// Someone else is signed in and gets a model of their own. A session
+    /// that is running stays in this person's store, paused, and is there
+    /// when they are back; its workout, its rest and its place on the Lock
+    /// Screen end now, so nothing of it is measured or shown for the next
+    /// person. (Its workout is not saved to Health: when the session goes
+    /// on, a new one covers it from its start.) A finish still open to undo
+    /// is final.
+    public func retire() {
+        commitFinish()
+        restWatch?.cancel()
+        workout.changed = nil
+        workout.commanded = nil
+        if plan != nil {
+            pause()
+            workout.discard()
+        }
+        for surface in surfaces {
+            surface.restEnded()
+            surface.sessionChanged(nil)
+        }
+        surfaces = []
+        sync = nil
+    }
+
+    /// Takes a session's Live Activity and rest notification down when
+    /// they were left by an earlier run of the app and no model was made
+    /// in this one.
+    public static func clearSurfaces() {
+        for surface in liveSurfaces(notifications: true) {
+            surface.restEnded()
+            surface.sessionChanged(nil)
         }
     }
 
@@ -554,9 +596,10 @@ public final class TrainingModel: ObservableObject {
         requestSync()
         let sessionID = done.plan.sessionID
         let at = done.at
-        Task { [weak self] in
+        // Held until it is done: the model may have been retired.
+        Task { [self] in
             // Later: heart rate and the Health workout land here.
-            guard let self, let measured = await self.workout.end(at: at) else { return }
+            guard let measured = await self.workout.end(at: at) else { return }
             self.apply(measured, to: sessionID)
             self.requestSync()
         }

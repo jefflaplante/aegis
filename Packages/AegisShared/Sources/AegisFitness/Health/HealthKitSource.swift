@@ -123,6 +123,8 @@ enum HealthKitTypes {
 /// The health store on this iPhone.
 struct HealthKitSource: HealthSource {
     let store: HKHealthStore
+    /// Who it is read for.
+    var person: RecordsPerson = .original
     var calendar: Calendar = .current
 
     private static func mapped(_ error: Error) -> HealthSourceError {
@@ -169,7 +171,7 @@ struct HealthKitSource: HealthSource {
                             source: HealthKitTypes.source(sample))
                     }
                     // The food log's goals follow the same weighings.
-                    if type.name == "weight" { FoodBridge.took(weights: changes.readings, deleted: changes.deleted) }
+                    if type.name == "weight" { FoodBridge.took(weights: changes.readings, deleted: changes.deleted, person: person) }
                 case .workout:
                     changes.workouts = samples.compactMap { ($0 as? HKWorkout).map(Self.workout) }
                 case .sum, .stat, .dailyAverage:

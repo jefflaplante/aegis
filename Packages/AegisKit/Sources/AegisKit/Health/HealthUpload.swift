@@ -10,11 +10,13 @@ import os
 /// It makes its own session, because a background wake starts the app
 /// without a window and so without the conversation's connection.
 struct GatewayHealthUploader: HealthUploader {
+    /// Whose readings it carries.
+    let person: RecordsPerson
     static let path = "api/plugins/vitals/ingest"
     static let log = Logger(subsystem: "dev.aegis.client", category: "health")
 
     func upload(_ body: Data) async throws -> HealthReceipt {
-        let answer = try await GatewayIngest.post(body, for: .health, path: Self.path, log: Self.log)
+        let answer = try await GatewayIngest.post(body, for: .health, of: person, path: Self.path, log: Self.log)
         guard let ack = try? JSONDecoder().decode(HealthAck.self, from: answer.data) else {
             throw HealthUploadError.unreachable("the answer could not be read")
         }
@@ -34,12 +36,16 @@ enum GatewayIngest {
         var uploadSeconds: Double
     }
 
-    static func post(_ body: Data, for plugin: DataPlugin, path: String, log: Logger, tooLargeApart: Bool = false) async throws -> Answer {
+    /// `person` is whose records these are. They go only while the address
+    /// and token in use, read here once, are that person's.
+    static func post(
+        _ body: Data, for plugin: DataPlugin, of person: RecordsPerson, path: String, log: Logger, tooLargeApart: Bool = false
+    ) async throws -> Answer {
         let settings = SettingsStore.shared.load()
         guard let url = settings.endpoint.apiURL(path),
               let token = Keychain.read(.gatewayToken), !token.isEmpty,
               !settings.endpoint.isCleartextOffDevice else { throw HealthUploadError.notConfigured }
-        switch PersonalUploads.state(plugin, settings: settings, token: token) {
+        switch PersonalUploads.state(plugin, of: person, settings: settings, token: token) {
         case .allowed: break
         case .notOffered: throw HealthUploadError.notConfigured
         case .unknown: throw HealthUploadError.unreachable(PersonalUploads.waiting)
@@ -51,7 +57,7 @@ enum GatewayIngest {
         var sent = Date()
         var result: (Data, URLResponse)
         do {
-            result = try await Self.post(body, to: url, token: token, session: session)
+            result = try await Self.post(body, to: url, token: token, person: person, session: session)
         } catch {
             // A node that was suspended still looks up, but its loopback
             // proxy refuses every connection (see AppModel+Revive). One
@@ -64,7 +70,7 @@ enum GatewayIngest {
             connect += Date().timeIntervalSince(again)
             sent = Date()
             do {
-                result = try await Self.post(body, to: url, token: token, session: session)
+                result = try await Self.post(body, to: url, token: token, person: person, session: session)
             } catch {
                 throw HealthUploadError.unreachable(error.localizedDescription)
             }
@@ -96,12 +102,13 @@ enum GatewayIngest {
     /// caller that can send less at a time.
     struct TooLarge: Error {}
 
-    private static func post(_ body: Data, to url: URL, token: String, session: URLSession) async throws -> (Data, URLResponse) {
+    private static func post(_ body: Data, to url: URL, token: String, person: RecordsPerson, session: URLSession) async throws -> (Data, URLResponse) {
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.timeoutInterval = 15
         request.cachePolicy = .reloadIgnoringLocalCacheData
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        request.setValue(person.principal, forHTTPHeaderField: PersonalUploads.header)
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         return try await session.upload(for: request, from: body)
     }

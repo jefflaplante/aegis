@@ -14,7 +14,7 @@ enum FitnessSetup {
     static func configure() {
         FitnessHooks.testGateway = { TestGateway.current != nil }
         if FoodBridge.shared.makeGateway == nil {
-            FoodBridge.shared.makeGateway = { FoodGatewayClient() }
+            FoodBridge.shared.makeGateway = { FoodGatewayClient(person: $0) }
         }
     }
 }
@@ -23,7 +23,11 @@ extension HealthSync {
     /// Starts Health sync with uploads to the gateway's vitals plugin.
     public func start() {
         FitnessSetup.configure()
-        start(uploader: GatewayHealthUploader())
+        // As saved: Health may have started the app in the background.
+        let settings = SettingsStore.shared.load()
+        let identity = AppModel.identityDigest(
+            endpoint: settings.endpoint.normalizedBase, token: Keychain.read(.gatewayToken))
+        start(for: PersonalUploads.book(identity: identity).person(for: identity)) { GatewayHealthUploader(person: $0) }
     }
 }
 

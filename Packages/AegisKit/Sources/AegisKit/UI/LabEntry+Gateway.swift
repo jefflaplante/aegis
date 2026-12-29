@@ -10,12 +10,13 @@ extension LabEntryView {
         self.init(
             close: { model.showLabEntry = false }, demo: model.demoMode,
             footnote: "They go to the Health plugin on your Conduit server, in the category Labs. Your assistant cannot read that category until you switch it on there. To add from a photo or a PDF instead, give it to your assistant in the conversation: what it reads waits for you to confirm.",
-            save: { await LabEntryView.gatewaySave($0) })
+            save: { [person = model.records] in await LabEntryView.gatewaySave($0, for: person) })
     }
 
-    static func gatewaySave(_ entry: LabEntry) async -> Saved {
+    static func gatewaySave(_ entry: LabEntry, for person: RecordsPerson?) async -> Saved {
+        guard let person else { return .problem(words(.unreachable(PersonalUploads.waiting))) }
         do {
-            let receipt = try await GatewayHealthUploader().upload(entry.body())
+            let receipt = try await GatewayHealthUploader(person: person).upload(entry.body())
             if receipt.ack.dropped > 0 {
                 return .problem("Labs are switched off on the server, in the Sync and privacy tile, so nothing was saved.")
             }

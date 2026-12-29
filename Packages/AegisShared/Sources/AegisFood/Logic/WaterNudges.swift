@@ -34,7 +34,7 @@ public enum WaterNudges {
 
     /// Replaces every pending water reminder with the plan. Nothing is
     /// added without permission; permission is never asked here.
-    public static func reschedule(_ plan: [WaterNudge], settings: WaterSettings) async {
+    public static func reschedule(_ plan: [WaterNudge], settings: WaterSettings, person: String? = nil) async {
         let center = UNUserNotificationCenter.current()
         let pending = await center.pendingNotificationRequests().map(\.identifier).filter { $0.hasPrefix(WaterNudgePlan.prefix) }
         center.removePendingNotificationRequests(withIdentifiers: pending)
@@ -49,7 +49,9 @@ public enum WaterNudges {
             content.sound = .default
             content.categoryIdentifier = WaterNudgePlan.category
             content.threadIdentifier = "food.water"
-            content.userInfo = ["food_water_day": nudge.day]
+            var info = ["food_water_day": nudge.day]
+            info[SupplementReminders.personInfo] = person
+            content.userInfo = info
             let parts = calendar.dateComponents([.year, .month, .day, .hour, .minute, .second], from: nudge.at)
             let trigger = UNCalendarNotificationTrigger(dateMatching: parts, repeats: false)
             try? await center.add(UNNotificationRequest(identifier: nudge.id, content: content, trigger: trigger))
@@ -60,9 +62,9 @@ public enum WaterNudges {
     /// disk (so it works when the button is what started the app). Nil
     /// when the response is not one of these.
     @discardableResult
-    public static func handle(action: String, store: FoodStore? = nil, now: Date = Date(), zone: TimeZone = .current) -> Water? {
+    public static func handle(action: String, userInfo: [AnyHashable: Any] = [:], store: FoodStore? = nil, now: Date = Date(), zone: TimeZone = .current) -> Water? {
         guard action == WaterNudgePlan.smallAction || action == WaterNudgePlan.largeAction else { return nil }
-        guard let store = store ?? (try? FoodStore(url: FoodStore.defaultURL())), let snapshot = try? store.snapshot() else { return nil }
+        guard let store = store ?? SupplementReminders.store(for: userInfo), let snapshot = try? store.snapshot() else { return nil }
         let settings = snapshot.settings.water
         let ml = action == WaterNudgePlan.smallAction ? settings.smallMl : settings.largeMl
         let water = Water(

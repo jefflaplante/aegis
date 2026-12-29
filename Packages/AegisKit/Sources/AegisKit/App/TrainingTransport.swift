@@ -9,12 +9,14 @@ import os
 /// token, the embedded tailnet when it is on and the pinned certificate
 /// either way.
 struct GatewayTrainingTransport: SyncTransport {
+    /// Whose sessions it carries.
+    let person: RecordsPerson
     static let path = "api/plugins/reps/ingest"
     static let log = Logger(subsystem: "dev.aegis.client", category: "training")
 
     func post(_ body: Data) async throws -> Data {
         do {
-            return try await GatewayIngest.post(body, for: .training, path: Self.path, log: Self.log, tooLargeApart: true).data
+            return try await GatewayIngest.post(body, for: .training, of: person, path: Self.path, log: Self.log, tooLargeApart: true).data
         } catch is GatewayIngest.TooLarge {
             throw SyncTransportError.tooLarge
         } catch let error as HealthUploadError {

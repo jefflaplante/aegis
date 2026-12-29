@@ -1,3 +1,4 @@
+import AegisCore
 import Combine
 import Foundation
 import SwiftUI
@@ -19,6 +20,8 @@ public protocol FoodHealth: Sendable {
 @MainActor
 public final class FoodModel: ObservableObject {
     public let store: FoodStore
+    /// Whose log it is.
+    public let person: RecordsPerson
     /// True for the demo: an invented store in memory.
     public let isDemo: Bool
     public var gateway: FoodGateway?
@@ -82,10 +85,11 @@ public final class FoodModel: ObservableObject {
     private var observer: NSObjectProtocol?
 
     public init(
-        store: FoodStore, isDemo: Bool = false, gateway: FoodGateway? = nil, health: FoodHealth? = nil,
+        store: FoodStore, person: RecordsPerson = .original, isDemo: Bool = false, gateway: FoodGateway? = nil, health: FoodHealth? = nil,
         schedulesReminders: Bool = false, now: @escaping () -> Date = Date.init
     ) {
         self.store = store
+        self.person = person
         self.isDemo = isDemo
         self.gateway = gateway
         self.health = health
@@ -110,23 +114,43 @@ public final class FoodModel: ObservableObject {
 
     /// The store the app uses: a file in Application Support, or, for the
     /// demo, invented content in memory.
-    public static func standard(demo: Bool) -> FoodModel {
+    public static func standard(demo: Bool, person: RecordsPerson = .original) -> FoodModel {
         if demo, let store = try? FoodStore() {
             try? FoodDemo.load(into: store)
             return FoodModel(store: store, isDemo: true)
         }
-        if let url = try? FoodStore.defaultURL(), let store = try? FoodStore(url: url) {
+        if let url = try? FoodStore.defaultURL(for: person), let store = try? FoodStore(url: url) {
             // Supplement reminders come from the phone: a Mac reminding
             // too would say everything twice.
             #if os(iOS)
-            return FoodModel(store: store, schedulesReminders: true)
+            return FoodModel(store: store, person: person, schedulesReminders: true)
             #else
-            return FoodModel(store: store)
+            return FoodModel(store: store, person: person)
             #endif
         }
-        let model = FoodModel(store: (try? FoodStore()) ?? { fatalError("no SQLite") }())
+        let model = FoodModel(store: (try? FoodStore()) ?? { fatalError("no SQLite") }(), person: person)
         model.problem = "The food log could not be opened on this phone. What you log now is kept until the app closes."
         return model
+    }
+
+    /// No one's log: the gateway has not said who is signed in. Empty, in
+    /// memory and put away; it takes down whatever reminders are pending.
+    public static func nobody() -> FoodModel {
+        let model = FoodModel(store: (try? FoodStore()) ?? { fatalError("no SQLite") }(), person: .nobody)
+        #if os(iOS)
+        model.schedulesReminders = true
+        #endif
+        model.paused = true
+        return model
+    }
+
+    /// Someone else is signed in and has a model of their own. What this
+    /// one still has under way finishes into its own store; it sends
+    /// nothing more and leaves the reminders alone.
+    public func retire() {
+        paused = true
+        schedulesReminders = false
+        gateway = nil
     }
 
     // MARK: Reading
@@ -165,6 +189,7 @@ public final class FoodModel: ObservableObject {
         let moment = at ?? now()
         let first = FoodTime.logDay(moment, dayEnd: dayEnd)
         var glance = FoodGlance(dayEnd: dayEnd, doses: Caffeine.doses(in: snapshot, now: moment))
+        glance.person = person.tag
         glance.water = waterGlance
         for n in 0..<FoodGlance.days {
             let day = FoodTime.addDays(first, n)
@@ -684,15 +709,34 @@ public final class FoodModel: ObservableObject {
 
     /// Brings the supplement and water reminders pending with the system
     /// in line with the log.
+    ///
+    /// One at a time, whichever model asks: the pending reminders are the
+    /// phone's, and a plan half made for one person must not land among
+    /// the next one's.
     public func rescheduleReminders() async {
+        guard schedulesReminders else { return }
+        let before = Self.rescheduling
+        let work = Task { @MainActor in
+            await before?.value
+            await self.replaceReminders()
+        }
+        Self.rescheduling = work
+        await work.value
+    }
+
+    private static var rescheduling: Task<Void, Never>?
+
+    private func replaceReminders() async {
+        // Retired while it waited: the next person's plan is behind it.
         guard schedulesReminders else { return }
         guard !paused else {
             await SupplementReminders.reschedule([])
             await WaterNudges.reschedule([], settings: waterSettings)
             return
         }
-        await SupplementReminders.reschedule(ReminderPlan.schedule(from: now(), snapshot: snapshot, settings: reminders))
-        await WaterNudges.reschedule(waterPlan, settings: waterSettings)
+        await SupplementReminders.reschedule(
+            ReminderPlan.schedule(from: now(), snapshot: snapshot, settings: reminders), person: person.tag)
+        await WaterNudges.reschedule(waterPlan, settings: waterSettings, person: person.tag)
     }
 
     // MARK: Goals (the owner's decisions; fuel applies them)

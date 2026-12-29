@@ -394,13 +394,39 @@ connection without `voice`; the setting itself is kept for when the
 role changes back.
 
 `gateway_info.plugins` names the plugins on the gateway that keep records
-for this member; missing or empty means none, which is what Conduit sends
-for every member today. Without a plugin its part of the app is put away:
+for this member; missing or empty means none. Without a plugin its part of the app is put away:
 nothing is offered, its widgets show no figures, no reminder is pending,
 and no upload is tried. A new address or token uploads nothing until the
 gateway has said whose it is. What is already stored on the device is
-neither deleted nor changed; it is back, and goes on syncing, once someone
-who has the plugin is signed in.
+neither deleted nor changed; it is back, and goes on syncing, once the
+person it belongs to is signed in.
+
+**Training, food and health records belong to a person, not to the
+phone.** A person is a principal on a gateway (`RecordsPerson` in
+AegisCore), learned from `gateway_info` and never guessed. Each has their
+own training and food stores, their own queue of records still to send,
+and their own switches and positions in Apple Health, all off or empty at
+first. Signing in as someone else closes one person's and opens the
+other's, and the widgets, reminders, Live Activity and the watch's workout
+go with them. A tap on a widget or a reminder is logged to the person it
+was drawn for, whoever is signed in when it lands. A workout left running
+is paused and waits for its person.
+
+- What the device held before it told people apart is the owner's. It is
+  not moved or converted, so nothing is sent twice and an older Aegis
+  finds it where it left it. Everyone else's is under `People/` in the
+  same Application Support folder.
+- With a new address or token, Training, food and Health stay hidden and
+  nothing is sent until the gateway has said who it is for. Every upload
+  names its person (`X-Conduit-Principal`), so the gateway can refuse it.
+- Signing out keeps the last person's records in place; it never shows the
+  owner's instead.
+- A gateway that names itself (`gateway_info.gateway_id`) is known again
+  under another address. The owner of a second gateway has records apart
+  from the first's. With gateways that do not name themselves, the owner's
+  records follow the owner to any address, as before.
+- Apple Health is the phone's own. A member who switches Health sync on
+  sends what this phone's Health holds, so it belongs on their own phone.
 
 **Each gateway and token keeps its own state.** Threads and their
 sessions, the cached home screen and its arrangement, shared tiles closed

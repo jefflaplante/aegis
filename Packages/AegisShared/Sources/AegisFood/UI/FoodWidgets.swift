@@ -24,6 +24,16 @@ public struct FoodGlanceEntry: TimelineEntry {
 extension CoffeeTaps {
     public static func stored() -> CoffeeTaps { GlanceStore.read(CoffeeTaps.self, name: file) ?? CoffeeTaps() }
 
+    /// What the widgets count and offer to take back: the taps of the
+    /// person whose figures they show, not another's still waiting.
+    static func shown() -> CoffeeTaps {
+        CoffeeTaps(taps: stored().of(FoodGlance.stored()?.person).taps.map {
+            var tap = $0
+            tap.person = nil
+            return tap
+        })
+    }
+
     /// Writes the taps and has the food widgets drawn again.
     public func store() {
         GlanceStore.write(self, name: Self.file)
@@ -33,6 +43,16 @@ extension CoffeeTaps {
 
 extension WaterTaps {
     public static func stored() -> WaterTaps { GlanceStore.read(WaterTaps.self, name: file) ?? WaterTaps() }
+
+    /// What the widgets count and offer to take back: the taps of the
+    /// person whose figures they show, not another's still waiting.
+    static func shown() -> WaterTaps {
+        WaterTaps(taps: stored().of(FoodGlance.stored()?.person).taps.map {
+            var tap = $0
+            tap.person = nil
+            return tap
+        })
+    }
 
     /// Writes the taps and has the food widgets drawn again.
     public func store() {
@@ -74,7 +94,7 @@ public struct FoodGlanceProvider: TimelineProvider {
 
     public func getSnapshot(in context: Context, completion: @escaping (FoodGlanceEntry) -> Void) {
         let now = Date()
-        let taps = CoffeeTaps.stored()
+        let taps = CoffeeTaps.shown()
         // The gallery shows something to look at even before the app
         // has written anything.
         let glance = FoodGlance.stored()?.adding(taps.taps) ?? (context.isPreview ? .sample(at: now) : nil)
@@ -83,7 +103,7 @@ public struct FoodGlanceProvider: TimelineProvider {
 
     public func getTimeline(in context: Context, completion: @escaping (Timeline<FoodGlanceEntry>) -> Void) {
         let now = Date()
-        let taps = CoffeeTaps.stored()
+        let taps = CoffeeTaps.shown()
         let glance = FoodGlance.stored()?.adding(taps.taps)
         // One more entry where the offer to take a coffee back ends.
         let dates = ([now] + moments(glance, now) + [taps.undoEnds(after: now)].compactMap { $0 }).sorted()
@@ -171,7 +191,7 @@ public struct WaterGlanceProvider: TimelineProvider {
 
     public func getSnapshot(in context: Context, completion: @escaping (WaterGlanceEntry) -> Void) {
         let now = Date()
-        let taps = WaterTaps.stored()
+        let taps = WaterTaps.shown()
         let stored = FoodGlance.stored().flatMap { $0.water == nil ? nil : $0 }
         let glance = stored?.adding(glasses: taps.taps) ?? (context.isPreview ? .sample(at: now) : nil)
         completion(WaterGlanceEntry(date: now, glance: glance, undo: taps.undoable(at: now)))
@@ -179,7 +199,7 @@ public struct WaterGlanceProvider: TimelineProvider {
 
     public func getTimeline(in context: Context, completion: @escaping (Timeline<WaterGlanceEntry>) -> Void) {
         let now = Date()
-        let taps = WaterTaps.stored()
+        let taps = WaterTaps.shown()
         let glance = FoodGlance.stored().flatMap { $0.water == nil ? nil : $0 }?.adding(glasses: taps.taps)
         var dates = [now] + (1...24).map { now.addingTimeInterval(Double($0) * 1800) }
         if let end = taps.undoEnds(after: now) { dates.append(end) }
@@ -259,8 +279,8 @@ public struct DrinksGlanceProvider: TimelineProvider {
 
     public func getSnapshot(in context: Context, completion: @escaping (DrinksGlanceEntry) -> Void) {
         let now = Date()
-        let coffee = CoffeeTaps.stored()
-        let water = WaterTaps.stored()
+        let coffee = CoffeeTaps.shown()
+        let water = WaterTaps.shown()
         let glance = DrinksGlance.glance(FoodGlance.stored(), coffee: coffee, water: water)
             ?? (context.isPreview ? .sample(at: now) : nil)
         completion(DrinksGlanceEntry(
@@ -269,8 +289,8 @@ public struct DrinksGlanceProvider: TimelineProvider {
 
     public func getTimeline(in context: Context, completion: @escaping (Timeline<DrinksGlanceEntry>) -> Void) {
         let now = Date()
-        let coffee = CoffeeTaps.stored()
-        let water = WaterTaps.stored()
+        let coffee = CoffeeTaps.shown()
+        let water = WaterTaps.shown()
         let glance = DrinksGlance.glance(FoodGlance.stored(), coffee: coffee, water: water)
         let dates = DrinksGlance.moments(now: now, glance: glance, coffee: coffee, water: water)
         completion(Timeline(

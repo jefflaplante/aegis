@@ -44,8 +44,24 @@ public final class GlanceWriter {
         }
     }
 
-    /// Follows the food log. The first call writes at once; later calls
-    /// do nothing.
+    /// The person whose food log it was is no longer signed in: their
+    /// figures leave the widgets and their model is no longer followed.
+    public func leaveFood() {
+        food = nil
+        GlanceStore.remove(FoodGlance.file)
+        WidgetCenter.shared.reloadAllTimelines()
+    }
+
+    /// The same for Training's.
+    public func leaveTraining() {
+        training = nil
+        trainingModel = nil
+        GlanceStore.remove(TrainingGlance.file)
+        WidgetCenter.shared.reloadTimelines(ofKind: TrainingWidget.kind)
+    }
+
+    /// Follows the food log, until `leaveFood`. The first call writes at
+    /// once; later calls do nothing.
     public func follow(food model: FoodModel) {
         guard food == nil else { return }
         write(food: model)
@@ -79,16 +95,18 @@ public final class GlanceWriter {
     /// Glasses of water tapped on the water widget or the Log water
     /// control are taken the same way.
     public func write(food model: FoodModel) {
-        guard !foodPaused else { return }
-        let taps = CoffeeTaps.stored()
+        guard !foodPaused, model.person != .nobody else { return }
+        // Someone else's wait until they are signed in again.
+        let person = model.person.tag
+        let taps = CoffeeTaps.stored().of(person)
         if !taps.taps.isEmpty {
             model.take(taps.taps)
-            GlanceStore.write(CoffeeTaps(), name: CoffeeTaps.file)
+            GlanceStore.write(CoffeeTaps.stored().except(person), name: CoffeeTaps.file)
         }
-        let glasses = WaterTaps.stored()
+        let glasses = WaterTaps.stored().of(person)
         if !glasses.taps.isEmpty {
             model.take(glasses.taps)
-            GlanceStore.write(WaterTaps(), name: WaterTaps.file)
+            GlanceStore.write(WaterTaps.stored().except(person), name: WaterTaps.file)
         }
         let took = !taps.taps.isEmpty || !glasses.taps.isEmpty
         guard GlanceStore.write(model.glance(), name: FoodGlance.file) || took else { return }

@@ -250,6 +250,9 @@ public final class AppModel: ObservableObject {
     /// the token (AppModel+Identity). Every per-identity default is kept
     /// under it.
     var identity = IdentityScope.none
+    /// Whose training, food and health records are open (AppModel+Personal).
+    /// Nil: the gateway has not said yet who this identity is.
+    @Published var records: RecordsPerson? = .original
     /// What the current connection's hello declared (contract item 4).
     let helloBox = HelloBox()
     var savedViewNoticeTimer: Task<Void, Never>?

@@ -1,3 +1,4 @@
+import AegisCore
 import Foundation
 import UserNotifications
 
@@ -215,7 +216,8 @@ public enum SupplementReminders {
     }
 
     /// Replaces every pending supplement reminder with the plan.
-    public static func reschedule(_ plan: [ScheduledReminder]) async {
+    /// Each carries whose it is (`RecordsPerson.tag`), for its "Taken".
+    public static func reschedule(_ plan: [ScheduledReminder], person: String? = nil) async {
         let center = UNUserNotificationCenter.current()
         let settings = await center.notificationSettings()
         let pending = await center.pendingNotificationRequests().map(\.identifier).filter { $0.hasPrefix(ReminderPlan.prefix) }
@@ -229,10 +231,38 @@ public enum SupplementReminders {
             content.categoryIdentifier = ReminderPlan.category
             // The day is the one it is delivered on: a repeating
             // reminder cannot carry it.
-            content.userInfo = ["food_slot": item.slot]
+            var info = ["food_slot": item.slot]
+            info[personInfo] = person
+            content.userInfo = info
             let trigger = UNCalendarNotificationTrigger(dateMatching: item.matching, repeats: item.repeats)
             try? await center.add(UNNotificationRequest(identifier: item.id, content: content, trigger: trigger))
         }
+    }
+
+    /// In a food reminder's `userInfo`: the person it was made for. Absent
+    /// for the owner whose records this device has always kept.
+    static let personInfo = "food_person"
+
+    /// Whose reminder it is. Its `principal` is not known here.
+    public static func person(of userInfo: [AnyHashable: Any]) -> RecordsPerson? {
+        RecordsPerson.tagged(userInfo[personInfo] as? String)
+    }
+
+    /// The store a reminder's button writes to: that of the person it was
+    /// made for, whoever is signed in now. Nil when there is none.
+    static func store(for userInfo: [AnyHashable: Any]) -> FoodStore? {
+        guard let person = person(of: userInfo) else { return nil }
+        return try? FoodStore(url: FoodStore.defaultURL(for: person))
+    }
+
+    /// Takes the food reminders already on the Lock Screen away: someone
+    /// else is signed in.
+    public static func clearDelivered() async {
+        let center = UNUserNotificationCenter.current()
+        let ids = await center.deliveredNotifications().map(\.request.identifier).filter {
+            $0.hasPrefix(ReminderPlan.prefix) || $0.hasPrefix(WaterNudgePlan.prefix)
+        }
+        center.removeDeliveredNotifications(withIdentifiers: ids)
     }
 
     /// Records the doses for a reminder's "Taken", on the day of the log
@@ -246,7 +276,7 @@ public enum SupplementReminders {
         zone: TimeZone = .current
     ) -> Bool {
         guard action == ReminderPlan.takenAction, let slot = userInfo["food_slot"] as? String else { return false }
-        guard let store = store ?? (try? FoodStore(url: FoodStore.defaultURL())), let snapshot = try? store.snapshot() else { return true }
+        guard let store = store ?? self.store(for: userInfo), let snapshot = try? store.snapshot() else { return true }
         let day = userInfo["food_day"] as? String
             ?? FoodTime.logDay(delivered ?? now, dayEnd: snapshot.settings.dayEndMinutes, zone: zone)
         let doses = ReminderPlan.doses(takenOn: day, slot: slot, snapshot: snapshot, at: now)

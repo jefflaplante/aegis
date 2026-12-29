@@ -60,8 +60,11 @@ public struct CoffeeTap: Codable, Equatable, Identifiable, Sendable {
     public var at: Date
     public var mg: Double
     public var figures: MacroFigures
+    /// Whose log it goes to (`FoodGlance.person`).
+    public var person: String?
 
-    public init(_ order: Coffee.Order, at: Date, id: String = FoodID.new()) {
+    public init(_ order: Coffee.Order, at: Date, id: String = FoodID.new(), person: String? = nil) {
+        self.person = person
         self.id = id
         self.order = order.id
         self.at = at
@@ -80,28 +83,32 @@ public struct CoffeeTaps: Codable, Equatable, Sendable {
 
     public init(taps: [CoffeeTap] = []) { self.taps = taps }
 
-    public mutating func add(_ order: Coffee.Order, at: Date, id: String = FoodID.new()) {
-        taps.append(CoffeeTap(order, at: at, id: id))
+    public mutating func add(_ order: Coffee.Order, at: Date, id: String = FoodID.new(), person: String? = nil) {
+        taps.append(CoffeeTap(order, at: at, id: id, person: person))
     }
 
-    /// The latest tap, while it can still be taken back.
-    public func undoable(at moment: Date) -> CoffeeTap? {
-        guard let last = taps.max(by: { $0.at < $1.at }) else { return nil }
+    /// One person's taps, and everyone else's.
+    public func of(_ person: String?) -> CoffeeTaps { CoffeeTaps(taps: taps.filter { $0.person == person }) }
+    public func except(_ person: String?) -> CoffeeTaps { CoffeeTaps(taps: taps.filter { $0.person != person }) }
+
+    /// The person's latest tap, while it can still be taken back.
+    public func undoable(at moment: Date, person: String? = nil) -> CoffeeTap? {
+        guard let last = of(person).taps.max(by: { $0.at < $1.at }) else { return nil }
         let age = moment.timeIntervalSince(last.at)
         return age >= 0 && age < Self.undoSeconds ? last : nil
     }
 
     /// Takes the latest tap back. False when there is none young enough.
     @discardableResult
-    public mutating func undo(at moment: Date) -> Bool {
-        guard let last = undoable(at: moment) else { return false }
+    public mutating func undo(at moment: Date, person: String? = nil) -> Bool {
+        guard let last = undoable(at: moment, person: person) else { return false }
         taps.removeAll { $0.id == last.id }
         return true
     }
 
     /// When the offer to take the latest tap back ends, if it has not.
-    public func undoEnds(after moment: Date) -> Date? {
-        undoable(at: moment).map { $0.at.addingTimeInterval(Self.undoSeconds) }
+    public func undoEnds(after moment: Date, person: String? = nil) -> Date? {
+        undoable(at: moment, person: person).map { $0.at.addingTimeInterval(Self.undoSeconds) }
     }
 }
 

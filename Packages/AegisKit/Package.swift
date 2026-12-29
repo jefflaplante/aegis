@@ -35,7 +35,7 @@ targets.append(.target(name: "AegisKit", dependencies: kitDependencies))
 targets.append(.target(name: "AegisWatchRemote", dependencies: ["AegisCore", "AegisDesign", "AegisWatchKit"].map {
     .product(name: $0, package: "AegisShared")
 }))
-targets.append(.testTarget(name: "AegisKitTests", dependencies: ["AegisKit"]))
+targets.append(.testTarget(name: "AegisKitTests", dependencies: ["AegisKit"], resources: [.copy("Fixtures")]))
 
 // TailscaleKit itself needs macOS 15.6 (its Mac target's own deployment
 // target; linking it from an app that claims less is a linker warning and a

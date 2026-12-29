@@ -294,6 +294,7 @@ extension AppModel {
         guard !demoMode else { return }
         let access = MemberAccess(info)
         let uploads = personalUploads
+        learnRecords(info)
         defer {
             applyPersonalAccess()
             sendHeldPersonalRecords(before: uploads)

@@ -17,4 +17,15 @@ public enum StoreRoot {
         return try FileManager.default.url(
             for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
     }
+
+    /// The same for one person's stores: right here for the owner whose
+    /// records this device has always kept, else a folder of their own.
+    public static func support(for person: RecordsPerson) throws -> URL {
+        let base = try support()
+        guard !person.isOriginal else { return base }
+        let folder = base.appendingPathComponent(RecordsPerson.folder, isDirectory: true)
+            .appendingPathComponent(person.id, isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        return folder
+    }
 }

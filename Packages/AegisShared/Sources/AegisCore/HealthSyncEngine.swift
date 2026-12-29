@@ -57,6 +57,7 @@ public actor HealthSyncEngine {
 
     private var state: HealthSyncState
     private var syncing = false
+    private var retired = false
     /// The floor the last run worked to, for counting what is left.
     private var lastFloor: Date?
     private var tail: Task<Void, Never>?
@@ -120,6 +121,13 @@ public actor HealthSyncEngine {
         persist()
     }
 
+    /// Someone else is signed in: no further run starts. One under way
+    /// ends by itself, since nothing more of this person's can be sent.
+    public func retire() {
+        retired = true
+        listener = nil
+    }
+
     // MARK: Running
 
     /// Runs one sync. Runs never overlap: one asked for while another is
@@ -153,7 +161,7 @@ public actor HealthSyncEngine {
     }
 
     private func run(_ options: HealthSyncOptions) async {
-        guard state.enabled, !state.categories.isEmpty else { return }
+        guard !retired, state.enabled, !state.categories.isEmpty else { return }
         syncing = true
         listener?(status)
         var totals = Totals()

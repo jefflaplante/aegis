@@ -43,6 +43,9 @@ public final class PhoneWorkout: NSObject, WorkoutSession {
 
     /// The watch's workout, mirrored here.
     private var mirrored: HKWorkoutSession?
+    /// A watch workout that was discarded: what it still sends is not the
+    /// next session's, which may be someone else's.
+    private var dropped: HKWorkoutSession?
     /// What the watch said its workout came to, once it has.
     private var watchResult: WorkoutResult?
     private var waiting: CheckedContinuation<WorkoutResult?, Never>?
@@ -165,7 +168,10 @@ public final class PhoneWorkout: NSObject, WorkoutSession {
     }
 
     public func discard() {
-        if let mirrored { send(.end(at: Date(), discard: true), to: mirrored) }
+        if let mirrored {
+            send(.end(at: Date(), discard: true), to: mirrored)
+            dropped = mirrored
+        }
         phoneSession?.end()
         phoneSession = nil
         builder?.discardWorkout()
@@ -289,7 +295,8 @@ public final class PhoneWorkout: NSObject, WorkoutSession {
         if let status { send(.status(status), to: session) }
     }
 
-    private func received(_ message: WorkoutMessage) {
+    private func received(_ message: WorkoutMessage, from session: HKWorkoutSession) {
+        guard session !== dropped else { return }
         switch message {
         case .heart(let bpm, let at):
             heard([(at, bpm)], fromHealth: false)
@@ -372,8 +379,9 @@ extension PhoneWorkout: HKWorkoutSessionDelegate {
 
     public nonisolated func workoutSession(_ workoutSession: HKWorkoutSession, didReceiveDataFromRemoteWorkoutSession data: [Data]) {
         let messages = data.compactMap(WorkoutMessage.decode)
+        let box = MirroredSessionBox(workoutSession)
         Task { @MainActor in
-            for message in messages { PhoneWorkout.shared.received(message) }
+            for message in messages { PhoneWorkout.shared.received(message, from: box.session) }
         }
     }
 

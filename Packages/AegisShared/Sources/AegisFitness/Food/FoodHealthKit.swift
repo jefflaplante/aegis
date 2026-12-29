@@ -14,15 +14,29 @@ public final class FoodHealthLink: ObservableObject {
     nonisolated static let defaultsKey = "aegis.food.health.v1"
 
     @Published public private(set) var enabled = UserDefaults.standard.bool(forKey: FoodHealthLink.defaultsKey)
+    /// Each person's own choice: one person's switch must not have the
+    /// next one's food written to this phone's Health.
+    private var person: RecordsPerson? = .original
 
     /// As saved, for code that is not on the main actor.
-    nonisolated static var isOn: Bool { UserDefaults.standard.bool(forKey: defaultsKey) }
+    nonisolated static func isOn(_ person: RecordsPerson) -> Bool {
+        person != .nobody && UserDefaults.standard.bool(forKey: person.key(defaultsKey))
+    }
+
+    func setPerson(_ person: RecordsPerson?) {
+        self.person = person
+        enabled = person.map(Self.isOn) ?? false
+    }
 
     /// `demo`: the switch moves and nothing else happens.
     public func setEnabled(_ on: Bool, demo: Bool) {
+        guard !demo else {
+            enabled = on
+            return
+        }
+        guard let person else { return }
         enabled = on
-        guard !demo else { return }
-        UserDefaults.standard.set(on, forKey: Self.defaultsKey)
+        UserDefaults.standard.set(on, forKey: person.key(Self.defaultsKey))
         #if os(iOS) && canImport(HealthKit)
         guard on else { return }
         Task {
@@ -144,12 +158,15 @@ public enum FoodHealthKit {
     public static func refresh() async {
         guard let health, !FoodBridge.launchedAsDemo, !HealthSync.shared.demo, !HealthFixture.requested else { return }
         let model = FoodBridge.shared.model
+        let isOn = FoodHealthLink.isOn(model.person)
+        // Taken before anything is waited for: someone else may sign in.
+        let body = HealthSync.shared.status.state.activeCategories.contains(.body)
         var queued = 0
-        if FoodHealthLink.isOn { queued += await readIntake(into: model.store, health: health) }
+        if isOn { queued += await readIntake(into: model.store, health: health) }
         // The weight history is what the trend and the expenditure figure
         // are worked from, so all of it is read, not only what Health
         // sync sends from now on.
-        if FoodHealthLink.isOn || HealthSync.shared.status.state.activeCategories.contains(.body) {
+        if isOn || body {
             queued += await readBody(.weight, into: model.store, health: health)
             queued += await readBody(.waist, into: model.store, health: health)
             queued += await model.takeBodyFacts(from: HealthBodyFacts(health: health))
@@ -285,10 +302,16 @@ public enum FoodHealthKit {
 /// so the food model can always hold one.
 struct FoodHealthWriter: FoodHealth {
     let health: HKHealthStore
+    let person: RecordsPerson
     private let queue = Serial()
 
+    init(health: HKHealthStore, person: RecordsPerson) {
+        self.health = health
+        self.person = person
+    }
+
     func write(id: String, at: Date, nutrients: Nutrients, drinks: Double?) async {
-        guard FoodHealthLink.isOn else { return }
+        guard FoodHealthLink.isOn(person) else { return }
         let health = health
         await queue.run {
             await Self.delete(id: id, health: health)
@@ -312,7 +335,7 @@ struct FoodHealthWriter: FoodHealth {
     }
 
     func remove(id: String) async {
-        guard FoodHealthLink.isOn else { return }
+        guard FoodHealthLink.isOn(person) else { return }
         let health = health
         await queue.run { await Self.delete(id: id, health: health) }
     }

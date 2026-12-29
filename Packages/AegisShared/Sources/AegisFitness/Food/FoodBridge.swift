@@ -39,23 +39,61 @@ public final class FoodBridge {
 
     /// Makes the client that carries the log to fuel on the gateway
     /// (AegisKit's `FoodGatewayClient`), set before the model is first used.
-    public var makeGateway: (() -> FoodGateway?)?
+    public var makeGateway: ((RecordsPerson) -> FoodGateway?)?
 
-    public private(set) lazy var model: FoodModel = {
-        let model = FoodModel.standard(demo: false)
-        model.paused = paused
-        model.gateway = makeGateway?()
-        #if os(iOS) && canImport(HealthKit)
-        if let health = FoodHealthKit.health { model.health = FoodHealthWriter(health: health) }
-        #endif
-        modelMade = true
+    /// The food log of the person signed in, made on first use.
+    public var model: FoodModel {
+        if let made { return made }
+        let model: FoodModel
+        if let person {
+            model = FoodModel.standard(demo: false, person: person)
+            model.paused = paused
+            model.gateway = makeGateway?(person)
+            #if os(iOS) && canImport(HealthKit)
+            if let health = FoodHealthKit.health { model.health = FoodHealthWriter(health: health, person: person) }
+            #endif
+        } else {
+            model = .nobody()
+        }
+        made = model
         return model
-    }()
+    }
+
+    private var made: FoodModel?
+    /// Whose log it is. Nil: the gateway has not said who is signed in.
+    public private(set) var person: RecordsPerson? = .original
+
+    /// Someone else is signed in: their log takes the place of the one
+    /// before, whose model finishes what it is doing and then rests. Taps
+    /// waiting on the widgets are logged first, to the person they are of.
+    public static func setPerson(_ person: RecordsPerson?) {
+        guard !launchedAsDemo, shared.person != person else { return }
+        let old = shared.made
+        #if os(iOS)
+        if let old { GlanceWriter.shared.write(food: old) }
+        // At launch the widgets already show this person's.
+        if old != nil || FoodGlance.stored()?.person != person?.tag { GlanceWriter.shared.leaveFood() }
+        #endif
+        old?.retire()
+        shared.made = nil
+        shared.person = person
+        FoodHealthLink.shared.setPerson(person)
+        guard old != nil else { return }
+        let model = shared.model
+        Task {
+            #if os(iOS)
+            await SupplementReminders.clearDelivered()
+            #endif
+            await model.rescheduleReminders()
+        }
+        #if os(iOS)
+        GlanceWriter.shared.follow(food: model)
+        #endif
+    }
 
     /// The food log is put away: `FoodModel.paused`, and the Home Screen's
     /// quick action and widgets with it.
     private var paused = false
-    private var modelMade = false
 
     /// Puts the food log away for a household member who has none, or
     /// brings it back. The first call always applies: the quick action is
@@ -68,9 +106,9 @@ public final class FoodBridge {
         #endif
         guard shared.paused != paused else { return }
         shared.paused = paused
-        guard shared.modelMade || paused else { return }
+        guard shared.made != nil || paused else { return }
         let model = shared.model
-        model.paused = paused
+        model.paused = paused || shared.person == nil
         #if os(iOS)
         if !paused { GlanceWriter.shared.write(food: model) }
         #endif
@@ -105,23 +143,27 @@ public final class FoodBridge {
         if let app { app.openFoodLog(start: nil, route: nil) } else { logRequested = true }
     }
 
-    /// Body weights the Health sync just read, on their way to fuel.
-    nonisolated public static func took(weights readings: [HealthReading], deleted: [String]) {
+    /// Body weights the Health sync just read for `person`, on their way to
+    /// that person's fuel: a read may end after someone else signed in.
+    nonisolated public static func took(weights readings: [HealthReading], deleted: [String], person: RecordsPerson = .original) {
         guard !launchedAsDemo, !readings.isEmpty || !deleted.isEmpty else { return }
         Task { @MainActor in
             let model = shared.model
+            let current = shared.person == person
+            guard let store = current ? model.store : try? FoodStore(url: FoodStore.defaultURL(for: person)) else { return }
             let now = Date()
             for reading in readings {
                 guard let kg = reading.value, kg > 0 else { continue }
                 let id = reading.uuid.lowercased()
-                try? model.store.send(
+                try? store.send(
                     .weight, id: id, WeightReading(id: id, at: FoodTime.stamp(reading.start), kg: kg, source: "health"), now: now)
             }
             for uuid in deleted {
                 let id = uuid.lowercased()
-                try? model.store.send(
+                try? store.send(
                     .weight, id: id, WeightReading(id: id, at: FoodTime.stamp(now), kg: 0, source: "health", deleted: true), now: now)
             }
+            guard current else { return }
             model.syncSoon()
             // A wake in the background is a chance to bring the
             // reminders in line with what has been recorded.

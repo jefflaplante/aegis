@@ -94,7 +94,7 @@ public final class HealthHome: ObservableObject {
             also: [sample ? folders.coach : folders.coachSample])
         if !sample, folders.isTrying { coach.storeWasReplaced() }
         FitnessHooks.sampleHealth = sample
-        FoodBridge.shared.makeGateway = { LocalFoodGateway(plugins: opening) }
+        FoodBridge.shared.makeGateway = { _ in LocalFoodGateway(plugins: opening) }
         FoodBridge.shared.model.inApp = true
         FoodBridge.wire(FoodBridge.shared.model, demo: sample)
         #if os(iOS)
@@ -258,7 +258,8 @@ public final class HealthHome: ObservableObject {
     /// Starts Health sync with its uploads to vitals in the app. With the
     /// sample, every category is on and the readings are invented.
     public func startHealth() {
-        HealthSync.shared.start(uploader: LocalHealthUploader(plugins: plugins))
+        let plugins = plugins
+        HealthSync.shared.start { _ in LocalHealthUploader(plugins: plugins) }
         guard sample else { return }
         HealthSync.shared.setEnabled(true)
         for category in HealthCategory.allCases { HealthSync.shared.setCategory(category, on: true) }

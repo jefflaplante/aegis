@@ -31,9 +31,9 @@ public final class TrainingStore: @unchecked Sendable {
         try Self.migrator.migrate(db)
     }
 
-    /// `Application Support/Training/training.sqlite`.
-    public static func defaultURL() throws -> URL {
-        let support = try StoreRoot.support()
+    /// `Application Support/Training/training.sqlite`, or the person's own.
+    public static func defaultURL(for person: RecordsPerson = .original) throws -> URL {
+        let support = try StoreRoot.support(for: person)
         return support.appendingPathComponent("Training", isDirectory: true).appendingPathComponent("training.sqlite")
     }
 

@@ -113,9 +113,9 @@ public final class FoodStore: @unchecked Sendable {
         try Self.migrator.migrate(db)
     }
 
-    /// `Application Support/Food/food.sqlite`.
-    public static func defaultURL() throws -> URL {
-        let support = try StoreRoot.support()
+    /// `Application Support/Food/food.sqlite`, or the person's own.
+    public static func defaultURL(for person: RecordsPerson = .original) throws -> URL {
+        let support = try StoreRoot.support(for: person)
         return support.appendingPathComponent("Food", isDirectory: true).appendingPathComponent("food.sqlite")
     }
 

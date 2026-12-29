@@ -10,13 +10,13 @@ public enum FitnessTraining {
     /// The store in Application Support, or, in the demo, invented
     /// sessions in memory. On an iPhone outside the demo the live workout
     /// session (heart rate) comes with it.
-    public static func model(demo: Bool, fixture: Bool) -> TrainingModel {
+    public static func model(demo: Bool, fixture: Bool, person: RecordsPerson = .original) -> TrainingModel {
         #if os(iOS)
         let workout: WorkoutSession? = demo ? nil : PhoneWorkout.shared
         #else
         let workout: WorkoutSession? = nil
         #endif
-        return TrainingModel.standard(demo: demo, fixture: fixture, workout: workout)
+        return TrainingModel.standard(demo: demo, fixture: fixture, person: person, workout: workout)
     }
 
     /// The Home Screen widget follows the programme and sessions.

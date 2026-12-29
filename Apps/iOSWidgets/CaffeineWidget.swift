@@ -18,8 +18,9 @@ struct LogStandardCoffeeIntent: AppIntent {
     static let isDiscoverable = false
 
     func perform() async throws -> some IntentResult {
+        guard let glance = FoodGlance.stored() else { throw GlanceIntentError.noLog }
         var taps = CoffeeTaps.stored()
-        taps.add(Coffee.standard, at: Date())
+        taps.add(Coffee.standard, at: Date(), person: glance.person)
         taps.store()
         return .result()
     }
@@ -32,7 +33,7 @@ struct UndoStandardCoffeeIntent: AppIntent {
 
     func perform() async throws -> some IntentResult {
         var taps = CoffeeTaps.stored()
-        if taps.undo(at: Date()) { taps.store() }
+        if taps.undo(at: Date(), person: FoodGlance.stored()?.person) { taps.store() }
         return .result()
     }
 }

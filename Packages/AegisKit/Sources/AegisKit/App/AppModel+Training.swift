@@ -12,13 +12,15 @@ extension AppModel {
     /// demo, invented sessions in memory. Made on first use and kept.
     func training() -> TrainingModel {
         if let model = trainingModels[demoMode] { return model }
+        guard demoMode || records != nil else { return .nobody() }
+        let person = records ?? .original
         // Invented sessions to send, only ever to a test gateway.
         let fixture = TestGateway.current != nil && ProcessInfo.processInfo.arguments.contains("--training-fixture")
-        let model = FitnessTraining.model(demo: demoMode, fixture: fixture)
+        let model = FitnessTraining.model(demo: demoMode, fixture: fixture, person: person)
         trainingModels[demoMode] = model
         #if os(iOS)
         if !demoMode {
-            model.attachSync(GatewayTrainingTransport())
+            model.attachSync(GatewayTrainingTransport(person: person))
             if trainingReachability == nil {
                 let watch = ReachabilityWatch()
                 watch.start { [weak self] in Task { @MainActor in self?.syncTraining() } }

@@ -26,6 +26,11 @@ public final class HealthSync: ObservableObject {
 
     private var engine: HealthSyncEngine?
     private var started = false
+    /// Whose readings are sent. Nil: the gateway has not said who is signed
+    /// in, and nothing is read. Each person has their own switches (off
+    /// until they turn them on) and their own positions in Health.
+    private var person: RecordsPerson? = .original
+    private var makeUploader: ((RecordsPerson) -> HealthUploader)?
     private var lastForegroundSync = Date.distantPast
     private static let log = Logger(subsystem: "dev.aegis.client", category: "health")
 
@@ -53,37 +58,18 @@ public final class HealthSync: ObservableObject {
     /// in the background because the health store changed: the observers
     /// must be in place before that wake is delivered.
     ///
-    /// `uploader` sends what was read: the gateway's vitals plugin, which
-    /// AegisKit fills in (`start()` there). Nothing here sends anything.
-    public func start(uploader: HealthUploader) {
+    /// `uploader` makes what sends a person's readings: the gateway's
+    /// vitals plugin, which AegisKit fills in (`start()` there). Nothing
+    /// here sends anything.
+    public func start(for person: RecordsPerson? = .original, uploader: @escaping (RecordsPerson) -> HealthUploader) {
         guard !started else { return }
         started = true
+        self.person = person
+        makeUploader = uploader
         #if os(iOS)
         guard Self.isPhone else { return }
-        let metric = Locale.current.measurementSystem != .us
-        if HealthFixture.requested {
-            engine = HealthSyncEngine(
-                source: HealthFixture.source(now: Date()), uploader: uploader,
-                store: HealthStateMemory(), metric: metric)
-        } else {
-            #if canImport(HealthKit)
-            guard HKHealthStore.isHealthDataAvailable(), let file = try? HealthStateFile.standard() else { return }
-            let store = HKHealthStore()
-            healthStore = store
-            // Before anything asynchronous: the observers for what is on.
-            let saved = file.load()
-            status = HealthSyncStatus(state: saved)
-            observe(saved)
-            engine = HealthSyncEngine(
-                source: HealthKitSource(store: store), uploader: uploader, store: file, metric: metric)
-            #endif
-        }
-        guard let engine else { return }
-        Task { [weak self] in
-            await engine.onChange { status in
-                Task { @MainActor in self?.took(status) }
-            }
-        }
+        makeEngine()
+        guard engine != nil || person == nil else { return }
         UIDevice.current.isBatteryMonitoringEnabled = true
         let center = NotificationCenter.default
         center.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
@@ -97,8 +83,58 @@ public final class HealthSync: ObservableObject {
         #endif
     }
 
-    private func took(_ next: HealthSyncStatus) {
-        guard !demo else { return }
+    /// Someone else is signed in. The sync of the person before stops
+    /// where it is: what the gateway had acknowledged is noted in their
+    /// own state, and the rest is read again when they are back.
+    public func setPerson(_ person: RecordsPerson?) {
+        guard person != self.person else { return }
+        self.person = person
+        guard started, !demo else { return }
+        #if os(iOS)
+        guard Self.isPhone else { return }
+        if let engine { Task { await engine.retire() } }
+        engine = nil
+        status = HealthSyncStatus()
+        #if canImport(HealthKit)
+        if person == nil { observe(HealthSyncState()) }
+        #endif
+        lastForegroundSync = .distantPast
+        makeEngine()
+        #endif
+    }
+
+    #if os(iOS)
+    private func makeEngine() {
+        guard let person, let uploader = makeUploader?(person) else { return }
+        let metric = Locale.current.measurementSystem != .us
+        if HealthFixture.requested {
+            engine = HealthSyncEngine(
+                source: HealthFixture.source(now: Date()), uploader: uploader,
+                store: HealthStateMemory(), metric: metric)
+        } else {
+            #if canImport(HealthKit)
+            guard HKHealthStore.isHealthDataAvailable(), let file = try? HealthStateFile.standard(for: person) else { return }
+            let store = healthStore ?? HKHealthStore()
+            healthStore = store
+            // Before anything asynchronous: the observers for what is on.
+            let saved = file.load()
+            status = HealthSyncStatus(state: saved)
+            observe(saved)
+            engine = HealthSyncEngine(
+                source: HealthKitSource(store: store, person: person), uploader: uploader, store: file, metric: metric)
+            #endif
+        }
+        guard let engine else { return }
+        Task { [weak self] in
+            await engine.onChange { status in
+                Task { @MainActor in self?.took(status, of: person) }
+            }
+        }
+    }
+    #endif
+
+    private func took(_ next: HealthSyncStatus, of person: RecordsPerson) {
+        guard !demo, person == self.person else { return }
         status = next
         #if os(iOS) && canImport(HealthKit)
         observe(next.state)

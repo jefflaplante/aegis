@@ -1,3 +1,4 @@
+import AegisCore
 import AegisFood
 import AegisScene
 import Foundation
@@ -10,6 +11,8 @@ import os
 /// No gateway, no token or no answer is `offline`: the food log keeps what
 /// it has and sends it later. Only an answer that says no is `refused`.
 struct FoodGatewayClient: FoodGateway {
+    /// Whose log it carries.
+    let person: RecordsPerson
     static let syncPath = "api/plugins/fuel/ingest"
     static let queryPath = "api/plugins/fuel/query"
     static let syncTimeout: TimeInterval = 15
@@ -30,19 +33,19 @@ struct FoodGatewayClient: FoodGateway {
         guard let url = settings.endpoint.apiURL(path),
               let token = Keychain.read(.gatewayToken), !token.isEmpty,
               !settings.endpoint.isCleartextOffDevice,
-              PersonalUploads.state(.food, settings: settings, token: token) == .allowed else { throw FoodSyncError.offline }
+              PersonalUploads.state(.food, of: person, settings: settings, token: token) == .allowed else { throw FoodSyncError.offline }
 
         var result: (Data, URLResponse)
         do {
             let session = try await HealthSessions.shared.session(for: settings, fresh: false)
-            result = try await Self.post(body, to: url, token: token, timeout: timeout, session: session)
+            result = try await Self.post(body, to: url, token: token, person: person, timeout: timeout, session: session)
         } catch {
             // A suspended tailnet node refuses every connection (see
             // GatewayHealthUploader): one fresh node, then one more try.
             guard settings.endpoint.useTailnet, TailnetManager.isSupported else { throw FoodSyncError.offline }
             do {
                 let session = try await HealthSessions.shared.session(for: settings, fresh: true)
-                result = try await Self.post(body, to: url, token: token, timeout: timeout, session: session)
+                result = try await Self.post(body, to: url, token: token, person: person, timeout: timeout, session: session)
             } catch {
                 throw FoodSyncError.offline
             }
@@ -70,13 +73,14 @@ struct FoodGatewayClient: FoodGateway {
     }
 
     private static func post(
-        _ body: Data, to url: URL, token: String, timeout: TimeInterval, session: URLSession
+        _ body: Data, to url: URL, token: String, person: RecordsPerson, timeout: TimeInterval, session: URLSession
     ) async throws -> (Data, URLResponse) {
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.timeoutInterval = timeout
         request.cachePolicy = .reloadIgnoringLocalCacheData
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        request.setValue(person.principal, forHTTPHeaderField: PersonalUploads.header)
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         return try await session.upload(for: request, from: body)
     }
