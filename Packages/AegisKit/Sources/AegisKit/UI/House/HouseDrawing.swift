@@ -39,6 +39,9 @@ struct HouseModelDrawing: View {
                     .onChange(of: options.floor) { _, _ in frame(stage, animated: true) }
                     .onChange(of: options.apart) { _, _ in if !options.walking { frame(stage, animated: false) } }
                     .onChange(of: options.walking) { _, on in if !on { frame(stage, animated: true) } }
+                    .onChange(of: options.room) { _, room in
+                        if let room, !options.walking { stage.frame(room: room, animated: !options.still) } else { frame(stage, animated: true) }
+                    }
                     .onAppear { frame(stage, animated: false) }
                     .accessibilityHidden(true) // the list beside it says all of this
             } else if holder.failed {

@@ -98,17 +98,44 @@ public struct HouseCamera: Sendable {
 
     /// The pose that shows the box whole.
     public func framing(low: SIMD3<Float>, high: SIMD3<Float>, yaw: Float = 0.42, pitch: Float) -> Pose {
-        var pose = Pose(target: (low + high) / 2, yaw: yaw, pitch: pitch, distance: 10)
+        framing((0..<8).map { i in
+            SIMD3(i & 1 == 0 ? low.x : high.x, i & 2 == 0 ? low.y : high.y, i & 4 == 0 ? low.z : high.z)
+        }, yaw: yaw, pitch: pitch)
+    }
+
+    /// The pose that shows the points as large as they fit, in the middle.
+    public func framing(_ points: [SIMD3<Float>], yaw: Float = 0.42, pitch: Float) -> Pose {
+        var low = SIMD3<Float>(repeating: .infinity), high = -low
+        for p in points { (low, high) = (simd_min(low, p), simd_max(high, p)) }
+        var pose = Pose(target: points.isEmpty ? .zero : (low + high) / 2, yaw: yaw, pitch: pitch, distance: 10)
         let b = Self.back(yaw, pitch)
         let r = simd_normalize(simd_cross(SIMD3<Float>(0, 1, 0), b)), u = simd_cross(b, r)
-        let t = tan(Float(42) * .pi / 360) * 0.9
-        var distance: Float = 3
-        for i in 0..<8 {
-            let c = SIMD3(i & 1 == 0 ? low.x : high.x, i & 2 == 0 ? low.y : high.y, i & 4 == 0 ? low.z : high.z) - pose.target
-            let ahead = simd_dot(c, b)
-            distance = max(distance, ahead + abs(simd_dot(c, r)) / (t * max(0.2, aspect)), ahead + abs(simd_dot(c, u)) / t)
+        let t = tan(Float(42) * .pi / 360) * 0.9, tx = t * max(0.2, aspect)
+        // The middle of the picture is not the middle of the box: what is
+        // nearer looks larger. A few rounds settle it.
+        for _ in 0..<6 {
+            var distance: Float = 3
+            for p in points {
+                let c = p - pose.target, ahead = simd_dot(c, b)
+                distance = max(distance, ahead + abs(simd_dot(c, r)) / tx, ahead + abs(simd_dot(c, u)) / t)
+            }
+            pose.distance = distance
+            var from = SIMD2<Float>(repeating: .infinity), to = -from
+            for p in points {
+                let c = p - pose.target, k = 1 / max(0.1, distance - simd_dot(c, b))
+                let at = SIMD2(simd_dot(c, r), simd_dot(c, u)) * k
+                (from, to) = (simd_min(from, at), simd_max(to, at))
+            }
+            guard from.x.isFinite else { break }
+            let middle = (from + to) / 2 * distance
+            pose.target += r * middle.x + u * middle.y
         }
-        pose.distance = min(Self.distances.upperBound, distance)
+        // The last move may have pushed a point over the edge.
+        for p in points {
+            let c = p - pose.target, ahead = simd_dot(c, b)
+            pose.distance = max(pose.distance, ahead + abs(simd_dot(c, r)) / tx, ahead + abs(simd_dot(c, u)) / t)
+        }
+        pose.distance = min(Self.distances.upperBound, pose.distance)
         return pose
     }
 

@@ -310,30 +310,22 @@ public final class HouseStage {
         return best.map { ($0.floor, $0.point, $0.room) }
     }
 
-    /// The box around what is shown.
-    public func box() -> (low: SIMD3<Float>, high: SIMD3<Float>) {
-        var low = SIMD3<Float>(repeating: .infinity), high = -low
-        for f in model.floors {
+    /// The corners of the floors shown, at their foot and where they are cut.
+    func corners() -> [SIMD3<Float>] {
+        model.floors.flatMap { f -> [SIMD3<Float>] in
             let l = show.layout(of: f.index, count: model.floors.count)
-            guard l.shown > 0.5 else { continue }
-            for r in f.rooms {
-                let room = model.rooms[r]
-                for q in [room.low, room.high] {
-                    let a = HouseFrame.world(q, f.base), b = HouseFrame.world(q, f.top)
-                    low = simd_min(low, a + SIMD3(0, l.lift, 0))
-                    high = simd_max(high, SIMD3(b.x, l.cut.map { min(b.y, Float(f.base) + $0) } ?? b.y, b.z) + SIMD3(0, l.lift, 0))
-                }
-                low = simd_min(low, SIMD3(high.x, low.y, high.z))
-                high = simd_max(high, SIMD3(low.x, high.y, low.z))
+            guard l.shown > 0.5 else { return [] }
+            let top = l.cut.map { min(Float(f.top), Float(f.base) + $0) } ?? Float(f.top)
+            let rings = f.outline.isEmpty ? f.rooms.map { model.rooms[$0].ring } : f.outline.map(\.outer)
+            return rings.joined().flatMap { p in
+                let a = HouseFrame.world(p, f.base) + SIMD3(0, l.lift, 0)
+                return [a, SIMD3(a.x, top + l.lift, a.z)]
             }
         }
-        guard low.x.isFinite else { return (SIMD3(-5, 0, -5), SIMD3(5, 3, 5)) }
-        return (low, high)
     }
 
     public func frame(animated: Bool) {
-        let b = box()
-        camera.show(camera.framing(low: b.low, high: b.high, pitch: show.floor == nil ? 0.52 : 0.86), animated: animated)
+        camera.show(camera.framing(corners(), pitch: show.floor == nil ? 0.52 : 0.86), animated: animated)
         dirty = true
     }
 

@@ -103,6 +103,48 @@ final class HouseStageTests: XCTestCase {
             XCTAssertEqual(stage.ground(at: at, in: size)?.room, r.id, r.name)
         }
     }
+    /// Another plan, to look at: HOUSE_PLAN names the file, HOUSE_SHOTS the
+    /// directory for the pictures. Prints counts only.
+    func testDrawsAnotherPlan() async throws {
+        guard let path = ProcessInfo.processInfo.environment["HOUSE_PLAN"] else { throw XCTSkip("Set HOUSE_PLAN to look at a plan.") }
+        let model = HouseModel(try HousePlan(data: Data(contentsOf: URL(fileURLWithPath: path))))
+        let stage = try HouseStage(model)
+        var show = HouseShow()
+        show.still = true
+        show.lamps = model.rooms.enumerated().filter { $0.offset % 3 == 0 }.map { _, r in
+            .init(id: "\(r.id)", room: r.id, at: HouseFrame.world(r.label, r.z.lowerBound + 2.2), color: SIMD3(1, 0.82, 0.55), level: 1)
+        }
+        for floor in model.floors.indices {
+            show.floor = floor
+            settle(stage, show)
+            stage.frame(animated: false)
+            _ = try await picture(stage, 1800, 1200, name: "plan-floor\(floor)")
+        }
+        show.floor = nil
+        show.apart = 0.55
+        settle(stage, show)
+        stage.frame(animated: false)
+        _ = try await picture(stage, 1800, 1200, name: "plan-apart")
+        let walker = HouseWalker(model)
+        // From the room that is best connected: a plan may have places with
+        // no way in, a crawl space under the house for one.
+        let rooms = model.rooms.filter { !$0.quiet }
+        let spots = rooms.compactMap { r in walker.standing(near: r.label, floor: r.floor).map { (r, $0) } }
+        var best = (rooms: Set<Int>(), room: 0, at: PlanPoint())
+        for (r, at) in spots where !best.rooms.contains(r.id) {
+            let there = Set(spots.filter { walker.route(from: at, floor: r.floor, to: $0.1, floor: $0.0.floor) != nil }.map(\.0.id))
+            if there.count > best.rooms.count { best = (there, r.id, at) }
+        }
+        let largest = model.rooms[best.room], start = best.at
+        let cut = Dictionary(grouping: rooms.filter { !best.rooms.contains($0.id) }, by: \.floor).mapValues(\.count)
+        print("plan: \(model.floors.count) floors, \(rooms.count) rooms, \(best.rooms.count) reached on foot, not reached by floor \(cut)")
+        show.walking = true
+        stage.adopt(walker)
+        settle(stage, show)
+        stage.camera.enter(at: start, floor: largest.floor, model: model)
+        _ = try await picture(stage, 1800, 1200, name: "plan-walk")
+    }
+
     /// What a frame costs at the size of a large window. Measured only when
     /// asked: HOUSE_MEASURE=1.
     func testMeasure() async throws {
