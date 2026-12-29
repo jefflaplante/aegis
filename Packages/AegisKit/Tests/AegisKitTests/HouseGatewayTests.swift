@@ -1,6 +1,7 @@
 import AegisCore
 import AegisHouse
 import XCTest
+import simd
 @testable import AegisKit
 
 /// The house against a running gateway with the invented plan and a
@@ -80,6 +81,41 @@ final class HouseGatewayTests: XCTestCase {
         model.undoHouse("home")
         await wait("undone") { hub.changes.isEmpty }
         XCTAssertEqual(contents().placed("light.den")!.x, was.x, accuracy: 0.001)
+
+        // Out of the front door, renamed there, and back in. A gateway from
+        // before keeps it at the wall, and the app knows.
+        let porch = PlanPoint(5.5, -1.2), outside = contents().state?.outside == true
+        let out = try XCTUnwrap(made.place(at: porch, height: 2.4, floor: 0, outside: outside))
+        XCTAssertEqual(out.ox != nil, outside)
+        let hall = try XCTUnwrap(contents().placed("light.hall"))
+        model.changeHouse("home", entity: "light.hall", to: hall.moved(to: out))
+        await wait("outside") { hub.changes.isEmpty }
+        XCTAssertNil(hub.notice)
+        var named = try XCTUnwrap(contents().placed("light.hall"))
+        XCTAssertEqual(named.isOutside, outside)
+        named.label = "Porch"
+        model.changeHouse("home", entity: "light.hall", to: named)
+        await wait("renamed") { hub.changes.isEmpty && contents().placed("light.hall")?.label == "Porch" }
+        let spot = try XCTUnwrap(scene().device("light.hall")?.spot)
+        XCTAssertEqual(spot.outside, outside)
+        if outside { XCTAssertLessThan(simd_distance(spot.point, porch), 1e-6) }
+        // Sent as an app that does not know of it sends it.
+        if outside {
+            var older = named
+            (older.ox, older.oy, older.label) = (nil, nil, nil)
+            model.changeHouse("home", entity: "light.hall", to: older)
+            await wait("from an older app") { hub.changes.isEmpty }
+            XCTAssertEqual(contents().placed("light.hall")?.isOutside, true)
+            model.undoHouse("home")
+            await wait("undone") { hub.changes.isEmpty }
+        }
+        for _ in 0..<2 {
+            model.undoHouse("home")
+            await wait("undone") { hub.changes.isEmpty }
+        }
+        XCTAssertEqual(contents().placed("light.hall")?.isOutside, false)
+        XCTAssertEqual(contents().placed("light.hall")?.y ?? 0, hall.y, accuracy: 1e-6)
+        print("gateway keeps outside: \(outside)")
 
         // What a switch shows as: kept, through a move too, and taken back.
         // A gateway from before says it cannot, and the switch is a light.

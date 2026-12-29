@@ -53,10 +53,21 @@ struct HouseBlueprint: View {
     /// The last zoom was outwards: near the end, it ends at the whole floor.
     @State private var closing = false
 
-    private func whole(_ size: CGSize) -> Fit { Fit(model: model, floor: floor, room: nil, size: size, tight: !active, below: below) }
+    /// The devices outside the walls while one is carried: the paper does not
+    /// move under the hand.
+    @State private var kept: [PlanPoint]?
+
+    /// What else there is to see, besides the floor or the room.
+    private func outside(_ room: Int?) -> [PlanPoint] {
+        kept ?? scene.devices.filter { $0.spot.outside && $0.spot.floor == floor && (room == nil || $0.spot.room == room) }.map(\.spot.point)
+    }
+
+    private func whole(_ size: CGSize) -> Fit {
+        Fit(model: model, floor: floor, room: nil, size: size, tight: !active, below: below, outside: outside(nil), yard: editing ? 2 : 0)
+    }
 
     private func fit(_ size: CGSize) -> Fit {
-        guard let lens else { return Fit(model: model, floor: floor, room: room, size: size, tight: !active, below: below) }
+        guard let lens else { return Fit(model: model, floor: floor, room: room, size: size, tight: !active, below: below, outside: outside(room), yard: editing ? 2 : 0) }
         var fit = whole(size)
         (fit.scale, fit.middle) = (fit.scale * lens.zoom, lens.middle)
         return fit
@@ -150,11 +161,12 @@ struct HouseBlueprint: View {
             hold: { p, _ in if let d = device(at: p, icons: true) { touch.hold(d.id) } },
             grab: { p, _ in
                 held = editing ? device(at: p, icons: true)?.id : nil
+                if held != nil { kept = outside(room) }
                 return held != nil
             },
             carry: { p, _, ended in
                 if let held { touch.move(held, plan(p), floor, ended) }
-                if ended { held = nil }
+                if ended { (held, kept) = (nil, nil) }
             })
     }
 
@@ -165,11 +177,13 @@ struct HouseBlueprint: View {
         /// Half of what is shown, in metres: across the view, and up it.
         var half: CGSize
 
-        init(model: HouseModel, floor: Int, room: Int?, size: CGSize, tight: Bool, below: CGFloat = 0) {
+        init(model: HouseModel, floor: Int, room: Int?, size: CGSize, tight: Bool, below: CGFloat = 0, outside: [PlanPoint] = [], yard: Double = 0) {
             let rooms = model.floors[floor].rooms.map { model.rooms[$0] }
             let shown = room.flatMap { r in rooms.first { $0.id == r } }.map { [$0] } ?? rooms
             var low = PlanPoint(repeating: .infinity), high = -low
             for r in shown { (low, high) = (simd_min(low, r.low), simd_max(high, r.high)) }
+            for p in outside { (low, high) = (simd_min(low, p - 0.5), simd_max(high, p + 0.5)) }
+            (low, high) = (low - yard, high + yard)
             if !low.x.isFinite { (low, high) = (PlanPoint(0, 0), PlanPoint(1, 1)) }
             let margin: CGFloat = tight ? 14 : 36, extra = room == nil ? 0.3 : 0.8
             let across = CGFloat(high.y - low.y + extra), up = CGFloat(high.x - low.x + extra)
@@ -245,10 +259,22 @@ struct HouseBlueprint: View {
             c.stroke(grid, with: line(0x0F1D2B), lineWidth: 1)
 
             let devices = scene.devices.filter { $0.spot.floor == floor }
+            // Outside, as far as the walls let it.
+            for lamp in devices where lamp.spot.outside && lamp.brightness > 0 {
+                let rgb = HouseScene.color(kelvin: lamp.state?.number("color_temp_k")), at = fit.point(lamp.spot.point)
+                let color = Color(red: Double(rgb.x), green: Double(rgb.y), blue: Double(rgb.z))
+                let b = 0.6 * lamp.brightness * (room != nil && room != lamp.spot.room ? 0.35 : 1)
+                let stops = (0...12).map { i -> Gradient.Stop in
+                    let t = Double(i) / 12
+                    return .init(color: color.opacity(b * HouseModel.fade(t * HouseModel.reach)), location: t)
+                }
+                c.fill(path(model.seen(from: lamp.spot.point, floor: floor)), with: .radialGradient(
+                    Gradient(stops: stops), center: at, startRadius: 0, endRadius: HouseModel.reach * fit.scale))
+            }
             for r in f.rooms.map({ model.rooms[$0] }) {
                 let shape = path(r.ring), dim = room != nil && room != r.id ? 0.35 : 1
                 c.fill(shape, with: .color(Color(hex: 0x122434).opacity(0.45 * dim)))
-                for lamp in devices where lamp.spot.room == r.id && lamp.brightness > 0 {
+                for lamp in devices where lamp.spot.room == r.id && !lamp.spot.outside && lamp.brightness > 0 {
                     // A light fills its own room and stops at its walls.
                     let reach = max(CGFloat(simd_length(r.size)) * fit.scale * 0.7, 30), b = lamp.brightness * dim
                     var inside = c
@@ -270,6 +296,7 @@ struct HouseBlueprint: View {
             for (i, p) in f.panels.enumerated() { door(&c, p, open: door(i, devices)) }
             links(&c)
             if active || fit.scale > 14 { names(&c, f) }
+            if editing { tethers(&c, devices) }
             let l = scene.links(automation), linked = Set((l.from + l.to).map(\.id))
             guard active else {
                 for d in devices {
@@ -332,6 +359,16 @@ struct HouseBlueprint: View {
                 for b in l.to where b.spot.floor == floor {
                     c.stroke(path([a.spot.point, b.spot.point], closed: false), with: .color(Theme.warn), style: .init(lineWidth: 2.5, dash: [7, 5]))
                 }
+            }
+        }
+
+        /// A device outside says so, and hangs on the wall it goes with.
+        private func tethers(_ c: inout GraphicsContext, _ devices: [HouseDevice]) {
+            for d in devices where d.spot.outside {
+                guard let wall = model.wall(nearest: d.spot.point, floor: floor) else { continue }
+                c.stroke(path([d.spot.point, wall], closed: false), with: .color(Theme.warn), style: .init(lineWidth: 2, dash: [3, 3]))
+                let at = fit.point(d.spot.point)
+                c.draw(Text("OUTSIDE").font(Theme.mono(9)).foregroundColor(Theme.warn), at: CGPoint(x: at.x, y: at.y + CGFloat(HouseBlueprint.icon(fit)) / 2 + 9))
             }
         }
 

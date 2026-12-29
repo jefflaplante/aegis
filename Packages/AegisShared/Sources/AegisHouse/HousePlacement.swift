@@ -2,14 +2,16 @@ import Foundation
 
 /// Where a device is: a point in the plan's frame, and the same point as a
 /// fraction of its room's box. A changed parameter moves the room, and the
-/// device goes with it.
+/// device goes with it. Outside the house it is the nearest point of the
+/// nearest room, and `ox`, `oy` metres from there.
 public struct HousePlacement: Sendable, Equatable, Codable {
     public var floor: String
     public var x: Double, y: Double, z: Double
     public var room: String?
     public var dx: Double?, dy: Double?
+    public var ox: Double?, oy: Double?
 
-    public init(floor: String, x: Double, y: Double, z: Double, room: String? = nil, dx: Double? = nil, dy: Double? = nil) {
+    public init(floor: String, x: Double, y: Double, z: Double, room: String? = nil, dx: Double? = nil, dy: Double? = nil, ox: Double? = nil, oy: Double? = nil) {
         self.floor = floor
         self.x = x
         self.y = y
@@ -17,6 +19,8 @@ public struct HousePlacement: Sendable, Equatable, Codable {
         self.room = room
         self.dx = dx
         self.dy = dy
+        self.ox = ox
+        self.oy = oy
     }
 }
 
@@ -25,29 +29,40 @@ extension HouseModel {
     public static let wallMargin = 0.12
 
     /// A device put down at `p`: its nearest room, inside it, `height` above
-    /// that room's floor. nil on a floor without rooms.
-    public func place(at p: PlanPoint, height: Double, floor: Int, margin: Double = wallMargin) -> HousePlacement? {
+    /// that room's floor. Clearly past the outer walls it is outside, unless
+    /// `outside` is false. nil on a floor without rooms.
+    public func place(at p: PlanPoint, height: Double, floor: Int, margin: Double = wallMargin, outside: Bool = true) -> HousePlacement? {
         guard floors.indices.contains(floor) else { return nil }
         let f = floors[floor], own = f.rooms.map { rooms[$0] }
         guard p.x.isFinite, p.y.isFinite, height.isFinite,
               let r = own.first(where: { $0.contains(p) }) ?? own.min(by: { Self.distance(p, $0.ring) < Self.distance(p, $1.ring) })
         else { return nil }
+        if outside, isOut(p, floor: floor) { return placeOutside(p, height: height, floor: floor) }
         let q = Self.clamp(p, into: r, margin: margin), s = r.size, ground = r.ground(at: q)
         return HousePlacement(floor: f.id, x: q.x, y: q.y, z: min(max(ground, r.z.upperBound), max(ground, ground + height)), room: r.name,
                               dx: s.x > 0 ? (q.x - r.low.x) / s.x : 0.5, dy: s.y > 0 ? (q.y - r.low.y) / s.y : 0.5)
     }
 
+    /// Far enough past the outer walls to mean outside.
+    public func isOut(_ p: PlanPoint, floor: Int) -> Bool {
+        guard floors.indices.contains(floor), isOutside(p, floor: floor), let edge = nearestEdge(p, floor: floor) else { return false }
+        return PlaneMath.length(edge.point - p) > Self.leave
+    }
+
     public struct Spot: Sendable, Equatable {
         public var floor: Int
+        /// Its room; outside the house the nearest one.
         public var room: Int?
         public var point: PlanPoint
         public var z: Double
+        public var outside = false
     }
 
     /// Where a stored placement is in this house now. nil when its floor is
     /// not in the plan any more.
     public func spot(_ p: HousePlacement, margin: Double = wallMargin) -> Spot? {
         guard let f = floors.first(where: { $0.id == p.floor }) else { return nil }
+        if let out = spotOutside(p, floor: f) { return out }
         let at = PlanPoint(p.x, p.y)
         var q = at, r: Room?
         // Two rooms may share a name; the one the point is in, else the first.

@@ -64,6 +64,9 @@ public struct HousePlaced: Codable, Equatable, Sendable, Identifiable {
     public var z: Double
     public var room: String?
     public var dx: Double?, dy: Double?
+    /// Outside the house: metres north and west of the point `dx`, `dy`
+    /// names. Both or neither; a gateway keeps them if `outside` says so.
+    public var ox: Double?, oy: Double?
     public var label: String?
     /// What it is drawn as, `light` or `switch`; nil: not said. The drawing
     /// only: commands and confirmations follow the entity.
@@ -72,6 +75,7 @@ public struct HousePlaced: Codable, Equatable, Sendable, Identifiable {
     public static let showsLight = "light", showsSwitch = "switch"
 
     public var id: String { entity }
+    public var isOutside: Bool { ox != nil && oy != nil }
 
     /// A light, or a switch that turns one on: most do, so a switch is one
     /// unless its owner says otherwise.
@@ -85,7 +89,7 @@ public struct HousePlaced: Codable, Equatable, Sendable, Identifiable {
 
     public init(
         entity: String, floor: String, x: Double, y: Double, z: Double, room: String? = nil, dx: Double? = nil,
-        dy: Double? = nil, label: String? = nil, shows: String? = nil
+        dy: Double? = nil, label: String? = nil, shows: String? = nil, ox: Double? = nil, oy: Double? = nil
     ) {
         self.entity = entity
         self.floor = floor
@@ -95,6 +99,8 @@ public struct HousePlaced: Codable, Equatable, Sendable, Identifiable {
         self.room = room
         self.dx = dx
         self.dy = dy
+        self.ox = ox
+        self.oy = oy
         self.label = label
         self.shows = shows
     }
@@ -186,16 +192,18 @@ public struct HouseStateIn: Decodable, Equatable, Sendable {
     public var relations: Bool
     /// The gateway keeps what a device is drawn as (`HousePlaced.shows`).
     public var shows: Bool
+    /// The gateway keeps places outside the house (`HousePlaced.ox`).
+    public var outside: Bool
 
     enum CodingKeys: String, CodingKey {
-        case house, plan, rev, placements, editable, automations, relations, shows
+        case house, plan, rev, placements, editable, automations, relations, shows, outside
         case requestID = "request_id"
     }
 
     public init(
         requestID: String? = nil, house: String = HouseSpec.defaultHouse, plan: String?, rev: Int64 = 0,
         placements: [HousePlaced] = [], editable: Bool = false, automations: [HouseAutomation] = [], relations: Bool = false,
-        shows: Bool = false
+        shows: Bool = false, outside: Bool = false
     ) {
         self.requestID = requestID
         self.house = house
@@ -206,6 +214,7 @@ public struct HouseStateIn: Decodable, Equatable, Sendable {
         self.automations = automations
         self.relations = relations
         self.shows = shows
+        self.outside = outside
     }
 
     public init(from decoder: Decoder) throws {
@@ -220,6 +229,7 @@ public struct HouseStateIn: Decodable, Equatable, Sendable {
         automations = (try? c.decodeIfPresent(Lenient<HouseAutomation>.self, forKey: .automations))?.items ?? []
         relations = (try? c.decodeIfPresent(Bool.self, forKey: .relations)) ?? false
         shows = (try? c.decodeIfPresent(Bool.self, forKey: .shows)) ?? false
+        outside = (try? c.decodeIfPresent(Bool.self, forKey: .outside)) ?? false
     }
 }
 

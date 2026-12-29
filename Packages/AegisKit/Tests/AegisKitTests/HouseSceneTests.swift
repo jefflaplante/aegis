@@ -19,7 +19,7 @@ final class HouseSceneTests: XCTestCase {
 
     func testEveryDemoDeviceIsInItsRoom() {
         let s = scene()
-        XCTAssertEqual(s.devices.count, 14)
+        XCTAssertEqual(s.devices.count, 16)
         XCTAssertEqual(s.device("light.loft")?.spot.room, made.room(named: "Loft")?.id)
         XCTAssertTrue(s.devices.allSatisfy { $0.state != nil }, "\(s.devices.filter { $0.state == nil }.map(\.id))")
     }
@@ -29,6 +29,39 @@ final class HouseSceneTests: XCTestCase {
         XCTAssertEqual(show.lamps.first { $0.id == "light.den" }?.room, made.room(named: "Den")?.id)
         XCTAssertEqual(show.lamps.first { $0.id == "light.den" }?.level ?? 0, 0.8, accuracy: 0.001)
         XCTAssertEqual(show.lamps.first { $0.id == "light.workshop" }?.level, 0)
+    }
+
+    /// Outside, next to a room: lit out there, found with the room, and
+    /// tied to its wall while devices are moved.
+    func testALampOutside() throws {
+        let s = scene(), d = try XCTUnwrap(s.device("light.porch")), hall = try XCTUnwrap(made.room(named: "Hall"))
+        XCTAssertTrue(d.spot.outside)
+        XCTAssertEqual(d.place(in: made), "Outside, by Hall")
+        XCTAssertEqual(s.device("light.den")?.place(in: made), "Den")
+        XCTAssertEqual(d.spot.z, HouseModel.porch)
+        let show = s.show(in: made, .init(room: hall.id))
+        XCTAssertEqual(show.lamps.first { $0.id == d.id }?.room, HouseShow.Lamp.outside)
+        let badge = try XCTUnwrap(show.badges.first { $0.id == d.id })
+        XCTAssertEqual(badge.beside, hall.id)
+        XCTAssertTrue(badge.near)
+        XCTAssertNil(show.badges.first { $0.id == "light.hall" }?.beside)
+        XCTAssertTrue(show.tethers.isEmpty)
+        XCTAssertEqual(s.show(in: made, .init(icons: true)).tethers.count, 2)
+        XCTAssertTrue(DemoHouse.placements(in: made).filter { !$0.entity.hasSuffix("porch") && !$0.entity.hasSuffix("yard") }.allSatisfy { !$0.isOutside })
+
+        // Into the house by the list of rooms, the same room too, and out.
+        let inside = try XCTUnwrap(HouseProperties.moved(d, to: hall, in: made))
+        XCTAssertFalse(inside.isOutside)
+        XCTAssertEqual(inside.z, HouseModel.porch, accuracy: 1e-9)
+        XCTAssertEqual(HouseScene.height(for: "light.new", in: nil), 2.4)
+    }
+
+    func testThePlanShowsWhatIsOutside() {
+        let size = CGSize(width: 900, height: 600), gate = PlanPoint(-6, 3)
+        let whole = HouseBlueprint.Fit(model: made, floor: 0, room: nil, size: size, tight: false)
+        XCTAssertFalse((0...600).contains(whole.point(gate).y) && (0...900).contains(whole.point(gate).x))
+        let fit = HouseBlueprint.Fit(model: made, floor: 0, room: nil, size: size, tight: false, outside: [gate])
+        XCTAssertTrue((0...600).contains(fit.point(gate).y) && (0...900).contains(fit.point(gate).x))
     }
 
     func testNothingOldIsShownAsThePresent() {

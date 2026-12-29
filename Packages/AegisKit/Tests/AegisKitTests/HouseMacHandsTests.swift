@@ -22,6 +22,47 @@ private final class PinchEvent: NSEvent {
 
 @MainActor
 final class HouseMacHandsTests: XCTestCase {
+    /// A device taken by the mouse and dragged over the wall into the yard:
+    /// the plan holds still under it, and it lands where the pointer is.
+    func testADeviceIsDraggedOutside() async throws {
+        let made = HouseModel(SampleHouse.plan), size = NSSize(width: 900, height: 600)
+        var contents = HouseContents()
+        contents.take(HouseStateIn(plan: "p", rev: 1, placements: DemoHouse.placements(in: made)))
+        let scene = HouseScene(model: made, contents: contents, states: { _ in nil }, live: true)
+        var moves: [(id: String, at: PlanPoint, floor: Int, ended: Bool)] = []
+        let view = HouseBlueprint(
+            model: made, scene: scene, floor: 0, room: nil, automation: nil, picked: nil, active: true, editing: true, lens: .constant(nil),
+            touch: HouseTouch(move: { moves.append(($0, $1, $2, $3)) }))
+        let host = NSHostingView(rootView: view.frame(width: size.width, height: size.height))
+        let w = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless], backing: .buffered, defer: false)
+        w.isReleasedWhenClosed = false
+        w.contentView = host
+        defer { w.close() }
+        w.orderFrontRegardless()
+        try await Task.sleep(nanoseconds: 800_000_000)
+        let fit = HouseBlueprint.Fit(
+            model: made, floor: 0, room: nil, size: size, tight: false,
+            outside: scene.devices.filter { $0.spot.outside && $0.spot.floor == 0 }.map(\.spot.point), yard: 2)
+        let from = fit.point(try XCTUnwrap(scene.device("light.den")).spot.point), yard = PlanPoint(-1.2, 5), to = fit.point(yard)
+        XCTAssertTrue((0...900).contains(to.x) && (0...600).contains(to.y), "there is a yard to drag to")
+        for i in 0...6 {
+            let k = CGFloat(min(i, 5)) / 5
+            let e = NSEvent.mouseEvent(
+                with: i == 0 ? .leftMouseDown : i == 6 ? .leftMouseUp : .leftMouseDragged,
+                location: NSPoint(x: from.x + (to.x - from.x) * k, y: size.height - (from.y + (to.y - from.y) * k)), modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)
+            w.sendEvent(try XCTUnwrap(e))
+            try await Task.sleep(nanoseconds: 16_000_000)
+        }
+        let last = try XCTUnwrap(moves.last)
+        XCTAssertEqual(last.id, "light.den")
+        XCTAssertTrue(last.ended)
+        XCTAssertEqual(last.at.x, yard.x, accuracy: 0.05)
+        XCTAssertEqual(last.at.y, yard.y, accuracy: 0.05)
+        XCTAssertEqual(made.place(at: last.at, height: 2.4, floor: 0)?.room, "Den")
+        XCTAssertNotNil(made.place(at: last.at, height: 2.4, floor: 0)?.ox)
+    }
+
     /// A real window with the whole app in it: events go in where AppKit
     /// puts them, and the drawing has to answer. From 3D to the plan and on,
     /// as someone uses it.

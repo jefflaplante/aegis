@@ -46,6 +46,11 @@ struct HouseModelDrawing: View {
                         if let room { stage.frame(room: room, animated: !options.still) } else { frame(stage, animated: true) }
                     }
                     .onAppear { frame(stage, animated: false) }
+                    // Light on the ground does not end in a straight line.
+                    .overlay(alignment: .bottom) {
+                        LinearGradient(colors: [Theme.void.opacity(0), Theme.void], startPoint: .top, endPoint: .bottom)
+                            .frame(height: 28).allowsHitTesting(false)
+                    }
                     .accessibilityHidden(true) // the list beside it says all of this
             } else if holder.failed {
                 Text("This device cannot draw the house in 3D.").font(Theme.body(12)).foregroundStyle(Theme.faint)
@@ -75,7 +80,7 @@ struct HouseModelDrawing: View {
                 // To put a device down, the spot itself; else the room it shows.
                 if !editing, let r = stage.room(at: p, in: size) {
                     touch.place(model.rooms[r].label, model.rooms[r].floor, r)
-                } else if let at = stage.ground(at: p, in: size) {
+                } else if let at = stage.ground(at: p, in: size, outside: editing ? options.floor ?? model.entrance : nil) {
                     touch.place(at.point, at.floor, at.room)
                 }
             },
@@ -86,9 +91,8 @@ struct HouseModelDrawing: View {
             },
             carry: { p, size, ended in
                 guard let held, let device = scene.device(held) else { return }
-                let room = device.spot.room.map { model.rooms[$0] }
-                let height = Float(device.spot.z - (room?.ground(at: device.spot.point) ?? 0))
-                if let at = stage.ground(at: p, in: size, height: height) { touch.move(held, at.point, at.floor, ended) }
+                let height = Float(device.spot.z - model.level(of: device.spot))
+                if let at = stage.ground(at: p, in: size, height: height, outside: device.spot.floor) { touch.move(held, at.point, at.floor, ended) }
                 else if ended { touch.move(held, device.spot.point, device.spot.floor, true) }
                 if ended { self.held = nil }
             })

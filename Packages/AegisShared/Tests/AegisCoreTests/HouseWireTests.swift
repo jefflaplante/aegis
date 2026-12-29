@@ -33,7 +33,7 @@ final class HouseWireTests: XCTestCase {
         XCTAssertEqual(s.automations, [HouseAutomation(id: "automation.a", name: "automation.a", triggers: ["binary_sensor.m"])])
         XCTAssertEqual([s.plan, s.requestID], ["abc", "r1"])
         XCTAssertTrue(s.editable && s.relations)
-        XCTAssertFalse(s.shows, "an older gateway does not say")
+        XCTAssertFalse(s.shows || s.outside, "an older gateway does not say")
         XCTAssertEqual(s.placements[0].shows, "light")
     }
 
@@ -86,6 +86,21 @@ final class HouseWireTests: XCTestCase {
         XCTAssertEqual(c.state?.editable, false)
         c.restart(state(rev: 2, [at("a", 3)]))
         XCTAssertEqual(c.placed("a")?.x, 3, "after a reconnect the gateway's word counts, whatever its number")
+    }
+
+    func testPlacesOutside() throws {
+        guard case .houseState(let s) = try decode(#"""
+        {"type": "house_state", "rev": 1, "plan": "p", "outside": true, "placements": [
+         {"entity": "light.porch", "floor": "ground", "x": 5.5, "y": -1, "z": 2.4, "room": "Hall", "dx": 0.4, "dy": 0, "ox": 0, "oy": -1},
+         {"entity": "light.den", "floor": "ground", "x": 1, "y": 5, "z": 2.4, "room": "Den", "dx": 0.4, "dy": 0.5}]}
+        """#) else { return XCTFail() }
+        XCTAssertTrue(s.outside)
+        XCTAssertEqual(s.placements.map(\.isOutside), [true, false])
+        func sent(_ p: HousePlaced) throws -> [String: Any] {
+            try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(HousePlaceOut(requestID: "r", house: "home", placed: p))) as? [String: Any])
+        }
+        XCTAssertEqual(try sent(s.placements[0])["oy"] as? Double, -1)
+        XCTAssertNil(try sent(s.placements[1])["oy"])
     }
 
     func testDeclared() { XCTAssertTrue(Capability.declared.contains(Capability.houseV1)) }
