@@ -61,6 +61,8 @@ final class ParityTests: XCTestCase {
         "NSLocalNetworkUsageDescription",
         // The focus timer.
         "NSAlarmKitUsageDescription",
+        // Saving a camera clip: Aegis Health has no cameras.
+        "NSPhotoLibraryAddUsageDescription",
     ]
     private static let onlyAegisHealth: Set<String> = ["askCoach"]
 
