@@ -2,6 +2,7 @@
 import CoreGraphics
 import ImageIO
 import Metal
+import simd
 import XCTest
 @testable import AegisHouse
 
@@ -74,6 +75,78 @@ final class HouseStageTests: XCTestCase {
         let next = try color(lit, stage, spots[1]) - color(dark, stage, spots[1])
         XCTAssertGreaterThan(inside.x, 60, "the lamp's room turns warm")
         XCTAssertLessThan(abs(next.x) + abs(next.y) + abs(next.z), 2, "the next room stays as it was")
+    }
+
+    /// A lamp outside lights the wall it hangs on and the ground, less and
+    /// less, and nothing indoors or behind the house.
+    func testALampOutside() async throws {
+        let model = HouseModel(SampleHouse.plan), stage = try HouseStage(model)
+        var show = HouseShow()
+        show.floor = 0
+        settle(stage, show)
+        func lamp(_ p: PlanPoint) -> HouseShow.Lamp {
+            .init(id: "o", room: HouseShow.Lamp.outside, at: HouseFrame.world(p, 2.4), color: SIMD3(1, 0.8, 0.5), level: 1)
+        }
+        let around = [SIMD3<Float>(-3, 0, -11), SIMD3(18, 0, 6)]
+        func look(_ yaw: Float) { stage.camera.show(stage.camera.framing(low: around[0], high: around[1], yaw: yaw, pitch: 0.7), animated: false) }
+        look(0)
+        let front = try XCTUnwrap(model.nearestEdge(PlanPoint(5.5, -1), floor: 0)).point.y
+        let ground = [-0.8, -2.5, -4, -7.8].map { HouseFrame.world(PlanPoint(5.5, front + $0), 0) }
+        let wall = [5.5, 6.5, 7.6].map { HouseFrame.world(PlanPoint($0, front - 0.01), 1) }
+        let behind = HouseFrame.world(PlanPoint(5.5, 10), 0), indoors = HouseFrame.world(PlanPoint(6, 3.5), 0.01)
+        let all = ground + wall + [behind, indoors]
+        let dark = try await picture(stage)
+        show.lamps = [lamp(PlanPoint(5.5, front - 0.8))]
+        settle(stage, show)
+        let lit = try await picture(stage, name: "porch")
+        let more = try all.map { try color(lit, stage, $0).x - color(dark, stage, $0).x }
+        XCTAssertGreaterThan(more[0], 60)
+        XCTAssertTrue(more[0] > more[1] && more[1] > more[2] && more[2] > 2, "\(more)")
+        XCTAssertLessThan(abs(more[3]), 2, "beyond its reach")
+        XCTAssertGreaterThan(more[4], 40, "the wall")
+        XCTAssertTrue(more[5] > more[6], "\(more)")
+        XCTAssertLessThan(abs(more[7]) + abs(more[8]), 2, "behind the house, and indoors")
+
+        // Behind it: the front stays dark.
+        show.lamps = [lamp(PlanPoint(5.5, 8))]
+        settle(stage, show)
+        let back = try await picture(stage, name: "behind")
+        let other = try all.map { try color(back, stage, $0).x - color(dark, stage, $0).x }
+        XCTAssertTrue(other[0..<7].allSatisfy { abs($0) < 2 } && abs(other[8]) < 2, "\(other)")
+        XCTAssertGreaterThan(other[7], 60)
+        // A lamp indoors never lights the outside.
+        let hall = try XCTUnwrap(model.room(named: "Hall"))
+        show.lamps = [.init(id: "o", room: hall.id, at: HouseFrame.world(PlanPoint(5.5, 0.5), 2.4), color: SIMD3(1, 0.8, 0.5), level: 1)]
+        settle(stage, show)
+        let inside = try await picture(stage)
+        for p in ground + wall { XCTAssertLessThan(abs(try color(inside, stage, p).x - color(dark, stage, p).x), 2) }
+    }
+
+    /// The whole house shows with the devices outside it, and one can be put
+    /// down there.
+    func testAPlaceOutsideUnderTheFinger() throws {
+        let model = HouseModel(SampleHouse.plan), stage = try HouseStage(model), size = SIMD2<Float>(1200, 800)
+        settle(stage, HouseShow())
+        stage.reshape(1.5)
+        stage.frame(animated: false)
+        let near = stage.camera.pose.distance
+        var show = HouseShow()
+        show.floor = 0
+        show.still = true
+        let at = HouseFrame.world(PlanPoint(3, -9), 2.4), look = HouseShow.Look(symbol: "x", glyph: 0, fill: 0, border: 0)
+        show.badges = [.init(id: "gate", floor: 0, at: at, look: look, beside: 0)]
+        settle(stage, show)
+        XCTAssertGreaterThan(stage.camera.pose.distance, near)
+        let p = try XCTUnwrap(stage.camera.project(at, in: size)).at
+        XCTAssertTrue((0...1200).contains(p.x) && (0...800).contains(p.y))
+        XCTAssertNil(stage.ground(at: p, in: size, height: 2.4))
+        let hit = try XCTUnwrap(stage.ground(at: p, in: size, height: 2.4, outside: 0))
+        XCTAssertNil(hit.room)
+        XCTAssertEqual(hit.point.x, 3, accuracy: 0.01)
+        XCTAssertEqual(hit.point.y, -9, accuracy: 0.01)
+        stage.frame(room: 0, animated: false)
+        let close = try XCTUnwrap(stage.camera.project(at, in: size)).at
+        XCTAssertTrue((0...1200).contains(close.x) && (0...800).contains(close.y), "a room shows with what is outside its wall")
     }
 
     func testRestsWhenNothingMoves() throws {
@@ -150,6 +223,20 @@ final class HouseStageTests: XCTestCase {
         XCTAssertNil(stage.room(at: SIMD2(2, 2), in: size))
     }
 
+    /// Opened while devices are being moved, or in a room: an icon at once,
+    /// not a point as large as one.
+    func testAnIconFromTheStart() async throws {
+        let model = HouseModel(SampleHouse.plan), stage = try HouseStage(model)
+        var drawn: [String] = []
+        stage.picture = { drawn.append($0.symbol); return nil }
+        var show = HouseShow()
+        show.badges = [.init(id: "den", floor: 0, at: HouseFrame.world(PlanPoint(2, 5), 1),
+                             look: .init(symbol: "lightbulb", glyph: 1, fill: 2, border: 3), near: true)]
+        settle(stage, show)
+        _ = try await picture(stage)
+        XCTAssertEqual(drawn, ["", "lightbulb"])
+    }
+
     /// Points from afar, icons in the room picked or close by; a finger
     /// means a device only when it is an icon.
     func testPointsFromAfarIconsInARoom() async throws {
@@ -189,6 +276,18 @@ final class HouseStageTests: XCTestCase {
         XCTAssertEqual(stage.badge(at: try at(studio), in: size), "Studio")
     }
 
+    /// Lamps outside for the two below, when asked: HOUSE_OUTSIDE=1, or
+    /// "only" for no lamps inside. One before each side of the floor.
+    private func outside(_ model: HouseModel, floor: Int) -> [HouseShow.Lamp] {
+        guard ProcessInfo.processInfo.environment["HOUSE_OUTSIDE"] != nil else { return [] }
+        let all = model.edges(floor).joined(), low = all.reduce(PlanPoint(repeating: .infinity), simd_min), high = all.reduce(PlanPoint(repeating: -.infinity), simd_max)
+        let mid = (low + high) / 2
+        return [PlanPoint(low.x, mid.y), PlanPoint(high.x, mid.y), PlanPoint(mid.x, low.y), PlanPoint(mid.x, high.y)].enumerated().compactMap { i, p in
+            guard let e = model.nearestEdge(p + (p - mid) * 0.01, floor: floor) else { return nil }
+            return .init(id: "o\(floor)\(i)", room: HouseShow.Lamp.outside, at: HouseFrame.world(e.point + e.out * 0.5, model.floors[floor].base + 2.4), color: SIMD3(1, 0.82, 0.55), level: 1)
+        }
+    }
+
     /// Another plan, to look at: HOUSE_PLAN names the file, HOUSE_SHOTS the
     /// directory for the pictures. Prints counts only.
     func testDrawsAnotherPlan() async throws {
@@ -200,13 +299,20 @@ final class HouseStageTests: XCTestCase {
         show.lamps = model.rooms.enumerated().filter { $0.offset % 3 == 0 }.map { _, r in
             .init(id: "\(r.id)", room: r.id, at: HouseFrame.world(r.label, r.z.lowerBound + 2.2), color: SIMD3(1, 0.82, 0.55), level: 1)
         }
+        if ProcessInfo.processInfo.environment["HOUSE_OUTSIDE"] == "only" { show.lamps = [] }
+        let within = show.lamps
         for floor in model.floors.indices {
             show.floor = floor
+            show.lamps = within + outside(model, floor: floor)
             settle(stage, show)
             stage.frame(animated: false)
             _ = try await picture(stage, 1800, 1200, name: "plan-floor\(floor)")
         }
         show.floor = nil
+        show.lamps = within + model.floors.indices.flatMap { outside(model, floor: $0) }
+        settle(stage, show)
+        stage.frame(animated: false)
+        _ = try await picture(stage, 1800, 1200, name: "plan-whole")
         show.apart = 0.55
         settle(stage, show)
         stage.frame(animated: false)
@@ -235,6 +341,7 @@ final class HouseStageTests: XCTestCase {
         var show = HouseShow()
         show.lamps = model.rooms.map { .init(id: "\($0.id)", room: $0.id, at: HouseFrame.world($0.label, $0.z.lowerBound + 2.3), color: SIMD3(1, 0.8, 0.5), level: 1) }
         show.fans = [.init(id: "f", floor: 0, at: HouseFrame.world(PlanPoint(9, 3), 1.2), speed: 1)]
+        show.lamps += model.floors.indices.flatMap { outside(model, floor: $0) }
         settle(stage, show)
         stage.frame(animated: false)
         print("built in \(Int((CACurrentMediaTime() - began) * 1000)) ms")

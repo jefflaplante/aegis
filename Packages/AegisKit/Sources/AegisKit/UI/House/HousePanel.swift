@@ -55,14 +55,14 @@ struct HousePanel: View {
     }
 
     private func device(_ d: HouseDevice) -> some View {
-        let place = d.spot.room.map { made.rooms[$0].name }, notice = entities.notices[d.id]?.text
+        let place = d.place(in: made), notice = entities.notices[d.id]?.text
         return HStack(spacing: 10) {
             Button { act(d) } label: {
                 HStack(spacing: 10) {
                     HouseBadge(look: d.look, size: 28).accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 1) {
                         Text(verbatim: d.name).font(Theme.body(13)).foregroundStyle(Theme.text).lineLimit(2)
-                        Text(verbatim: notice ?? [d.status, room == nil ? place : nil].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
+                        Text(verbatim: notice ?? [d.status, room == nil || d.spot.outside ? place : nil].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
                             .font(Theme.body(11)).foregroundStyle(notice == nil ? Theme.dim : Theme.warn)
                     }
                     Spacer(minLength: 0)
@@ -72,7 +72,7 @@ struct HousePanel: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel(d.name)
-            .accessibilityValue([d.status, place.map { "in \($0)" }, notice].compactMap { $0 }.joined(separator: ", "))
+            .accessibilityValue([d.status, place.map { d.spot.outside ? $0 : "in \($0)" }, notice].compactMap { $0 }.joined(separator: ", "))
             HUDIconButton(symbol: "slider.horizontal.3", label: "Properties of \(d.name)") { properties(d) }
         }
     }
@@ -177,7 +177,8 @@ struct HousePanel: View {
                     HouseBadge(look: d.look, size: 28).accessibilityHidden(true)
                     VStack(alignment: .leading) {
                         Text(verbatim: d.name).font(Theme.body(13)).foregroundStyle(Theme.text)
-                        Text(verbatim: d.spot.room.map { made.rooms[$0].name } ?? "outside the rooms").font(Theme.body(11)).foregroundStyle(Theme.dim)
+                        Text(verbatim: d.place(in: made) ?? "Outside the rooms").font(Theme.body(11))
+                            .foregroundStyle(d.spot.outside ? Theme.warn : Theme.dim)
                     }
                     Spacer()
                     HUDIconButton(symbol: "slider.horizontal.3", label: "Properties of \(d.name)") { properties(d) }
@@ -187,7 +188,7 @@ struct HousePanel: View {
                     }
                 }
             } else {
-                Text("Drag a device to move it. Tap one to change or remove it. Pick one from the list to add it.")
+                Text("Drag a device to move it, past an outer wall to put it outside. Tap one to change or remove it. Pick one from the list to add it.")
                     .font(Theme.body(12)).foregroundStyle(Theme.dim)
             }
             HUDLabel(text: "Add a device", color: Theme.dim, size: 10).accessibilityAddTraits(.isHeader)
@@ -207,7 +208,7 @@ struct HousePanel: View {
             if hub.candidates.isEmpty, !hub.searching { Text("Nothing found.").font(Theme.body(12)).foregroundStyle(Theme.faint) }
             HUDLabel(text: "In the house", color: Theme.dim, size: 10).accessibilityAddTraits(.isHeader)
             ForEach(scene.devices) { d in
-                choice(d.name, d.spot.room.map { made.rooms[$0].name }, HouseBadge(look: d.look, size: 24), chosen: picked == d.id) {
+                choice(d.name, d.place(in: made), HouseBadge(look: d.look, size: 24), chosen: picked == d.id) {
                     picked = picked == d.id ? nil : d.id
                 }
             }

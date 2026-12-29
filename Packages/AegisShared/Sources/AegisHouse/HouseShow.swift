@@ -4,12 +4,15 @@ import simd
 /// What is to be seen in the house: the drawing's whole input besides the
 /// plan and the camera. Points are in the scene's frame, floors together.
 public struct HouseShow: Equatable, Sendable {
-    /// A light. It lights its own room and no other.
+    /// A light. It lights its own room and no other, or, with `room`
+    /// `outside`, the outer walls and the ground.
     public struct Lamp: Equatable, Sendable {
         public var id: String, room: Int, at: SIMD3<Float>
         public var color: SIMD3<Float>
         /// 0 off, 1 full.
         public var level: Float
+        /// In place of a room.
+        public static let outside = -2
         public init(id: String, room: Int, at: SIMD3<Float>, color: SIMD3<Float>, level: Float) {
             (self.id, self.room, self.at, self.color, self.level) = (id, room, at, color, level)
         }
@@ -25,12 +28,15 @@ public struct HouseShow: Equatable, Sendable {
         public var room: Float
         /// An icon however far away.
         public var near: Bool
+        /// It is outside the house, next to this room.
+        public var beside: Int?
         public init(
             id: String, floor: Int, at: SIMD3<Float>, look: Look, dot: Look? = nil, dotSize: Float = HouseMarks.dot, room: Float = 3,
-            near: Bool = false
+            near: Bool = false, beside: Int? = nil
         ) {
             (self.id, self.floor, self.at, self.look) = (id, floor, at, look)
             (self.dot, self.dotSize, self.room, self.near) = (dot ?? look.point(look.border), dotSize, room, near)
+            self.beside = beside
         }
     }
 
@@ -86,7 +92,14 @@ public struct HouseShow: Equatable, Sendable {
         }
     }
 
+    /// From a device outside to its wall, while devices are being moved.
+    public struct Tether: Equatable, Sendable {
+        public var floor: Int, from: SIMD3<Float>, to: SIMD3<Float>
+        public init(floor: Int, from: SIMD3<Float>, to: SIMD3<Float>) { (self.floor, self.from, self.to) = (floor, from, to) }
+    }
+
     public var lamps: [Lamp] = []
+    public var tethers: [Tether] = []
     public var badges: [Badge] = []
     public var fans: [Fan] = []
     public var pulses: [Pulse] = []

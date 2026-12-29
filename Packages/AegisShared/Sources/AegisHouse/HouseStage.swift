@@ -19,6 +19,8 @@ public final class HouseStage {
     private let paint: HousePaint
     private var floors: [HouseFloorEntity] = []
     private let things = Entity()
+    private let ground: ModelEntity?
+    private var tethers: [ModelEntity] = []
     private var badges: [String: Mark] = [:]
     /// A device's mark, and how far it has grown from a point to an icon.
     private struct Mark {
@@ -54,6 +56,15 @@ public final class HouseStage {
         eye.components.set(PerspectiveCameraComponent(near: 0.05, far: 900, fieldOfViewInDegrees: 42, fieldOfViewOrientation: .vertical))
         renderer.entities.append(contentsOf: [eye, things])
         renderer.activeCamera = eye
+        if paint.land.isEmpty {
+            ground = nil
+        } else {
+            let paint = paint, first = paint.ground.lowerBound
+            let mesh = try HouseFlatMesh(paint.land, uv: paint.land.indices.map { paint.corner(first + $0 / 3, $0 % 3) }, topology: .triangle)
+            ground = ModelEntity(mesh: try mesh.resource(), materials: [paint.groundMaterial(alpha: 1)])
+            ground?.isEnabled = false
+            renderer.entities.append(ground!)
+        }
         for f in model.floors {
             let e = try HouseFloorEntity(f, model: model, paint: paint, range: paint.floors[f.index])
             floors.append(e)
@@ -73,6 +84,7 @@ public final class HouseStage {
         if next.lamps != was.lamps || next.room != was.room { lit = true }
         if next.badges != was.badges { applyBadges() }
         if next.fans != was.fans { applyFans() }
+        if next.tethers != was.tethers { applyTethers() }
         if next.pulses != was.pulses { applyPulses() }
         if next.arcs != was.arcs {
             arcs.forEach { $0.root.removeFromParent() }
@@ -81,6 +93,9 @@ public final class HouseStage {
         }
         if next.runs != was.runs, !next.arcs.isEmpty { burst = 3.3 }
         for i in floors.indices { floors[i].apply(next, count: floors.count) }
+        // A device came or went outside: the house as a whole has another
+        // size. Not under a hand that is moving one.
+        if case .house = fitted, !next.holdsMarks, outside() != framed { frame(animated: !next.still && !turns) }
     }
 
     /// Something else changed (the camera, the size): draw again.
@@ -151,6 +166,18 @@ public final class HouseStage {
             } else {
                 fans[id]?.fan = fan
             }
+        }
+    }
+
+    private func applyTethers() {
+        tethers.forEach { $0.removeFromParent() }
+        tethers = show.tethers.compactMap { t in
+            let d = t.to - t.from, l = simd_length(d)
+            guard l > 0.01 else { return nil }
+            let e = ModelEntity(mesh: .generateBox(size: SIMD3(0.035, 0.035, l)), materials: [HouseShapes.glow(SIMD3(1, 0.72, 0.36), 0.9)])
+            e.orientation = simd_quatf(from: SIMD3(0, 0, 1), to: d / l)
+            things.addChild(e)
+            return e
         }
     }
 
@@ -259,13 +286,13 @@ public final class HouseStage {
 
     /// How far away the camera is when the floors shown just fit: kept until
     /// one of these changes.
-    private struct Far: Equatable { var aspect: Float, apart: Float, floor: Int? }
+    private struct Far: Equatable { var aspect: Float, apart: Float, floor: Int?, outside: [SIMD3<Float>] }
     private var far: (of: Far, distance: Float)?
 
     /// How much closer the camera is than the overview.
     private var zoom: Float {
         if case .house = fitted, !camera.isMoving { return 1 }
-        let now = Far(aspect: camera.aspect, apart: show.apart, floor: show.floor)
+        let now = Far(aspect: camera.aspect, apart: show.apart, floor: show.floor, outside: outside())
         if far?.of != now { far = (now, camera.framing(corners(), pitch: overlook).distance) }
         return far!.distance / max(0.1, camera.pose.distance)
     }
@@ -287,9 +314,10 @@ public final class HouseStage {
 
     private func grow(_ id: String, to growth: Float) {
         guard var held = badges[id], held.growth != growth else { return }
-        let was = held.look
+        // It starts out drawn as a point.
+        let was = held.growth == nil ? held.badge.dot : held.look
         held.growth = growth
-        if held.look != was || held.entity.model?.materials.isEmpty != false { held.entity.model?.materials = [material(held.look)] }
+        if held.look != was { held.entity.model?.materials = [material(held.look)] }
         badges[id] = held
     }
 
@@ -318,6 +346,16 @@ public final class HouseStage {
             held.entity.position = at - ahead * min(0.1, depth * 0.2) + (right * held.aside.x - up * held.aside.y) * k * depth
             held.entity.orientation = turn
             held.entity.scale = SIMD3(repeating: k * depth * held.size)
+        }
+        // The ground goes with the lowest floor, which stands in it. The
+        // light on it is that of the house as it stands, also with the
+        // floors apart.
+        let on = show.lamps.contains { $0.room == HouseShow.Lamp.outside && (levels[$0.id] ?? 0) > 0.003 }
+        ground?.isEnabled = on && (show.floor.map { $0 <= model.entrance + 1 } ?? true)
+        ground?.position = lift(0)
+        for (e, t) in zip(tethers, show.tethers) {
+            e.position = (t.from + t.to) / 2 + lift(t.floor)
+            e.isEnabled = isShown(t.floor)
         }
         for held in fans.values {
             held.entity.position = held.fan.at + lift(held.fan.floor) + SIMD3(0, 0.12, 0)
@@ -348,8 +386,11 @@ public final class HouseStage {
         }.min { $0.d < $1.d }?.id
     }
 
-    /// The point of a floor under a point of the view, and its room.
-    public func ground(at p: SIMD2<Float>, in size: SIMD2<Float>, height: Float = 0) -> (floor: Int, point: PlanPoint, room: Int?)? {
+    /// The point of a floor under a point of the view, and its room. Where
+    /// there is no room, the point at the height of the floor `outside`.
+    public func ground(
+        at p: SIMD2<Float>, in size: SIMD2<Float>, height: Float = 0, outside: Int? = nil
+    ) -> (floor: Int, point: PlanPoint, room: Int?)? {
         let ray = camera.ray(p, in: size)
         var best: (t: Float, floor: Int, point: PlanPoint, room: Int?)?
         for f in model.floors where isShown(f.index) {
@@ -360,6 +401,14 @@ public final class HouseStage {
                 guard t > 0.05, t < (best?.t ?? .infinity) else { continue }
                 let w = HouseFrame.plan(ray.from + ray.along * t), q = PlanPoint(w.x, w.y)
                 if room.contains(q) { best = (t, f.index, q, r) }
+            }
+        }
+        if best == nil, let outside, isShown(outside), abs(ray.along.y) > 1e-4 {
+            let t = (Float(model.floors[outside].base) + lift(outside).y + height - ray.from.y) / ray.along.y
+            let w = HouseFrame.plan(ray.from + ray.along * t), q = PlanPoint(w.x, w.y)
+            // Towards the horizon everything is far away.
+            if t > 0.05, let edge = model.nearestEdge(q, floor: outside), simd_distance(edge.point, q) < 3 * HouseModel.farthest {
+                return (outside, q, nil)
             }
         }
         return best.map { ($0.floor, $0.point, $0.room) }
@@ -405,8 +454,19 @@ public final class HouseStage {
                 let a = HouseFrame.world(p, f.base) + SIMD3(0, l.lift, 0)
                 return [a, SIMD3(a.x, top + l.lift, a.z)]
             }
-        }
+        } + outside()
     }
+
+    /// The devices outside, on the floors shown, in the places they have
+    /// when the floors have come to rest.
+    private func outside() -> [SIMD3<Float>] {
+        show.badges.filter { $0.beside != nil }.compactMap { b in
+            let l = show.layout(of: b.floor, count: model.floors.count)
+            return l.shown > 0.5 ? b.at + SIMD3(0, l.lift, 0) : nil
+        }.sorted { ($0.x, $0.y, $0.z) < ($1.x, $1.y, $1.z) }
+    }
+    /// Those of the last `frame`.
+    private var framed: [SIMD3<Float>] = []
 
     /// What the camera was last told to show whole. A hand on the camera
     /// ends it.
@@ -434,6 +494,7 @@ public final class HouseStage {
 
     public func frame(animated: Bool) {
         fitted = .house
+        framed = outside()
         let pitch = overlook
         camera.show(
             turns ? camera.framingAllRound(corners(), yaw: camera.pose.yaw, pitch: pitch) : camera.framing(corners(), pitch: pitch),
@@ -448,6 +509,10 @@ public final class HouseStage {
         let r = model.rooms[room], up = lift(r.floor)
         var a = HouseFrame.world(r.low, r.z.lowerBound) + up, b = HouseFrame.world(r.high, r.z.lowerBound + 1.2) + up
         (a, b) = (simd_min(a, b), simd_max(a, b))
+        // With the devices outside its walls.
+        for badge in show.badges where badge.beside == room {
+            (a, b) = (simd_min(a, badge.at + up), simd_max(b, badge.at + up))
+        }
         var pose = camera.framing(low: a, high: b, yaw: camera.pose.yaw, pitch: 0.8)
         pose.distance *= 1.35
         // A little low in the view: the room's name is at the top.

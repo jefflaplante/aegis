@@ -44,7 +44,8 @@ struct HouseDeviceSheet: View {
         VStack(alignment: .leading, spacing: 12) {
             Rectangle().fill(Theme.line).frame(height: 1).accessibilityHidden(true)
             HouseProperties(
-                device: device, made: made, canEdit: canEdit, keepsShows: hub.houses[house]?.contents.state?.shows == true, notice: hub.notice,
+                device: device, made: made, canEdit: canEdit, keepsShows: hub.houses[house]?.contents.state?.shows == true,
+                keepsOutside: hub.houses[house]?.contents.state?.outside == true, notice: hub.notice,
                 change: { model.changeHouse(house, entity: device.id, to: $0) },
                 remove: { removed(device) })
                 .id(device.id)
@@ -59,6 +60,8 @@ struct HouseProperties: View {
     let canEdit: Bool
     /// The gateway can store what a device is drawn as.
     let keepsShows: Bool
+    /// The gateway can store a place outside.
+    var keepsOutside = false
     let notice: String?
     let change: (HousePlaced) -> Void
     let remove: () -> Void
@@ -66,6 +69,8 @@ struct HouseProperties: View {
     @State private var label = ""
 
     static let outdated = "This gateway cannot store a choice here yet. Update Conduit to change it."
+
+    static let staysInside = "This gateway cannot keep devices outside the walls yet. Update Conduit to place one there."
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -123,16 +128,20 @@ struct HouseProperties: View {
     }
 
     private var room: some View {
-        let here = device.spot.room.map { made.rooms[$0].name } ?? "Outside the rooms"
+        let here = device.place(in: made) ?? "Outside the rooms"
         return VStack(alignment: .leading, spacing: 6) {
             HUDLabel(text: "Room", color: Theme.dim, size: 10)
             if canEdit {
                 Menu {
+                    Button { if let next = made.placeOutside(from: device.spot) { change(device.placed.moved(to: next)) } } label: {
+                        if device.spot.outside { Label("Outside", systemImage: "checkmark") } else { Text("Outside, through the nearest wall") }
+                    }
+                    .disabled(!keepsOutside || device.spot.outside)
                     ForEach(made.floors) { f in
                         Section(f.name) {
                             ForEach(f.rooms.map { made.rooms[$0] }.filter { !$0.quiet }) { r in
                                 Button { if let next = Self.moved(device, to: r, in: made) { change(next) } } label: {
-                                    if r.id == device.spot.room { Label(r.name, systemImage: "checkmark") } else { Text(verbatim: r.name) }
+                                    if r.id == device.spot.room, !device.spot.outside { Label(r.name, systemImage: "checkmark") } else { Text(verbatim: r.name) }
                                 }
                             }
                         }
@@ -149,6 +158,9 @@ struct HouseProperties: View {
                 .menuStyle(.button).buttonStyle(.plain)
                 .fixedSize()
                 .accessibilityLabel("Room, \(here)")
+                if !keepsOutside {
+                    Text(Self.staysInside).font(Theme.body(11)).foregroundStyle(Theme.faint).fixedSize(horizontal: false, vertical: true)
+                }
             } else {
                 Text(verbatim: here).font(Theme.body(13)).foregroundStyle(Theme.text)
             }
@@ -157,9 +169,8 @@ struct HouseProperties: View {
 
     /// The middle of another room, as high over its floor as it was.
     static func moved(_ d: HouseDevice, to r: HouseModel.Room, in made: HouseModel) -> HousePlaced? {
-        guard r.id != d.spot.room else { return nil }
-        let ground = d.spot.room.map { made.rooms[$0].ground(at: d.spot.point) } ?? made.ground(at: d.spot.point, floor: d.spot.floor)
-        return made.place(at: r.label, height: d.spot.z - ground, floor: r.floor).map { d.placed.moved(to: $0) }
+        guard r.id != d.spot.room || d.spot.outside else { return nil }
+        return made.place(at: r.label, height: d.spot.z - made.level(of: d.spot), floor: r.floor).map { d.placed.moved(to: $0) }
     }
 }
 

@@ -189,7 +189,7 @@ final class HouseTests: XCTestCase {
         let wide = HouseModel(SampleHouse.plan, values: ["studio_wall": 1])
         XCTAssertEqual(try XCTUnwrap(wide.spot(p)).point.x, 10.75, accuracy: 1e-9)
         // Off the plan, or in a wall: into the nearest room.
-        let off = try XCTUnwrap(house.place(at: PlanPoint(-4, 1), height: 1, floor: 0))
+        let off = try XCTUnwrap(house.place(at: PlanPoint(-4, 1), height: 1, floor: 0, outside: false))
         XCTAssertEqual(off.room, "Workshop")
         XCTAssertEqual(off.x, HouseModel.wallMargin, accuracy: 1e-6)
         // Higher than the ceiling, and lower than a sloping floor.
@@ -211,6 +211,88 @@ final class HouseTests: XCTestCase {
             }
         }
         XCTAssertEqual(try JSONDecoder().decode(HousePlacement.self, from: JSONEncoder().encode(p)), p)
+    }
+
+    /// Clearly past the outer wall is outside; from there a device goes with
+    /// the wall and keeps its distance.
+    func testPlacesOutside() throws {
+        let edge = try XCTUnwrap(house.nearestEdge(PlanPoint(5.5, -3), floor: 0)).point.y
+        XCTAssertLessThan(edge, 0.001)
+        XCTAssertEqual(try XCTUnwrap(house.place(at: PlanPoint(5.5, edge - 0.2), height: 1, floor: 0)).ox, nil, "the wall holds it")
+        let p = try XCTUnwrap(house.place(at: PlanPoint(5.5, edge - 0.3), height: 2.4, floor: 0))
+        XCTAssertEqual(p.room, "Hall")
+        XCTAssertEqual([p.x, p.y, p.z], [5.5, edge - 0.3, 2.4])
+        XCTAssertEqual(try XCTUnwrap(p.dy), 0, "the fractions stay in the room: an older app draws it at the wall")
+        let hall = try room("Hall")
+        XCTAssertEqual(house.spot(p), .init(floor: 0, room: hall.id, point: PlanPoint(5.5, edge - 0.3), z: 2.4, outside: true))
+        XCTAssertEqual(try JSONDecoder().decode(HousePlacement.self, from: JSONEncoder().encode(p)), p)
+
+        // North of the studio, whose outer wall moves: neither fixed nor
+        // stretched.
+        let n = try XCTUnwrap(house.place(at: PlanPoint(12.5, 0.7), height: 2, floor: 0))
+        let s = try XCTUnwrap(house.spot(n))
+        for by in [-1.0, 1] {
+            let moved = HouseModel(SampleHouse.plan, values: ["studio_wall": by])
+            let t = try XCTUnwrap(moved.spot(n))
+            XCTAssertTrue(t.outside)
+            XCTAssertEqual(t.point.x, s.point.x + by, accuracy: 1e-6)
+            XCTAssertEqual(t.point.y, s.point.y, accuracy: 1e-6)
+        }
+        // Never further than one can look for it, never in a wall.
+        let far = try XCTUnwrap(house.place(at: PlanPoint(5, -500), height: 2, floor: 0))
+        XCTAssertEqual(far.y, edge - HouseModel.farthest, accuracy: 1e-6)
+        for f in house.floors {
+            for i in 0..<400 {
+                let q = PlanPoint(Double(i % 20) * 1.3 - 5, Double(i / 20) - 6), p = try XCTUnwrap(house.place(at: q, height: 2, floor: f.index))
+                let s = try XCTUnwrap(house.spot(p))
+                XCTAssertEqual(s.outside, house.isOut(q, floor: f.index))
+                XCTAssertEqual(s.outside, house.room(at: s.point, floor: f.index) == nil)
+                XCTAssertLessThan(PlaneMath.length(s.point - PlanPoint(p.x, p.y)), 1e-6)
+            }
+        }
+        // Its room is gone: where it was.
+        var gone = p
+        gone.room = "Pantry"
+        XCTAssertEqual(try XCTUnwrap(house.spot(gone)).point, PlanPoint(p.x, p.y))
+        XCTAssertTrue(try XCTUnwrap(house.spot(gone)).outside)
+        // Without pointing: through the nearest wall.
+        let out = try XCTUnwrap(house.placeOutside(from: .init(floor: 0, room: hall.id, point: PlanPoint(5.5, 0.4), z: 1)))
+        XCTAssertEqual(out.y, edge - HouseModel.porchGap, accuracy: 1e-6)
+        XCTAssertEqual(house.level(of: try XCTUnwrap(house.spot(out))), 0)
+    }
+
+    func testLightOutsideStopsAtTheWalls() {
+        let p = PlanPoint(5.5, -1), pool = house.seen(from: p, floor: 0)
+        func lit(_ q: PlanPoint) -> Bool { PlaneMath.contains(pool, q) }
+        XCTAssertTrue(lit(PlanPoint(5.5, -5)) && lit(PlanPoint(2, -1.5)))
+        XCTAssertFalse(lit(PlanPoint(5.5, 1)), "indoors")
+        XCTAssertFalse(lit(PlanPoint(5.5, -7.5)), "too far")
+        let corner = house.seen(from: PlanPoint(-0.6, -0.6), floor: 0)
+        XCTAssertTrue(PlaneMath.contains(corner, PlanPoint(-0.6, 4)) && PlaneMath.contains(corner, PlanPoint(4, -0.6)))
+        XCTAssertFalse(PlaneMath.contains(corner, PlanPoint(3, 3)))
+        XCTAssertEqual(HouseModel.fade(0), 1)
+        XCTAssertEqual(HouseModel.fade(HouseModel.reach), 0)
+        XCTAssertEqual((1..<60).filter { HouseModel.fade(Double($0) / 10) >= HouseModel.fade(Double($0 - 1) / 10) }, [])
+        XCTAssertLessThan(HouseModel.fade(5.9), 0.001, "no edge where it ends")
+    }
+
+    func testTheGroundFollowsASlope() throws {
+        XCTAssertEqual(house.entrance, 0)
+        XCTAssertEqual(house.earth(at: PlanPoint(-5, 3)), 0)
+        var s = HouseModel(SampleHouse.plan)
+        s.floors.insert(HouseModel.Floor(id: "low", index: 0, name: "Low", rooms: [0], base: -2.5, top: -0.3), at: 0)
+        for i in s.floors.indices { s.floors[i].index = i }
+        for i in s.rooms.indices { s.rooms[i].floor += 1 }
+        s.rooms[0].floor = 0
+        s.rooms[0].slope = PlanPoint(-2.5, -1)
+        let r = s.rooms[0]
+        XCTAssertEqual(s.entrance, 1)
+        XCTAssertEqual(s.earth(at: PlanPoint(0, r.low.y - 3)), -2.5)
+        XCTAssertEqual(s.earth(at: PlanPoint(0, (r.low.y + r.high.y) / 2)), -1.25, accuracy: 1e-9)
+        XCTAssertEqual(s.earth(at: PlanPoint(0, r.high.y + 3)), 0)
+        let land = house.land()
+        XCTAssertEqual(land.count % 6, 0)
+        XCTAssertTrue(land.allSatisfy { abs($0.y + 0.03) < 1e-6 })
     }
 
     func testBuildAndCache() async {

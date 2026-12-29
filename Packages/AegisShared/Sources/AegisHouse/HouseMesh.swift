@@ -158,8 +158,14 @@ struct HouseMesher {
                     let out = PlanPoint(d.y, -d.x) / l
                     let room = style.room ?? roomAt((a + b) / 2 + out * 0.12)
                     let A = SIMD3(a, z0), B = SIMD3(b, z0), C = SIMD3(b, z1), D = SIMD3(a, z1), N = SIMD3(out, 0)
-                    triangle(A, B, C, N, room, surface)
-                    triangle(A, C, D, N, room, surface)
+                    if room == nil, surface == .wall {
+                        // Lamps outside light it: in pieces, or a long wall
+                        // would have too few colours for a soft pool.
+                        pieces(A, B, D, N, surface)
+                    } else {
+                        triangle(A, B, C, N, room, surface)
+                        triangle(A, C, D, N, room, surface)
+                    }
                     guard style.edges else { continue }
                     line(D, C)
                     if style.foot { line(A, B) }
@@ -169,6 +175,21 @@ struct HouseMesher {
             }
             cap(polygon, up: true, surface, room: style.room) { _ in z1 }
             if style.under { cap(polygon, up: false, surface, room: style.room) { _ in z0 } }
+        }
+    }
+
+    /// The upright face from `a` along to `b` and up to `d`, in pieces of
+    /// about a metre.
+    private mutating func pieces(_ a: SIMD3<Double>, _ b: SIMD3<Double>, _ d: SIMD3<Double>, _ n: SIMD3<Double>, _ surface: HouseSurface) {
+        let u = b - a, v = d - a
+        let nu = max(1, Int((simd_length(u) / 1.2).rounded(.up))), nv = max(1, Int((simd_length(v) / 1.4).rounded(.up)))
+        func at(_ i: Int, _ j: Int) -> SIMD3<Double> { a + u * (Double(i) / Double(nu)) + v * (Double(j) / Double(nv)) }
+        for i in 0..<nu {
+            for j in 0..<nv {
+                let p = at(i, j), q = at(i + 1, j), r = at(i + 1, j + 1), s = at(i, j + 1)
+                triangle(p, q, r, n, nil, surface)
+                triangle(p, r, s, n, nil, surface)
+            }
         }
     }
 

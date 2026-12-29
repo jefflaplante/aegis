@@ -347,9 +347,10 @@ struct HouseScreen: View {
             out: { options.room = nil },
             move: { id, at, floor, ended in
                 guard editing, let d = scene.device(id) else { return }
-                let ground = d.spot.room.map { made.rooms[$0].ground(at: d.spot.point) } ?? made.ground(at: d.spot.point, floor: d.spot.floor)
-                guard let p = made.place(at: at, height: d.spot.z - ground, floor: floor) else { return }
+                let height = d.spot.z - made.level(of: d.spot)
+                guard let p = made.place(at: at, height: height, floor: floor, outside: keepsOutside) else { return }
                 let placed = d.placed.moved(to: p)
+                sayWhere(d, placed, wanted: at, floor: floor, in: made)
                 options.picked = id
                 draft = ended ? nil : placed
                 if ended { model.changeHouse(spec.house, entity: id, to: placed) }
@@ -383,10 +384,26 @@ struct HouseScreen: View {
     }
 
     private func drop(_ id: String, at: PlanPoint, height: Double, floor: Int, in made: HouseModel) {
-        guard let p = made.place(at: at, height: height, floor: floor) else { return }
+        guard let p = made.place(at: at, height: height, floor: floor, outside: keepsOutside) else { return }
+        if !keepsOutside, made.isOut(at, floor: floor) { hint = HouseProperties.staysInside }
         model.changeHouse(spec.house, entity: id, to: HousePlaced(entity: id, p))
         placing = nil
         options.picked = id
+    }
+
+    private var keepsOutside: Bool { house?.contents.state?.outside == true }
+
+    /// Past the outer wall, that it is outside now, or why it is not.
+    private func sayWhere(_ d: HouseDevice, _ placed: HousePlaced, wanted: PlanPoint, floor: Int, in made: HouseModel) {
+        if !keepsOutside {
+            hint = made.isOut(wanted, floor: floor) ? HouseProperties.staysInside : nil
+        } else if placed.isOutside, let spot = made.spot(placed.placement) {
+            var next = d
+            next.spot = spot
+            hint = next.place(in: made)
+        } else {
+            hint = nil
+        }
     }
 
     /// The chosen device into the chosen room, without pointing.

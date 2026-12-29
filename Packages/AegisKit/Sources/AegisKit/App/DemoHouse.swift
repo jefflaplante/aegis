@@ -12,6 +12,8 @@ enum DemoHouse {
         light("light.studio", "Studio lights", on: true, 100, kelvin: 4500),
         light("light.sunroom", "Sunroom lights", on: false),
         light("light.loft", "Loft lamp", on: true, 45, kelvin: 2400),
+        light("light.porch", "Porch lamp", on: true, 90, kelvin: 2500),
+        light("light.yard", "Yard lamp", on: true, 100, kelvin: 4200),
         EntityState(
             id: "fan.studio", name: "Studio fan", state: "on", attributes: ["percentage": .number(60)],
             capabilities: ["on_off", "percentage"], controllable: true),
@@ -67,11 +69,16 @@ enum DemoHouse {
         ("light.loft", "Loft", 0.5, 0.5, 2.1), ("sensor.loft_temperature", "Loft", 0.1, 0.3, 1.5),
     ]
 
+    /// Outside: before the front door, and behind the house.
+    private static let outside: [(id: String, at: PlanPoint)] = [("light.porch", PlanPoint(5.9, -0.9)), ("light.yard", PlanPoint(8.4, 7.8))]
+
     static func placements(in model: HouseModel) -> [HousePlaced] {
         places.compactMap { p in
             guard let room = model.room(named: p.room) else { return nil }
             let at = room.low + PlanPoint(p.x, p.y) * room.size
             return model.place(at: at, height: p.height, floor: room.floor).map { HousePlaced(entity: p.id, $0) }
+        } + outside.compactMap { p in
+            model.place(at: p.at, height: HouseModel.porch, floor: model.entrance).map { HousePlaced(entity: p.id, $0) }
         }
     }
 
@@ -85,7 +92,7 @@ enum DemoHouse {
 
 extension HousePlaced {
     init(entity: String, _ p: HousePlacement, label: String? = nil) {
-        self.init(entity: entity, floor: p.floor, x: p.x, y: p.y, z: p.z, room: p.room, dx: p.dx, dy: p.dy, label: label)
+        self.init(entity: entity, floor: p.floor, x: p.x, y: p.y, z: p.z, room: p.room, dx: p.dx, dy: p.dy, label: label, ox: p.ox, oy: p.oy)
     }
 
     /// The same device somewhere else.
@@ -95,7 +102,7 @@ extension HousePlaced {
         return next
     }
 
-    var placement: HousePlacement { HousePlacement(floor: floor, x: x, y: y, z: z, room: room, dx: dx, dy: dy) }
+    var placement: HousePlacement { HousePlacement(floor: floor, x: x, y: y, z: z, room: room, dx: dx, dy: dy, ox: ox, oy: oy) }
 }
 
 extension AppModel {
@@ -110,7 +117,7 @@ extension AppModel {
             guard let self, self.demoMode else { return }
             var state = HouseStateIn(
                 plan: "demo", rev: 1, placements: DemoHouse.placements(in: model), editable: true,
-                automations: DemoHouse.automations, relations: true, shows: true)
+                automations: DemoHouse.automations, relations: true, shows: true, outside: true)
             if member {
                 state.editable = false
                 state.automations = []

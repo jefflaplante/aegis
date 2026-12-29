@@ -31,6 +31,12 @@ struct HouseDevice: Identifiable, Equatable {
 
     var isLight: Bool { placed.isLight }
 
+    /// "Den", or "Outside, by Den".
+    func place(in made: HouseModel) -> String? {
+        let room = spot.room.map { made.rooms[$0].name }
+        return spot.outside ? room.map { "Outside, by \($0)" } ?? "Outside" : room
+    }
+
     /// To be seen from afar: a leak, an open lock, motion.
     var isAlarming: Bool {
         guard available, let state else { return false }
@@ -147,10 +153,14 @@ struct HouseScene: Equatable {
             if d.id == o.picked { (look.border, look.heavy, look.opacity) = (0xFFFFFF, true, 1) }
             show.badges.append(.init(
                 id: d.id, floor: d.spot.floor, at: at(d), look: look, dot: dot.look, dotSize: dot.size, room: Self.side(d, in: model),
-                near: o.icons || (o.room != nil && d.spot.room == o.room)))
+                near: o.icons || (o.room != nil && d.spot.room == o.room),
+                beside: d.spot.outside ? d.spot.room : nil))
+            if o.icons, d.spot.outside, let wall = model.wall(nearest: d.spot.point, floor: d.spot.floor) {
+                show.tethers.append(.init(floor: d.spot.floor, from: at(d), to: HouseFrame.world(wall, d.spot.z)))
+            }
             if d.isLight, let room = d.spot.room {
                 show.lamps.append(.init(
-                    id: d.id, room: room, at: at(d), color: Self.color(kelvin: d.state?.number("color_temp_k")), level: Float(d.brightness)))
+                    id: d.id, room: d.spot.outside ? HouseShow.Lamp.outside : room, at: at(d), color: Self.color(kelvin: d.state?.number("color_temp_k")), level: Float(d.brightness)))
             }
             if d.domain == "fan" {
                 let speed = d.isActive ? (d.state?.percentage ?? 60) / 100 : 0
@@ -200,8 +210,10 @@ struct HouseScene: Equatable {
         return SIMD3(1, 0.80, 0.52) * (1 - t) + SIMD3(0.92, 0.96, 1) * t
     }
 
-    /// How high a new device goes over the floor of its room.
+    /// How high a new device goes over the floor of its room; outside, over
+    /// the floor inside.
     static func height(for id: String, in room: HouseModel.Room?) -> Double {
+        if room == nil, EntityID.domain(of: id) == "light" { return HouseModel.porch }
         let ceiling = room.map { $0.z.upperBound - $0.z.lowerBound } ?? 2.4
         switch EntityID.domain(of: id) {
         case "light", "fan": return max(1, ceiling - 0.15)

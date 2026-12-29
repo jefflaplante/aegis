@@ -1648,6 +1648,10 @@ on it opens the house over the window.
   unless its properties say it is not a light. Blinds and garage
   doors stand where they are, fans turn, motion pulses. An unavailable
   device is faint, and without a connection nothing is drawn as on.
+- **Outside.** A porch, deck or yard light belongs outside: it lights the
+  ground and the outer walls that face it, fading out over about 6 m, and
+  walls stop it, so nothing indoors or round the corner is lit. The plan
+  shows the same pool of light. The ground is there only where it is lit.
 - **Control.** A tap turns a light, a switch or a fan over; everything else
   opens its card. Locks, doors and alarms ask first, as elsewhere.
 - **Properties.** Press and hold an icon (right-click on a Mac), or use the
@@ -1661,6 +1665,10 @@ on it opens the house over the window.
   ran, not when Run is pressed.
 - **Edit** (the owner). Search for a device, tap where it goes, drag it,
   remove it; Undo takes back the last changes.
+  Dragged past an outer wall, up to 12 m, a device is outside: it says so,
+  hangs on that wall by a line, and moves with it when the plan
+  changes. "Outside" in its properties does the same. A Conduit from before
+  cannot store that; the device then stops at the wall and Aegis says why.
 - **Members** see a house on a tile the owner shares, with the devices they
   were granted, and change nothing.
 - **For VoiceOver** the list beside the drawing holds every room, device and
