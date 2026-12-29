@@ -208,15 +208,13 @@ final class HouseGatewayTests: XCTestCase {
         w.contentView = host
         w.orderFrontRegardless()
         await wait("a still", 10) { model.cameraHub.shot(camera).image != nil }
-        // Whether a frame is on the layer depends on the test's own screen.
-        await wait("live", 20) { feed.shown.phase == .playing && feed.shown.player.currentTime().seconds > 0 }
+        await wait("live, with a frame on the layer", 20) { feed.shown.phase == .playing && feed.shown.picture }
         XCTAssertTrue(feed.muted)
         XCTAssertTrue(feed.shown.player.isMuted)
         model.openCamera(CameraNodeSpec(camera: camera, label: "Step"))
         await wait("stopped under the whole view") { feed.shown.player.currentItem == nil }
         model.closeCamera()
-        await wait("live again", 20) { feed.shown.phase == .playing && feed.shown.player.currentItem != nil }
-        print("a frame is on the layer: \(feed.shown.picture)")
+        await wait("live again", 20) { feed.shown.phase == .playing && feed.shown.picture }
         w.contentView = nil
         w.close()
         await wait("stopped with the panel") { feed.shown.player.currentItem == nil }

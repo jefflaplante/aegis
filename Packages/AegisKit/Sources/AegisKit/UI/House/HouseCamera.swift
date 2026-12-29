@@ -111,7 +111,8 @@ struct HouseCameraPanel: View {
                 .environment(\.windowInView, windowInView && !live)
                 .overlay {
                     if streams {
-                        CameraVideoSurface(live: feed.shown)
+                        // A start has a player of its own, so a view of its own.
+                        CameraVideoSurface(live: feed.shown).id(feed.shown.id)
                             .background(.black)
                             .opacity(live ? 1 : 0)
                             .overlay(alignment: .bottomLeading) {
