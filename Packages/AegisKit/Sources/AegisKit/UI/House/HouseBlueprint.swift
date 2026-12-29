@@ -50,6 +50,8 @@ struct HouseBlueprint: View {
 
     @State private var size = CGSize.zero
     @State private var held: String?
+    /// The last zoom was outwards: near the end, it ends at the whole floor.
+    @State private var closing = false
 
     private func whole(_ size: CGSize) -> Fit { Fit(model: model, floor: floor, room: nil, size: size, tight: !active, below: below) }
 
@@ -64,36 +66,64 @@ struct HouseBlueprint: View {
     static let closest: CGFloat = 320
 
     /// The paper moved on: `p` stays under the fingers. Never smaller than
-    /// the floor, and never so far aside that it is lost.
+    /// the floor, and never so far aside that it is lost; it goes along a
+    /// little even when all of it shows, or a drag would seem to do nothing.
     static func moved(_ fit: Fit, whole: Fit, by d: CGSize, zoom k: CGFloat, at p: CGPoint) -> Lens {
         let under = fit.plan(p), scale = min(max(closest, whole.scale), max(whole.scale, fit.scale * k)), zoom = scale / whole.scale
         var x = CGFloat(under.x) + (p.y - (fit.size.height - fit.below) / 2 + d.height) / scale
         var y = CGFloat(under.y) + (p.x - fit.size.width / 2 + d.width) / scale
-        let slack = min(1, (zoom - 1) * 4), up = whole.half.height * slack, across = whole.half.width * slack
+        let slack = min(1, 0.35 + (zoom - 1) * 3), up = whole.half.height * slack, across = whole.half.width * slack
         x = min(whole.middle.x + up, max(whole.middle.x - up, x))
         y = min(whole.middle.y + across, max(whole.middle.y - across, y))
         return Lens(zoom: zoom, middle: CGPoint(x: x, y: y))
     }
 
     private func slide(_ d: SIMD2<Float>) {
+        guard d != .zero else { return }
+        closing = false
         lens = Self.moved(fit(size), whole: whole(size), by: CGSize(width: CGFloat(d.x), height: CGFloat(d.y)), zoom: 1, at: .zero)
     }
     private func zoom(_ k: Float, _ p: SIMD2<Float>) {
+        guard k != 1 else { return }
+        closing = k < 1
         lens = Self.moved(fit(size), whole: whole(size), by: .zero, zoom: CGFloat(k), at: CGPoint(x: CGFloat(p.x), y: CGFloat(p.y)))
     }
-    /// All the way out is the whole floor again, with no room picked.
+    /// All the way out is the whole floor again, with no room picked. Only
+    /// on the way out: each notch of a wheel ends with this too.
     private func release() {
-        guard let lens, lens.zoom < 1.04 else { return }
+        guard closing, let lens, lens.zoom < 1.04 else { return }
         self.lens = nil
         touch.out()
     }
 
-    private func device(at p: SIMD2<Float>, icons: Bool, reach: CGFloat) -> HouseDevice? {
-        let fit = fit(size), whole = whole(size).scale, p = CGPoint(x: CGFloat(p.x), y: CGFloat(p.y))
-        return scene.devices.filter { $0.spot.floor == floor }
-            .filter { HouseMarks.isIcon(Self.growth($0, model, fit, whole: whole, room: room, focus: 1, editing: editing)) == icons }
-            .map { ($0, hypot(fit.point($0.spot.point).x - p.x, fit.point($0.spot.point).y - p.y)) }
-            .filter { $0.1 <= reach }.min { $0.1 < $1.1 }?.0
+    private func device(at p: SIMD2<Float>, icons: Bool) -> HouseDevice? {
+        Self.marks(scene, model, floor: floor, fit(size), whole: whole(size).scale, room: room, focus: 1, editing: editing)
+            .filter { HouseMarks.isIcon($0.growth) == icons }
+            .map { ($0, simd_distance($0.at, p)) }
+            .filter { $0.1 <= HouseMarks.reach($0.0.size, icon: icons) }.min { $0.1 < $1.1 }?.0.device
+    }
+
+    /// Where the devices of a floor are drawn, and how large.
+    struct Mark { var device: HouseDevice, at: SIMD2<Float>, size: Float, growth: Float }
+
+    static func marks(
+        _ scene: HouseScene, _ model: HouseModel, floor: Int, _ fit: Fit, whole: CGFloat, room: Int?, focus: CGFloat, editing: Bool
+    ) -> [Mark] {
+        let icon = icon(fit)
+        var all = scene.devices.filter { $0.spot.floor == floor }.map { d -> Mark in
+            let p = fit.point(d.spot.point), g = growth(d, model, fit, whole: whole, room: room, focus: focus, editing: editing)
+            return Mark(device: d, at: SIMD2(Float(p.x), Float(p.y)), size: HouseMarks.size(g, dot: d.dot.size, icon: icon), growth: g)
+        }
+        let apart = HouseMarks.spread(at: all.map(\.at), size: all.map(\.size), growth: all.map(\.growth), move: !editing)
+        for i in all.indices {
+            all[i].at += apart.offset[i]
+            all[i].size = apart.size[i]
+        }
+        return all
+    }
+
+    static func icon(_ fit: Fit) -> Float {
+        HouseMarks.icon(scale: Float(fit.scale), view: Float(max(fit.size.width, fit.size.height - fit.below)))
     }
 
     static func growth(
@@ -101,7 +131,7 @@ struct HouseBlueprint: View {
     ) -> Float {
         if editing { return 1 }
         let g = HouseMarks.growth(
-            room: HouseScene.side(d, in: model) * Float(fit.scale), view: Float(min(fit.size.width, fit.size.height - fit.below)),
+            room: HouseScene.side(d, in: model) * Float(fit.scale), view: Float(max(fit.size.width, fit.size.height - fit.below)),
             zoom: Float(fit.scale / max(0.001, whole)))
         return room != nil && d.spot.room == room ? max(g, Float(focus)) : g
     }
@@ -110,16 +140,16 @@ struct HouseBlueprint: View {
         func plan(_ p: SIMD2<Float>) -> PlanPoint { fit(size).plan(CGPoint(x: CGFloat(p.x), y: CGFloat(p.y))) }
         return HouseHands(
             tap: { p, _ in
-                if let d = device(at: p, icons: true, reach: 24) { return touch.device(d.id) }
+                if let d = device(at: p, icons: true) { return touch.device(d.id) }
                 // A point stands for its room: too small to mean one device.
-                if let d = device(at: p, icons: false, reach: 14), d.spot.room != nil {
+                if let d = device(at: p, icons: false), d.spot.room != nil {
                     return touch.place(d.spot.point, floor, d.spot.room)
                 }
                 touch.place(plan(p), floor, model.room(at: plan(p), floor: floor)?.id)
             },
-            hold: { p, _ in if let d = device(at: p, icons: true, reach: 24) { touch.hold(d.id) } },
+            hold: { p, _ in if let d = device(at: p, icons: true) { touch.hold(d.id) } },
             grab: { p, _ in
-                held = editing ? device(at: p, icons: true, reach: 24)?.id : nil
+                held = editing ? device(at: p, icons: true)?.id : nil
                 return held != nil
             },
             carry: { p, _, ended in
@@ -229,8 +259,11 @@ struct HouseBlueprint: View {
                 }
                 if r.id == room { c.stroke(shape, with: .color(Theme.accent.opacity(0.6)), lineWidth: 1.5) }
             }
-            for o in f.objects { c.stroke(path(o.ring), with: line(0x2F536C), lineWidth: 1.2) }
             for s in f.steps { c.stroke(path(s.ring), with: line(0x2F536C), lineWidth: 1) }
+            // Far away the small lines would only be a blur.
+            for o in f.symbols where !o.faint || fit.scale > 45 {
+                c.stroke(path(o.points, closed: o.closed), with: line(o.faint ? 0x284860 : 0x3F6F8F), lineWidth: o.faint ? 0.8 : 1.2)
+            }
             for w in f.well { c.stroke(path(w), with: line(0x2F536C), style: .init(lineWidth: 1, dash: [4, 4])) }
             for s in f.solid { c.fill(path(s), with: line(0xBFE9FA), style: .init(eoFill: true)) }
             for (i, w) in f.windows.enumerated() { window(&c, w, blind: blind(i, devices)) }
@@ -238,9 +271,15 @@ struct HouseBlueprint: View {
             links(&c)
             if active || fit.scale > 14 { names(&c, f) }
             let l = scene.links(automation), linked = Set((l.from + l.to).map(\.id))
-            for d in devices {
-                mark(&c, d, linked: linked.contains(d.id), size: active ? HouseBlueprint.growth(
-                    d, model, fit, whole: whole, room: room, focus: focus, editing: editing) : 0)
+            guard active else {
+                for d in devices {
+                    let p = fit.point(d.spot.point)
+                    mark(&c, .init(device: d, at: SIMD2(Float(p.x), Float(p.y)), size: d.dot.size * 0.75, growth: 0), linked: linked.contains(d.id))
+                }
+                return
+            }
+            for m in HouseBlueprint.marks(scene, model, floor: floor, fit, whole: whole, room: room, focus: focus, editing: editing) {
+                mark(&c, m, linked: linked.contains(m.device.id))
             }
         }
 
@@ -297,8 +336,10 @@ struct HouseBlueprint: View {
         }
 
         private func names(_ c: inout GraphicsContext, _ f: HouseModel.Floor) {
+            // The names grow with the icons.
+            let icon = CGFloat(HouseBlueprint.icon(fit)), letters = active ? 12 * max(1, icon / 40) : 9
             for r in f.rooms.map({ model.rooms[$0] }) where !r.quiet || r.id == room {
-                let text = c.resolve(Text(verbatim: r.name.uppercased()).font(Theme.mono(active ? 12 : 9))
+                let text = c.resolve(Text(verbatim: r.name.uppercased()).font(Theme.mono(letters))
                     .foregroundColor(r.id == room ? Theme.accent : Color(hex: 0xA9C6D8).opacity(room == nil ? 1 : 0.35)))
                 let size = text.measure(in: CGSize(width: 400, height: 40))
                 // Left out where it would run over the walls.
@@ -310,21 +351,22 @@ struct HouseBlueprint: View {
                     c.draw(text, at: CGPoint(x: at.x + 9, y: at.y - 9), anchor: .bottomLeading)
                 } else {
                     let at = fit.point(r.label)
-                    c.draw(text, at: CGPoint(x: at.x, y: at.y + (active ? 28 : 13)), anchor: .center)
+                    c.draw(text, at: CGPoint(x: at.x, y: at.y + (active ? icon / 2 + 11 : 13)), anchor: .center)
                 }
             }
         }
 
-        /// `size`: 0 a point, 1 an icon.
-        private func mark(_ c: inout GraphicsContext, _ d: HouseDevice, linked: Bool, size growth: Float) {
-            var look = d.look, dot = d.dot
+        private func mark(_ c: inout GraphicsContext, _ m: Mark, linked: Bool) {
+            let d = m.device, growth = m.growth
+            var look = d.look, dot = d.dot, size = CGFloat(m.size)
             if linked {
                 (look.border, look.heavy, look.opacity) = (0xFFB85C, true, 1)
+                size *= 1 + CGFloat(HouseScene.linkedDot.size / max(1, dot.size) - 1) * CGFloat(1 - growth)
                 dot = HouseScene.linkedDot
             }
             if d.id == picked { (look.border, look.heavy, look.opacity) = (0xFFFFFF, true, 1) }
             if !HouseMarks.isIcon(growth) { look = dot.look }
-            let at = fit.point(d.spot.point), size = CGFloat(HouseMarks.size(growth, dot: active ? dot.size : dot.size * 0.75))
+            let at = CGPoint(x: CGFloat(m.at.x), y: CGFloat(m.at.y)), stroke = max(1, size / CGFloat(HouseMarks.icon))
             func circle(_ size: CGFloat) -> Path { Path(ellipseIn: CGRect(x: at.x - size / 2, y: at.y - size / 2, width: size, height: size)) }
             var c = c
             c.opacity = look.opacity * (room != nil && d.spot.room != room && !look.heavy ? 0.45 : 1)
@@ -336,7 +378,7 @@ struct HouseBlueprint: View {
                 if look.heavy { c.fill(circle(size * 0.45), with: .color(Color(hex: look.glyph))) }
                 return
             }
-            c.stroke(circle(size), with: .color(Color(hex: look.border)), lineWidth: look.heavy ? 2.5 : 1.5)
+            c.stroke(circle(size), with: .color(Color(hex: look.border)), lineWidth: (look.heavy ? 2.5 : 1.5) * stroke)
             var glyph = c.resolve(Image(systemName: look.symbol))
             glyph.shading = .color(Color(hex: look.glyph))
             let g = glyph.size, k = size * 0.5 / max(g.width, g.height, 1)

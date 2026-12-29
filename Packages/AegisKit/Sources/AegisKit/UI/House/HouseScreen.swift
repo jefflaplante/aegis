@@ -96,6 +96,11 @@ struct HouseScreen: View {
         }?.index ?? 0
     }
 
+    /// The floor a blueprint shows: the chosen one, else the picked room's.
+    static func planFloor(_ options: HouseScene.Options, _ house: HouseModel, _ scene: HouseScene) -> Int {
+        options.floor ?? options.room.flatMap { house.rooms.indices.contains($0) ? house.rooms[$0].floor : nil } ?? mainFloor(house, scene)
+    }
+
     private func scene(_ made: HouseModel) -> HouseScene {
         var scene = HouseScene(
             model: made, contents: house?.contents ?? HouseContents(), states: { entities.store.shown($0) }, live: hub.live)
@@ -143,7 +148,14 @@ struct HouseScreen: View {
         .onDisappear { (hub.notice, hub.candidates) = (nil, []) }
         .onChange(of: canEdit) { _, can in if !can { stopEditing() } }
         .onChange(of: options.floor) { _, _ in lens = nil }
-        .onChange(of: options.room) { _, _ in lens = nil }
+        .onChange(of: options.room) { _, room in
+            lens = nil
+            // A room picked in the list may be on another floor than the
+            // one that shows.
+            if let room, let rooms = house?.model?.rooms, rooms.indices.contains(room), options.floor != nil || look == .blueprint {
+                options.floor = rooms[room].floor
+            }
+        }
         .onChange(of: ran) { was, now in noticeRuns(was, now) }
         .task(id: hint) {
             guard hint != nil else { return }
@@ -248,7 +260,7 @@ struct HouseScreen: View {
     }
 
     private func blueprint(_ made: HouseModel, _ scene: HouseScene) -> some View {
-        let floor = options.floor ?? Self.mainFloor(made, scene)
+        let floor = Self.planFloor(options, made, scene)
         return HouseBlueprint(
             model: made, scene: scene, floor: floor, room: options.room.flatMap { made.rooms[$0].floor == floor ? $0 : nil },
             automation: shownOptions.automation, picked: options.picked, active: true, editing: editing,
@@ -303,7 +315,7 @@ struct HouseScreen: View {
             }
             if made.floors.count > 1 {
                 HouseFloors(options: floors(made), selection: Binding(
-                    get: { options.floor ?? (look == .model ? -1 : Self.mainFloor(made, scene)) },
+                    get: { look == .model ? options.floor ?? -1 : Self.planFloor(options, made, scene) },
                     set: { next in
                         options.room = nil
                         options.floor = next < 0 ? nil : next

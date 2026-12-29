@@ -43,6 +43,16 @@ public struct HousePlan: Sendable, Equatable {
         public var quiet: Bool
         /// What the scan took an object for ("sofa single").
         public var type: String?
+        /// Which way an object looks, a unit vector: where someone sitting
+        /// on it looks, or the side its doors open to. nil: not said.
+        public var front: PlanPoint?
+        /// An object that is an ellipse in its outline.
+        public var isRound = false
+        /// What else the plan says of it.
+        public var traits: Set<Trait> = []
+        /// The sides of a shower that are fixed glass and no wall: where
+        /// each looks to, unit vectors.
+        public var glass: [PlanPoint] = []
         /// As given: a closed path ends where it began.
         public var points: [PlanPoint]
         /// Bottom and top, metres above the first floor.
@@ -56,6 +66,16 @@ public struct HousePlan: Sendable, Equatable {
             return Array(points.dropLast())
         }
         public var isClosed: Bool { ring.count < points.count }
+    }
+
+    /// What makes an object a little different from others of its type.
+    public enum Trait: Sendable, Hashable {
+        /// A microwave over a wall oven.
+        case microwave
+        /// A cooktop of plain glass.
+        case induction
+        /// A shower with sliding doors, and one with a head at both ends.
+        case slidingDoors, twoHeads
     }
 
     struct Source: Sendable, Equatable {
@@ -137,7 +157,23 @@ public struct HousePlan: Sendable, Equatable {
             var p: [Double], d: [String: [Double]]?
             var z: [Double]?, zd: [String: [Double]]?
             var slope: [Double]?, sloped: [String: [Double]]?
-            var name: String?, label: [Double]?, type: String?, quiet: Bool?
+            var name: String?, label: [Double]?, type: String?, quiet: Bool?, front: [Double]?, shape: String?
+            var microwave: Loose<Bool>?, fuel: Loose<String>?, doors: Loose<String>?, heads: Loose<String>?
+            var glass: Loose<[[Double]]>?
+
+            var traits: Set<Trait> {
+                var t = Set<Trait>()
+                if microwave?.value == true { t.insert(.microwave) }
+                if fuel?.value == "induction" { t.insert(.induction) }
+                if doors?.value == "sliding" { t.insert(.slidingDoors) }
+                if heads?.value == "both ends" { t.insert(.twoHeads) }
+                return t
+            }
+        }
+        /// A detail: not worth refusing a plan over when it is something else.
+        struct Loose<T: Decodable>: Decodable {
+            var value: T?
+            init(from d: Decoder) throws { value = try? d.singleValueContainer().decode(T.self) }
         }
         var floors: [Floor], parameters: [Parameter]?, entities: [Entity]
     }
@@ -192,6 +228,17 @@ public struct HousePlan: Sendable, Equatable {
             }
             var entity = Entity(floor: e.floor, layer: e.layer, kind: kind, name: e.name, label: try one(e.label),
                                 quiet: e.quiet ?? false, type: e.type, points: points, z: nil, slope: try one(e.slope))
+            entity.isRound = e.shape == "round"
+            entity.traits = e.traits
+            entity.glass = (e.glass?.value ?? []).prefix(4).compactMap { v in
+                guard v.count == 2, v.allSatisfy({ $0.isFinite && abs($0) <= Limit.reach }), PlaneMath.length(PlanPoint(v[0], v[1])) > 1e-3 else { return nil }
+                return PlanPoint(v[0], v[1]) / PlaneMath.length(PlanPoint(v[0], v[1]))
+            }
+            if let v = e.front {
+                guard v.count == 2, v.allSatisfy({ $0.isFinite && abs($0) <= Limit.reach }), PlaneMath.length(PlanPoint(v[0], v[1])) > 1e-3
+                else { throw Failure.invalid("\(what) has no front") }
+                entity.front = PlanPoint(v[0], v[1]) / PlaneMath.length(PlanPoint(v[0], v[1]))
+            }
             let z = try one(e.z)
             if let z, z.x > z.y { throw Failure.invalid("\(what) is upside down") }
             entity.z = z.map { $0.x...$0.y }
