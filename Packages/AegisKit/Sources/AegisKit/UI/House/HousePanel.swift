@@ -310,7 +310,7 @@ struct HousePanel: View {
                 if byRoom { roomMenu(placing) }
             }
             ForEach(hub.candidates) { c in
-                let look = HouseShow.Look(symbol: EntityIcon.symbol(state: nil, id: c.id), glyph: 0xA9C6D8, fill: 0x0A111B, border: 0x4A7390)
+                let look = HouseShow.Look(symbol: HousePlaced.camera(in: c.id) == nil ? EntityIcon.symbol(state: nil, id: c.id) : "video.fill", glyph: 0xA9C6D8, fill: 0x0A111B, border: 0x4A7390)
                 choice(c.name, c.area ?? c.id, HouseBadge(look: look, size: 24), chosen: placing?.id == c.id) {
                     placing = placing?.id == c.id ? nil : c
                 }

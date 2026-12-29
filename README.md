@@ -1567,6 +1567,8 @@ on it opens the house over the window.
 - **Points and icons.** From afar a device is a point in the color of its
   state, larger with a ring for motion, a leak or an open lock. A tap there
   goes to the room. Near a room the points grow into icons, and those switch.
+  On a Mac there are no points: every device is an icon to click at any
+  distance, small over the whole house.
   On an iPad and a Mac the icons and the room names grow with the rooms, up
   to a limit; icons that would lie on each other move apart.
 - **Furniture.** The plan says what stands where and which way it faces, and
@@ -1585,6 +1587,18 @@ on it opens the house over the window.
   shows the same pool of light. The ground is there only where it is lit.
 - **Control.** A tap turns a light, a switch or a fan over; everything else
   opens its card. Locks, doors and alarms ask first, as elsewhere.
+- **Cameras.** The cameras of the gateway's camera system can stand in the
+  house too, inside or out (`house.cameras.v1`; see Cameras). A tap opens
+  the live picture over the drawing, without sound: the last still at once,
+  then the stream. One plays at a time; another camera takes its place.
+  Its buttons open the whole camera view, with the recordings, and close it;
+  on a Mac Escape closes it before anything else. A camera that is offline or
+  gone keeps its place and is faint. A Home Assistant `camera` entity is an
+  entity like any other.
+- **The list.** On a Mac it is one list by floor and room: the name of a
+  room picks it, and rooms with nothing in them are left out (click those in
+  the drawing). With a room picked it holds that room; "All rooms" goes back.
+  On an iPhone and an iPad the rooms follow the devices.
 - **Properties.** Press and hold an icon (right-click on a Mac), or use the
   button in the list: the device's controls and, for the owner, what a switch
   shows as (light or switch), its name in the house, its room, and Remove.
@@ -1601,7 +1615,8 @@ on it opens the house over the window.
   changes. "Outside" in its properties does the same. A Conduit from before
   cannot store that; the device then stops at the wall and Aegis says why.
 - **Members** see a house on a tile the owner shares, with the devices they
-  were granted, and change nothing.
+  were granted, and change nothing. Cameras are in it only while the owner
+  lets them see cameras.
 - **For VoiceOver** the list beside the drawing holds every room, device and
   automation; the drawing itself is hidden from it.
 

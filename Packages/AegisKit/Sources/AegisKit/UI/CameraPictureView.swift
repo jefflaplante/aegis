@@ -21,6 +21,8 @@ struct CameraPictureView: View {
     let model: AppModel
     @ObservedObject var hub: CameraHub
     @ObservedObject var shot: CameraShot
+    /// The name of this place, where someone else opens the live view too.
+    var named: UUID?
 
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.displayScale) private var displayScale
@@ -76,7 +78,7 @@ struct CameraPictureView: View {
 
     var body: some View {
         Button {
-            model.openCamera(spec, from: place)
+            model.openCamera(spec, from: named ?? place)
         } label: {
             Theme.void.opacity(0.5)
                 .overlay {
@@ -97,7 +99,7 @@ struct CameraPictureView: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .cameraPlace(place, camera: spec.camera, cut: cut, in: hub.probes)
+        .cameraPlace(named ?? place, camera: spec.camera, cut: cut, in: hub.probes)
         .accessibilityElement()
         .accessibilityLabel("\(name) camera")
         .accessibilityValue(spoken(at: Date()))

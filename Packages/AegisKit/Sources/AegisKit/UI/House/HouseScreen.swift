@@ -36,6 +36,7 @@ struct HouseScreen: View {
     let model: AppModel
     @ObservedObject var hub: HouseHub
     @ObservedObject var entities: EntityHub
+    @ObservedObject private var cameras: CameraHub
 
     @AppStorage private var stored: String
     @State private var options: HouseScene.Options
@@ -50,6 +51,8 @@ struct HouseScreen: View {
     @State private var flashed: String?
     /// The device whose properties are open.
     @State private var sheet: String?
+    /// The camera whose picture is open over the drawing.
+    @State private var watched: String?
     /// Where fingers have moved the plan.
     @State private var lens: HouseBlueprint.Lens?
     @State private var lastTap: (at: Date, room: Int?) = (.distantPast, nil)
@@ -61,8 +64,11 @@ struct HouseScreen: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(
-        spec: HouseSpec, model: AppModel, hub: HouseHub, entities: EntityHub, room: Int? = nil, automation: String? = nil, editing: Bool = false
+        spec: HouseSpec, model: AppModel, hub: HouseHub, entities: EntityHub, room: Int? = nil, automation: String? = nil, editing: Bool = false,
+        watched: String? = nil
     ) {
+        cameras = model.cameraHub
+        _watched = State(initialValue: watched)
         (self.spec, self.model, self.hub, self.entities) = (spec, model, hub, entities)
         _stored = AppStorage(wrappedValue: "", HouseLook.key(spec.house))
         let floors = hub.houses[spec.house]?.model?.floors ?? []
@@ -103,7 +109,8 @@ struct HouseScreen: View {
 
     private func scene(_ made: HouseModel) -> HouseScene {
         var scene = HouseScene(
-            model: made, contents: house?.contents ?? HouseContents(), states: { entities.store.shown($0) }, live: hub.live)
+            model: made, contents: house?.contents ?? HouseContents(), states: { entities.store.shown($0) },
+            cameras: HouseCameras(cameras), live: hub.live)
         if let draft, let at = scene.devices.firstIndex(where: { $0.id == draft.entity }), let spot = made.spot(draft.placement) {
             scene.devices[at].placed = draft
             scene.devices[at].spot = spot
@@ -133,11 +140,18 @@ struct HouseScreen: View {
                         options.picked = nil
                         model.changeHouse(spec.house, entity: d.id, to: nil)
                         hint = "\(d.name) is out of the house. Edit has an undo button."
+                    }, watch: { d in
+                        close()
+                        watch(d)
                     }, close: close)
                     .transition(.opacity)
             }
         }
         .modifier(HouseSeen(seen: $seen))
+        .modifier(HouseCameraList(model: model, on: seen && hub.live && hasCameras))
+        // Taken out, or not this person's to see any more.
+        .onChange(of: watched.map { house?.contents.placed($0) == nil } ?? false) { _, gone in if gone { watched = nil } }
+        .accessibilityHidden(cameras.live != nil)
         .onAppear { model.needHouse(spec.house) }
         // The plan came after the screen: open it as it would have opened.
         .onChange(of: house?.model?.fingerprint) { was, _ in
@@ -172,13 +186,38 @@ struct HouseScreen: View {
 
     private func close() { sheet = nil }
 
-    /// One step out: of the properties, the editing, the room, the house.
+    private var hasCameras: Bool { house?.contents.placements.contains { $0.camera != nil } == true }
+
+    /// What lies on top, and so what Escape takes away.
+    enum Layer: CaseIterable { case camera, sheet, picture, placing, editing, room, house }
+
+    static func top(_ there: Set<Layer>) -> Layer { Layer.allCases.first(where: there.contains) ?? .house }
+
     private func back() {
-        if sheet != nil { close() }
-        else if placing != nil { placing = nil }
-        else if editing { stopEditing() }
-        else if options.room != nil || lens != nil { out() }
-        else { hub.open = nil }
+        var there: Set<Layer> = [.house]
+        if cameras.live != nil { there.insert(.camera) }
+        if sheet != nil { there.insert(.sheet) }
+        if watched != nil { there.insert(.picture) }
+        if placing != nil { there.insert(.placing) }
+        if editing { there.insert(.editing) }
+        if options.room != nil || lens != nil { there.insert(.room) }
+        switch Self.top(there) {
+        case .camera: model.closeCamera()
+        case .sheet: close()
+        case .picture: watched = nil
+        case .placing: placing = nil
+        case .editing: stopEditing()
+        case .room: out()
+        case .house: hub.open = nil
+        }
+    }
+
+    /// One camera at a time: another one takes its place.
+    private func watch(_ d: HouseDevice) {
+        guard d.cameraID != nil else { return }
+        // The list may be older than the camera's return.
+        if !d.available { model.refreshCameraList(maxAge: 5) }
+        watched = d.id
     }
 
     // MARK: The bar
@@ -216,6 +255,7 @@ struct HouseScreen: View {
         GeometryReader { geo in
             // A phone on its side too: stacked, nothing is left of the house.
             let wide = geo.size.width > 760 || (geo.size.width > 560 && geo.size.width > geo.size.height)
+            let side = min(330, geo.size.width * 0.4)
             let layout = wide ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
             layout {
                 drawing(made, scene)
@@ -224,13 +264,13 @@ struct HouseScreen: View {
                             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { controlsHeight = $0 }
                             .padding(12)
                     }
-                    .overlay(alignment: .topLeading) { card(made).padding(12) }
+                    .overlay(alignment: .top) { over(made, scene, wide: wide, width: wide ? geo.size.width - side : geo.size.width).padding(12) }
                     .clipped()
                 HousePanel(
                     house: spec.house, made: made, scene: scene, model: model, hub: hub, entities: entities, room: $options.room,
                     automation: $options.automation, picked: $options.picked, placing: $placing, editing: editing,
                     act: { act($0, scene) }, properties: { sheet = $0.id }, putIn: { put($0, room: $1, in: made) })
-                    .frame(width: wide ? min(330, geo.size.width * 0.4) : nil, height: wide ? nil : geo.size.height * 0.44)
+                    .frame(width: wide ? side : nil, height: wide ? nil : geo.size.height * (watched == nil ? 0.44 : 0.3))
             }
         }
     }
@@ -239,7 +279,7 @@ struct HouseScreen: View {
         #if canImport(RealityKit)
         if look == .model, #available(macOS 15, iOS 18, *), let holder = holder as? HouseStageHolder {
             HouseModelDrawing(
-                holder: holder, model: made, scene: scene, options: shownOptions, running: seen, active: true, editing: editing,
+                holder: holder, model: made, scene: scene, options: shownOptions, running: seen && cameras.live == nil, active: true, editing: editing,
                 touch: touch(made, scene))
                 // The buttons lie below the house, not on it.
                 .padding(.bottom, controlsHeight > 0 ? controlsHeight + 8 : 0)
@@ -255,6 +295,7 @@ struct HouseScreen: View {
         var o = options
         o.still = reduceMotion
         o.icons = editing
+        o.watched = watched
         o.pointer = HouseMarks.hasPointer
         o.automation = o.automation ?? flashed
         return o
@@ -264,11 +305,37 @@ struct HouseScreen: View {
         let floor = Self.planFloor(options, made, scene)
         return HouseBlueprint(
             model: made, scene: scene, floor: floor, room: options.room.flatMap { made.rooms[$0].floor == floor ? $0 : nil },
-            automation: shownOptions.automation, picked: options.picked, active: true, editing: editing,
+            automation: shownOptions.automation, picked: options.picked, watched: watched, active: true, editing: editing,
             pointer: HouseMarks.hasPointer, below: controlsHeight, lens: $lens, touch: touch(made, scene))
     }
 
     // MARK: Over the drawing
+
+    /// The words on the left and a camera's picture on the right; where
+    /// there is no room beside it, the picture is as wide as the drawing.
+    @ViewBuilder private func over(_ made: HouseModel, _ scene: HouseScene, wide: Bool, width: CGFloat) -> some View {
+        let d = watched.flatMap(scene.device), across = wide ? min(420, width * 0.45) : width - 24
+        if wide {
+            HStack(alignment: .top, spacing: 12) {
+                card(made)
+                Spacer(minLength: 0)
+                if let d { picture(d).frame(maxWidth: across, maxHeight: across * 0.8, alignment: .topTrailing) }
+            }
+        } else {
+            VStack(alignment: .leading, spacing: 10) {
+                if let d { picture(d).frame(maxWidth: .infinity, maxHeight: across * 0.7, alignment: .top) }
+                HStack { card(made); Spacer(minLength: 0) }
+            }
+        }
+    }
+
+    @ViewBuilder private func picture(_ d: HouseDevice) -> some View {
+        if let camera = d.cameraID {
+            HouseCameraPanel(device: d, camera: camera, model: model, hub: cameras, running: seen) { watched = nil }
+                .id(camera)
+                .transition(.opacity)
+        }
+    }
 
     @ViewBuilder private func card(_ made: HouseModel) -> some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -420,6 +487,7 @@ struct HouseScreen: View {
             hint = "Not connected to the gateway."
             return
         }
+        guard d.cameraID == nil else { return watch(d) }
         if ["light", "switch", "fan", "input_boolean"].contains(d.domain),
            case .command(let command) = EntityControl.tap(
                shown: entities.store.shown(d.id), reported: entities.store.states[d.id], show: .auto, busy: entities.queue.isBusy(d.id)) {
@@ -431,6 +499,7 @@ struct HouseScreen: View {
 
     private func startEditing() {
         editing = true
+        watched = nil
         options.automation = nil
         model.searchHouse(spec.house, query: "")
     }

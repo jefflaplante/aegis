@@ -146,9 +146,10 @@ struct InterfaceView: View {
                     .id(RootView.buildIdentity(model))
             }
             if !model.showSettings {
-                // A camera's live view, opened from its tile.
-                CameraLiveHost(model: model, hub: model.cameraHub)
                 HouseHost(model: model, hub: model.houseHub)
+                // A camera's live view, opened from its tile or, over it,
+                // from the house.
+                CameraLiveHost(model: model, hub: model.cameraHub)
             }
             if model.showSettings {
                 SettingsView(model: model)

@@ -13,6 +13,7 @@ struct HouseBlueprint: View {
     let room: Int?
     let automation: String?
     let picked: String?
+    var watched: String?
     /// Whether names and marks can be touched; false in a tile.
     let active: Bool
     let editing: Bool
@@ -30,7 +31,8 @@ struct HouseBlueprint: View {
         GeometryReader { geo in
             let fit = fit(geo.size), whole = whole(geo.size).scale
             Drawing(
-                model: model, scene: scene, floor: floor, room: room, automation: automation, active: active, editing: editing, pointer: pointer, picked: picked,
+                model: model, scene: scene, floor: floor, room: room, automation: automation, active: active, editing: editing, pointer: pointer,
+                picked: picked, watched: watched,
                 whole: whole, fit: fit, focus: room == nil ? 0 : 1)
                 // By hand it follows the fingers at once.
                 .animation(reduceMotion || lens != nil ? nil : .easeInOut(duration: 0.45), value: fit)
@@ -224,6 +226,7 @@ struct HouseBlueprint: View {
         let editing: Bool
         let pointer: Bool
         let picked: String?
+        let watched: String?
         /// The scale at which the whole floor fits.
         let whole: CGFloat
         var fit: Fit
@@ -409,6 +412,7 @@ struct HouseBlueprint: View {
                 if !pointer { size *= 1 + CGFloat(HouseScene.linkedDot.size / max(1, dot.size) - 1) * CGFloat(1 - growth) }
                 dot = HouseScene.linkedDot
             }
+            if d.id == watched { (look.border, look.glyph, look.heavy, look.opacity) = (0x5BE1FF, 0x5BE1FF, true, 1) }
             if d.id == picked { (look.border, look.heavy, look.opacity) = (0xFFFFFF, true, 1) }
             if !pointer, !HouseMarks.isIcon(growth) { look = dot.look }
             let at = CGPoint(x: CGFloat(m.at.x), y: CGFloat(m.at.y)), stroke = max(1, size / CGFloat(HouseMarks.icon))

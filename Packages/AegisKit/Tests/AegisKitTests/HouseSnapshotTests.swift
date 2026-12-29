@@ -1,5 +1,6 @@
 #if os(macOS)
 import AegisCore
+import AegisScene
 import AegisHouse
 import AppKit
 import SwiftUI
@@ -42,9 +43,10 @@ final class HouseSnapshotTests: XCTestCase {
         UserDefaults.standard.set("blueprint", forKey: key)
         defer { UserDefaults.standard.set(was, forKey: key) }
         let model = await demo(), hub = model.houseHub, made = try XCTUnwrap(hub.houses["home"]?.model)
-        func screen(room: Int? = nil, automation: String? = nil, editing: Bool = false) -> some View {
+        func screen(room: Int? = nil, automation: String? = nil, editing: Bool = false, watched: String? = nil) -> some View {
             HouseScreen(
-                spec: HouseSpec(), model: model, hub: hub, entities: model.entityHub, room: room, automation: automation, editing: editing)
+                spec: HouseSpec(), model: model, hub: hub, entities: model.entityHub, room: room, automation: automation, editing: editing,
+                watched: watched)
         }
         let den = made.room(named: "Den")?.id, wide = CGSize(width: 1200, height: 760), phone = CGSize(width: 390, height: 800)
         let whole = try draw(screen(), wide, "wide")
@@ -52,6 +54,16 @@ final class HouseSnapshotTests: XCTestCase {
         _ = try draw(screen(automation: "automation.close_up"), wide, "automation")
         _ = try draw(screen(editing: true), wide, "edit")
         _ = try draw(screen(room: den), phone, "phone")
+        let camera = HousePlaced.camera("demo-front-door")
+        model.updateCameraSupport()
+        // Its last picture is there at once.
+        let picture = CameraPicture(data: DemoCameras.snapshot("demo-front-door"), takenAt: Date())
+        let decoded = await DisplayDecode.decode(picture.data, for: .init(width: 800, height: 450, cover: true, scale: 1, cap: 1920))
+        model.cameraHub.shot("demo-front-door").show(try XCTUnwrap(decoded), of: picture, pixels: 800)
+        _ = try draw(screen(watched: camera), wide, "camera")
+        _ = try draw(screen(room: den, watched: camera), wide, "camera-room")
+        _ = try draw(screen(watched: camera), phone, "camera-phone")
+        _ = try draw(screen(watched: camera), CGSize(width: 844, height: 390), "camera-side")
         // The properties, on a phone and with a gateway that cannot keep them.
         let scene = HouseScene(model: made, contents: hub.houses["home"]!.contents, states: { model.entityHub.store.shown($0) }, live: true)
         func sheet(_ id: String) -> some View {
@@ -59,6 +71,11 @@ final class HouseSnapshotTests: XCTestCase {
                 house: "home", device: scene.device(id)!, made: made, model: model, hub: hub, canEdit: true, removed: { _ in }, close: {})
         }
         _ = try draw(sheet("switch.desk_lamp"), phone, "sheet-switch")
+        _ = try draw(
+            HouseDeviceSheet(
+                house: "home", device: HouseScene(
+                    model: made, contents: hub.houses["home"]!.contents, states: { _ in nil }, cameras: HouseCameras(model.cameraHub), live: true)
+                    .device(camera)!, made: made, model: model, hub: hub, canEdit: true, removed: { _ in }, close: {}), phone, "sheet-camera")
         _ = try draw(sheet("light.den"), CGSize(width: 844, height: 390), "sheet-light-side")
         let kept = hub.houses["home"]!.contents.state!
         var older = kept

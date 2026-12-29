@@ -14,6 +14,8 @@ struct HouseDeviceSheet: View {
     /// The owner's own connection, and it is up.
     let canEdit: Bool
     let removed: (HouseDevice) -> Void
+    /// Opens a camera's picture.
+    var watch: (HouseDevice) -> Void = { _ in }
     let close: () -> Void
 
     var body: some View {
@@ -23,12 +25,17 @@ struct HouseDeviceSheet: View {
             ScrollView {
                 ZStack {
                     Color.clear.contentShape(Rectangle()).onTapGesture(perform: close).accessibilityHidden(true)
-                    LiveEntity(
-                        spec: EntityNodeSpec(entity: device.id, label: device.placed.label), tone: nil, model: model, hub: model.entityHub, card: true,
-                        more: AnyView(properties), close: close)
-                        .id(device.id)
-                        // As tall as it likes: the page scrolls.
-                        .fixedSize(horizontal: false, vertical: true)
+                    if device.cameraID != nil {
+                        HouseCameraCard(device: device, properties: AnyView(properties), watch: { watch(device) }, close: close)
+                            .fixedSize(horizontal: false, vertical: true)
+                    } else {
+                        LiveEntity(
+                            spec: EntityNodeSpec(entity: device.id, label: device.placed.label), tone: nil, model: model, hub: model.entityHub, card: true,
+                            more: AnyView(properties), close: close)
+                            .id(device.id)
+                            // As tall as it likes: the page scrolls.
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
                 .frame(minWidth: geo.size.width, minHeight: geo.size.height)
             }
@@ -109,7 +116,7 @@ struct HouseProperties: View {
 
     private var name: some View {
         HStack(alignment: .bottom, spacing: 8) {
-            HUDField(label: "Name in the house", placeholder: device.state?.name ?? device.id, text: $label, onSubmit: save)
+            HUDField(label: "Name in the house", placeholder: device.ownName ?? device.id, text: $label, onSubmit: save)
             if Self.clean(label) != device.placed.label { HUDButton(title: "Save", prominent: true, action: save) }
         }
     }

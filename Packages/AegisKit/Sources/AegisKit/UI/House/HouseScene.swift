@@ -14,10 +14,17 @@ struct HouseDevice: Identifiable, Equatable {
     var state: EntityState?
     /// The state is the present one.
     var live: Bool
+    /// For a camera of the gateway's, what is known of it.
+    var camera: HouseCameras.Known?
+    var camerasListed = false
 
-    var domain: String { EntityID.domain(of: id) }
-    var available: Bool { live && state?.available == true }
+    var cameraID: String? { HousePlaced.camera(in: id) }
+    var domain: String { cameraID == nil ? EntityID.domain(of: id) : "camera" }
+    var available: Bool { live && (cameraID == nil ? state?.available == true : camera?.online == true) }
+    /// The name it has without one given in the house.
+    var ownName: String? { state?.name ?? camera?.name }
     var symbol: String {
+        if cameraID != nil { return available ? "video.fill" : "video.slash.fill" }
         if isLight, domain != "light" { return isActive ? "lightbulb.fill" : "lightbulb" }
         return EntityIcon.symbol(state: state, id: id)
     }
@@ -71,6 +78,10 @@ struct HouseDevice: Identifiable, Equatable {
 
     var status: String {
         guard live else { return "not connected" }
+        if cameraID != nil {
+            guard let camera else { return camerasListed ? "not found" : "no state yet" }
+            return camera.online ? "online" : "offline"
+        }
         guard let state else { return "no state yet" }
         guard state.available else { return "unavailable" }
         return EntityControl.shortValue(state, sigDigits: nil)
@@ -101,12 +112,15 @@ struct HouseScene: Equatable {
 
     init() {}
 
-    init(model: HouseModel, contents: HouseContents, states: (String) -> EntityState?, live: Bool) {
+    init(model: HouseModel, contents: HouseContents, states: (String) -> EntityState?, cameras: HouseCameras = HouseCameras(), live: Bool) {
         devices = contents.placements.compactMap { p in
             guard let spot = model.spot(p.placement) else { return nil }
             let state = states(p.entity)
-            let name = [p.label, state?.name].compactMap { $0 }.first { !$0.isEmpty } ?? p.entity
-            return HouseDevice(id: p.entity, name: name, placed: p, spot: spot, state: state, live: live)
+            let camera = p.camera.flatMap { cameras.known[$0] }
+            let name = [p.label, state?.name, camera?.name].compactMap { $0 }.first { !$0.isEmpty } ?? (p.camera == nil ? p.entity : "Camera")
+            return HouseDevice(
+                id: p.entity, name: name, placed: p, spot: spot, state: state, live: live && (p.camera == nil || cameras.available),
+                camera: camera, camerasListed: cameras.listed)
         }
         automations = contents.state?.automations ?? []
     }
@@ -120,6 +134,8 @@ struct HouseScene: Equatable {
         var still = false
         var automation: String?
         var picked: String?
+        /// The camera whose picture is open.
+        var watched: String?
         var runs = 0
         /// Icons at any distance: to place devices, one has to take hold of
         /// them.
@@ -184,6 +200,7 @@ struct HouseScene: Equatable {
                 (look.border, look.heavy, look.opacity) = (0xFFB85C, true, 1)
                 dot = Self.linkedDot
             }
+            if d.id == o.watched { (look.border, look.glyph, look.heavy, look.opacity) = (0x5BE1FF, 0x5BE1FF, true, 1) }
             if d.id == o.picked { (look.border, look.heavy, look.opacity) = (0xFFFFFF, true, 1) }
             show.badges.append(.init(
                 id: d.id, floor: d.spot.floor, at: at(d), look: look, dot: dot.look, dotSize: dot.size, room: Self.side(d, in: model),
@@ -250,6 +267,7 @@ struct HouseScene: Equatable {
     static func height(for id: String, in room: HouseModel.Room?) -> Double {
         if room == nil, EntityID.domain(of: id) == "light" { return HouseModel.porch }
         let ceiling = room.map { $0.z.upperBound - $0.z.lowerBound } ?? 2.4
+        if HousePlaced.camera(in: id) != nil { return min(2.1, ceiling) }
         switch EntityID.domain(of: id) {
         case "light", "fan": return max(1, ceiling - 0.15)
         case "binary_sensor", "camera": return min(2.1, ceiling)

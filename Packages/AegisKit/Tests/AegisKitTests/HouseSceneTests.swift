@@ -19,9 +19,9 @@ final class HouseSceneTests: XCTestCase {
 
     func testEveryDemoDeviceIsInItsRoom() {
         let s = scene()
-        XCTAssertEqual(s.devices.count, 16)
+        XCTAssertEqual(s.devices.count, 19)
         XCTAssertEqual(s.device("light.loft")?.spot.room, made.room(named: "Loft")?.id)
-        XCTAssertTrue(s.devices.allSatisfy { $0.state != nil }, "\(s.devices.filter { $0.state == nil }.map(\.id))")
+        XCTAssertTrue(s.devices.allSatisfy { $0.state != nil || $0.cameraID != nil }, "\(s.devices.filter { $0.state == nil }.map(\.id))")
     }
 
     func testALampLightsOnlyItsRoom() {
@@ -46,8 +46,8 @@ final class HouseSceneTests: XCTestCase {
         XCTAssertTrue(badge.near)
         XCTAssertNil(show.badges.first { $0.id == "light.hall" }?.beside)
         XCTAssertTrue(show.tethers.isEmpty)
-        XCTAssertEqual(s.show(in: made, .init(icons: true)).tethers.count, 2)
-        XCTAssertTrue(DemoHouse.placements(in: made).filter { !$0.entity.hasSuffix("porch") && !$0.entity.hasSuffix("yard") }.allSatisfy { !$0.isOutside })
+        XCTAssertEqual(s.show(in: made, .init(icons: true)).tethers.count, 4)
+        XCTAssertTrue(DemoHouse.placements(in: made).filter { !$0.entity.hasSuffix("porch") && !$0.entity.hasSuffix("yard") && $0.camera == nil }.allSatisfy { !$0.isOutside })
 
         // Into the house by the list of rooms, the same room too, and out.
         let inside = try XCTUnwrap(HouseProperties.moved(d, to: hall, in: made))
@@ -156,6 +156,57 @@ final class HouseSceneTests: XCTestCase {
         XCTAssertFalse(scene(live: false).devices.contains(where: \.isAlarming))
     }
 
+    /// A camera has no entity: its name and whether it is there come from
+    /// the camera list, and one that is off or gone keeps its place.
+    func testCamerasInTheHouse() throws {
+        let made = HouseModel(SampleHouse.plan)
+        let den = try XCTUnwrap(made.room(named: "Den")), at = try XCTUnwrap(made.place(at: den.label, height: 2, floor: den.floor))
+        let id = HousePlaced.camera("cam1")
+        func device(_ cameras: HouseCameras, label: String? = nil, live: Bool = true) throws -> HouseDevice {
+            var contents = HouseContents()
+            contents.take(HouseStateIn(plan: "p", rev: 1, placements: [HousePlaced(entity: id, at, label: label)]))
+            return try XCTUnwrap(HouseScene(model: made, contents: contents, states: { _ in nil }, cameras: cameras, live: live).device(id))
+        }
+        let on = try device(HouseCameras(known: ["cam1": .init(name: "Yard", online: true)]))
+        XCTAssertEqual([on.name, on.status, on.domain, on.symbol], ["Yard", "online", "camera", "video.fill"])
+        XCTAssertTrue(on.available)
+        XCTAssertFalse(on.isLight)
+        XCTAssertEqual(try device(HouseCameras(known: ["cam1": .init(name: "Yard", online: true)]), label: "Gate").name, "Gate")
+        let off = try device(HouseCameras(known: ["cam1": .init(name: "Yard", online: false)]))
+        XCTAssertEqual(off.status, "offline")
+        XCTAssertLessThan(off.look.opacity, 1)
+        let gone = try device(HouseCameras())
+        XCTAssertEqual([gone.name, gone.status], ["Camera", "not found"])
+        XCTAssertEqual(try device(HouseCameras(listed: false)).status, "no state yet")
+        for lost in [try device(HouseCameras(known: ["cam1": .init(name: "Yard", online: true)], available: false)),
+                     try device(HouseCameras(known: ["cam1": .init(name: "Yard", online: true)]), live: false)] {
+            XCTAssertFalse(lost.available)
+            XCTAssertEqual(lost.status, "not connected")
+        }
+        // A stream only for a camera that is on and a panel that is seen.
+        XCTAssertTrue(HouseCameraPanel.streams(running: true, device: on, demo: false, full: false))
+        XCTAssertFalse(HouseCameraPanel.streams(running: false, device: on, demo: false, full: false), "in the background")
+        XCTAssertFalse(HouseCameraPanel.streams(running: true, device: on, demo: false, full: true), "the whole view has its own")
+        XCTAssertFalse(HouseCameraPanel.streams(running: true, device: on, demo: true, full: false))
+        XCTAssertFalse(HouseCameraPanel.streams(running: true, device: off, demo: false, full: false))
+        // The one that is open stands out.
+        var contents = HouseContents()
+        contents.take(HouseStateIn(plan: "p", rev: 1, placements: [HousePlaced(entity: id, at)]))
+        let scene = HouseScene(model: made, contents: contents, states: { _ in nil }, live: true)
+        XCTAssertEqual(scene.show(in: made, .init(watched: id)).badges.map(\.look.heavy), [true])
+        XCTAssertEqual(scene.show(in: made, .init()).badges.map(\.look.heavy), [false])
+    }
+
+    func testEscapeTakesTheTopmostAway() {
+        var there = Set(HouseScreen.Layer.allCases), order: [HouseScreen.Layer] = []
+        while !there.isEmpty {
+            order.append(HouseScreen.top(there))
+            there.remove(order.last!)
+        }
+        XCTAssertEqual(order, [.camera, .sheet, .picture, .placing, .editing, .room, .house])
+        XCTAssertEqual(HouseScreen.top([]), .house)
+    }
+
     /// The list by room: floors and rooms as the plan has them, names in
     /// order, empty rooms left out, outside and nowhere at the end.
     func testDevicesAreListedByRoom() throws {
@@ -203,7 +254,7 @@ final class HouseSceneTests: XCTestCase {
     func testOnlyThePickedRoomIsNear() {
         let den = made.room(named: "Den")!.id, s = scene()
         XCTAssertFalse(s.show(in: made, .init()).badges.contains(where: \.near))
-        XCTAssertEqual(Set(s.show(in: made, .init(room: den)).badges.filter(\.near).map(\.id)), ["light.den", "switch.desk_lamp"])
+        XCTAssertEqual(Set(s.show(in: made, .init(room: den)).badges.filter(\.near).map(\.id)), ["light.den", "switch.desk_lamp", HousePlaced.camera("demo-side-gate")])
         XCTAssertTrue(s.show(in: made, .init(icons: true)).badges.allSatisfy(\.near), "editing takes hold of any")
     }
 
