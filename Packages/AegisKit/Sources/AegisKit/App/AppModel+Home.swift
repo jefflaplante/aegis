@@ -47,10 +47,12 @@ extension AppModel {
     }
 
     /// Whether drags and resets go to the gateway (`surface.layout.v1`), or
-    /// in the demo are done here as the gateway would. Never for a member:
-    /// placing tiles is the owner's.
+    /// in the demo are done here as the gateway would. A member's go to
+    /// their own home where the gateway keeps pages for them, and stay on
+    /// this device otherwise.
     var homePlacedByGateway: Bool {
-        !memberAccess.isMember && (demoMode || SurfaceLayout.available(supports: gatewaySupports))
+        if memberAccess.isMember { return memberAccess.homePages }
+        return demoMode || SurfaceLayout.available(supports: gatewaySupports)
     }
 
     /// Whether "Reset to default" and "Reset page layout" are offered.

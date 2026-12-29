@@ -3,7 +3,7 @@ import Foundation
 // A household member's home screen (docs/rich-client.md, "Member home
 // screen and devices"). The gateway sends it only as whole home-scope
 // snapshots (`SurfaceState` takes each as the whole home, whatever its
-// rev), with no pages; an empty snapshot (home switched off, the member
+// rev), on pages of the member's own where the gateway has them; an empty snapshot (home switched off, the member
 // expired) clears the screen. It holds the member's own tiles and the
 // tiles the owner shares: an id starting `shared.` with `"shared": true`.
 // A shared tile is read-only: closing it, ticking a checklist on it or

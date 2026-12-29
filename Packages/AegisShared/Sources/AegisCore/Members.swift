@@ -49,10 +49,15 @@ public struct GatewayFeatures: Codable, Equatable, Sendable {
     public var mediaUpload = false
     public var sharedSpace = false
     public var relay = false
+    /// Pages, and saved views, of the member's own (a gateway from before
+    /// they had them does not send these).
+    public var homePages = false
+    public var savedViews = false
 
     public init(
         homeScreen: Bool = false, entities: Bool = false, voice: Bool = false,
-        mediaUpload: Bool = false, sharedSpace: Bool = false, relay: Bool = false
+        mediaUpload: Bool = false, sharedSpace: Bool = false, relay: Bool = false,
+        homePages: Bool = false, savedViews: Bool = false
     ) {
         self.homeScreen = homeScreen
         self.entities = entities
@@ -60,6 +65,8 @@ public struct GatewayFeatures: Codable, Equatable, Sendable {
         self.mediaUpload = mediaUpload
         self.sharedSpace = sharedSpace
         self.relay = relay
+        self.homePages = homePages
+        self.savedViews = savedViews
     }
 
     /// Only a JSON `true` turns a flag on.
@@ -72,6 +79,8 @@ public struct GatewayFeatures: Codable, Equatable, Sendable {
         mediaUpload = on("media_upload")
         sharedSpace = on("shared_space")
         relay = on("relay")
+        homePages = on("home_pages")
+        savedViews = on("saved_views")
     }
 }
 
@@ -93,7 +102,7 @@ public enum DataPlugin: String, CaseIterable, Sendable {
 /// Without `principal`, or with a principal that is not a member, the
 /// connection is the owner's and everything is as it was before members.
 /// A member gets what its `features` turn on; a member whose features are
-/// missing gets none of them. Pages, saved views, client tools and client
+/// missing gets none of them. Client tools and client
 /// node types are never a member's: the gateway ignores them for members,
 /// so they have no flag.
 public struct MemberAccess: Codable, Equatable, Sendable {
@@ -141,9 +150,9 @@ public struct MemberAccess: Codable, Equatable, Sendable {
     /// The home screen (`surface.home.v1`).
     public var homeScreen: Bool { flag(\.homeScreen) }
     /// Home pages: the strip, the page keys and "Move to page".
-    public var homePages: Bool { !isMember }
+    public var homePages: Bool { flag { $0.homeScreen && $0.homePages } }
     /// Saved views: the Canvas button's list and its keys.
-    public var savedViews: Bool { !isMember }
+    public var savedViews: Bool { flag { $0.homeScreen && $0.savedViews } }
     /// Whether rows, compose lines and sheets of home tiles work: the
     /// owner's as the gateway supports them, a member's while they have a
     /// plugin of their own that draws tiles.

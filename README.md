@@ -362,16 +362,16 @@ beside the status badges says **Signed in as Ana** (the name the owner
 gave them; "a household member" without one). The owner sees no badge.
 
 The app reads `gateway_info` before it greets the gateway, so a member's
-`client_hello` declares only what a member may use: no home pages, no
-saved views, no tools or node types of this app's, and the home screen,
-home devices and the household space only when the features say so.
+`client_hello` declares only what a member may use: no tools or node types
+of this app's, and the home screen, its pages, saved views, home devices
+and the household space only when the features say so.
 Everything a member cannot use is hidden rather than shown and refused:
 
 | Affordance | Owner (or no `principal`) | Member |
 |---|---|---|
 | Home screen | as before | `features.home_screen` |
-| Home pages (strip, Option-Command keys, Move to page) | with gateway pages | never (one page) |
-| Saved views (Views, Control-Command keys) | when listed | never |
+| Home pages (strip, Option-Command keys, Move to page) | with gateway pages | `features.home_pages`, their own |
+| Saved views (Views, Control-Command keys) | when listed | `features.saved_views`, their own |
 | Home devices (`entities`) | as before | `features.entities` |
 | Attaching images (+, drop, paste) | as before | `features.media_upload` |
 | Gateway speech in Config | as before | `features.voice` |
