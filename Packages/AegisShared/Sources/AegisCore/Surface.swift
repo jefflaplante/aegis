@@ -40,8 +40,8 @@ public struct SurfaceWidget: Codable, Equatable, Sendable, Identifiable {
     /// Home tiles: the id of the page the tile is on (`surface.home.pages.v1`).
     /// Nil from a gateway without pages, and for a tile on no page yet.
     public var page: String?
-    /// A member's home only: a tile the owner shares, read-only here
-    /// (`MemberHome`). Never set on the owner's tiles.
+    /// A member's home only: a tile the owner shares. Its buttons do
+    /// nothing here, granted devices work (`MemberHome`). Never set on the owner's tiles.
     public var shared: Bool?
     /// A short line at the right of the tile's header, quieter than the
     /// title (`surface.rich.v1`): set on tiles and sheets the gateway

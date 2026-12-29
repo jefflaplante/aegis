@@ -762,7 +762,8 @@ struct HomeTileInputs: Equatable {
     let freshness: String?
     let folded: Bool
     let kiosk: Bool
-    /// The owner's tile, shared with this member: read-only.
+    /// The owner's tile, shared with this member: its buttons do nothing
+    /// here, the devices granted to the member work.
     let shared: Bool
     /// The gateway refused a change to this (shared) tile.
     let notice: String?
@@ -836,8 +837,8 @@ struct HomeTileView: View, Equatable {
                 RidgelineTileView()
             }
         } else if let widget = tile.widget, inputs.shared {
-            // The owner's tile, shared with this member: read-only, marked
-            // as shared. Closing it hides it on this device only.
+            // The owner's tile, shared with this member and marked as such:
+            // no buttons, but devices the owner granted work. Closing it hides it on this device only.
             HUDPanel(
                 title: tile.title, trailing: ["shared", inputs.freshness].compactMap { $0 }.joined(separator: " "),
                 detail: widget.detail, tint: Theme.info, padding: 12, fillHeight: true,
@@ -858,7 +859,7 @@ struct HomeTileView: View, Equatable {
                 }
             }
             .accessibilityElement(children: .contain)
-            .accessibilityLabel("\(tile.title), shared by the owner, read-only")
+            .accessibilityLabel("\(tile.title), shared by the owner")
         } else if let widget = tile.widget {
             let nowPlaying = RidgelineTile.isNowPlaying(id: tile.id, title: tile.title)
             HUDPanel(
@@ -958,7 +959,9 @@ struct HomeTileView: View, Equatable {
 }
 
 /// A tile's scene. On a shared tile (`shared`) checklists cannot be ticked
-/// and actions are disabled: the gateway refuses both. A list's actions run
+/// and actions are disabled: the gateway refuses both. Home devices are not
+/// touched by that: an entity node sends through the model, and the gateway
+/// shows a member only the ones they may use. A list's actions run
 /// on the owner's tiles when the gateway takes them (`sceneListLive`), and
 /// on this device only in the demo.
 struct HomeTileScene: View {

@@ -436,13 +436,14 @@ one page and none of the built-in placeholder tiles (Weather, Calendar and
 so on appear only when the member's assistant fills them).
 
 - A tile the owner shares (an id starting `shared.`, sent with
-  `"shared": true`) is drawn read-only with a **shared** mark in its
-  corner: its checklists cannot be ticked and its buttons are disabled.
-  Its devices are only the ones the owner granted; any other comes as a
-  plain "Unavailable" line. Granted devices work as on the owner's tiles.
+  `"shared": true`) has a **shared** mark in its corner. Its buttons are
+  disabled and its checklists cannot be ticked, but the devices on it that
+  the owner granted still work: a member switches and dims them as on the
+  owner's tiles. Any other device comes as a plain "Unavailable" line.
 - A tile drawn by one of the owner's plugins (`shared.plugin.…`, which the
-  owner's Conduit config shares) is the same: its rows have no swipes,
-  menus or sheets, because the gateway sends none.
+  owner's Conduit config shares) is the same: granted devices work, and
+  there are no buttons, sliders, swipes, menus or sheets, because the
+  gateway sends none.
 - Closing a shared tile hides it on this device only, as the gateway
   asks, with Undo for a few seconds; it comes back when the owner changes
   it. The member's own tiles close as the owner's do.

@@ -58,8 +58,8 @@ extension AppModel {
         homePlacedByGateway && !kiosk && (demoMode || (connection == .online && gateway != nil))
     }
 
-    /// Whether a home tile is one the owner shares with this member: shown
-    /// read-only. Never for the owner's own connection.
+    /// Whether a home tile is one the owner shares with this member: drawn
+    /// without working buttons; granted devices work. Never for the owner's own connection.
     func isSharedHomeTile(_ tile: HomeTile) -> Bool {
         memberAccess.isMember && MemberHome.isShared(tile.widget, id: tile.id)
     }
