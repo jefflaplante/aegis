@@ -139,6 +139,33 @@ final class ConversationColumnTests: XCTestCase {
         XCTAssertLessThan(abs(below(scroll)), 8, "chips back")
     }
 
+    /// The line that says why a turn waits takes from the conversation's
+    /// height, twice when it grows to a second line: the end stays in view
+    /// while it comes, grows and goes.
+    func testTheWaitingLineLeavesTheEndInView() throws {
+        let model = AppModel()
+        model.loadDemo()
+        model.items = AppModel.demoLoadHistory(messages: 60)
+        let window = shown(model)
+        defer { window.close() }
+        let scroll = try conversation(in: window)
+        let key = model.sessionKey ?? ""
+        let tall = scroll.bounds.height
+        func wait(_ rest: String) {
+            model.feedDemo(#"{"type":"turn_wait","session_key":"\#(key)","request_id":"w"\#(rest)}"#)
+            settle()
+        }
+        wait(#","reason":"model","ahead":2"#)
+        XCTAssertNotNil(model.turnWait)
+        XCTAssertLessThan(scroll.bounds.height, tall - 10, "the line is shown")
+        XCTAssertLessThan(abs(below(scroll)), 8, "line shown")
+        wait(#","reason":"model","ahead":1,"long":true"#)
+        XCTAssertLessThan(abs(below(scroll)), 8, "line longer")
+        wait("")
+        XCTAssertNil(model.turnWait)
+        XCTAssertLessThan(abs(below(scroll)), 8, "line gone")
+    }
+
     /// "Earlier messages" shows a page more of what is here, and the reader
     /// stays at the row they were at.
     func testEarlierMessagesAreShownAboveWhereTheReaderIs() throws {
