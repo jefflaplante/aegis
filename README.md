@@ -440,6 +440,9 @@ so on appear only when the member's assistant fills them).
   corner: its checklists cannot be ticked and its buttons are disabled.
   Its devices are only the ones the owner granted; any other comes as a
   plain "Unavailable" line. Granted devices work as on the owner's tiles.
+- A tile drawn by one of the owner's plugins (`shared.plugin.…`, which the
+  owner's Conduit config shares) is the same: its rows have no swipes,
+  menus or sheets, because the gateway sends none.
 - Closing a shared tile hides it on this device only, as the gateway
   asks, with Undo for a few seconds; it comes back when the owner changes
   it. The member's own tiles close as the owner's do.

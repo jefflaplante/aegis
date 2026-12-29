@@ -305,6 +305,29 @@ final class MembersTests: XCTestCase {
         XCTAssertTrue(MemberHome.isShared(flagged, id: flagged.id))
     }
 
+    /// A tile one of the owner's plugins draws, as the gateway sends a
+    /// member its copy: display nodes only, rows numbered by position,
+    /// pictures by their stored id alone.
+    func testSharedPluginTileIsReadOnly() throws {
+        let media = String(repeating: "a", count: 32)
+        var home = SurfaceState()
+        home.apply(try op(#"""
+        {"type":"surface_op","session_key":"","scope":"home","op":"snapshot","rev":3,"widgets":[
+          {"id":"shared.plugin.wx.now","title":"Weather","slot":"home","detail":"Rain at 4","shared":true,
+           "root":{"type":"stack","children":[
+             {"type":"list","empty":"Nothing","items":[{"id":"r1","title":"Today","image":{"media":"\#(media)","alt":"Rain"}}]},
+             {"type":"image","media":"\#(media)"}]}}]}
+        """#))
+        let tile = try XCTUnwrap(home.widgets.first)
+        XCTAssertTrue(MemberHome.isShared(tile, id: tile.id))
+        XCTAssertEqual(tile.detail, "Rain at 4")
+        let root = try XCTUnwrap(SceneNode(tile.root))
+        XCTAssertEqual(root.children.map(\.type), ["list", "image"])
+        XCTAssertEqual(root.children.last?.string("media"), media)
+        // Not one of the member's own plugin tiles, by its id.
+        XCTAssertFalse(tile.id.hasPrefix("plugin."))
+    }
+
     func testMemberHomeHasNoBuiltInPlaceholders() throws {
         var home = SurfaceState()
         home.apply(try op(memberSnapshot))
