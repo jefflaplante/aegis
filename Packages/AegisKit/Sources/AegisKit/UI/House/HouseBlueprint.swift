@@ -18,57 +18,122 @@ struct HouseBlueprint: View {
     let editing: Bool
     /// Kept free at the bottom, for the buttons that lie there.
     var below: CGFloat = 0
-    let tapDevice: (String) -> Void
-    let tapPlace: (PlanPoint, Int?) -> Void
-    let move: (String, PlanPoint, Bool) -> Void
+    /// Where fingers have moved the paper; nil: the floor or the room fits.
+    @Binding var lens: Lens?
+    var touch = HouseTouch()
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         GeometryReader { geo in
-            let fit = Fit(model: model, floor: floor, room: room, size: geo.size, tight: !active, below: below)
-            Drawing(model: model, scene: scene, floor: floor, room: room, automation: automation, active: active, picked: picked, fit: fit)
-                .contentShape(Rectangle())
-                .gesture(active ? tapping(fit) : nil)
-                .simultaneousGesture(active && editing ? dragging(fit) : nil)
-                .animation(reduceMotion ? nil : .easeInOut(duration: 0.45), value: fit)
+            let fit = fit(geo.size), whole = whole(geo.size).scale
+            Drawing(
+                model: model, scene: scene, floor: floor, room: room, automation: automation, active: active, editing: editing, picked: picked,
+                whole: whole, fit: fit, focus: room == nil ? 0 : 1)
+                // By hand it follows the fingers at once.
+                .animation(reduceMotion || lens != nil ? nil : .easeInOut(duration: 0.45), value: fit)
+                .overlay { if active { HouseTouchArea(hands: hands, move: slide, zoom: zoom, release: release).onAppear { size = geo.size } } }
+                .onChange(of: geo.size) { _, now in size = now }
         }
         .background(Theme.void)
         .clipped()
         .accessibilityHidden(true) // the list beside it says all of this
     }
 
-    private func device(at p: CGPoint, _ fit: Fit, reach: CGFloat = 24) -> String? {
-        scene.devices.filter { $0.spot.floor == floor }
-            .map { ($0.id, hypot(fit.point($0.spot.point).x - p.x, fit.point($0.spot.point).y - p.y)) }
+    // MARK: Hands
+
+    /// How the paper lies under the fingers: how much larger than when the
+    /// whole floor fits, and what is in the middle.
+    struct Lens: Equatable {
+        var zoom: CGFloat, middle: CGPoint
+    }
+
+    @State private var size = CGSize.zero
+    @State private var held: String?
+
+    private func whole(_ size: CGSize) -> Fit { Fit(model: model, floor: floor, room: nil, size: size, tight: !active, below: below) }
+
+    private func fit(_ size: CGSize) -> Fit {
+        guard let lens else { return Fit(model: model, floor: floor, room: room, size: size, tight: !active, below: below) }
+        var fit = whole(size)
+        (fit.scale, fit.middle) = (fit.scale * lens.zoom, lens.middle)
+        return fit
+    }
+
+    /// Points a metre: closer than this there is nothing more to see.
+    static let closest: CGFloat = 320
+
+    /// The paper moved on: `p` stays under the fingers. Never smaller than
+    /// the floor, and never so far aside that it is lost.
+    static func moved(_ fit: Fit, whole: Fit, by d: CGSize, zoom k: CGFloat, at p: CGPoint) -> Lens {
+        let under = fit.plan(p), scale = min(max(closest, whole.scale), max(whole.scale, fit.scale * k)), zoom = scale / whole.scale
+        var x = CGFloat(under.x) + (p.y - (fit.size.height - fit.below) / 2 + d.height) / scale
+        var y = CGFloat(under.y) + (p.x - fit.size.width / 2 + d.width) / scale
+        let slack = min(1, (zoom - 1) * 4), up = whole.half.height * slack, across = whole.half.width * slack
+        x = min(whole.middle.x + up, max(whole.middle.x - up, x))
+        y = min(whole.middle.y + across, max(whole.middle.y - across, y))
+        return Lens(zoom: zoom, middle: CGPoint(x: x, y: y))
+    }
+
+    private func slide(_ d: SIMD2<Float>) {
+        lens = Self.moved(fit(size), whole: whole(size), by: CGSize(width: CGFloat(d.x), height: CGFloat(d.y)), zoom: 1, at: .zero)
+    }
+    private func zoom(_ k: Float, _ p: SIMD2<Float>) {
+        lens = Self.moved(fit(size), whole: whole(size), by: .zero, zoom: CGFloat(k), at: CGPoint(x: CGFloat(p.x), y: CGFloat(p.y)))
+    }
+    /// All the way out is the whole floor again, with no room picked.
+    private func release() {
+        guard let lens, lens.zoom < 1.04 else { return }
+        self.lens = nil
+        touch.out()
+    }
+
+    private func device(at p: SIMD2<Float>, icons: Bool, reach: CGFloat) -> HouseDevice? {
+        let fit = fit(size), whole = whole(size).scale, p = CGPoint(x: CGFloat(p.x), y: CGFloat(p.y))
+        return scene.devices.filter { $0.spot.floor == floor }
+            .filter { HouseMarks.isIcon(Self.growth($0, model, fit, whole: whole, room: room, focus: 1, editing: editing)) == icons }
+            .map { ($0, hypot(fit.point($0.spot.point).x - p.x, fit.point($0.spot.point).y - p.y)) }
             .filter { $0.1 <= reach }.min { $0.1 < $1.1 }?.0
     }
 
-    private func tapping(_ fit: Fit) -> some Gesture {
-        SpatialTapGesture().onEnded { tap in
-            if let id = device(at: tap.location, fit) { return tapDevice(id) }
-            let at = fit.plan(tap.location)
-            tapPlace(at, model.room(at: at, floor: floor)?.id)
-        }
+    static func growth(
+        _ d: HouseDevice, _ model: HouseModel, _ fit: Fit, whole: CGFloat, room: Int?, focus: CGFloat, editing: Bool
+    ) -> Float {
+        if editing { return 1 }
+        let g = HouseMarks.growth(
+            room: HouseScene.side(d, in: model) * Float(fit.scale), view: Float(min(fit.size.width, fit.size.height - fit.below)),
+            zoom: Float(fit.scale / max(0.001, whole)))
+        return room != nil && d.spot.room == room ? max(g, Float(focus)) : g
     }
 
-    @State private var held: String?
-    private func dragging(_ fit: Fit) -> some Gesture {
-        DragGesture(minimumDistance: 6)
-            .onChanged { drag in
-                if held == nil { held = device(at: drag.startLocation, fit) }
-                if let held { move(held, fit.plan(drag.location), false) }
-            }
-            .onEnded { drag in
-                if let held { move(held, fit.plan(drag.location), true) }
-                held = nil
-            }
+    private var hands: HouseHands {
+        func plan(_ p: SIMD2<Float>) -> PlanPoint { fit(size).plan(CGPoint(x: CGFloat(p.x), y: CGFloat(p.y))) }
+        return HouseHands(
+            tap: { p, _ in
+                if let d = device(at: p, icons: true, reach: 24) { return touch.device(d.id) }
+                // A point stands for its room: too small to mean one device.
+                if let d = device(at: p, icons: false, reach: 14), d.spot.room != nil {
+                    return touch.place(d.spot.point, floor, d.spot.room)
+                }
+                touch.place(plan(p), floor, model.room(at: plan(p), floor: floor)?.id)
+            },
+            hold: { p, _ in if let d = device(at: p, icons: true, reach: 24) { touch.hold(d.id) } },
+            grab: { p, _ in
+                held = editing ? device(at: p, icons: true, reach: 24)?.id : nil
+                return held != nil
+            },
+            carry: { p, _, ended in
+                if let held { touch.move(held, plan(p), floor, ended) }
+                if ended { held = nil }
+            })
     }
 
     /// From the plan's frame to the view's: north up, so x (north) goes up
     /// and y (west) to the left.
     struct Fit: Equatable, Animatable {
         var scale: CGFloat, middle: CGPoint, size: CGSize, below: CGFloat
+        /// Half of what is shown, in metres: across the view, and up it.
+        var half: CGSize
 
         init(model: HouseModel, floor: Int, room: Int?, size: CGSize, tight: Bool, below: CGFloat = 0) {
             let rooms = model.floors[floor].rooms.map { model.rooms[$0] }
@@ -80,6 +145,7 @@ struct HouseBlueprint: View {
             let across = CGFloat(high.y - low.y + extra), up = CGFloat(high.x - low.x + extra)
             scale = max(1, min((size.width - 2 * margin) / across, (size.height - below - 2 * margin) / up))
             middle = CGPoint(x: (low.x + high.x) / 2, y: (low.y + high.y) / 2)
+            half = CGSize(width: (high.y - low.y) / 2, height: (high.x - low.x) / 2)
             self.size = size
             self.below = below
         }
@@ -104,12 +170,17 @@ struct HouseBlueprint: View {
         let room: Int?
         let automation: String?
         let active: Bool
+        let editing: Bool
         let picked: String?
+        /// The scale at which the whole floor fits.
+        let whole: CGFloat
         var fit: Fit
+        /// 1 when a room is picked: its points have grown into icons.
+        var focus: CGFloat
 
-        nonisolated var animatableData: Fit.AnimatableData {
-            get { fit.animatableData }
-            set { fit.animatableData = newValue }
+        nonisolated var animatableData: AnimatablePair<Fit.AnimatableData, CGFloat> {
+            get { .init(fit.animatableData, focus) }
+            set { (fit.animatableData, focus) = (newValue.first, newValue.second) }
         }
 
         var body: some View {
@@ -167,7 +238,10 @@ struct HouseBlueprint: View {
             links(&c)
             if active || fit.scale > 14 { names(&c, f) }
             let l = scene.links(automation), linked = Set((l.from + l.to).map(\.id))
-            for d in devices where room == nil || d.spot.room == room || linked.contains(d.id) { badge(&c, d) }
+            for d in devices {
+                mark(&c, d, linked: linked.contains(d.id), size: active ? HouseBlueprint.growth(
+                    d, model, fit, whole: whole, room: room, focus: focus, editing: editing) : 0)
+            }
         }
 
         private func blind(_ i: Int, _ devices: [HouseDevice]) -> Double? {
@@ -241,17 +315,28 @@ struct HouseBlueprint: View {
             }
         }
 
-        private func badge(_ c: inout GraphicsContext, _ d: HouseDevice) {
-            var look = d.look
-            let l = scene.links(automation)
-            if (l.from + l.to).contains(where: { $0.id == d.id }) { (look.border, look.heavy, look.opacity) = (0xFFB85C, true, 1) }
+        /// `size`: 0 a point, 1 an icon.
+        private func mark(_ c: inout GraphicsContext, _ d: HouseDevice, linked: Bool, size growth: Float) {
+            var look = d.look, dot = d.dot
+            if linked {
+                (look.border, look.heavy, look.opacity) = (0xFFB85C, true, 1)
+                dot = HouseScene.linkedDot
+            }
             if d.id == picked { (look.border, look.heavy, look.opacity) = (0xFFFFFF, true, 1) }
-            let at = fit.point(d.spot.point), size: CGFloat = active ? 34 : 18
+            if !HouseMarks.isIcon(growth) { look = dot.look }
+            let at = fit.point(d.spot.point), size = CGFloat(HouseMarks.size(growth, dot: active ? dot.size : dot.size * 0.75))
+            func circle(_ size: CGFloat) -> Path { Path(ellipseIn: CGRect(x: at.x - size / 2, y: at.y - size / 2, width: size, height: size)) }
             var c = c
-            c.opacity = look.opacity * (room != nil && d.spot.room != room && !look.heavy ? 0.35 : 1)
-            let circle = Path(ellipseIn: CGRect(x: at.x - size / 2, y: at.y - size / 2, width: size, height: size))
-            c.fill(circle, with: .color(Color(hex: look.fill)))
-            c.stroke(circle, with: .color(Color(hex: look.border)), lineWidth: look.heavy ? 2.5 : 1.5)
+            c.opacity = look.opacity * (room != nil && d.spot.room != room && !look.heavy ? 0.45 : 1)
+            // Off the lines under it.
+            if look.symbol.isEmpty { c.fill(circle(size + 3), with: .color(Theme.void.opacity(0.75))) }
+            c.fill(circle(size), with: .color(Color(hex: look.fill)))
+            guard !look.symbol.isEmpty else {
+                c.stroke(circle(size - 1.5), with: .color(Color(hex: look.border)), lineWidth: 1.5)
+                if look.heavy { c.fill(circle(size * 0.45), with: .color(Color(hex: look.glyph))) }
+                return
+            }
+            c.stroke(circle(size), with: .color(Color(hex: look.border)), lineWidth: look.heavy ? 2.5 : 1.5)
             var glyph = c.resolve(Image(systemName: look.symbol))
             glyph.shading = .color(Color(hex: look.glyph))
             let g = glyph.size, k = size * 0.5 / max(g.width, g.height, 1)

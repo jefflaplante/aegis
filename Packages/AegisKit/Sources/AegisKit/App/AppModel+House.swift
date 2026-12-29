@@ -257,6 +257,9 @@ extension AppModel {
     private func changeHouse(_ id: String, entity: String, to placed: HousePlaced?, isUndo: Bool) {
         guard houseHub.live, let house = houseHub.houses[id], house.contents.state?.editable == true else { return }
         let before = house.contents.placed(entity)
+        var placed = placed
+        // Left out, the gateway would keep what is being taken back.
+        if isUndo, placed != nil, placed?.shows == nil, before?.shows != nil { placed?.shows = HousePlaced.showsLight }
         guard before != placed else { return }
         houseHub.notice = nil
         let request = "house_\(UUID().uuidString)"

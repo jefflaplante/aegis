@@ -3,8 +3,6 @@ import simd
 @testable import AegisHouse
 
 final class HouseCameraTests: XCTestCase {
-    private let model = HouseModel(SampleHouse.plan)
-
     func testRayAndProjectionAgree() {
         var c = HouseCamera()
         c.aspect = 1.5
@@ -32,41 +30,14 @@ final class HouseCameraTests: XCTestCase {
         }
     }
 
-    func testWalksToAnotherFloorAndArrives() throws {
-        let walker = HouseWalker(model)
-        let den = try XCTUnwrap(model.room(named: "Den")), loft = try XCTUnwrap(model.room(named: "Loft"))
-        let start = try XCTUnwrap(walker.standing(near: den.label, floor: den.floor))
-        let goal = try XCTUnwrap(walker.standing(near: loft.label, floor: loft.floor))
+    func testAFlightEndsWhereItWasSent() {
         var c = HouseCamera()
-        c.enter(at: start, floor: den.floor, model: model)
-        XCTAssertTrue(c.go(to: PlanPoint(goal.x, goal.y), floor: loft.floor, walker: walker))
-        for _ in 0..<3000 where c.isMoving { c.step(1 / 30, model: model, walker: walker) }
+        let to = c.framing(low: SIMD3(0, 0, -4), high: SIMD3(4, 2, 0), pitch: 0.8)
+        c.show(to, animated: true)
+        XCTAssertTrue(c.isMoving)
+        for _ in 0..<200 where c.isMoving { c.step(1 / 30) }
         XCTAssertFalse(c.isMoving)
-        XCTAssertEqual(c.walkFloor, loft.floor)
-        XCTAssertEqual(HouseFrame.plan(c.eye).z, loft.z.lowerBound + HouseCamera.eyeHeight, accuracy: 0.2)
-    }
-
-    func testByHandNobodyWalksThroughAWall() throws {
-        let walker = HouseWalker(model), den = try XCTUnwrap(model.room(named: "Den"))
-        for turn in stride(from: Float(0), to: 6.2, by: 0.7) {
-            var c = HouseCamera()
-            c.enter(at: try XCTUnwrap(walker.standing(near: den.label, floor: den.floor)), floor: den.floor, model: model)
-            c.look(by: SIMD2(turn / 0.0042, 0))
-            c.push = SIMD2(0, 1)
-            for _ in 0..<400 { c.step(1 / 30, model: model, walker: walker) }
-            let at = try XCTUnwrap(c.standing)
-            XCTAssertTrue(model.floors[at.floor].outline.contains { PlaneMath.contains($0.outer, at.at) }, "\(turn)")
-        }
-    }
-
-    func testTourVisitsRoomsAndEnds() throws {
-        let walker = HouseWalker(model), hall = try XCTUnwrap(model.room(named: "Hall"))
-        var c = HouseCamera(), seen: [Int] = []
-        c.enter(at: try XCTUnwrap(walker.standing(near: hall.label, floor: hall.floor)), floor: hall.floor, model: model)
-        let rooms = ["Den", "Studio", "Loft"].compactMap { model.room(named: $0)?.id }
-        c.tour(rooms)
-        for _ in 0..<9000 where c.isTouring { if let r = c.step(1 / 30, model: model, walker: walker) { seen.append(r) } }
-        XCTAssertFalse(c.isTouring)
-        XCTAssertEqual(Set(seen).intersection(rooms).count, 3)
+        XCTAssertEqual(c.pose.distance, to.distance, accuracy: 0.001)
+        XCTAssertEqual(simd_length(c.pose.target - to.target), 0, accuracy: 0.001)
     }
 }

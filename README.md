@@ -1552,7 +1552,7 @@ empty frame, and it draws a bound node as if it had no `source`.
 
 ## House view
 
-A house you can turn, walk through and switch, drawn from a floor plan the
+A house you can turn, zoom into and switch, drawn from a floor plan the
 gateway keeps (Conduit's `docs/rich-client.md`, "House view"; capability
 `house.v1`). It is a home tile or a canvas node (`{"type": "house"}`); a tap
 on it opens the house over the window.
@@ -1560,15 +1560,25 @@ on it opens the house over the window.
 - **Two drawings.** 3D (RealityKit; macOS 15 and iOS 18) and Plan, a
   blueprint drawn on its own. The switch is remembered on each device. An
   older system shows the blueprint only.
-- **3D.** Drag to turn, pinch or scroll to zoom; pick a floor, or pull the
-  floors apart. Walk puts you inside: tap the floor to go there, drag to
-  look, W A S D on a Mac, a thumb pad on a phone. Tour visits every room and
-  lights it in the drawing only; it sends nothing.
-- **States.** A lamp lights its own room and no other. Blinds and garage
+- **Getting about.** Pinch, or scroll on a Mac, to zoom around your fingers.
+  A drag turns the 3D house and moves the plan. Tap a room to go to it;
+  double tap, or the button at the top left, to come back out. Pick a floor,
+  or pull the floors apart in 3D.
+- **Points and icons.** From afar a device is a point in the color of its
+  state, larger with a ring for motion, a leak or an open lock. A tap there
+  goes to the room. Near a room the points grow into icons, and those switch.
+- **States.** A lamp lights its own room and no other, and so does a switch,
+  unless its properties say it is not a light. Blinds and garage
   doors stand where they are, fans turn, motion pulses. An unavailable
   device is faint, and without a connection nothing is drawn as on.
 - **Control.** A tap turns a light, a switch or a fan over; everything else
   opens its card. Locks, doors and alarms ask first, as elsewhere.
+- **Properties.** Press and hold an icon (right-click on a Mac), or use the
+  button in the list: the device's controls and, for the owner, what a switch
+  shows as (light or switch), its name in the house, its room, and Remove.
+  The gateway keeps them for every device; Home Assistant is not changed. A
+  Conduit from before "Shows as" draws every switch as a light and says it
+  cannot store a choice.
 - **Automations.** Choose one to see what starts it and what it touches;
   Run and the switch are beside it. The lines move when the gateway says it
   ran, not when Run is pressed.

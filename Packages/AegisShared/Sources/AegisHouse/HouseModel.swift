@@ -61,7 +61,7 @@ public struct HouseModel: Sendable {
         public var rooms: [Int] = []
         /// The lowest floor and the highest ceiling of its rooms.
         public var base = 0.0, top = 0.0
-        /// The walls without doors and openings; what stops a walker.
+        /// The walls without doors and openings.
         public var solid: [PlanePolygon] = []
         /// The outer edge of the walls, holes filled.
         public var outline: [PlanePolygon] = []
@@ -69,11 +69,8 @@ public struct HouseModel: Sendable {
         /// that start here.
         public var well: [PlanePolygon] = [], run: [PlanePolygon] = []
         public var steps: [Step] = []
-        /// Outside doors, and the outline they close.
+        /// Outside doors.
         public var panels: [Panel] = []
-        public var shut: [PlanePolygon] = []
-        /// The middles of the doors between rooms.
-        public var links: [PlanPoint] = []
         public var windows: [Window] = []
         public var objects: [Object] = []
         /// The tip of a pointed roof, when this floor has one.
@@ -233,14 +230,10 @@ public struct HouseModel: Sendable {
                 let corners = PlaneMath.signedArea(r.ring) > 0 ? r.ring : r.ring.reversed()
                 for i in corners.indices {
                     let a = SIMD3(corners[i], r.z.upperBound), b = SIMD3(corners[(i + 1) % corners.count], r.z.upperBound)
-                    let n = simd_cross(a - b, tip - b)
-                    guard simd_length(n) > 0 else { continue }
-                    mesh.triangle(b, a, tip, simd_normalize(n), r.id, .ceiling)
+                    guard simd_length(simd_cross(a - b, tip - b)) > 0 else { continue }
                     mesh.line(a, tip)
                     mesh.line(a, b)
                 }
-            } else {
-                for p in Clip.subtract(F.run, from: ring) { mesh.cap(p, up: false, .ceiling, room: r.id) { _ in r.z.upperBound } }
             }
         }
         for s in F.steps {
@@ -273,16 +266,12 @@ public struct HouseModel: Sendable {
 
         for e in doors {
             let c = PlaneMath.middle(e.ring), sides = beside(e.ring, roomAt)
-            guard let k = longest(e.ring), sides[0] == nil || sides[1] == nil else {
-                F.links.append(c)
-                continue
-            }
+            guard let k = longest(e.ring), sides[0] == nil || sides[1] == nil else { continue }
             let r = e.ring, d = r[(k + 1) % r.count] - r[k], l = PlaneMath.length(d)
             let u = d / l * (l / 2), n = PlanPoint(-d.y, d.x) / l, t = n * 0.025
             F.panels.append(Panel(ring: [c - u - t, c + u - t, c + u + t, c - u + t], z: e.z!, width: l, middle: c,
                                   normal: sides[0] == nil ? n : -n, room: sides[0] ?? sides[1], isOverhead: l > 3))
         }
-        F.shut = Clip.union(F.panels.map(\.ring))
         for p in F.panels where !p.isOverhead {
             mesh.prism(Clip.union([p.ring]), p.z.lowerBound + 0.01, p.z.upperBound - 0.01, .door)
         }

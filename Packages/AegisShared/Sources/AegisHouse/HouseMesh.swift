@@ -1,9 +1,9 @@
 import Foundation
 import simd
 
-/// What a surface is, for its colour. The prototype's order.
+/// What a surface is, for its colour. The shader knows the first two by number.
 public enum HouseSurface: UInt8, Sendable, CaseIterable {
-    case wall, floor, ceiling, object, door, stair, rail, glass
+    case wall, floor, object, door, stair, rail, glass
 }
 
 /// Triangles in the scene's frame, three corners each, grouped so that the

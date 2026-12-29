@@ -65,12 +65,27 @@ public struct HousePlaced: Codable, Equatable, Sendable, Identifiable {
     public var room: String?
     public var dx: Double?, dy: Double?
     public var label: String?
+    /// What it is drawn as, `light` or `switch`; nil: not said. The drawing
+    /// only: commands and confirmations follow the entity.
+    public var shows: String?
+
+    public static let showsLight = "light", showsSwitch = "switch"
 
     public var id: String { entity }
 
+    /// A light, or a switch that turns one on: most do, so a switch is one
+    /// unless its owner says otherwise.
+    public var isLight: Bool {
+        switch EntityID.domain(of: entity) {
+        case "light": return true
+        case "switch": return shows != Self.showsSwitch
+        default: return false
+        }
+    }
+
     public init(
         entity: String, floor: String, x: Double, y: Double, z: Double, room: String? = nil, dx: Double? = nil,
-        dy: Double? = nil, label: String? = nil
+        dy: Double? = nil, label: String? = nil, shows: String? = nil
     ) {
         self.entity = entity
         self.floor = floor
@@ -81,6 +96,7 @@ public struct HousePlaced: Codable, Equatable, Sendable, Identifiable {
         self.dx = dx
         self.dy = dy
         self.label = label
+        self.shows = shows
     }
 }
 
@@ -168,15 +184,18 @@ public struct HouseStateIn: Decodable, Equatable, Sendable {
     /// Whether anything is known of what starts the automations and what
     /// they act on.
     public var relations: Bool
+    /// The gateway keeps what a device is drawn as (`HousePlaced.shows`).
+    public var shows: Bool
 
     enum CodingKeys: String, CodingKey {
-        case house, plan, rev, placements, editable, automations, relations
+        case house, plan, rev, placements, editable, automations, relations, shows
         case requestID = "request_id"
     }
 
     public init(
         requestID: String? = nil, house: String = HouseSpec.defaultHouse, plan: String?, rev: Int64 = 0,
-        placements: [HousePlaced] = [], editable: Bool = false, automations: [HouseAutomation] = [], relations: Bool = false
+        placements: [HousePlaced] = [], editable: Bool = false, automations: [HouseAutomation] = [], relations: Bool = false,
+        shows: Bool = false
     ) {
         self.requestID = requestID
         self.house = house
@@ -186,6 +205,7 @@ public struct HouseStateIn: Decodable, Equatable, Sendable {
         self.editable = editable
         self.automations = automations
         self.relations = relations
+        self.shows = shows
     }
 
     public init(from decoder: Decoder) throws {
@@ -199,6 +219,7 @@ public struct HouseStateIn: Decodable, Equatable, Sendable {
         editable = (try? c.decodeIfPresent(Bool.self, forKey: .editable)) ?? false
         automations = (try? c.decodeIfPresent(Lenient<HouseAutomation>.self, forKey: .automations))?.items ?? []
         relations = (try? c.decodeIfPresent(Bool.self, forKey: .relations)) ?? false
+        shows = (try? c.decodeIfPresent(Bool.self, forKey: .shows)) ?? false
     }
 }
 

@@ -7,8 +7,12 @@ import simd
 /// What the view does with a touch, in both ways of drawing.
 struct HouseTouch {
     var device: (String) -> Void = { _ in }
+    /// A device held, or clicked with the right button.
+    var hold: (String) -> Void = { _ in }
     /// A place on a floor, and its room.
     var place: (PlanPoint, Int, Int?) -> Void = { _, _, _ in }
+    /// Zoomed all the way out.
+    var out: () -> Void = {}
     /// A device dragged to a place; true at the end.
     var move: (String, PlanPoint, Int, Bool) -> Void = { _, _, _, _ in }
 }
@@ -37,10 +41,9 @@ struct HouseModelDrawing: View {
                     stage: stage, show: scene.show(in: model, options), running: running, framesPerSecond: active ? 60 : 30,
                     idle: idle, hands: active ? hands(stage) : nil)
                     .onChange(of: options.floor) { _, _ in frame(stage, animated: true) }
-                    .onChange(of: options.apart) { _, _ in if !options.walking { frame(stage, animated: false) } }
-                    .onChange(of: options.walking) { _, on in if !on { frame(stage, animated: true) } }
+                    .onChange(of: options.apart) { _, _ in frame(stage, animated: false) }
                     .onChange(of: options.room) { _, room in
-                        if let room, !options.walking { stage.frame(room: room, animated: !options.still) } else { frame(stage, animated: true) }
+                        if let room { stage.frame(room: room, animated: !options.still) } else { frame(stage, animated: true) }
                     }
                     .onAppear { frame(stage, animated: false) }
                     .accessibilityHidden(true) // the list beside it says all of this
@@ -51,12 +54,11 @@ struct HouseModelDrawing: View {
                 Theme.void
             }
         }
-        .onAppear { holder.use(model, walks: active) }
-        .onChange(of: model.fingerprint) { _, _ in holder.use(model, walks: active) }
+        .onAppear { holder.use(model) }
+        .onChange(of: model.fingerprint) { _, _ in holder.use(model) }
     }
 
     private func frame(_ stage: HouseStage, animated: Bool) {
-        guard !options.walking else { return }
         stage.apply(scene.show(in: model, options))
         stage.frame(animated: animated && !options.still)
         stage.touch()
@@ -65,11 +67,21 @@ struct HouseModelDrawing: View {
     private func hands(_ stage: HouseStage) -> HouseHands {
         HouseHands(
             tap: { p, size in
-                if let id = badge(stage, p, size) { return touch.device(id) }
-                if let at = stage.ground(at: p, in: size) { touch.place(at.point, at.floor, at.room) }
+                if let id = stage.badge(at: p, in: size) { return touch.device(id) }
+                // A point stands for its room: too small to mean one device.
+                if let id = stage.badge(at: p, in: size, icons: false, reach: 14), let d = scene.device(id), d.spot.room != nil {
+                    return touch.place(d.spot.point, d.spot.floor, d.spot.room)
+                }
+                // To put a device down, the spot itself; else the room it shows.
+                if !editing, let r = stage.room(at: p, in: size) {
+                    touch.place(model.rooms[r].label, model.rooms[r].floor, r)
+                } else if let at = stage.ground(at: p, in: size) {
+                    touch.place(at.point, at.floor, at.room)
+                }
             },
+            hold: { p, size in if let id = stage.badge(at: p, in: size) { touch.hold(id) } },
             grab: { p, size in
-                held = editing ? badge(stage, p, size) : nil
+                held = editing ? stage.badge(at: p, in: size) : nil
                 return held != nil
             },
             carry: { p, size, ended in
@@ -80,15 +92,6 @@ struct HouseModelDrawing: View {
                 else if ended { touch.move(held, device.spot.point, device.spot.floor, true) }
                 if ended { self.held = nil }
             })
-    }
-
-    private func badge(_ stage: HouseStage, _ p: SIMD2<Float>, _ size: SIMD2<Float>) -> String? {
-        guard let id = stage.badge(at: p, in: size) else { return nil }
-        // On foot only what is in the same room: the rest is behind a wall.
-        if let here = stage.camera.standing {
-            guard scene.device(id)?.spot.room == model.room(at: here.at, floor: here.floor)?.id else { return nil }
-        }
-        return id
     }
 }
 #endif

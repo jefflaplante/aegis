@@ -17,7 +17,10 @@ struct HouseDevice: Identifiable, Equatable {
 
     var domain: String { EntityID.domain(of: id) }
     var available: Bool { live && state?.available == true }
-    var symbol: String { EntityIcon.symbol(state: state, id: id) }
+    var symbol: String {
+        if isLight, domain != "light" { return isActive ? "lightbulb.fill" : "lightbulb" }
+        return EntityIcon.symbol(state: state, id: id)
+    }
 
     /// Doing its thing.
     var isActive: Bool {
@@ -26,7 +29,27 @@ struct HouseDevice: Identifiable, Equatable {
             .contains(state.state)
     }
 
-    var isLight: Bool { domain == "light" }
+    var isLight: Bool { placed.isLight }
+
+    /// To be seen from afar: a leak, an open lock, motion.
+    var isAlarming: Bool {
+        guard available, let state else { return false }
+        return EntityControl.isAlert(state) || isMotion && isActive || domain == "lock" && ["unlocked", "unlocking", "open", "opening"].contains(state.state)
+    }
+
+    /// The device as a point on the overview, and points across.
+    var dot: (look: HouseShow.Look, size: Float) {
+        // Hollow: told from "off" without the colour.
+        if !available {
+            return (.init(symbol: "", glyph: 0x0A111B, fill: 0x0A111B, border: 0x66809A, opacity: 0.8), HouseMarks.dot)
+        }
+        if isAlarming {
+            let color: UInt32 = isMotion ? 0x5BE1FF : 0xFF5A78
+            return (.init(symbol: "", glyph: color, fill: 0x0A111B, border: color, heavy: true), HouseMarks.alarm)
+        }
+        let color: UInt32 = !isActive ? 0x5E7F95 : isLight ? 0xFFD9A0 : 0x5BE1FF
+        return (.init(symbol: "", glyph: color, fill: color, border: color), HouseMarks.dot)
+    }
 
     var look: HouseShow.Look {
         if !available {
@@ -88,13 +111,13 @@ struct HouseScene: Equatable {
         var floor: Int?
         var room: Int?
         var apart: Double = 0
-        var walking = false
         var still = false
         var automation: String?
         var picked: String?
         var runs = 0
-        /// The tour lights the room it is in, in the drawing only.
-        var glow: Int?
+        /// Icons at any distance: to place devices, one has to take hold of
+        /// them.
+        var icons = false
     }
 
     /// Those that touch the room, or all.
@@ -112,14 +135,19 @@ struct HouseScene: Equatable {
     func show(in model: HouseModel, _ o: Options) -> HouseShow {
         var show = HouseShow()
         (show.floor, show.room, show.apart) = (o.floor, o.room, Float(o.apart))
-        (show.walking, show.still, show.runs) = (o.walking, o.still, o.runs)
+        (show.still, show.runs) = (o.still, o.runs)
         func at(_ d: HouseDevice) -> SIMD3<Float> { HouseFrame.world(d.spot.point, d.spot.z) }
         let links = links(o.automation), linked = Set((links.from + links.to).map(\.id))
         for d in devices {
-            var look = d.look
-            if linked.contains(d.id) { (look.border, look.heavy, look.opacity) = (0xFFB85C, true, 1) }
+            var look = d.look, dot = d.dot
+            if linked.contains(d.id) { 
+                (look.border, look.heavy, look.opacity) = (0xFFB85C, true, 1)
+                dot = Self.linkedDot
+            }
             if d.id == o.picked { (look.border, look.heavy, look.opacity) = (0xFFFFFF, true, 1) }
-            show.badges.append(.init(id: d.id, floor: d.spot.floor, at: at(d), look: look))
+            show.badges.append(.init(
+                id: d.id, floor: d.spot.floor, at: at(d), look: look, dot: dot.look, dotSize: dot.size, room: Self.side(d, in: model),
+                near: o.icons || (o.room != nil && d.spot.room == o.room)))
             if d.isLight, let room = d.spot.room {
                 show.lamps.append(.init(
                     id: d.id, room: room, at: at(d), color: Self.color(kelvin: d.state?.number("color_temp_k")), level: Float(d.brightness)))
@@ -135,17 +163,20 @@ struct HouseScene: Equatable {
                 }
             }
         }
-        if let glow = o.glow, model.rooms.indices.contains(glow) {
-            let r = model.rooms[glow]
-            show.lamps.append(.init(
-                id: "tour", room: glow, at: HouseFrame.world(r.label, r.z.upperBound - 0.4), color: Self.color(kelvin: 2900), level: 0.8))
-        }
         for a in links.from {
             for b in links.to where a.id != b.id && show.arcs.count < 40 {
                 show.arcs.append(.init(from: at(a), fromFloor: a.spot.floor, to: at(b), toFloor: b.spot.floor))
             }
         }
         return show
+    }
+
+    /// A device of the automation looked at.
+    static let linkedDot = (look: HouseShow.Look(symbol: "", glyph: 0xFFB85C, fill: 0x0A111B, border: 0xFFB85C, heavy: true), size: HouseMarks.alarm)
+
+    /// The side of a square as large as the device's room, in metres.
+    static func side(_ d: HouseDevice, in model: HouseModel) -> Float {
+        d.spot.room.map { Float(model.rooms[$0].area).squareRoot() } ?? 3
     }
 
     /// The overhead door or the window that a cover moves: the nearest one.
