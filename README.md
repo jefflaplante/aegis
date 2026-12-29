@@ -826,6 +826,15 @@ list exactly as described above.
   reconnect streams here again and is spoken and relayed to the watch as
   before; if it does not come back, the answer is read from history, and
   the watch is told within about a minute if there is none.
+- **Waiting** (with `turn.wait.v1`). When the gateway's model takes only so
+  many requests at once, a turn that has to wait says so: a line above the
+  message box and the status beside the avatar read *Waiting for the model:
+  2 ahead of you*, *Waiting for your other conversation to finish*, *The
+  model server is busy; trying again* or *The model is still loading*. Never
+  who is ahead. After half a minute it adds that you can stop. Another
+  thread's chip has a still, dim dot. VoiceOver announces the start of a
+  wait; a question you spoke gets one short spoken note; the watch shows it
+  and keeps waiting instead of giving up.
 - **Approvals** (with `threads.live.v1`) asked for by a turn show as a
   card on every device with the thread open: **Approve** or **Deny** (buttons you can reach with
   Tab, never Return in the message box), then *Approved on …, running…*
@@ -2717,7 +2726,7 @@ The current Conduit `main` has all of these. This build declares
 `shared.v1`, `threads.v1`, `cameras.v1`, `cameras.wall.v1`, `cameras.events.v1`, `surface.flap.v1`,
 `surface.media.v1`, `surface.rich.v1` and `surface.layout.v1` (`Capability.declared`, `AegisCore/Entities.swift`); a household
 member's connection declares fewer (see [Household](#household)).
-`threads.live.v1` is asked for only when the gateway lists it in
+`threads.live.v1` and `turn.wait.v1` are asked for only when the gateway lists them in
 `gateway_info.supports`, and `threads.memos.v1` is never declared: Aegis
 reads it from `supports`.
 
@@ -2739,6 +2748,7 @@ reads it from `supports`.
 | `threads.v1` | [The same threads on every device](#the-same-threads-on-every-device): synced list, archive, retention, paged history, busy dots for other devices | Each device keeps its own list (up to 12 threads) and reads recent messages on reopening |
 | `threads.memos.v1` in `supports` | The Memos tab, each archived thread's memo state, the deletion mode in Configuration | None of these (a gateway that sends no `supports` at all, but a deletion mode in its thread settings, is taken to have memos) |
 | `threads.live.v1` in `supports`, with `threads.v1` | Another device's turn streaming here, *Added to the running turn* notes, **Interrupt and send**, approval cards on every device, watch answers from a turn on another device | A turn elsewhere shows as a busy dot and its reply appears when it ends; approvals are answered by typing `yes CODE` / `no CODE`; no Interrupt |
+| `turn.wait.v1` in `supports` | Why a turn has not started to answer, and how many requests go first | *Thinking* |
 | `cameras.v1` in `supports` (a Conduit built with `with_unifi` and `cameras` configured); for a member, only with the owner's cameras switch | [Cameras](#cameras) | A camera tile says the gateway has no camera support; the assistant is not offered the node |
 | `cameras.wall.v1` (Conduit's camera wall) | [Cameras](#cameras) | The assistant pins a grid of single camera tiles; pictures have no age from the gateway and count from when they arrived |
 | `cameras.quality.v1` in `supports` (a live view in the quality asked for) | [The live view](#cameras) at the camera's own resolution | The standard stream is shown at every size |
@@ -3015,6 +3025,7 @@ the first unlock so an upload can run while the phone is locked again.
 | Synced threads (`threads.v1`) | The list reducer, the queue of edits, adoption, the sync/local decision, archive state and retention are unit-tested (`ThreadSyncTests`, `ThreadAdoptTests`, `ThreadSyncPolicyTests`). The thread bar menu, archive sheet and retention setting compile in CI. Not run against a gateway; never tried with two devices |
 | Paged history, archived transcripts, memos | Paging, catch-up, the transcript merge and its bounds, ranged reads and memo text are unit-tested (`ThreadHistoryTests`, `TranscriptMergeTests`). The views compile in CI. Not run against a gateway |
 | Live mirror, steering, interrupt, approvals (`threads.live.v1`) | Ordering by `seq`, gaps, steering notes, interrupt choice, stop confirmation, answer routing for the watch and voice, and approval card states are unit-tested (`ThreadsLiveTests`, `ThreadsLiveAnswerTests`, `ThreadsLiveApprovalTests`). The app glue (`AppModel+ThreadsLive.swift`, `AppModel+LiveState.swift`) and the card strip (`LiveViews.swift`) only compile. Not run against a gateway; never tried with two devices or the watch |
+| Why a turn waits (`turn.wait.v1`) | Frames, wording, presence and the end of a wait are unit-tested (`TurnWaitTests`, `OwnTurnFramesTests`). Seen in the iPhone simulator, as the owner and as a member, against a Conduit built from the matching branch. The spoken note, VoiceOver and the watch have not been tried on devices |
 | Cameras | Node decoding, ids, failure states, refresh pace, the camera wall's order, layout and picture states, the proxy's request parsing, the watch messages and the picture shrinking are unit-tested (`CameraTests`, `CameraWallTests`, `CameraProxyTests`, `CameraThumbnailTests`, `WatchLinkTests`). Seen in the iPhone simulator against a Conduit built from the matching branch and a stand-in NVR: tiles refreshing and the live view playing, about 2.5 s behind. The camera wall and its states were seen in the Mac app and the iPhone and iPad simulators the same way, with the stand-in limiting requests, hanging and going away. Used with a real UniFi Protect console on a Mac and an iPhone. Not yet tried on a watch |
 | Kiosk mode, iPad | Seen in captures: Mac full screen, iPad simulator. Display-sleep prevention and the long-press exit not exercised |
 | Networking, voice, UI | Compile in CI; UI seen in demo mode only (Mac app, iPhone simulator). Networking has run only in the one iPhone session noted under the tailnet; voice never run. SwiftUI views are not covered by tests |

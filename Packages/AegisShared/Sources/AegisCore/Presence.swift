@@ -20,6 +20,8 @@ public enum Presence {
         public var runningTools: [String] = []
         /// Text of the reply has started to arrive.
         public var replyStarted = false
+        /// What the turn waits for, in words, while it waits.
+        public var waiting: String?
         /// Something failed in the last few seconds.
         public var recentFault = false
         /// Sub-agents of the conversation on screen that are running.
@@ -37,6 +39,7 @@ public enum Presence {
         if input.speaking { return .speaking }
         if !input.online { return input.connecting ? .connecting : .offline }
         if input.recentFault { return .fault }
+        if input.waiting != nil { return .thinking }
         guard input.busy else { return .idle }
         if !input.runningTools.isEmpty { return .working }
         return input.replyStarted ? .writing : .thinking
@@ -51,6 +54,7 @@ public enum Presence {
 
     /// One short line saying it in words.
     public static func status(_ input: Input) -> String {
+        if let waiting = input.waiting, phase(input) == .thinking { return waiting }
         let elsewhere = background(input)
         switch phase(input) {
         case .offline: return "Offline"

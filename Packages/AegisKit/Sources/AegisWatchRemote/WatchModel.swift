@@ -19,6 +19,8 @@ public final class WatchModel: NSObject, ObservableObject {
     @Published public private(set) var heard = ""
     @Published public private(set) var reply = ""
     @Published public private(set) var fault: String?
+    /// What the question waits for at the gateway, while it waits.
+    @Published public private(set) var waitingFor = ""
     /// The gateway's cameras, once the iPhone has listed them.
     @Published public private(set) var cameras: [WatchCamera] = []
     /// The camera whose picture is open, its picture and why there is none.
@@ -58,7 +60,9 @@ public final class WatchModel: NSObject, ObservableObject {
     public var statusLine: String {
         switch stage {
         case .recording: return "Listening. Tap to send"
-        case .waiting: return heard.isEmpty ? "Sending" : "Thinking"
+        case .waiting:
+            if !waitingFor.isEmpty { return waitingFor }
+            return heard.isEmpty ? "Sending" : "Thinking"
         case .speaking: return "Tap to stop"
         case .idle: return reachable ? "Tap to talk" : "iPhone not reachable"
         }
@@ -110,6 +114,7 @@ public final class WatchModel: NSObject, ObservableObject {
             recordingURL = url
             heard = ""
             reply = ""
+            waitingFor = ""
             stage = .recording
             WKInterfaceDevice.current().play(.start)
             // Wake the iPhone app now so it is connected by the time the
@@ -154,6 +159,11 @@ public final class WatchModel: NSObject, ObservableObject {
         // wakes it in the background, so the recording arrives now.
         send(.hello)
 
+        watch(id)
+    }
+
+    /// Gives up on `id` when nothing is heard of it for a while.
+    private func watch(_ id: String) {
         watchdog?.cancel()
         watchdog = Task { [weak self] in
             try? await Task.sleep(nanoseconds: Self.replyTimeoutSeconds * 1_000_000_000)
@@ -174,6 +184,7 @@ public final class WatchModel: NSObject, ObservableObject {
         case .reply(let id, let text, let final):
             guard id == currentID else { return }
             reply = text
+            waitingFor = ""
             if final {
                 watchdog?.cancel()
                 currentID = nil
@@ -182,6 +193,11 @@ public final class WatchModel: NSObject, ObservableObject {
             }
         case .failed(let id, let message):
             fail(id: id, message: message)
+        case .waiting(let id, let text):
+            guard id == currentID else { return }
+            waitingFor = text
+            // It waits its turn: not the time to give up on it.
+            watch(id)
         case .cameras(let list, _):
             // Without cameras the watch simply shows no list.
             if cameras != list { cameras = list }

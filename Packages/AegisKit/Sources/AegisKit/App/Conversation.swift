@@ -33,6 +33,8 @@ struct Conversation: Identifiable {
     var surface = SurfaceState()
     var session = SessionStatus()
     var busy = false
+    /// What the thread's turn waits for (AppModel+TurnWait).
+    var wait: TurnWaitIn?
     /// A reply arrived while the thread was not on screen.
     var unread = false
     /// The unread reply ends by asking the user something: the thread
@@ -134,6 +136,8 @@ public struct ThreadInfo: Identifiable, Equatable, Sendable {
     /// The thread waits on the user: an approval to answer, or an unread
     /// reply that ends with a question.
     public var needsAttention: Bool = false
+    /// What its turn waits for, in words, while it waits.
+    public var waiting: String?
 
     /// Whether a thread waits on the user. A reply that only says
     /// something is news (the unread dot), not a wait; an approval waits

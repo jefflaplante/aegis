@@ -35,6 +35,10 @@ public final class WatchRelay: NSObject {
             guard let self, self.active.contains(id) else { return }
             self.finish(id, event: .failed(id: id, message: message))
         }
+        model.onRequestWaiting = { [weak self] id, text in
+            guard let self, self.active.contains(id) else { return }
+            self.send(.waiting(id: id, text: text))
+        }
         guard WCSession.isSupported() else { return }
         let session = WCSession.default
         session.delegate = self

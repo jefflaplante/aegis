@@ -27,8 +27,10 @@ struct LiveStrip: View {
         let _ = HangTrail.shared.drawn("LiveStrip")
         let shown = model.approvalCards(expanded: expanded)
         let interrupt = model.offersInterrupt(draft)
-        if model.mirroredOn != nil || interrupt || !shown.cards.isEmpty {
+        let wait = model.turnWait
+        if model.mirroredOn != nil || interrupt || !shown.cards.isEmpty || wait != nil {
             VStack(alignment: .leading, spacing: 8) {
+                if let wait { TurnWaitLine(wait: wait, stop: model.canStop ? nil : { model.stopTapped() }) }
                 HStack(spacing: 10) {
                     if let on = model.mirroredOn {
                         HUDLabel(text: on, color: Theme.dim, size: 9)
@@ -60,6 +62,34 @@ struct LiveStrip: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+    }
+}
+
+/// Why the turn has not started to answer: what it waits for and, after
+/// half a minute, a way out.
+struct TurnWaitLine: View {
+    let wait: TurnWaitIn
+    /// nil where the bar below already offers Stop.
+    let stop: (() -> Void)?
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "hourglass")
+                .font(.system(size: Theme.scaled(11)))
+                .foregroundStyle(Theme.info)
+                .accessibilityHidden(true)
+            Text(wait.long ? "\(wait.line). Long wait; you can stop." : wait.line)
+                .font(Theme.body(12))
+                .monospacedDigit()
+                .foregroundStyle(Theme.dim)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.updatesFrequently)
+            Spacer(minLength: 0)
+            if wait.long, let stop {
+                BarChip(title: "Stop", tint: Theme.warn, accessibilityName: "Stop waiting", action: stop)
+            }
+        }
+        .accessibilityElement(children: .contain)
     }
 }
 

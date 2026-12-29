@@ -15,6 +15,7 @@ extension Inbound {
         case .surfaceOp(let f): return f.scope == nil ? f.sessionKey : nil
         case .threadMessage(let f): return f.sessionKey
         case .approvalResolved(let f): return f.sessionKey
+        case .turnWait(let f): return f.sessionKey
         case .gatewayInfo, .clientCall, .cameraEvent, .entityState, .entityResult, .surfaceViews, .surfaceViewShown, .system,
              .healthCheck, .unknown, .sharedItems, .sharedItem, .sharedResult, .sharedChanged, .relayNotice, .relayMutes,
              .threadOp, .threadAck, .threadArchived, .threadSettings, .threadHistory, .threadMessageGet, .threadMemos,
@@ -32,6 +33,7 @@ extension Inbound {
         case .streamEnd(let f): return f.requestID
         case .toolEvent(let f): return f.requestID
         case .commandResponse(let f): return f.requestID
+        case .turnWait(let f): return f.requestID
         case .sessionSwitch(let f): return f.requestID
         default: return nil
         }
@@ -95,6 +97,7 @@ public enum WireCodec {
             case "thread_memo_get": inbound = .threadMemoGet(try ThreadMemoGetIn(from: decoder))
             case "thread_message": inbound = .threadMessage(try ThreadLiveMessageIn(from: decoder))
             case "approval_resolved": inbound = .approvalResolved(try ApprovalResolvedIn(from: decoder))
+            case "turn_wait": inbound = .turnWait(try TurnWaitIn(from: decoder))
             case "push_result": inbound = .pushResult(try PushResultIn(from: decoder))
             case "push_resolved": inbound = .pushResolved(try PushResolvedIn(from: decoder))
             case "camera_event": inbound = .cameraEvent(try CameraEventIn(from: decoder))

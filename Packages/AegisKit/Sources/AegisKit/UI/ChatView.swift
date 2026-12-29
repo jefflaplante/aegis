@@ -206,9 +206,9 @@ struct ChatView: View {
                 TranscriptColumn(
                     model: model, voice: voice, transcript: model.activeTranscript,
                     canLoadEarlier: model.canLoadEarlier, loadingEarlier: model.loadingEarlier,
-                    newestMissing: model.newestMissing
+                    newestMissing: model.newestMissing, waiting: model.turnWait != nil
                 ) { composing = false }
-                    // Built again when its rows or these three change, not
+                    // Built again when its rows or these four change, not
                     // for everything else the model says (a tool call).
                     .equatable()
                     // A swipe sideways shows the thread beside this one.
@@ -342,13 +342,15 @@ private struct TranscriptColumn: View, Equatable {
     let canLoadEarlier: Bool
     let loadingEarlier: Bool
     let newestMissing: Bool
+    /// The line that says what the turn waits for is shown below.
+    let waiting: Bool
     /// Puts the keyboard away (iOS).
     let hideKeyboard: () -> Void
 
     nonisolated static func == (lhs: TranscriptColumn, rhs: TranscriptColumn) -> Bool {
         lhs.model === rhs.model && lhs.voice === rhs.voice && lhs.transcript === rhs.transcript
             && lhs.canLoadEarlier == rhs.canLoadEarlier && lhs.loadingEarlier == rhs.loadingEarlier
-            && lhs.newestMissing == rhs.newestMissing
+            && lhs.newestMissing == rhs.newestMissing && lhs.waiting == rhs.waiting
     }
 
     // Nothing is watched here. A view that is compared before it is built
@@ -360,7 +362,8 @@ private struct TranscriptColumn: View, Equatable {
     var body: some View {
         TranscriptRows(
             model: model, voice: voice, transcript: transcript, canLoadEarlier: canLoadEarlier,
-            loadingEarlier: loadingEarlier, newestMissing: newestMissing, hideKeyboard: hideKeyboard)
+            loadingEarlier: loadingEarlier, newestMissing: newestMissing, waiting: waiting,
+            hideKeyboard: hideKeyboard)
     }
 }
 
@@ -373,6 +376,7 @@ private struct TranscriptRows: View {
     let canLoadEarlier: Bool
     let loadingEarlier: Bool
     let newestMissing: Bool
+    let waiting: Bool
     let hideKeyboard: () -> Void
 
     var body: some View {
@@ -458,6 +462,12 @@ private struct TranscriptRows: View {
                 count: transcript.items.count)
             ) {
                 proxy.scrollTo("end", anchor: .bottom)
+            }
+            .onChange(of: waiting) {
+                // The line takes room from the conversation: the question
+                // it is about stays in view, once that is laid out.
+                guard waiting else { return }
+                DispatchQueue.main.async { proxy.scrollTo("end", anchor: .bottom) }
             }
             .onChange(of: voice.partialTranscript) {
                 proxy.scrollTo("end", anchor: .bottom)

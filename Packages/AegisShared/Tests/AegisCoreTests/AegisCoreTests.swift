@@ -159,6 +159,7 @@ final class WatchLinkTests: XCTestCase {
             .reply(id: "w1", text: "Mostly healthy.", final: false),
             .reply(id: "w1", text: "Mostly healthy. One pod is restarting.", final: true),
             .failed(id: "w1", message: "Not connected"),
+            .waiting(id: "w1", text: "Waiting for the model: 2 ahead of you"),
         ]
         for event in events {
             let data = try XCTUnwrap(WatchLink.encode(event))

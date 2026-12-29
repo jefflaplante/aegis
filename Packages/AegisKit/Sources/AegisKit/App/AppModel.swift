@@ -468,6 +468,10 @@ public final class AppModel: ObservableObject {
     public var onReplyProgress: ((String, String, Bool) -> Void)?
     public var onTurnError: ((String) -> Void)?
     public var onRequestFailed: ((String, String) -> Void)?
+    /// What a request waits for (id, words; "" = over), AppModel+TurnWait.
+    public var onRequestWaiting: ((String, String) -> Void)?
+    /// The request whose wait was said aloud, so it is said once.
+    var saidWait: String?
 
     private let store: SettingsStore
     var gateway: GatewayConnection?
@@ -823,6 +827,8 @@ public final class AppModel: ObservableObject {
                 #endif
                 declared.push = capabilities.contains(Capability.pushV1)
                 // So is focus.v1 (AppModel+Focus).
+                // So is turn.wait.v1 (AppModel+TurnWait).
+                capabilities = TurnWaitNegotiation.capabilities(capabilities, supports: info?.supports)
                 capabilities = FocusNegotiation.capabilities(capabilities, supports: info?.supports)
                 declared.focus = capabilities.contains(Capability.focusV1)
                 return ClientHello(
@@ -948,6 +954,7 @@ public final class AppModel: ObservableObject {
                 for id in threads.map(\.id) {
                     withThread(id) {
                         busy = false
+                        endTurnWait()
                         Trace.settle(&trace, requestID: nil)
                         // The turn goes on at the gateway; its reply is
                         // stored whole and may start with what is shown.
@@ -963,6 +970,11 @@ public final class AppModel: ObservableObject {
     func handle(_ frame: Inbound) {
         // Phase 3: each turn frame once and in order; another device's
         // turn, folded messages and approvals (AppModel+ThreadsLive).
+        if case .turnWait(let wait) = frame {
+            turnWaits(wait)
+            return
+        }
+        noteTurnWait(frame)
         if liveTake(frame) { return }
         switch frame {
         case .gatewayInfo(let info):
@@ -1143,7 +1155,7 @@ public final class AppModel: ObservableObject {
             break // taken before routing (AppModel+Household)
 
         case .threadOp, .threadAck, .threadArchived, .threadSettings, .threadHistory, .threadMessageGet, .threadMemos,
-             .threadMemoGet, .threadMessage, .approvalResolved:
+             .threadMemoGet, .threadMessage, .approvalResolved, .turnWait:
             break // taken before routing (AppModel+ThreadSync)
 
         case .pushResult, .pushResolved, .focusState, .focusResult:

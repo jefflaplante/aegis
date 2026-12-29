@@ -22,6 +22,7 @@ extension AppModel {
         input.runningTools = (thread?.activity ?? []).filter { $0.phase == .running }.map(\.name)
         input.replyStarted = thread?.items.last.map { $0.role == .assistant && $0.streaming && !$0.text.isEmpty } ?? false
         input.recentFault = faultShowing
+        input.waiting = thread?.wait?.line
         let hidden = thread?.dismissedSubAgents ?? []
         input.runningSubAgents = (thread?.subagents ?? []).filter { $0.isRunning && !hidden.contains($0.id) }.count
         input.busyElsewhere = threads.filter { $0.id != activeThreadID && ($0.busy || $0.remoteBusy) }.count

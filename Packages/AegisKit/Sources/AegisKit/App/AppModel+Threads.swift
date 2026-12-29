@@ -20,7 +20,8 @@ extension AppModel {
                 id: $0.id, title: $0.title, busy: $0.busy || $0.remoteBusy, unread: $0.unread, isMain: $0.id == Threads.mainID,
                 runningSubAgents: $0.subagents.filter(\.isRunning).count, keep: $0.keep, localOnly: $0.localOnly,
                 needsAttention: ThreadInfo.needsAttention(
-                    unread: $0.unread, asked: $0.asked, approvalWaiting: $0.sessionKey.map(waiting.contains) ?? false))
+                    unread: $0.unread, asked: $0.asked, approvalWaiting: $0.sessionKey.map(waiting.contains) ?? false),
+                waiting: $0.wait?.line)
         }
         threadListCache = list
         return list

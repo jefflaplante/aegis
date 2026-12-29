@@ -39,6 +39,9 @@ public enum WatchEvent: Codable, Equatable, Sendable {
     /// a lost event costs nothing once the next one arrives.
     case reply(id: String, text: String, final: Bool)
     case failed(id: String, message: String)
+    /// What the question waits for, in words; empty when it is over. A
+    /// watch app from before it ignores the event.
+    case waiting(id: String, text: String)
     /// The gateway's cameras; `reason` says why there are none when the
     /// list could not be read.
     case cameras(list: [WatchCamera], reason: String?)

@@ -675,6 +675,8 @@ private struct ThreadChip: View {
 
     private var marker: Color? {
         if thread.needsAttention { return Theme.warn }
+        // Waiting for the model: a still, dim dot.
+        if thread.waiting != nil { return Theme.dim }
         if thread.busy || thread.runningSubAgents > 0 { return Theme.info }
         if thread.unread { return Theme.ok }
         return nil
@@ -728,7 +730,7 @@ private struct ThreadChip: View {
             if let marker {
                 let dot = Circle().fill(marker).frame(width: 6, height: 6)
                     .shadow(color: marker.opacity(0.8), radius: 3)
-                if thread.busy { Breathing(period: .pi / 2, size: CGSize(width: 6, height: 6)) { dot } } else { dot }
+                if thread.busy, thread.waiting == nil { Breathing(period: .pi / 2, size: CGSize(width: 6, height: 6)) { dot } } else { dot }
             }
             if !compact || active {
                 Text(thread.title)
@@ -850,7 +852,7 @@ private struct ThreadChip: View {
     private var label: String {
         var parts = ["Thread \(thread.title)"]
         if thread.needsAttention { parts.append("waiting for you") }
-        if thread.busy { parts.append("working") }
+        if let waiting = thread.waiting { parts.append(waiting) } else if thread.busy { parts.append("working") }
         if thread.unread { parts.append("new reply") }
         if thread.keep { parts.append("kept") }
         if thread.localOnly { parts.append("kept on this device only") }

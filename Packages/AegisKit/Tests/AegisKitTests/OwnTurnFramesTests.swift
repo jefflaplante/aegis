@@ -184,6 +184,45 @@ final class OwnTurnFramesTests: XCTestCase {
 
     // MARK: Settled by the list
 
+    /// What a turn waits for is on its thread until the gateway says it is
+    /// over, the reply goes on, or the turn or the connection ends; the
+    /// watch hears of it by request.
+    func testAWaitIsShownUntilItIsOver() async throws {
+        try await open(count: 2)
+        var watch: [String] = []
+        model.onRequestWaiting = { watch.append("\($0):\($1)") }
+        func wait(_ reason: String, ahead: Int = 0) throws {
+            try feed("{\"type\":\"turn_wait\",\"session_key\":\"\(Self.session)\",\"request_id\":\"r1\",\"reason\":\"\(reason)\",\"ahead\":\(ahead)}")
+        }
+        func frame(_ type: String, _ rest: String) throws {
+            try feed("{\"type\":\"\(type)\",\"session_key\":\"\(Self.session)\",\"request_id\":\"r1\"\(rest)}")
+        }
+        // Before the turn's own stream: another conversation runs first.
+        XCTAssertTrue(model.sendInMain("hello", requestID: "r1"))
+        try wait("own_chat")
+        XCTAssertEqual(model.turnWait?.reason, "own_chat")
+        try wait("")
+        XCTAssertNil(model.turnWait)
+
+        try frame("stream_start", "")
+        try wait("model", ahead: 2)
+        XCTAssertEqual(model.presenceStatus(listening: false, speaking: false), "Waiting for the model: 2 ahead of you")
+        XCTAssertEqual(model.threadList.first?.waiting, "Waiting for the model: 2 ahead of you")
+        try wait("model", ahead: 1)
+        XCTAssertEqual(model.turnWait?.ahead, 1)
+        try frame("stream_delta", ",\"delta\":\"Hi\"")
+        XCTAssertNil(model.turnWait, "the reply goes on")
+        XCTAssertEqual(watch.first, "r1:Waiting for your other conversation to finish")
+        XCTAssertEqual(watch.last, "r1:")
+
+        try wait("provider_busy")
+        try frame("stream_end", ",\"content\":\"Hi\",\"message_id\":\"m-4\"")
+        XCTAssertNil(model.turnWait, "the turn ended")
+        try wait("model")
+        try frame("error_response", ",\"code\":\"ai_error\",\"message\":\"x\"")
+        XCTAssertNil(model.turnWait, "the turn failed")
+    }
+
     func testTwoPlainTurnsAskForNoPage() async throws {
         try await open(count: 12)
         let skipped = ownTurnPages(.skipped)
