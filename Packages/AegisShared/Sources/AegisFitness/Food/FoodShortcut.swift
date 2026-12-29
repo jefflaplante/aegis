@@ -1,10 +1,25 @@
 #if os(iOS)
+import AegisCore
 import UIKit
 
-/// The Home Screen quick action "Log food" (`UIApplicationShortcutItems`
-/// in project.yml).
+/// The Home Screen quick action "Log food". Aegis sets it while it runs
+/// (`offer`), so that it can take it away on a household member's
+/// connection; Aegis Health has it in Info.plist
+/// (`UIApplicationShortcutItems` in project.yml).
 public enum FoodShortcut {
     public static let type = "dev.aegis.ios.logfood"
+
+    /// Shows or removes the quick action. The system keeps it between
+    /// launches.
+    @MainActor
+    static func offer(_ on: Bool) {
+        guard !HostApp.isLocal else { return }
+        let others = (UIApplication.shared.shortcutItems ?? []).filter { $0.type != type }
+        let ours = UIApplicationShortcutItem(
+            type: type, localizedTitle: "Log food", localizedSubtitle: nil,
+            icon: UIApplicationShortcutIcon(systemImageName: "fork.knife"), userInfo: nil)
+        UIApplication.shared.shortcutItems = on ? others + [ours] : others
+    }
 
     @MainActor
     @discardableResult

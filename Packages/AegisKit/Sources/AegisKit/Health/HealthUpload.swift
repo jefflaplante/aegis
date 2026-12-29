@@ -14,7 +14,7 @@ struct GatewayHealthUploader: HealthUploader {
     static let log = Logger(subsystem: "dev.aegis.client", category: "health")
 
     func upload(_ body: Data) async throws -> HealthReceipt {
-        let answer = try await GatewayIngest.post(body, path: Self.path, log: Self.log)
+        let answer = try await GatewayIngest.post(body, for: .health, path: Self.path, log: Self.log)
         guard let ack = try? JSONDecoder().decode(HealthAck.self, from: answer.data) else {
             throw HealthUploadError.unreachable("the answer could not be read")
         }
@@ -23,7 +23,7 @@ struct GatewayHealthUploader: HealthUploader {
 }
 
 /// One post to a plugin's ingest endpoint (`POST /api/plugins/<name>/ingest`)
-/// with the owner's token, for whichever part of the app has something to
+/// with this device's token, for whichever part of the app has something to
 /// hand a plugin: health figures, training records. The failures are the
 /// endpoint's own, told apart by whether sending the same body again could
 /// help.
@@ -34,11 +34,16 @@ enum GatewayIngest {
         var uploadSeconds: Double
     }
 
-    static func post(_ body: Data, path: String, log: Logger, tooLargeApart: Bool = false) async throws -> Answer {
+    static func post(_ body: Data, for plugin: DataPlugin, path: String, log: Logger, tooLargeApart: Bool = false) async throws -> Answer {
         let settings = SettingsStore.shared.load()
         guard let url = settings.endpoint.apiURL(path),
               let token = Keychain.read(.gatewayToken), !token.isEmpty,
               !settings.endpoint.isCleartextOffDevice else { throw HealthUploadError.notConfigured }
+        switch PersonalUploads.state(plugin, settings: settings, token: token) {
+        case .allowed: break
+        case .notOffered: throw HealthUploadError.notConfigured
+        case .unknown: throw HealthUploadError.unreachable(PersonalUploads.waiting)
+        }
 
         let began = Date()
         var session = try await HealthSessions.shared.session(for: settings, fresh: false)

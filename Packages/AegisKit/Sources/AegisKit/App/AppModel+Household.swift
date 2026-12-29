@@ -293,6 +293,11 @@ extension AppModel {
     func adoptAccess(_ info: GatewayInfo) {
         guard !demoMode else { return }
         let access = MemberAccess(info)
+        let uploads = personalUploads
+        defer {
+            applyPersonalAccess()
+            sendHeldPersonalRecords(before: uploads)
+        }
         // The owner's threads follow the owner to a new token or address
         // (AppModel+Identity); that reloads everything and reconnects.
         if carryOwnerState(isMember: access.isMember) {
@@ -335,6 +340,7 @@ extension AppModel {
     public func loadDemoMember() {
         guard demoMode else { return }
         memberAccess = MemberAccess(principal: HouseholdDemo.member, features: HouseholdDemo.memberFeatures)
+        applyPersonalAccess()
         savedViews.reset()
         var demoHome = SurfaceState()
         demoHome.apply(HouseholdDemo.memberHome(now: Date()))

@@ -200,6 +200,13 @@ public final class HealthSync: ObservableObject {
         Task { await engine.sync(self.options(manual: false)) }
     }
 
+    /// The gateway said whose this device is, and takes their readings:
+    /// what waited for that is sent now, without the once-a-minute rule.
+    public func uploadsAllowed() {
+        lastForegroundSync = .distantPast
+        cameToFront()
+    }
+
     private func unlocked() {
         guard let engine, !demo else { return }
         Task { await engine.retryPending(self.options(manual: false)) }

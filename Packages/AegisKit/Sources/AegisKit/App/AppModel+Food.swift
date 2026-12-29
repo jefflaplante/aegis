@@ -75,6 +75,7 @@ extension AppModel {
     /// Nothing here asks permission.
     func startFood() {
         FitnessSetup.configure()
+        applyPersonalAccess()
         #if os(iOS)
         // One app model has the food log: the first (the app's own).
         guard FoodBridge.shared.app == nil else { return }
@@ -114,11 +115,12 @@ extension AppModel {
 
     /// Whether File > Log Food can open the sheet now: not over Config or
     /// another sheet, and not in kiosk mode.
-    public var canLogFood: Bool { foodLog == nil && !showSettings && statusSheet == nil && !kiosk }
+    public var canLogFood: Bool { foodOffered && foodLog == nil && !showSettings && statusSheet == nil && !kiosk }
 
     /// Shows the log sheet now, from the store on this phone, and syncs
     /// behind it.
     public func openFoodLog(start: String? = nil, route: String? = nil) {
+        guard foodOffered else { return }
         foodLog = FoodLogRequest(start: start, route: route)
         refreshFood()
     }
@@ -126,7 +128,7 @@ extension AppModel {
     /// Sends what is waiting, takes what changed elsewhere and brings the
     /// reminders in line. Never waited for. Not in the demo.
     public func refreshFood() {
-        guard !foodIsDemo else { return }
+        guard !foodIsDemo, foodOffered else { return }
         let model = food()
         Task {
             await FoodBridge.readHealth()
@@ -140,7 +142,7 @@ extension AppModel {
     /// whose pane the window opens.
     func openWidget(_ url: URL) -> Bool {
         switch GlanceStore.name(in: url) {
-        case "training": return true
+        case "training": return trainingOffered
         case "caffeine", "food", "water": openFoodLog()
         // The focus timer's Live Activity.
         case "focus": focusOpen = true
@@ -164,7 +166,7 @@ extension AppModel {
     /// Demo only (`--demo-food`, `--demo-food=<tab>`, `--demo-food=<screen>`):
     /// the log sheet on invented data, on a tab or one of its screens.
     func openDemoFood(_ value: String?) {
-        guard demoMode else { return }
+        guard demoMode, foodOffered else { return }
         // The demo's relay banner would cover the top of the sheet.
         relayInbox.remove("demo-relay")
         foodLog = FoodLogRequest(

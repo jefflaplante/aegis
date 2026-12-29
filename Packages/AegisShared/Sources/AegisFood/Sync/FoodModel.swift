@@ -37,6 +37,10 @@ public final class FoodModel: ObservableObject {
     /// Whether reminders are scheduled with the system. Off in the demo
     /// and in tests.
     public var schedulesReminders: Bool
+    /// The app is signed in as someone without a food log on the gateway (a
+    /// household member): nothing is sent and no reminder is pending. The
+    /// log itself is not touched.
+    public var paused = false
 
     @Published public private(set) var snapshot = FoodSnapshot()
     /// What is about to be logged.
@@ -682,6 +686,11 @@ public final class FoodModel: ObservableObject {
     /// in line with the log.
     public func rescheduleReminders() async {
         guard schedulesReminders else { return }
+        guard !paused else {
+            await SupplementReminders.reschedule([])
+            await WaterNudges.reschedule([], settings: waterSettings)
+            return
+        }
         await SupplementReminders.reschedule(ReminderPlan.schedule(from: now(), snapshot: snapshot, settings: reminders))
         await WaterNudges.reschedule(waterPlan, settings: waterSettings)
     }
@@ -968,7 +977,7 @@ public final class FoodModel: ObservableObject {
     }
 
     public func sync() async {
-        guard let sync = syncer, !syncing else { return }
+        guard !paused, let sync = syncer, !syncing else { return }
         syncing = true
         defer { syncing = false }
         do {

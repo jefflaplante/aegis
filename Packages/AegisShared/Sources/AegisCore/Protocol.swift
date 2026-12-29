@@ -235,6 +235,9 @@ public struct GatewayInfo: Decodable, Equatable, Sendable {
     public var principal: PrincipalInfo?
     /// What a member's connection may use. Sent to members only.
     public var features: GatewayFeatures?
+    /// The plugins whose data endpoints a member's connection may use
+    /// (`reps`, ...). Sent to members only; missing means none.
+    public var plugins: [String]?
     /// Protocols the gateway honours for this connection's principal
     /// (`threads.v1`, ...). Nil from a gateway that does not say.
     public var supports: [String]?
@@ -244,12 +247,12 @@ public struct GatewayInfo: Decodable, Equatable, Sendable {
         case version
         case toolCount = "tool_count"
         case skillCount = "skill_count"
-        case principal, features, supports
+        case principal, features, plugins, supports
     }
 
     public init(
         assistantName: String, version: String? = nil, toolCount: Int? = nil, skillCount: Int? = nil,
-        principal: PrincipalInfo? = nil, features: GatewayFeatures? = nil
+        principal: PrincipalInfo? = nil, features: GatewayFeatures? = nil, plugins: [String]? = nil
     ) {
         self.assistantName = assistantName
         self.version = version
@@ -257,6 +260,7 @@ public struct GatewayInfo: Decodable, Equatable, Sendable {
         self.skillCount = skillCount
         self.principal = principal
         self.features = features
+        self.plugins = plugins
     }
 
     // Written out so that a principal or feature list this build cannot
@@ -269,6 +273,7 @@ public struct GatewayInfo: Decodable, Equatable, Sendable {
         skillCount = try? c.decodeIfPresent(Int.self, forKey: .skillCount)
         principal = PrincipalInfo(json: try? c.decodeIfPresent(JSONValue.self, forKey: .principal))
         features = GatewayFeatures(json: try? c.decodeIfPresent(JSONValue.self, forKey: .features))
+        plugins = try? c.decodeIfPresent([String].self, forKey: .plugins)
         supports = try? c.decodeIfPresent([String].self, forKey: .supports)
     }
 }

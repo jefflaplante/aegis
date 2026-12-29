@@ -43,12 +43,39 @@ public final class FoodBridge {
 
     public private(set) lazy var model: FoodModel = {
         let model = FoodModel.standard(demo: false)
+        model.paused = paused
         model.gateway = makeGateway?()
         #if os(iOS) && canImport(HealthKit)
         if let health = FoodHealthKit.health { model.health = FoodHealthWriter(health: health) }
         #endif
+        modelMade = true
         return model
     }()
+
+    /// The food log is put away: `FoodModel.paused`, and the Home Screen's
+    /// quick action and widgets with it.
+    private var paused = false
+    private var modelMade = false
+
+    /// Puts the food log away for a household member who has none, or
+    /// brings it back. The first call always applies: the quick action is
+    /// not in Info.plist, which could not take it away.
+    public static func setPaused(_ paused: Bool) {
+        guard !launchedAsDemo else { return }
+        #if os(iOS)
+        FoodShortcut.offer(!paused)
+        GlanceWriter.shared.setFoodPaused(paused)
+        #endif
+        guard shared.paused != paused else { return }
+        shared.paused = paused
+        guard shared.modelMade || paused else { return }
+        let model = shared.model
+        model.paused = paused
+        #if os(iOS)
+        if !paused { GlanceWriter.shared.write(food: model) }
+        #endif
+        Task { await model.rescheduleReminders() }
+    }
 
     /// What the food screens show and do the same way in both apps: their
     /// own "write to Apple Health" switch is the one in the settings.

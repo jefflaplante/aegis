@@ -17,6 +17,32 @@ public final class GlanceWriter {
 
     private var food: AnyCancellable?
     private var training: AnyCancellable?
+    private weak var trainingModel: TrainingModel?
+    private var foodPaused = false
+    private var trainingPaused = false
+
+    /// Paused (a household member without the food log is signed in), the
+    /// food widgets have nothing to show and nothing is written. Taps on
+    /// them already waiting are kept for the log.
+    public func setFoodPaused(_ paused: Bool) {
+        guard paused != foodPaused else { return }
+        foodPaused = paused
+        guard paused else { return }
+        GlanceStore.remove(FoodGlance.file)
+        WidgetCenter.shared.reloadAllTimelines()
+    }
+
+    /// The same for Training's.
+    public func setTrainingPaused(_ paused: Bool) {
+        guard paused != trainingPaused else { return }
+        trainingPaused = paused
+        if paused {
+            GlanceStore.remove(TrainingGlance.file)
+            WidgetCenter.shared.reloadAllTimelines()
+        } else if let trainingModel {
+            write(training: trainingModel)
+        }
+    }
 
     /// Follows the food log. The first call writes at once; later calls
     /// do nothing.
@@ -33,6 +59,7 @@ public final class GlanceWriter {
 
     /// Follows the Training pane's model, from when it is first made.
     public func follow(training model: TrainingModel) {
+        trainingModel = model
         guard training == nil else { return }
         write(training: model)
         training = model.$snapshot
@@ -52,6 +79,7 @@ public final class GlanceWriter {
     /// Glasses of water tapped on the water widget or the Log water
     /// control are taken the same way.
     public func write(food model: FoodModel) {
+        guard !foodPaused else { return }
         let taps = CoffeeTaps.stored()
         if !taps.taps.isEmpty {
             model.take(taps.taps)
@@ -68,6 +96,7 @@ public final class GlanceWriter {
     }
 
     public func write(training model: TrainingModel) {
+        guard !trainingPaused else { return }
         guard GlanceStore.write(TrainingGlance(model.snapshot), name: TrainingGlance.file) else { return }
         WidgetCenter.shared.reloadTimelines(ofKind: TrainingWidget.kind)
     }

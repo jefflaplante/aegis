@@ -31,7 +31,7 @@ struct InterfaceView: View {
     private var paneOptions: [(value: Pane, label: String)] {
         var options: [(value: Pane, label: String)] = [(.home, "Home"), (.chat, "Chat")]
         #if os(iOS)
-        options.append((.training, "Training"))
+        if model.trainingOffered { options.append((.training, "Training")) }
         #endif
         return options
     }
@@ -212,6 +212,12 @@ struct InterfaceView: View {
         .modifier(DecisionHost())
         // The food log sheet (AppModel+Food), from the store on this device.
         .modifier(FoodLogHost(model: model))
+        // Signed in as someone without Training on the gateway.
+        .onChange(of: model.trainingOffered) { _, offered in
+            guard !offered else { return }
+            if pane == .training { pane = .home }
+            if paneBehindActivity == .training { paneBehindActivity = .home }
+        }
         // The focus timer's face, from the header or the corner.
         .modifier(FocusHost(model: model))
         #if os(iOS)
@@ -270,9 +276,9 @@ struct InterfaceView: View {
                 // --demo-household: the household space open.
                 if arguments.contains("--demo-household") { model.toggleHousehold() }
                 // --demo-health: Config > Health sync open (iPhone).
-                if arguments.contains("--demo-health"), HealthSync.shared.available { model.showHealthSync = true }
+                if arguments.contains("--demo-health"), HealthSync.shared.available, model.healthOffered { model.showHealthSync = true }
                 // --demo-labs: Config > Lab results open.
-                if arguments.contains("--demo-labs") { model.showLabEntry = true }
+                if arguments.contains("--demo-labs"), model.healthOffered { model.showLabEntry = true }
                 if arguments.contains("--demo-activity") {
                     // A narrow layout opens Activity when the switch
                     // changes; where it was already on, open it here.
@@ -281,7 +287,7 @@ struct InterfaceView: View {
                 if arguments.contains("--demo-chat") { pane = .chat }
                 // --demo-training: the Training pane; --demo-training=history
                 // (or session, summary, programme, exercises) opens a screen.
-                if let flag = arguments.first(where: { $0.hasPrefix("--demo-training") }) {
+                if let flag = arguments.first(where: { $0.hasPrefix("--demo-training") }), model.trainingOffered {
                     pane = .training
                     model.openDemoTraining(screen: flag.split(separator: "=").dropFirst().first.map(String.init))
                 }
@@ -583,8 +589,10 @@ struct InterfaceView: View {
                 let width = Self.phoneIconWidth
                 HStack(spacing: 0) {
                     FocusHeaderIcon(focus: .shared, open: model.focusOpen, width: width) { model.focusOpen.toggle() }
-                    PhoneHeaderIcon(symbol: "dumbbell.fill", label: "Training", lit: pane == .training, width: width) {
-                        toggleTraining()
+                    if model.trainingOffered {
+                        PhoneHeaderIcon(symbol: "dumbbell.fill", label: "Training", lit: pane == .training, width: width) {
+                            toggleTraining()
+                        }
                     }
                     PhoneHeaderIcon(
                         symbol: "bolt.fill", label: "Activity", lit: pane == .activity, width: width

@@ -378,6 +378,9 @@ Everything a member cannot use is hidden rather than shown and refused:
 | Tools and node types this app offers the agent | declared | not declared |
 | Household notes and lists | when the gateway lists them | `features.shared_space`, when listed |
 | Relayed messages | when the gateway lists the household | `features.relay` |
+| Training (icon, tab, settings, widget) | as before | `reps` in `plugins` |
+| Food log (button, menu, quick action, reminders, widgets) | as before | `fuel` in `plugins` |
+| Health sync and lab results in Config | as before | `vitals` in `plugins` |
 
 The gateway enforces all of this; the app only avoids buttons that would
 be refused. Missing features mean none (a member whose frame has no
@@ -389,6 +392,15 @@ the next reconnect, except the home screen, which the gateway empties at
 once. Gateway speech set in Config falls back to the device on a
 connection without `voice`; the setting itself is kept for when the
 role changes back.
+
+`gateway_info.plugins` names the plugins on the gateway that keep records
+for this member; missing or empty means none, which is what Conduit sends
+for every member today. Without a plugin its part of the app is put away:
+nothing is offered, its widgets show no figures, no reminder is pending,
+and no upload is tried. A new address or token uploads nothing until the
+gateway has said whose it is. What is already stored on the device is
+neither deleted nor changed; it is back, and goes on syncing, once someone
+who has the plugin is signed in.
 
 **Each gateway and token keeps its own state.** Threads and their
 sessions, the cached home screen and its arrangement, shared tiles closed

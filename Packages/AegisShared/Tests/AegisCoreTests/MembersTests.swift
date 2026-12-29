@@ -141,7 +141,79 @@ final class MembersTests: XCTestCase {
             XCTAssertEqual(access.clientDeclarations, want.declarations, "\(name): client tools and nodes")
             XCTAssertEqual(access.householdSpace, want.household, "\(name): household")
             XCTAssertEqual(access.relay, want.relay, "\(name): relay")
+            // No feature brings a plugin with it.
+            for plugin in DataPlugin.allCases {
+                XCTAssertEqual(access.uses(plugin), !want.member, "\(name): \(plugin)")
+            }
         }
+    }
+
+    /// Training, the food log, and Health sync with lab results: the
+    /// owner's always, a member's as `gateway_info.plugins` names them.
+    func testPluginGatingTable() {
+        let id = PrincipalInfo(id: "m_x", kind: "member")
+        let all = GatewayFeatures(homeScreen: true, entities: true, voice: true, mediaUpload: true, sharedSpace: true, relay: true)
+        let rows: [(String, MemberAccess, Set<DataPlugin>)] = [
+            ("no info", .owner, [.training, .food, .health]),
+            ("owner", MemberAccess(principal: PrincipalInfo(id: "owner", kind: "owner")), [.training, .food, .health]),
+            ("owner, list ignored", MemberAccess(principal: PrincipalInfo(id: "owner", kind: "owner"), plugins: []), [.training, .food, .health]),
+            ("member, no list", MemberAccess(principal: id, features: all), []),
+            ("member, empty list", MemberAccess(principal: id, features: all, plugins: []), []),
+            ("member, reps", MemberAccess(principal: id, plugins: ["reps"]), [.training]),
+            ("member, fuel", MemberAccess(principal: id, plugins: ["fuel"]), [.food]),
+            ("member, vitals", MemberAccess(principal: id, plugins: ["vitals"]), [.health]),
+            ("member, all and one unknown", MemberAccess(principal: id, plugins: ["reps", "acme", "fuel", "vitals"]), [.training, .food, .health]),
+        ]
+        for (name, access, want) in rows {
+            XCTAssertEqual(Set(DataPlugin.allCases.filter(access.uses)), want, name)
+        }
+    }
+
+    func testPluginsAreReadFromGatewayInfo() throws {
+        let member = #""principal":{"id":"m_x","kind":"member"}"#
+        XCTAssertEqual(try info(#"{"type":"gateway_info","assistant_name":"Rex",\#(member),"plugins":["reps"]}"#).plugins, ["reps"])
+        XCTAssertEqual(try info(#"{"type":"gateway_info","assistant_name":"Rex",\#(member),"plugins":[]}"#).plugins, [])
+        XCTAssertNil(try info(#"{"type":"gateway_info","assistant_name":"Rex",\#(member)}"#).plugins)
+        // One this build cannot read is none, not a failed frame.
+        let odd = try info(#"{"type":"gateway_info","assistant_name":"Rex",\#(member),"plugins":{"reps":true}}"#)
+        XCTAssertFalse(MemberAccess(odd).uses(.training))
+    }
+
+    /// Uploads run without a window: they go by what is saved for the
+    /// address and token.
+    func testRecordsGoOnlyFromSomeoneKnownToHaveThePlugin() throws {
+        final class Memory: KeyValueStore {
+            var values: [String: Any] = [:]
+            func object(forKey defaultName: String) -> Any? { values[defaultName] }
+            func set(_ value: Any?, forKey defaultName: String) { values[defaultName] = value }
+            func removeObject(forKey defaultName: String) { values[defaultName] = nil }
+        }
+        let store = Memory()
+        func state(_ identity: String, _ plugin: DataPlugin = .training) -> PersonalSync {
+            .decide(plugin, store, accessKey: "access", identity: identity)
+        }
+        XCTAssertEqual(state("a"), .unknown, "the gateway has not said who this is")
+        XCTAssertEqual(state(IdentityScope.none), .unknown)
+        store.set("a", forKey: OwnerCarryOver.lastOwnerKey)
+        XCTAssertEqual(state("a"), .allowed)
+        XCTAssertEqual(state("b"), .unknown, "another token waits, also after an owner's")
+        store.set(try JSONEncoder().encode(member(GatewayFeatures(homeScreen: true))), forKey: IdentityScope.key("access", identity: "b"))
+        XCTAssertEqual(state("b"), .notOffered)
+        XCTAssertEqual(state("a"), .allowed, "back on the owner's token")
+        // An identity that was the owner's and is now a member's.
+        store.set("b", forKey: OwnerCarryOver.lastOwnerKey)
+        XCTAssertEqual(state("b"), .notOffered)
+        // A member who has one plugin.
+        let reps = MemberAccess(principal: PrincipalInfo(id: "m_y", kind: "member"), plugins: ["reps"])
+        store.set(try JSONEncoder().encode(reps), forKey: IdentityScope.key("access", identity: "c"))
+        XCTAssertEqual(state("c"), .allowed)
+        XCTAssertEqual(state("c", .food), .notOffered)
+    }
+
+    /// A member's device never says to enter the owner's token.
+    func testRefusalsDoNotAskForTheOwnersToken() {
+        let text = HealthUploadError.notAllowed.message
+        XCTAssertFalse(text.lowercased().contains("owner"), text)
     }
 
     private func member(_ features: GatewayFeatures?) -> MemberAccess {

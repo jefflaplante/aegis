@@ -200,7 +200,7 @@ struct SettingsView: View {
                         ThreadRetentionPanel(model: model)
                     }
 
-                    if HealthSync.shared.available {
+                    if HealthSync.shared.available, model.healthOffered {
                         HUDPanel(title: "Health sync", trailing: HealthSync.shared.status.state.enabled ? "on" : "off") {
                             Text("Send figures from Apple Health on this iPhone to your Conduit server, for the Health page. Off until you switch it on, category by category. Read access, never write.")
                                 .font(Theme.body(11)).foregroundStyle(Theme.dim)
@@ -225,15 +225,17 @@ struct SettingsView: View {
                         }
                     }
 
-                    HUDPanel(title: "Lab results") {
-                        Text("Type in a report from your doctor or a lab. It is kept by the Health plugin on your Conduit server, not on this device.")
-                            .font(Theme.body(11)).foregroundStyle(Theme.dim)
-                            .fixedSize(horizontal: false, vertical: true)
-                        HUDButton(title: "Add lab results", tint: Theme.dim) {
-                            model.showSettings = false
-                            model.showLabEntry = true
+                    if model.healthOffered {
+                        HUDPanel(title: "Lab results") {
+                            Text("Type in a report from your doctor or a lab. It is kept by the Health plugin on your Conduit server, not on this device.")
+                                .font(Theme.body(11)).foregroundStyle(Theme.dim)
+                                .fixedSize(horizontal: false, vertical: true)
+                            HUDButton(title: "Add lab results", tint: Theme.dim) {
+                                model.showSettings = false
+                                model.showLabEntry = true
+                            }
+                            .accessibilityHint("Closes Config without saving and opens the form")
                         }
-                        .accessibilityHint("Closes Config without saving and opens the form")
                     }
 
                     HUDPanel(title: "Kiosk") {
@@ -244,7 +246,7 @@ struct SettingsView: View {
                     }
 
                     #if os(iOS)
-                    TrainingSettingsPanel(training: model.training())
+                    if model.trainingOffered { TrainingSettingsPanel(training: model.training()) }
                     #endif
 
                     #if canImport(Metal) && !os(watchOS)

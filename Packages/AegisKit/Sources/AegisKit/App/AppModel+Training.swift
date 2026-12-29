@@ -24,7 +24,7 @@ extension AppModel {
                 watch.start { [weak self] in Task { @MainActor in self?.syncTraining() } }
                 trainingReachability = watch
             }
-            model.requestSync()
+            if trainingOffered { model.requestSync() }
             FitnessTraining.follow(model)
         }
         #endif
@@ -36,7 +36,7 @@ extension AppModel {
     /// Nothing happens in the demo, with sync off, or before the pane has
     /// been made.
     func syncTraining() {
-        guard !demoMode, let model = trainingModels[false] else { return }
+        guard !demoMode, trainingOffered, let model = trainingModels[false] else { return }
         model.requestSync()
     }
 

@@ -29,7 +29,8 @@ struct FoodGatewayClient: FoodGateway {
         let settings = SettingsStore.shared.load()
         guard let url = settings.endpoint.apiURL(path),
               let token = Keychain.read(.gatewayToken), !token.isEmpty,
-              !settings.endpoint.isCleartextOffDevice else { throw FoodSyncError.offline }
+              !settings.endpoint.isCleartextOffDevice,
+              PersonalUploads.state(.food, settings: settings, token: token) == .allowed else { throw FoodSyncError.offline }
 
         var result: (Data, URLResponse)
         do {

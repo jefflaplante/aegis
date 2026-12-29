@@ -47,7 +47,7 @@ final class HelloBox: @unchecked Sendable {
 extension AppModel {
     /// The last `MemberAccess` a gateway gave this identity (a member's
     /// only), applied at launch until `gateway_info` arrives.
-    static let accessKey = "aegis.access.v1"
+    nonisolated static let accessKey = "aegis.access.v1"
 
     /// Every per-identity default, by its base key. The state saved before
     /// identities existed is moved under the first identity once.
@@ -58,7 +58,7 @@ extension AppModel {
 
     /// The identity of a gateway address and token: 16 hex digits of a
     /// SHA-256 over both. `none` without a token.
-    static func identityDigest(endpoint: URL?, token: String?) -> String {
+    nonisolated static func identityDigest(endpoint: URL?, token: String?) -> String {
         let token = (token ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         guard !token.isEmpty else { return IdentityScope.none }
         let digest = SHA256.hash(data: Data(((endpoint?.absoluteString ?? "") + "\n" + token).utf8))
@@ -178,6 +178,7 @@ extension AppModel {
         // Whether this identity's gateway keeps its threads (a new owner
         // identity offers its threads again: adopting is harmless).
         loadThreadSync()
+        applyPersonalAccess()
     }
 
     /// Keeps a member's access for the next launch; the owner's is the

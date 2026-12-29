@@ -252,7 +252,7 @@ struct HomeView: View, Equatable {
                         // clear of it: floating over them it hid the corner
                         // of whichever tile was last.
                         .safeAreaInset(edge: .bottom, alignment: .trailing, spacing: 0) {
-                            if entry.page.name.caseInsensitiveCompare("Nutrition") == .orderedSame, !model.kiosk {
+                            if entry.page.name.caseInsensitiveCompare("Nutrition") == .orderedSame, !model.kiosk, model.foodOffered {
                                 // A bar across the page with its own ground:
                                 // tiles pass behind it and are never half
                                 // covered by a button floating on them.

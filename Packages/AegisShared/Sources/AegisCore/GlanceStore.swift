@@ -56,6 +56,12 @@ public enum GlanceStore {
         }
     }
 
+    /// Takes a widget's file away: the widget says to open the app.
+    public static func remove(_ name: String, in directory: URL? = GlanceStore.directory) {
+        guard let directory else { return }
+        try? FileManager.default.removeItem(at: directory.appendingPathComponent(name))
+    }
+
     /// Marks a folder, with all it will ever hold, as not for iCloud and
     /// computer backups.
     public static func leaveOutOfBackups(_ folder: URL) {

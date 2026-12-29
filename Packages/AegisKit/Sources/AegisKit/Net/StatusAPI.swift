@@ -45,7 +45,7 @@ enum GatewayStatusFailure: Error, Equatable {
         switch self {
         case .notConnected: return "Not connected, so the gateway cannot be asked."
         case .unsupported: return "This gateway does not report its status. It needs a newer Conduit."
-        case .forbidden: return "This token may not read the gateway's status (owner tokens only)."
+        case .forbidden: return "The gateway shows its status only to the person who runs it."
         case .other(let reason): return "The gateway's status could not be read: \(reason)"
         }
     }

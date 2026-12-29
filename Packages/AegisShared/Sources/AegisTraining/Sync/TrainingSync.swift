@@ -29,7 +29,7 @@ public enum SyncTransportError: Error, Equatable, Sendable {
         case .notConfigured: return "No gateway is set up in Config."
         case .refused(let reason): return HostApp.words("The server refused the upload: \(reason)", local: "The records could not be kept: \(reason)")
         case .tooLarge: return "The upload is larger than the gateway takes."
-        case .notAllowed: return "This device's token may not upload. Use the owner's token in Config."
+        case .notAllowed: return "The gateway does not take training records from this device. Whoever runs it can check the device's token role."
         case .noPlugin: return "The gateway has no reps plugin that takes training records."
         case .busy: return "The gateway is busy. Trying again shortly."
         case .unreachable(let reason): return HostApp.words("The gateway could not be reached: \(reason)", local: "The training store did not answer: \(reason)")

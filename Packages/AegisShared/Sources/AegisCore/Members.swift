@@ -75,6 +75,17 @@ public struct GatewayFeatures: Codable, Equatable, Sendable {
     }
 }
 
+/// The plugins this app keeps records for, by their names on the gateway.
+/// The owner may use them all; a member those `gateway_info.plugins` names.
+public enum DataPlugin: String, CaseIterable, Sendable {
+    /// Training.
+    case training = "reps"
+    /// The food log.
+    case food = "fuel"
+    /// Health sync and lab results.
+    case health = "vitals"
+}
+
 /// What this connection may use, worked out from `gateway_info`. Every
 /// owner-only affordance asks this, so one table decides (see
 /// `MembersTests.testGatingTable`).
@@ -88,14 +99,17 @@ public struct GatewayFeatures: Codable, Equatable, Sendable {
 public struct MemberAccess: Codable, Equatable, Sendable {
     public var principal: PrincipalInfo?
     public var features: GatewayFeatures?
+    /// `gateway_info.plugins`, a member's only.
+    public var plugins: [String]?
 
-    public init(principal: PrincipalInfo? = nil, features: GatewayFeatures? = nil) {
+    public init(principal: PrincipalInfo? = nil, features: GatewayFeatures? = nil, plugins: [String]? = nil) {
         self.principal = principal
         self.features = features
+        self.plugins = plugins
     }
 
     public init(_ info: GatewayInfo?) {
-        self.init(principal: info?.principal, features: info?.features)
+        self.init(principal: info?.principal, features: info?.features, plugins: info?.plugins)
     }
 
     /// The owner's access: everything, as before members existed.
@@ -122,6 +136,9 @@ public struct MemberAccess: Codable, Equatable, Sendable {
     public var gatewayVoice: Bool { flag(\.voice) }
     /// Tools and node types this app declares in `client_hello`.
     public var clientDeclarations: Bool { !isMember }
+    /// Training, the food log, or Health sync and lab results: whether the
+    /// gateway takes this person's records for that plugin.
+    public func uses(_ plugin: DataPlugin) -> Bool { !isMember || plugins?.contains(plugin.rawValue) == true }
     /// The household space. The owner learns whether it is there from the
     /// answer to `shared.v1`; a member from `shared_space` as well.
     public var householdSpace: Bool { flag(\.sharedSpace) }
