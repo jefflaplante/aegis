@@ -375,28 +375,73 @@ private struct TranscriptRows: View {
     let newestMissing: Bool
     let hideKeyboard: () -> Void
 
+    @State private var window = TranscriptWindow()
+    /// Earlier messages were asked of the gateway while this was the oldest
+    /// row: they are shown above it when they come.
+    @State private var awaitingAbove: ChatItem.ID?
+    /// Where to go once rows that were put in or taken away have been laid
+    /// out: a jump made before that lands by the old places. Held, not
+    /// watched.
+    @State private var landing = Landing()
+
+    private final class Landing {
+        enum Place { case end, row(ChatItem.ID) }
+        private var place: Place?
+        private var until = Date.distantPast
+
+        /// For a moment, in which the rows can be laid out more than once.
+        /// A height that changes later (a message shown in full) is none of
+        /// its business.
+        func aim(_ place: Place) {
+            self.place = place
+            until = Date().addingTimeInterval(0.5)
+        }
+
+        var now: Place? { Date() < until ? place : nil }
+    }
+
+    /// More of the conversation above what is shown: rows already here
+    /// first, then a page from the gateway.
+    private func showEarlier(_ start: Int) {
+        guard start > 0 else {
+            awaitingAbove = transcript.items.first?.id
+            model.loadEarlierMessages()
+            return
+        }
+        reveal(above: transcript.items[start].id)
+    }
+
+    /// Shows a page more, with row `top` left where it was read.
+    private func reveal(above top: ChatItem.ID) {
+        landing.aim(.row(top))
+        window.showEarlier(in: transcript.items)
+    }
+
     var body: some View {
         let _ = HangTrail.shared.drawn("TranscriptRows")
+        let items = transcript.items
+        let start = window.start(in: items)
+        let first = start < items.count ? items[start].id : nil
         ScrollViewReader { proxy in
             ScrollView(.vertical, showsIndicators: false) {
-                // Lazy: only the rows near what is in view are built and
-                // laid out. All of them at once (a few hundred, each with
-                // its paragraphs, tables and code) were gone over for every
-                // line a streaming reply grew by, and laid out together
-                // when a thread opened.
-                LazyVStack(alignment: .leading, spacing: 14) {
-                    if canLoadEarlier {
-                        // Paged history: older messages from the gateway.
+                // Not a lazy stack, which froze the Mac: the newest rows,
+                // all of them built (`TranscriptWindow`). Not every row
+                // either: a few hundred, each with its paragraphs, tables
+                // and code, were gone over for every line a streaming
+                // reply grew by, and laid out together when a thread
+                // opened.
+                VStack(alignment: .leading, spacing: 14) {
+                    if start > 0 || canLoadEarlier {
                         BarChip(
-                            title: loadingEarlier ? "Loading\u{2026}" : "Earlier messages",
-                            accessibilityName: "Load earlier messages") { model.loadEarlierMessages() }
+                            title: start == 0 && loadingEarlier ? "Loading\u{2026}" : "Earlier messages",
+                            accessibilityName: "Load earlier messages") { showEarlier(start) }
                             .frame(maxWidth: .infinity)
                     }
-                    if transcript.items.isEmpty {
+                    if items.isEmpty {
                         HUDLabel(text: "Channel open. Say something.", color: Theme.faint)
                             .padding(.top, 8)
                     }
-                    ForEach(transcript.items) { item in
+                    ForEach(items[start...]) { item in
                         // The row a reply streams into watches the text
                         // as it comes; the others watch nothing.
                         TranscriptRow(item: item, live: item.streaming ? transcript.live : .idle, model: model)
@@ -424,11 +469,26 @@ private struct TranscriptRows: View {
                     Color.clear.frame(height: 1).id("end")
                 }
                 .padding(.vertical, 6)
-                // The reply growing keeps the end in view.
-                .background(LiveFollower(live: transcript.live) { proxy.scrollTo("end", anchor: .bottom) })
+                .frame(maxWidth: .infinity, alignment: .leading)
+                // The reply growing keeps the end in view: a jump for each
+                // line it grows by, not for each piece of text. A jump has
+                // the whole window gone over, on a phone a good part of
+                // what a streaming reply cost.
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { _ in
+                    switch landing.now {
+                    case .row(let id): proxy.scrollTo(id, anchor: .top)
+                    case .end: proxy.scrollTo("end", anchor: .bottom)
+                    case nil: if items.last?.streaming == true { proxy.scrollTo("end", anchor: .bottom) }
+                    }
+                }
             }
             // Open at the newest message, not the oldest.
             .defaultScrollAnchor(.bottom)
+            // Tool chips under the conversation, or the keyboard, take from
+            // its height: the end of a reply under way stays in view.
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { _ in
+                if items.last?.streaming == true { proxy.scrollTo("end", anchor: .bottom) }
+            }
             #if os(iOS)
             // A tap on the conversation puts the keyboard away, so there
             // is room to read; so does dragging the conversation down
@@ -444,28 +504,38 @@ private struct TranscriptRows: View {
             }
             // The newest row is another row, or another length (at the
             // row cap the count does not move). A reply streaming in is
-            // followed by `LiveFollower`. Its length is watched, not its
+            // followed by its height, above. The length is watched, not the
             // text: comparing the whole reply each time it is drawn costs
             // more the longer it gets.
             //
-            // One jump for one change, and not an animated one. A new row
-            // asked for two, the second over a fifth of a second: the lazy
-            // rows were placed for every frame of it while the reply's own
-            // text asked for the end as well, and each gave the others
-            // another place to aim at.
+            // One jump for one change, and not an animated one: the rows
+            // would be placed for every frame of it while the reply's own
+            // text asks for the end as well.
             .onChange(of: NewestRow(
-                id: transcript.items.last?.id, length: transcript.items.last?.text.utf8.count,
-                count: transcript.items.count)
-            ) {
+                id: items.last?.id, length: items.last?.text.utf8.count, count: items.count)
+            ) { old, new in
+                // The page asked for: read on from where the reader was,
+                // not from the end.
+                if let top = awaitingAbove, let index = items.firstIndex(where: { $0.id == top }), index > 0 {
+                    awaitingAbove = nil
+                    reveal(above: top)
+                    return
+                }
+                if new.id != old.id {
+                    awaitingAbove = nil
+                    window.reset()
+                }
+                landing.aim(.end)
                 proxy.scrollTo("end", anchor: .bottom)
             }
+            .onChange(of: first, initial: true) { window.keep(first) }
             .onChange(of: voice.partialTranscript) {
                 proxy.scrollTo("end", anchor: .bottom)
             }
             .onChange(of: voice.isListening) {
                 proxy.scrollTo("end", anchor: .bottom)
             }
-            .onChange(of: transcript.items.count, initial: true) { _, count in
+            .onChange(of: items.count - start, initial: true) { _, count in
                 transcript.rowsShown = count
             }
         }
@@ -500,18 +570,6 @@ private struct LiveRow: View {
     var body: some View {
         let _ = HangTrail.shared.drawn("LiveRow")
         ChatRow(item: live.shown(item)) { model.loadFullMessage($0) }.equatable()
-    }
-}
-
-/// Calls `follow` each time the reply streaming in has grown. Draws
-/// nothing.
-private struct LiveFollower: View {
-    @ObservedObject var live: LiveText
-    let follow: () -> Void
-
-    var body: some View {
-        Color.clear
-            .onChange(of: live.text.utf8.count) { follow() }
     }
 }
 
