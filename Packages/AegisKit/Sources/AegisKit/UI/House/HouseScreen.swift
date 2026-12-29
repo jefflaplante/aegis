@@ -177,9 +177,9 @@ struct HouseScreen: View {
             (hub.notice, hub.candidates) = (nil, [])
         }
         .modifier(HouseAskWatch(
-            over: asking.map { face($0) == .over && (askCamera == nil || success($0) == nil) } ?? false, stands: asking.map { $0.stands(entities.store.states[$0.device]) } ?? true,
-            said: askCamera == nil ? nil : asking.flatMap(success), held: asking?.held != nil, hold: { asking?.held = $0 }, done: doneAsking,
-            stop: stopAsking))
+            over: asking.map { face($0) == .over && after($0) == .nothing } ?? false, stands: asking.map { $0.stands(entities.store.states[$0.device]) } ?? true,
+            after: asking.map(after) ?? .nothing, held: asking?.held != nil, hold: { asking?.held = $0 },
+            refused: asking.map(refused) ?? false, refuse: { asking?.refused = true }, done: doneAsking, stop: stopAsking))
         .onChange(of: canEdit) { _, can in if !can { stopEditing() } }
         .onChange(of: options.floor) { _, _ in lens = nil }
         .onChange(of: options.room) { _, room in
@@ -553,13 +553,14 @@ struct HouseScreen: View {
     private func face(_ a: HouseAsk) -> HouseAsk.Face { a.face(entities.queue, notice: entities.notices[a.device]) }
 
     /// What was said about a door that did as it was told.
-    private func success(_ a: HouseAsk) -> String? {
-        guard a.sent else { return nil }
-        switch face(a) {
-        case .said(let text, true): return text
-        case .over: return a.done(entities.store.states[a.device])
-        default: return nil
-        }
+    /// Only a card with a picture stays once the door was answered.
+    private func after(_ a: HouseAsk) -> HouseAsk.After {
+        askCamera == nil ? .nothing : a.after(face(a), entities.store.states[a.device])
+    }
+
+    private func refused(_ a: HouseAsk) -> Bool {
+        if a.sent, case .said(_, false) = face(a) { return true }
+        return false
     }
 
     private func answerYes() {
@@ -593,7 +594,7 @@ struct HouseScreen: View {
         if let a = asking {
             HouseAskPlace(anchor: anchor, device: a.device, below: controlsHeight, moving: seen,
                 shape: askCamera.map { cameras.shot($0.id).shape ?? CameraFrameShape.standard }) { size in
-                HouseAskCard(ask: a, face: face(a), prompt: a.prompt(in: entities.queue), yes: answerYes, no: stopAsking,
+                HouseAskCard(ask: a, face: after(a) == .waits ? .sending : face(a), prompt: a.prompt(in: entities.queue), yes: answerYes, no: stopAsking,
                     size: askCamera == nil ? nil : size, look: scene.device(a.device)?.look) {
                     if let c = askCamera {
                         HouseCameraPanel(
