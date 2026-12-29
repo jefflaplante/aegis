@@ -15,7 +15,7 @@ struct HouseFloorEntity {
     private var cut: Float
     private var goal: (lift: Float, cut: Float?, shown: Float) = (0, nil, 1)
     private let floor: HouseModel.Floor
-    private let solid: ModelEntity, ceiling: ModelEntity?, glass: ModelEntity?, edges: ModelEntity?
+    private let solid: ModelEntity, glass: ModelEntity?, edges: ModelEntity?
     private let solidMesh: HouseFlatMesh, glassMesh: HouseFlatMesh?, edgeMesh: HouseFlatMesh?
     private let paint: HousePaint
     private var covers: [Cover] = []
@@ -35,19 +35,10 @@ struct HouseFloorEntity {
         self.paint = paint
         whole = Float(max(f.top, f.peak ?? f.top) - f.base) + 0.5
         cut = whole
-        let up = f.mesh.parts.filter { $0.surface == .ceiling }.flatMap { Array($0.vertices) }
-        let rest = f.mesh.parts.filter { $0.surface != .ceiling }.flatMap { Array($0.vertices) }
-        let corner = { (i: Int) in paint.corner(range.lowerBound + i / 3, i % 3) }
-        solidMesh = try HouseFlatMesh(rest.map { f.mesh.positions[$0] }, uv: rest.map(corner), topology: .triangle)
+        let corners = f.mesh.positions.indices.map { paint.corner(range.lowerBound + $0 / 3, $0 % 3) }
+        solidMesh = try HouseFlatMesh(f.mesh.positions, uv: corners, topology: .triangle)
         solid = ModelEntity(mesh: try solidMesh.resource(), materials: [paint.material(alpha: 1)])
         root.addChild(solid)
-        if up.isEmpty {
-            ceiling = nil
-        } else {
-            let mesh = try HouseFlatMesh(up.map { f.mesh.positions[$0] }, uv: up.map(corner), topology: .triangle)
-            ceiling = ModelEntity(mesh: try mesh.resource(), materials: [paint.material(alpha: 1)])
-            root.addChild(ceiling!)
-        }
         if f.mesh.lines.isEmpty {
             (edgeMesh, edges) = (nil, nil)
         } else {
@@ -64,13 +55,11 @@ struct HouseFloorEntity {
             glass = ModelEntity(mesh: try mesh.resource(), materials: [HouseShapes.glow(SIMD3(0.36, 0.72, 0.95), 0.34)])
             root.addChild(glass!)
         }
-        ceiling?.isEnabled = false
         applyCovers([])
     }
 
     mutating func apply(_ show: HouseShow, count: Int) {
         goal = show.layout(of: floor.index, count: count)
-        ceiling?.isEnabled = show.walking
         applyCovers(show.covers.filter { $0.floor == floor.index })
     }
 

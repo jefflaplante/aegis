@@ -18,6 +18,7 @@ struct HousePanel: View {
     @Binding var placing: HouseCandidate?
     let editing: Bool
     let act: (HouseDevice) -> Void
+    let properties: (HouseDevice) -> Void
     let putIn: (HouseCandidate) -> Void
 
     @State private var query = ""
@@ -72,9 +73,7 @@ struct HousePanel: View {
             .buttonStyle(.plain)
             .accessibilityLabel(d.name)
             .accessibilityValue([d.status, place.map { "in \($0)" }, notice].compactMap { $0 }.joined(separator: ", "))
-            HUDIconButton(symbol: "slider.horizontal.3", label: "Controls of \(d.name)") {
-                model.showEntityDetail(EntityNodeSpec(entity: d.id, label: d.placed.label))
-            }
+            HUDIconButton(symbol: "slider.horizontal.3", label: "Properties of \(d.name)") { properties(d) }
         }
     }
 
@@ -181,13 +180,14 @@ struct HousePanel: View {
                         Text(verbatim: d.spot.room.map { made.rooms[$0].name } ?? "outside the rooms").font(Theme.body(11)).foregroundStyle(Theme.dim)
                     }
                     Spacer()
+                    HUDIconButton(symbol: "slider.horizontal.3", label: "Properties of \(d.name)") { properties(d) }
                     HUDButton(title: "Remove", tint: Theme.crit) {
                         picked = nil
                         model.changeHouse(house, entity: id, to: nil)
                     }
                 }
             } else {
-                Text("Drag a device to move it. Tap one to remove it. Pick one from the list to add it.")
+                Text("Drag a device to move it. Tap one to change or remove it. Pick one from the list to add it.")
                     .font(Theme.body(12)).foregroundStyle(Theme.dim)
             }
             HUDLabel(text: "Add a device", color: Theme.dim, size: 10).accessibilityAddTraits(.isHeader)

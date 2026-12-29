@@ -50,9 +50,12 @@ struct LiveEntity: View {
     @ObservedObject var hub: EntityHub
     /// Drawn as the card of full controls instead of in the node's style.
     var card = false
+    /// Under the card's controls, and what its close button does.
+    var more: AnyView?
+    var close: (() -> Void)?
 
     var body: some View {
-        if card { EntityDetailCard(face: face) { model.closeEntityDetail() } } else { EntityStyled(face: face).equatable() }
+        if card { EntityDetailCard(face: face, more: more, close: close ?? { model.closeEntityDetail() }) } else { EntityStyled(face: face).equatable() }
     }
 
     private var face: EntityFace {

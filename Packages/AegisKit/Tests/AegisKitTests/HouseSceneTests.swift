@@ -1,5 +1,6 @@
 import AegisCore
 import AegisHouse
+import SwiftUI
 import XCTest
 @testable import AegisKit
 
@@ -63,6 +64,117 @@ final class HouseSceneTests: XCTestCase {
         XCTAssertEqual(s.automations(in: made.room(named: "Workshop")?.id).map(\.id), ["automation.close_up"])
     }
 
+    private func on(_ id: String) -> (inout [String: EntityState]) -> Void {
+        { $0[id] = EntityState(id: id, name: "Desk lamp", state: "on", capabilities: ["on_off"], controllable: true) }
+    }
+
+    func testASwitchLightsItsRoomUnlessItIsASwitch() throws {
+        var s = scene(on("switch.desk_lamp"))
+        let d = try XCTUnwrap(s.device("switch.desk_lamp"))
+        XCTAssertTrue(d.isLight)
+        XCTAssertEqual(d.symbol, "lightbulb.fill")
+        XCTAssertEqual(d.dot.look.fill, 0xFFD9A0)
+        let lamp = s.show(in: made, .init()).lamps.first { $0.id == d.id }
+        XCTAssertEqual(lamp?.level, 1, "on without a brightness is full")
+        XCTAssertEqual(lamp?.room, made.room(named: "Den")?.id)
+        let i = try XCTUnwrap(s.devices.firstIndex { $0.id == d.id })
+        s.devices[i].placed.shows = HousePlaced.showsSwitch
+        XCTAssertFalse(s.devices[i].isLight)
+        XCTAssertEqual(s.devices[i].symbol, EntityIcon.symbol(state: d.state, id: d.id))
+        XCTAssertNil(s.show(in: made, .init()).lamps.first { $0.id == d.id })
+        XCTAssertEqual(scene(live: false, on("switch.desk_lamp")).show(in: made, .init()).lamps.first { $0.id == d.id }?.level, 0)
+    }
+
+    func testPointsSayWhatMatters() {
+        let s = scene { $0["lock.front_door"]?.state = "unlocked" }
+        let lock = s.device("lock.front_door")!.dot, motion = s.device("binary_sensor.hall_motion")!.dot
+        let off = s.device("light.workshop")!.dot, gone = s.device("sensor.loft_temperature")!.dot
+        XCTAssertTrue(lock.look.heavy && motion.look.heavy)
+        XCTAssertGreaterThan(lock.size, off.size)
+        XCTAssertNotEqual(off.look.fill, s.device("light.den")!.dot.look.fill)
+        XCTAssertNotEqual(gone.look.fill, gone.look.border, "hollow")
+        XCTAssertFalse(scene(live: false).devices.contains(where: \.isAlarming))
+    }
+
+    func testOnlyThePickedRoomIsNear() {
+        let den = made.room(named: "Den")!.id, s = scene()
+        XCTAssertFalse(s.show(in: made, .init()).badges.contains(where: \.near))
+        XCTAssertEqual(Set(s.show(in: made, .init(room: den)).badges.filter(\.near).map(\.id)), ["light.den", "switch.desk_lamp"])
+        XCTAssertTrue(s.show(in: made, .init(icons: true)).badges.allSatisfy(\.near), "editing takes hold of any")
+    }
+
+    // MARK: The plan under the fingers
+
+    func testThePlanZoomsAroundTheFingersWithinLimits() {
+        let size = CGSize(width: 400, height: 380), whole = HouseBlueprint.Fit(model: made, floor: 0, room: nil, size: size, tight: false, below: 44)
+        func fit(_ l: HouseBlueprint.Lens) -> HouseBlueprint.Fit {
+            var f = whole
+            (f.scale, f.middle) = (f.scale * l.zoom, l.middle)
+            return f
+        }
+        let p = CGPoint(x: 210, y: 150), under = whole.plan(p)
+        let near = fit(HouseBlueprint.moved(whole, whole: whole, by: .zero, zoom: 3, at: p))
+        XCTAssertEqual(near.scale, whole.scale * 3, accuracy: 0.001)
+        XCTAssertEqual(near.point(under).x, p.x, accuracy: 0.01)
+        XCTAssertEqual(near.point(under).y, p.y, accuracy: 0.01)
+        // A finger takes the paper along.
+        let slid = fit(HouseBlueprint.moved(near, whole: whole, by: CGSize(width: 12, height: -7), zoom: 1, at: .zero))
+        XCTAssertEqual(slid.point(under).x, p.x + 12, accuracy: 0.01)
+        XCTAssertEqual(slid.point(under).y, p.y - 7, accuracy: 0.01)
+        // In and out as far as it goes, and not off the edge.
+        XCTAssertEqual(fit(HouseBlueprint.moved(near, whole: whole, by: .zero, zoom: 1000, at: p)).scale, HouseBlueprint.closest, accuracy: 0.001)
+        let out = HouseBlueprint.moved(near, whole: whole, by: .zero, zoom: 0.01, at: p)
+        XCTAssertEqual(out.zoom, 1, accuracy: 1e-9)
+        XCTAssertEqual(fit(out).middle.x, whole.middle.x, accuracy: 1e-9)
+        let far = fit(HouseBlueprint.moved(near, whole: whole, by: CGSize(width: 99999, height: 99999), zoom: 1, at: .zero))
+        XCTAssertEqual(abs(far.middle.y - whole.middle.y), whole.half.width, accuracy: 0.001)
+    }
+
+    func testPlanMarksGrowNearARoom() throws {
+        let size = CGSize(width: 400, height: 380), den = try XCTUnwrap(made.room(named: "Den")), d = try XCTUnwrap(scene().device("light.den"))
+        let whole = HouseBlueprint.Fit(model: made, floor: 0, room: nil, size: size, tight: false)
+        func growth(_ zoom: CGFloat, room: Int? = nil, editing: Bool = false) -> Float {
+            var f = whole
+            f.scale *= zoom
+            return HouseBlueprint.growth(d, made, f, whole: whole.scale, room: room, focus: 1, editing: editing)
+        }
+        XCTAssertEqual(growth(1), 0)
+        XCTAssertEqual(growth(4), 1)
+        XCTAssertEqual(growth(1, room: den.id), 1)
+        XCTAssertEqual(growth(1, editing: true), 1)
+    }
+
+    func testFloorsWrapInsteadOfRunningOff() {
+        #if os(macOS)
+        let names = ["All", "Cellar", "Ground floor", "Upper floor", "Lookout"].enumerated().map { (value: $0.offset, label: $0.element) }
+        for width in [240, 370, 900] as [CGFloat] {
+            let host = NSHostingView(rootView: HouseFloors(options: names, selection: .constant(0)).frame(width: width))
+            XCTAssertEqual(host.fittingSize.width, width, accuracy: 1)
+            XCTAssertGreaterThan(host.fittingSize.height, 10)
+        }
+        let one = NSHostingView(rootView: HouseFloors(options: names, selection: .constant(0)).frame(width: 900)).fittingSize.height
+        XCTAssertGreaterThan(NSHostingView(rootView: HouseFloors(options: names, selection: .constant(0)).frame(width: 240)).fittingSize.height, one * 1.8)
+        #endif
+    }
+
+    // MARK: Properties
+
+    func testLabelsAreWhatTheGatewayTakes() {
+        XCTAssertNil(HouseProperties.clean("  "))
+        XCTAssertEqual(HouseProperties.clean(" Reading\nlamp "), "Readinglamp")
+        XCTAssertEqual(HouseProperties.clean(String(repeating: "é", count: 60))?.utf8.count, 80)
+    }
+
+    func testAnotherRoomKeepsTheHeightAndTheRest() throws {
+        var d = try XCTUnwrap(scene().device("switch.desk_lamp"))
+        (d.placed.shows, d.placed.label) = ("switch", "Heater")
+        let loft = try XCTUnwrap(made.room(named: "Loft")), next = try XCTUnwrap(HouseProperties.moved(d, to: loft, in: made))
+        XCTAssertEqual(next.room, "Loft")
+        XCTAssertEqual(next.z - loft.z.lowerBound, 0.9, accuracy: 0.001)
+        XCTAssertEqual([next.shows, next.label], ["switch", "Heater"])
+        XCTAssertNil(HouseProperties.moved(d, to: made.rooms[d.spot.room!], in: made))
+    }
+
     func testSizesInFeetAndInches() {
         XCTAssertEqual(HouseScene.feet(3.048), "10′ 0″")
         XCTAssertEqual(HouseScene.feet(2.997), "9′ 10″")
@@ -101,6 +213,20 @@ final class HouseSceneTests: XCTestCase {
         await settle(model)
         XCTAssertEqual(hub.houses["home"]?.contents.placed("light.den"), was)
         XCTAssertTrue(hub.undo.isEmpty)
+    }
+
+    /// Taken back in so many words: a gateway keeps what a change leaves out.
+    func testUndoSaysThatASwitchIsALightAgain() async throws {
+        let model = await demo(), hub = model.houseHub
+        var next = try XCTUnwrap(hub.houses["home"]?.contents.placed("switch.desk_lamp"))
+        XCTAssertNil(next.shows)
+        next.shows = HousePlaced.showsSwitch
+        model.changeHouse("home", entity: next.entity, to: next)
+        await settle(model)
+        XCTAssertEqual(hub.houses["home"]?.contents.placed(next.entity)?.isLight, false)
+        model.undoHouse("home")
+        XCTAssertEqual(hub.houses["home"]?.contents.placed(next.entity)?.shows, HousePlaced.showsLight)
+        await settle(model)
     }
 
     func testNobodyElseMayChangeIt() async {

@@ -32,6 +32,8 @@ struct EntityDetailHost: View {
 
 struct EntityDetailCard: View {
     let face: EntityFace
+    /// What a screen adds of its own, under the controls.
+    var more: AnyView?
     let close: () -> Void
 
     private var state: EntityState? { face.state }
@@ -54,6 +56,7 @@ struct EntityDetailCard: View {
                     .accessibilityHidden(true)
             }
             controls
+            more
         }
         .padding(20)
         .frame(maxWidth: 400, alignment: .leading)

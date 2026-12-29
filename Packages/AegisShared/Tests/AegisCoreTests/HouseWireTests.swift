@@ -25,7 +25,7 @@ final class HouseWireTests: XCTestCase {
     func testStateSkipsWhatItCannotRead() throws {
         let frame = try decode(#"""
         {"type": "house_state", "request_id": "r1", "house": "home", "plan": "abc", "rev": 4, "editable": true, "relations": true,
-         "placements": [{"entity": "light.den", "floor": "ground", "x": 1, "y": 2, "z": 2.3, "room": "Den", "dx": 0.5, "dy": 0.5}, {"entity": 3}],
+         "placements": [{"entity": "light.den", "floor": "ground", "x": 1, "y": 2, "z": 2.3, "room": "Den", "dx": 0.5, "dy": 0.5, "shows": "light"}, {"entity": 3}],
          "automations": [{"id": "automation.a", "name": "", "triggers": ["binary_sensor.m"], "targets": null}]}
         """#)
         guard case .houseState(let s) = frame else { return XCTFail("\(frame)") }
@@ -33,6 +33,8 @@ final class HouseWireTests: XCTestCase {
         XCTAssertEqual(s.automations, [HouseAutomation(id: "automation.a", name: "automation.a", triggers: ["binary_sensor.m"])])
         XCTAssertEqual([s.plan, s.requestID], ["abc", "r1"])
         XCTAssertTrue(s.editable && s.relations)
+        XCTAssertFalse(s.shows, "an older gateway does not say")
+        XCTAssertEqual(s.placements[0].shows, "light")
     }
 
     func testPlaceIsFlat() throws {
@@ -87,4 +89,17 @@ final class HouseWireTests: XCTestCase {
     }
 
     func testDeclared() { XCTAssertTrue(Capability.declared.contains(Capability.houseV1)) }
+
+    /// Nothing about it goes to a gateway unless the owner said something.
+    func testWhatADeviceShowsAs() throws {
+        func sent(_ shows: String?) throws -> [String: Any] {
+            let out = HousePlaceOut(requestID: "r", house: "home", placed: HousePlaced(entity: "switch.a", floor: "ground", x: 1, y: 2, z: 3, shows: shows))
+            return try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(out)) as? [String: Any])
+        }
+        XCTAssertNil(try sent(nil)["shows"])
+        XCTAssertEqual(try sent("switch")["shows"] as? String, "switch")
+        func light(_ id: String, _ shows: String?) -> Bool { HousePlaced(entity: id, floor: "g", x: 0, y: 0, z: 0, shows: shows).isLight }
+        XCTAssertTrue(light("switch.a", nil) && light("switch.a", "light") && light("switch.a", "lantern") && light("light.a", "switch"))
+        XCTAssertFalse(light("switch.a", "switch") || light("lock.a", "light") || light("fan.a", nil))
+    }
 }

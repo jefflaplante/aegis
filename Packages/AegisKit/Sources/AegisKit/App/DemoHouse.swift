@@ -88,6 +88,13 @@ extension HousePlaced {
         self.init(entity: entity, floor: p.floor, x: p.x, y: p.y, z: p.z, room: p.room, dx: p.dx, dy: p.dy, label: label)
     }
 
+    /// The same device somewhere else.
+    func moved(to p: HousePlacement) -> HousePlaced {
+        var next = HousePlaced(entity: entity, p, label: label)
+        next.shows = shows
+        return next
+    }
+
     var placement: HousePlacement { HousePlacement(floor: floor, x: x, y: y, z: z, room: room, dx: dx, dy: dy) }
 }
 
@@ -103,7 +110,7 @@ extension AppModel {
             guard let self, self.demoMode else { return }
             var state = HouseStateIn(
                 plan: "demo", rev: 1, placements: DemoHouse.placements(in: model), editable: true,
-                automations: DemoHouse.automations, relations: true)
+                automations: DemoHouse.automations, relations: true, shows: true)
             if member {
                 state.editable = false
                 state.automations = []

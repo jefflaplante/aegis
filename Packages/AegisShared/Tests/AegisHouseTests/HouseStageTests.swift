@@ -137,8 +137,58 @@ final class HouseStageTests: XCTestCase {
             let at = try XCTUnwrap(stage.camera.project(HouseFrame.world(r.label, r.ground(at: r.label)), in: size)).at
             guard r.slope == nil else { continue }
             XCTAssertEqual(stage.ground(at: at, in: size)?.room, r.id, r.name)
+            XCTAssertEqual(stage.room(at: at, in: size), r.id, r.name)
+            // The far wall seen inside the room is the room's too, though
+            // the floor behind it is not.
+            let eye = HouseFrame.plan(stage.camera.eye)
+            let far = r.ring.max { hypot($0.x - eye.x, $0.y - eye.y) < hypot($1.x - eye.x, $1.y - eye.y) }!
+            let wall = PlanPoint(r.label.x + (far.x - r.label.x) * 0.97, r.label.y + (far.y - r.label.y) * 0.97)
+            guard r.contains(wall) else { continue }
+            let up = try XCTUnwrap(stage.camera.project(HouseFrame.world(wall, r.z.lowerBound + 1.2), in: size)).at
+            XCTAssertEqual(stage.room(at: up, in: size), r.id, r.name)
         }
+        XCTAssertNil(stage.room(at: SIMD2(2, 2), in: size))
     }
+
+    /// Points from afar, icons in the room picked or close by; a finger
+    /// means a device only when it is an icon.
+    func testPointsFromAfarIconsInARoom() async throws {
+        let model = HouseModel(SampleHouse.plan), stage = try HouseStage(model), size = SIMD2<Float>(600, 400)
+        let den = try XCTUnwrap(model.room(named: "Den")), studio = try XCTUnwrap(model.room(named: "Studio"))
+        func badge(_ r: HouseModel.Room, near: Bool) -> HouseShow.Badge {
+            .init(id: r.name, floor: 0, at: HouseFrame.world(r.label, 1), look: .init(symbol: "lightbulb", glyph: 1, fill: 2, border: 3),
+                  room: Float(r.area).squareRoot(), near: near)
+        }
+        var show = HouseShow()
+        show.floor = 0
+        show.badges = [badge(den, near: false), badge(studio, near: false)]
+        settle(stage, show)
+        stage.frame(animated: false)
+        func at(_ r: HouseModel.Room) throws -> SIMD2<Float> {
+            try XCTUnwrap(stage.camera.project(HouseFrame.world(r.label, 1), in: size)).at
+        }
+        _ = try await picture(stage)
+        XCTAssertNil(stage.badge(at: try at(den), in: size))
+        XCTAssertEqual(stage.badge(at: try at(den), in: size, icons: false), "Den")
+        XCTAssertFalse(stage.step(0.03), "nothing goes on growing")
+        // Picked: its own at once, before the camera is there.
+        show.badges[0].near = true
+        stage.apply(show)
+        _ = try await picture(stage)
+        XCTAssertTrue(stage.step(0.03), "it grows")
+        for _ in 0..<100 where stage.step(0.05) {}
+        XCTAssertEqual(stage.badge(at: try at(den), in: size), "Den")
+        XCTAssertNil(stage.badge(at: try at(studio), in: size))
+        // Close by hand, with no room picked.
+        show.badges[0].near = false
+        settle(stage, show)
+        stage.frame(room: studio.id, animated: false)
+        stage.fitted = nil
+        _ = try await picture(stage)
+        for _ in 0..<100 where stage.step(0.05) {}
+        XCTAssertEqual(stage.badge(at: try at(studio), in: size), "Studio")
+    }
+
     /// Another plan, to look at: HOUSE_PLAN names the file, HOUSE_SHOTS the
     /// directory for the pictures. Prints counts only.
     func testDrawsAnotherPlan() async throws {
@@ -161,24 +211,6 @@ final class HouseStageTests: XCTestCase {
         settle(stage, show)
         stage.frame(animated: false)
         _ = try await picture(stage, 1800, 1200, name: "plan-apart")
-        let walker = HouseWalker(model)
-        // From the room that is best connected: a plan may have places with
-        // no way in.
-        let rooms = model.rooms.filter { !$0.quiet }
-        let spots = rooms.compactMap { r in walker.standing(near: r.label, floor: r.floor).map { (r, $0) } }
-        var best = (rooms: Set<Int>(), room: 0, at: PlanPoint())
-        for (r, at) in spots where !best.rooms.contains(r.id) {
-            let there = Set(spots.filter { walker.route(from: at, floor: r.floor, to: $0.1, floor: $0.0.floor) != nil }.map(\.0.id))
-            if there.count > best.rooms.count { best = (there, r.id, at) }
-        }
-        let largest = model.rooms[best.room], start = best.at
-        let cut = Dictionary(grouping: rooms.filter { !best.rooms.contains($0.id) }, by: \.floor).mapValues(\.count)
-        print("plan: \(model.floors.count) floors, \(rooms.count) rooms, \(best.rooms.count) reached on foot, not reached by floor \(cut)")
-        show.walking = true
-        stage.adopt(walker)
-        settle(stage, show)
-        stage.camera.enter(at: start, floor: largest.floor, model: model)
-        _ = try await picture(stage, 1800, 1200, name: "plan-walk")
     }
 
     /// What a frame costs at the size of a large window. Measured only when
@@ -242,13 +274,6 @@ final class HouseStageTests: XCTestCase {
         while stage.step(1) {}
         stage.frame(animated: false)
         _ = try await picture(stage, name: "whole")
-        show.walking = true
-        stage.apply(show)
-        while stage.step(1) {}
-        stage.adopt(HouseWalker(model))
-        stage.camera.enter(at: SIMD3(1, 4.6, 0), floor: 0)
-        stage.camera.look(by: SIMD2(-300, 0))
-        _ = try await picture(stage, name: "walk")
     }
 }
 #endif

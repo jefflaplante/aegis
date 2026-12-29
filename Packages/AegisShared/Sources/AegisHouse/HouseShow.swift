@@ -15,16 +15,27 @@ public struct HouseShow: Equatable, Sendable {
         }
     }
 
-    /// A device's round mark.
+    /// A device's round mark: an icon near its room, a point from afar
+    /// (`HouseMarks`).
     public struct Badge: Equatable, Sendable {
         public var id: String, floor: Int, at: SIMD3<Float>, look: Look
-        public init(id: String, floor: Int, at: SIMD3<Float>, look: Look) {
+        /// The point: its look, with no symbol, and points across.
+        public var dot: Look, dotSize: Float
+        /// The side of a square as large as its room, in metres.
+        public var room: Float
+        /// An icon however far away.
+        public var near: Bool
+        public init(
+            id: String, floor: Int, at: SIMD3<Float>, look: Look, dot: Look? = nil, dotSize: Float = HouseMarks.dot, room: Float = 3,
+            near: Bool = false
+        ) {
             (self.id, self.floor, self.at, self.look) = (id, floor, at, look)
+            (self.dot, self.dotSize, self.room, self.near) = (dot ?? look.point(look.border), dotSize, room, near)
         }
     }
 
     public struct Look: Hashable, Sendable {
-        /// An SF Symbol.
+        /// An SF Symbol; empty for a point.
         public var symbol: String
         /// 0xRRGGBB.
         public var glyph: UInt32, fill: UInt32, border: UInt32
@@ -33,6 +44,10 @@ public struct HouseShow: Equatable, Sendable {
         public init(symbol: String, glyph: UInt32, fill: UInt32, border: UInt32, heavy: Bool = false, opacity: Double = 1) {
             (self.symbol, self.glyph, self.fill) = (symbol, glyph, fill)
             (self.border, self.heavy, self.opacity) = (border, heavy, opacity)
+        }
+        /// The same device as a point in one colour.
+        public func point(_ color: UInt32) -> Look {
+            Look(symbol: "", glyph: color, fill: color, border: color, heavy: heavy, opacity: opacity)
         }
     }
 
@@ -85,7 +100,6 @@ public struct HouseShow: Equatable, Sendable {
     public var floor: Int?
     /// 0 one on the other, 1 far apart.
     public var apart: Float = 0
-    public var walking = false
     /// Nothing moves by itself.
     public var still = false
 
@@ -94,7 +108,6 @@ public struct HouseShow: Equatable, Sendable {
     /// How far a floor is lifted, and where its walls are cut (above its own
     /// base; nil: whole). `shown` 0 hidden, 1 whole, between: a ghost.
     public func layout(of floor: Int, count: Int) -> (lift: Float, cut: Float?, shown: Float) {
-        if walking { return (0, nil, 1) }
         if let chosen = self.floor {
             if floor == chosen { return (0, 1.35, 1) }
             return (0, 1.2, floor == chosen - 1 ? 0.13 : 0)

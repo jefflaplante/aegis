@@ -172,7 +172,7 @@ struct HouseSmall: View {
         guard let house = hub.houses[spec.house], house.model != nil else { return hub.message(spec.house) ?? "Loading" }
         guard hub.live else { return "Not connected" }
         let on = house.contents.placements.filter {
-            EntityID.domain(of: $0.entity) == "light" && entities.store.shown($0.entity)?.isOn == true
+            $0.isLight && entities.store.shown($0.entity)?.isOn == true
         }.count
         return "\(house.contents.placements.count) devices, \(on) lights on"
     }
@@ -196,7 +196,7 @@ struct HouseSmall: View {
     private func blueprint(_ house: HouseModel, _ scene: HouseScene, _ floor: Int?) -> some View {
         HouseBlueprint(
             model: house, scene: scene, floor: floor ?? HouseScreen.mainFloor(house, scene), room: nil, automation: nil, picked: nil,
-            active: false, editing: false, tapDevice: { _ in }, tapPlace: { _, _ in }, move: { _, _, _ in })
+            active: false, editing: false, lens: .constant(nil))
     }
 }
 

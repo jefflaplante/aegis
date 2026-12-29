@@ -96,7 +96,6 @@ final class HousePaint {
         switch s {
         case .wall: SIMD3(0.20, 0.40, 0.71)
         case .floor: SIMD3(0.085, 0.245, 0.50)
-        case .ceiling: SIMD3(0.10, 0.24, 0.46)
         case .object: SIMD3(0.24, 0.45, 0.76)
         case .door: SIMD3(0.80, 0.62, 0.30)
         case .stair: SIMD3(0.27, 0.49, 0.80)

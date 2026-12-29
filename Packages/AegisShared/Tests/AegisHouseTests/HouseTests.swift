@@ -65,7 +65,7 @@ final class HouseTests: XCTestCase {
         XCTAssertFalse(wall(g, at: PlanPoint(8.51, 0.01), height: 1.5))
         XCTAssertTrue(wall(g, at: PlanPoint(8.51, 0.01), height: 2.5))
         XCTAssertFalse(g.solid.contains(point: PlanPoint(4.5, 5.5)))
-        XCTAssertTrue(g.solid.contains(point: PlanPoint(8.5, 0)), "a window stops a walker")
+        XCTAssertTrue(g.solid.contains(point: PlanPoint(8.5, 0)), "a window is in the wall")
         XCTAssertEqual(g.windows.count, 12)
         XCTAssertTrue(g.windows.allSatisfy { $0.room != nil })
         let y = g.glass.positions.map(\.y)
@@ -82,7 +82,6 @@ final class HouseTests: XCTestCase {
         XCTAssertEqual(big.normal.y, -1, accuracy: 1e-9)
         let front = try XCTUnwrap(g.panels.first { !$0.isOverhead })
         XCTAssertEqual(front.room, try room("Hall").id)
-        XCTAssertEqual(g.links.count, 3)
     }
 
     func testStairs() {
@@ -130,14 +129,14 @@ final class HouseTests: XCTestCase {
             Self.checkMesh(f.mesh, rooms: house.rooms.count)
             Self.checkMesh(f.glass, rooms: house.rooms.count)
             XCTAssertFalse(f.mesh.lines.isEmpty)
-            for p in [f.solid, f.outline, f.well, f.run, f.shut] { checkTriangles(p) }
+            for p in [f.solid, f.outline, f.well, f.run] { checkTriangles(p) }
             let cut = f.mesh.positions(below: Float(f.base) + 1.2)
             XCTAssertEqual(cut.map(\.y).max()!, Float(f.base) + 1.2)
         }
         // Every room has its own floor and walls.
         for r in house.rooms {
             let parts = house.floors[r.floor].mesh.parts.filter { $0.room == r.id }.map(\.surface)
-            XCTAssertTrue(parts.contains(.floor) && parts.contains(.wall) && parts.contains(.ceiling), r.name)
+            XCTAssertTrue(parts.contains(.floor) && parts.contains(.wall), r.name)
         }
         let bars = HouseMesh.bars([SIMD3(0, 0, 0), SIMD3(0, 2, 0), SIMD3(0, 0, 0), SIMD3(3, 0, 0)], width: 0.02)
         XCTAssertEqual(bars.positions.count, 36)
@@ -177,39 +176,8 @@ final class HouseTests: XCTestCase {
         let h = HouseModel(try HousePlan(data: Data(json.utf8)))
         XCTAssertEqual(h.floors[0].peak, 5)
         Self.checkMesh(h.floors[0].mesh, rooms: 1)
-        XCTAssertEqual(h.floors[0].mesh.positions.map(\.y).max(), 5)
+        XCTAssertEqual(h.floors[0].mesh.lines.map(\.y).max(), 5, "the edges meet at the tip")
         XCTAssertNil(house.floors[1].peak)
-    }
-
-    func testWaysBetweenAllRooms() throws {
-        let w = HouseWalker(house)
-        for a in house.rooms {
-            for b in house.rooms {
-                let way = try XCTUnwrap(w.route(from: a.label, floor: a.floor, to: b.label, floor: b.floor), "\(a.name) to \(b.name)")
-                let end = try XCTUnwrap(way.last)
-                XCTAssertEqual(house.room(at: PlanPoint(end.x, end.y), floor: b.floor)?.id, b.id)
-                for (p, q) in zip(way, way.dropFirst()) { XCTAssertLessThan(simd_length(q - p), 0.2) }
-                guard a.floor == b.floor else { continue }
-                // Never through a wall.
-                for p in way { XCTAssertFalse(house.floors[a.floor].solid.contains(point: PlanPoint(p.x, p.y)), "\(a.name) to \(b.name)") }
-            }
-        }
-        // The way out of the Den is the opening, not the wall by the Workshop.
-        let way = try XCTUnwrap(w.route(from: try room("Den").label, floor: 0, to: try room("Workshop").label, floor: 0))
-        XCTAssertTrue(way.contains { $0.x > 4.7 })
-    }
-
-    func testNoWay() {
-        // Doors taken out: the walls are shut.
-        var plan = SampleHouse.plan
-        plan.sources.removeAll { ["doors", "openings"].contains($0.entity.layer) }
-        let h = HouseModel(plan), w = HouseWalker(h)
-        XCTAssertNil(w.route(from: h.rooms[0].label, floor: 0, to: h.rooms[1].label, floor: 0))
-        plan.sources.removeAll { $0.entity.layer == "stairs" }
-        let flat = HouseWalker(HouseModel(plan))
-        XCTAssertNil(flat.route(from: h.rooms[2].label, floor: 0, to: h.rooms[6].label, floor: 1))
-        XCTAssertNil(flat.route(from: h.rooms[2].label, floor: 0, to: h.rooms[6].label, floor: 7))
-        XCTAssertNil(flat.route(from: PlanPoint(.nan, 0), floor: 0, to: .zero, floor: 0))
     }
 
     func testPlacements() throws {
@@ -310,16 +278,11 @@ final class HouseTests: XCTestCase {
         for f in h.floors {
             Self.checkMesh(f.mesh, rooms: h.rooms.count)
             Self.checkMesh(f.glass, rooms: h.rooms.count)
-            for p in [f.solid, f.outline, f.well, f.run, f.shut] { checkTriangles(p) }
+            for p in [f.solid, f.outline, f.well, f.run] { checkTriangles(p) }
             print("own plan: floor \(f.index) solid \(f.solid.area) outline \(f.outline.area) in \(f.solid.count) pieces,",
                   "\(f.mesh.positions.count / 3) triangles, \(f.mesh.lines.count / 2) lines, \(f.mesh.parts.count) parts")
         }
         t = clock.now
-        let w = HouseWalker(h)
-        lap("grids")
-        var none = 0
-        for a in h.rooms { for b in h.rooms where a.id != b.id && w.route(from: a.label, floor: a.floor, to: b.label, floor: b.floor) == nil { none += 1 } }
-        lap("\(h.rooms.count * (h.rooms.count - 1)) ways, \(none) without one,")
         for p in plan.parameters {
             for v in [p.min, p.max].compactMap({ $0 }) {
                 let h = HouseModel(plan, values: [p.id: v])

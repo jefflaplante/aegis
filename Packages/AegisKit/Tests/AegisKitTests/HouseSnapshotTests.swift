@@ -52,6 +52,20 @@ final class HouseSnapshotTests: XCTestCase {
         _ = try draw(screen(automation: "automation.close_up"), wide, "automation")
         _ = try draw(screen(editing: true), wide, "edit")
         _ = try draw(screen(room: den), phone, "phone")
+        // The properties, on a phone and with a gateway that cannot keep them.
+        let scene = HouseScene(model: made, contents: hub.houses["home"]!.contents, states: { model.entityHub.store.shown($0) }, live: true)
+        func sheet(_ id: String) -> some View {
+            HouseDeviceSheet(
+                house: "home", device: scene.device(id)!, made: made, model: model, hub: hub, canEdit: true, removed: { _ in }, close: {})
+        }
+        _ = try draw(sheet("switch.desk_lamp"), phone, "sheet-switch")
+        _ = try draw(sheet("light.den"), CGSize(width: 844, height: 390), "sheet-light-side")
+        let kept = hub.houses["home"]!.contents.state!
+        var older = kept
+        older.shows = false
+        hub.update("home") { $0.contents.restart(older) }
+        _ = try draw(sheet("switch.desk_lamp"), phone, "sheet-older-gateway")
+        hub.update("home") { $0.contents.restart(kept) }
         hub.live = false
         let old = try draw(screen(), wide, "offline")
         // A lit room is warm; what is only the last known state is not lit.
