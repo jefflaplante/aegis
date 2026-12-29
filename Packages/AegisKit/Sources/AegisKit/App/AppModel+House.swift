@@ -260,6 +260,7 @@ extension AppModel {
         var placed = placed
         // Left out, the gateway would keep what is being taken back.
         if isUndo, placed != nil, placed?.shows == nil, before?.shows != nil { placed?.shows = HousePlaced.showsLight }
+        if isUndo, placed != nil, placed?.doorCamera == nil, before?.doorCamera != nil { placed?.doorCamera = HousePlaced.doorCameraAuto }
         guard before != placed else { return }
         houseHub.notice = nil
         let request = "house_\(UUID().uuidString)"

@@ -13,6 +13,8 @@ struct HouseDeviceSheet: View {
     @ObservedObject var hub: HouseHub
     /// The owner's own connection, and it is up.
     let canEdit: Bool
+    /// For a door: the cameras to choose from.
+    var doorCameras: HouseDoorCameras?
     let removed: (HouseDevice) -> Void
     /// Opens a camera's picture.
     var watch: (HouseDevice) -> Void = { _ in }
@@ -30,7 +32,7 @@ struct HouseDeviceSheet: View {
                             .fixedSize(horizontal: false, vertical: true)
                     } else {
                         LiveEntity(
-                            spec: EntityNodeSpec(entity: device.id, label: device.placed.label), tone: nil, model: model, hub: model.entityHub, card: true,
+                            spec: EntityNodeSpec(entity: device.id, label: device.placed.label), tone: device.isUnlocked ? .crit : device.isOpenContact ? .warn : nil, model: model, hub: model.entityHub, card: true,
                             more: AnyView(properties), close: close)
                             .id(device.id)
                             // As tall as it likes: the page scrolls.
@@ -52,7 +54,7 @@ struct HouseDeviceSheet: View {
             Rectangle().fill(Theme.line).frame(height: 1).accessibilityHidden(true)
             HouseProperties(
                 device: device, made: made, canEdit: canEdit, keepsShows: hub.houses[house]?.contents.state?.shows == true,
-                keepsOutside: hub.houses[house]?.contents.state?.outside == true, notice: hub.notice,
+                keepsOutside: hub.houses[house]?.contents.state?.outside == true, doorCameras: doorCameras, notice: hub.notice,
                 change: { model.changeHouse(house, entity: device.id, to: $0) },
                 remove: { removed(device) })
                 .id(device.id)
@@ -69,6 +71,7 @@ struct HouseProperties: View {
     let keepsShows: Bool
     /// The gateway can store a place outside.
     var keepsOutside = false
+    var doorCameras: HouseDoorCameras?
     let notice: String?
     let change: (HousePlaced) -> Void
     let remove: () -> Void
@@ -82,6 +85,13 @@ struct HouseProperties: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             if device.domain == "switch" { shows }
+            if let doorCameras {
+                HouseDoorCameraPicker(cameras: doorCameras, choice: device.placed.doorCamera, canEdit: canEdit) {
+                    var next = device.placed
+                    next.doorCamera = $0
+                    if next.doorCamera != device.placed.doorCamera ?? HousePlaced.doorCameraAuto { change(next) }
+                }
+            }
             if canEdit { name }
             room
             if let notice { Text(verbatim: notice).font(Theme.body(12)).foregroundStyle(Theme.warn) }

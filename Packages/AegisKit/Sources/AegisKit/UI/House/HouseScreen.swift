@@ -57,6 +57,9 @@ struct HouseScreen: View {
     @State private var watched: String?
     /// What is asked beside a door's icon.
     @State private var asking: HouseAsk?
+    /// The camera whose picture goes with it. Chosen when the question comes
+    /// and kept: the buttons must not move under a finger.
+    @State private var askCamera: HouseDoorCamera?
     @State private var anchor = HouseAnchor()
     /// Where fingers have moved the plan.
     @State private var lens: HouseBlueprint.Lens?
@@ -138,9 +141,10 @@ struct HouseScreen: View {
                 }
             }
             .accessibilityHidden(sheet != nil)
-            if let sheet, let made = house?.model, let d = scene(made).device(sheet) {
+            if let sheet, let made = house?.model, case let scene = scene(made), let d = scene.device(sheet) {
                 HouseDeviceSheet(
                     house: spec.house, device: d, made: made, model: model, hub: hub, canEdit: canEdit,
+                    doorCameras: HouseDoorCameras(d, in: scene, cameras: HouseCameras(cameras), keeps: house?.contents.state?.doorCameras == true),
                     removed: { d in
                         close()
                         options.picked = nil
@@ -160,7 +164,7 @@ struct HouseScreen: View {
         .accessibilityHidden(cameras.live != nil)
         .onAppear {
             model.needHouse(spec.house)
-            if let first, let made = house?.model, let d = scene(made).device(first) { ask(d) }
+            if let first, let made = house?.model, case let scene = scene(made), let d = scene.device(first) { ask(d, scene) }
         }
         // The plan came after the screen: open it as it would have opened.
         .onChange(of: house?.model?.fingerprint) { was, _ in
@@ -173,7 +177,8 @@ struct HouseScreen: View {
             (hub.notice, hub.candidates) = (nil, [])
         }
         .modifier(HouseAskWatch(
-            over: asking.map(face) == .over, stands: asking.map { $0.stands(entities.store.states[$0.device]) } ?? true, done: doneAsking,
+            over: asking.map { face($0) == .over && (askCamera == nil || success($0) == nil) } ?? false, stands: asking.map { $0.stands(entities.store.states[$0.device]) } ?? true,
+            said: askCamera == nil ? nil : asking.flatMap(success), held: asking?.held != nil, hold: { asking?.held = $0 }, done: doneAsking,
             stop: stopAsking))
         .onChange(of: canEdit) { _, can in if !can { stopEditing() } }
         .onChange(of: options.floor) { _, _ in lens = nil }
@@ -201,7 +206,7 @@ struct HouseScreen: View {
 
     private func close() { sheet = nil }
 
-    private var hasCameras: Bool { house?.contents.placements.contains { $0.camera != nil } == true }
+    private var hasCameras: Bool { house?.contents.placements.contains { $0.camera != nil || $0.doorCamera.flatMap(HousePlaced.camera(in:)) != nil } == true }
 
     /// What lies on top, and so what Escape takes away.
     enum Layer: CaseIterable { case camera, sheet, question, picture, placing, editing, room, house }
@@ -288,7 +293,7 @@ struct HouseScreen: View {
                     house: spec.house, made: made, scene: scene, model: model, hub: hub, entities: entities, room: $options.room,
                     automation: $options.automation, picked: $options.picked, placing: $placing, editing: editing,
                     act: { act($0, scene) }, properties: { open($0.id) }, putIn: { put($0, room: $1, in: made) })
-                    .frame(width: wide ? side : nil, height: wide ? nil : geo.size.height * (watched == nil ? 0.44 : 0.3))
+                    .frame(width: wide ? side : nil, height: wide ? nil : geo.size.height * (watched == nil && askCamera == nil ? 0.44 : 0.3))
             }
         }
     }
@@ -349,7 +354,9 @@ struct HouseScreen: View {
 
     @ViewBuilder private func picture(_ d: HouseDevice) -> some View {
         if let camera = d.cameraID {
-            HouseCameraPanel(device: d, camera: camera, model: model, hub: cameras, running: seen) { watched = nil }
+            // One stream at a time: the question about a door comes first.
+            HouseCameraPanel(
+                name: d.name, online: d.available, camera: camera, model: model, hub: cameras, running: seen && askCamera == nil) { watched = nil }
                 .id(camera)
                 .transition(.opacity)
         }
@@ -508,7 +515,7 @@ struct HouseScreen: View {
             return
         }
         guard d.cameraID == nil else { return watch(d) }
-        if HouseAsk.takes(d) { return ask(d) }
+        if HouseAsk.takes(d) { return ask(d, scene) }
         if ["light", "switch", "fan", "input_boolean"].contains(d.domain),
            case .command(let command) = EntityControl.tap(
                shown: entities.store.shown(d.id), reported: entities.store.states[d.id], show: .auto, busy: entities.queue.isBusy(d.id)) {
@@ -520,6 +527,8 @@ struct HouseScreen: View {
 
     private func open(_ id: String) {
         stopAsking()
+        // A door's properties list the cameras.
+        if cameras.available { model.refreshCameraList(maxAge: 60) }
         sheet = id
     }
 
@@ -528,19 +537,30 @@ struct HouseScreen: View {
     /// The first tap on a door. It moves nothing: the gateway is told what
     /// is wanted and answers with a question, and where it would not ask,
     /// this does.
-    private func ask(_ d: HouseDevice) {
-        guard asking?.device != d.id else { return }
+    private func ask(_ d: HouseDevice, _ scene: HouseScene) {
+        guard asking?.device != d.id || asking?.held != nil else { return }
         stopAsking()
         switch HouseAsk.about(d, reported: entities.store.states[d.id]) {
         case .failure(let why): hint = why.text
         case .success(let next):
             asking = next
+            askCamera = HouseDoorCamera.of(d, in: scene, cameras: HouseCameras(cameras))
             entities.askedBeside = d.id
             if !next.local { model.sendEntityCommand(entity: d.id, action: next.command.action, value: next.command.value) }
         }
     }
 
     private func face(_ a: HouseAsk) -> HouseAsk.Face { a.face(entities.queue, notice: entities.notices[a.device]) }
+
+    /// What was said about a door that did as it was told.
+    private func success(_ a: HouseAsk) -> String? {
+        guard a.sent else { return nil }
+        switch face(a) {
+        case .said(let text, true): return text
+        case .over: return a.done(entities.store.states[a.device])
+        default: return nil
+        }
+    }
 
     private func answerYes() {
         guard var a = asking else { return }
@@ -560,19 +580,27 @@ struct HouseScreen: View {
     /// Nothing is to happen, unless it was confirmed already.
     private func stopAsking() {
         guard let a = asking else { return }
-        if !(a.local && a.sent) { model.withdrawEntityCommand(a.device) }
+        if !(a.local && a.sent), a.held == nil { model.withdrawEntityCommand(a.device) }
         doneAsking()
     }
 
     private func doneAsking() {
-        asking = nil
+        (asking, askCamera) = (nil, nil)
         if entities.askedBeside != nil { entities.askedBeside = nil }
     }
 
     @ViewBuilder private func question(_ scene: HouseScene) -> some View {
         if let a = asking {
-            HouseAskPlace(anchor: anchor, device: a.device, below: controlsHeight, moving: seen) {
-                HouseAskCard(ask: a, face: face(a), prompt: a.prompt(in: entities.queue), yes: answerYes, no: stopAsking)
+            HouseAskPlace(anchor: anchor, device: a.device, below: controlsHeight, moving: seen,
+                shape: askCamera.map { cameras.shot($0.id).shape ?? CameraFrameShape.standard }) { size in
+                HouseAskCard(ask: a, face: face(a), prompt: a.prompt(in: entities.queue), yes: answerYes, no: stopAsking,
+                    size: askCamera == nil ? nil : size, look: scene.device(a.device)?.look) {
+                    if let c = askCamera {
+                        HouseCameraPanel(
+                            name: c.name, online: cameras.cameras[c.id]?.online == true, camera: c.id, model: model, hub: cameras, running: seen, bare: true)
+                            .id(c.id)
+                    }
+                }
             }
             .id(a.device)
             .transition(.opacity)

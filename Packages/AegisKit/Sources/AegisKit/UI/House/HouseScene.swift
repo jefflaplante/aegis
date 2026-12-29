@@ -35,6 +35,7 @@ struct HouseDevice: Identifiable, Equatable {
             default: return "questionmark"
             }
         }
+        if isDoorSensor, !available || !["on", "off"].contains(state?.state ?? "") { return "questionmark" }
         // A door that stands open is not shut by its lock.
         if domain == "lock", available, let state {
             if state.state == "unknown" { return "questionmark" }
@@ -63,7 +64,50 @@ struct HouseDevice: Identifiable, Equatable {
     /// To be seen from afar: a leak, an open lock, motion.
     var isAlarming: Bool {
         guard available, let state else { return false }
-        return EntityControl.isAlert(state) || isMotion && isActive || domain == "lock" && ["unlocked", "unlocking", "open", "opening"].contains(state.state)
+        return EntityControl.isAlert(state) || isMotion && isActive || isUnlocked
+    }
+
+    /// A lock that says so itself, now. A door behind a reader does not say.
+    var isUnlocked: Bool {
+        available && domain == "lock" && ["unlocked", "unlocking", "open", "opening"].contains(state?.state ?? "")
+    }
+
+    /// A contact on a door; what makes it does not matter.
+    var isDoorSensor: Bool { domain == "binary_sensor" && ["door", "garage_door", "opening"].contains(state?.deviceClass ?? "") }
+    /// The contact says so now.
+    var isOpenContact: Bool { isDoorSensor && available && state?.isOn == true }
+
+    /// Its door stands open, as itself or the reader's own contact says.
+    var saysOpen: Bool {
+        isOpenContact || available && (domain == "lock" && state?.doorPosition == "open" || isDoor && state?.state == "open")
+    }
+
+    /// The doorways it can belong to.
+    var doorways: Set<HouseModel.Door.Kind> {
+        guard isDoorSensor else { return [.hinged] }
+        switch state?.deviceClass {
+        case "garage_door": return [.overhead]
+        case "door": return [.hinged, .opening]
+        default: return [.hinged, .opening, .overhead]
+        }
+    }
+
+    /// What kind of thing it is, in the order the lists have them.
+    enum Kind: Int, CaseIterable { case light, toggle, camera, lock, cover, fan, climate, alarm, sensor, other }
+
+    var kind: Kind {
+        if isLight { return .light }
+        switch domain {
+        case "switch", "input_boolean": return .toggle
+        case "camera": return .camera
+        case "lock", "button": return .lock
+        case "cover": return .cover
+        case "fan": return .fan
+        case "climate": return .climate
+        case "alarm_control_panel": return .alarm
+        case "sensor", "binary_sensor": return .sensor
+        default: return .other
+        }
     }
 
     /// The device as a point on the overview, and points across.
@@ -71,6 +115,9 @@ struct HouseDevice: Identifiable, Equatable {
         // Hollow: told from "off" without the colour.
         if !available {
             return (.init(symbol: "", glyph: 0x0A111B, fill: 0x0A111B, border: 0x66809A, opacity: 0.8), HouseMarks.dot)
+        }
+        if isOpenContact {
+            return (.init(symbol: "", glyph: HouseShow.Doorway.amber, fill: 0x0A111B, border: HouseShow.Doorway.amber, heavy: true), HouseMarks.alarm)
         }
         if isAlarming {
             let color: UInt32 = isMotion ? 0x5BE1FF : 0xFF5A78
@@ -87,6 +134,8 @@ struct HouseDevice: Identifiable, Equatable {
         if let state, EntityControl.isAlert(state) {
             return .init(symbol: symbol, glyph: 0xFF5A78, fill: 0x0A111B, border: 0xFF5A78, heavy: true)
         }
+        if isUnlocked { return .init(symbol: symbol, glyph: HouseShow.Doorway.red, fill: 0x3D101C, border: HouseShow.Doorway.red, heavy: true) }
+        if isOpenContact { return .init(symbol: symbol, glyph: HouseShow.Doorway.amber, fill: 0x33240F, border: HouseShow.Doorway.amber, heavy: true) }
         if isLight, isActive { return .init(symbol: symbol, glyph: 0x04070C, fill: 0xFFD9A0, border: 0xFFD9A0) }
         if isGarage, isMoving { return .init(symbol: symbol, glyph: 0xFFB85C, fill: 0x0A111B, border: 0xFFB85C, heavy: true) }
         if isActive { return .init(symbol: symbol, glyph: 0x5BE1FF, fill: 0x0A111B, border: 0x5BE1FF) }
@@ -176,11 +225,23 @@ struct HouseScene: Equatable {
         var id: Place { place }
     }
 
+    /// Devices by kind, and by name in each: one run for a kind that is
+    /// there.
+    static func runs(_ devices: [HouseDevice]) -> [[HouseDevice]] {
+        let kinds = Dictionary(grouping: devices, by: \.kind)
+        return HouseDevice.Kind.allCases.compactMap { kinds[$0] }.map { run in
+            run.sorted {
+                let order = $0.name.localizedStandardCompare($1.name)
+                return order == .orderedSame ? $0.id < $1.id : order == .orderedAscending
+            }
+        }
+    }
+
     /// The devices by room, in the order of the plan's floors and rooms and
-    /// by name in each; then what is outside, and last what is in no room.
+    /// by kind and name in each; then what is outside, and last what is in no room.
     /// A room with nothing in it is not among them, nor its floor.
     func groups(in made: HouseModel) -> [Group] {
-        let sorted = devices.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        let sorted = Self.runs(devices).flatMap { $0 }
         let inside = Dictionary(grouping: sorted.filter { !$0.spot.outside && $0.spot.room != nil }, by: { $0.spot.room! })
         var all: [Group] = []
         for f in made.floors {
@@ -218,9 +279,10 @@ struct HouseScene: Equatable {
         let links = links(o.automation), linked = Set((links.from + links.to).map(\.id))
         for d in devices {
             var look = d.look, dot = d.dot
-            if linked.contains(d.id) { 
+            if linked.contains(d.id) {
                 (look.border, look.heavy, look.opacity) = (0xFFB85C, true, 1)
                 dot = Self.linkedDot
+                if d.isUnlocked { dot.look.glyph = HouseShow.Doorway.red }
             }
             if d.id == o.watched { (look.border, look.glyph, look.heavy, look.opacity) = (0x5BE1FF, 0x5BE1FF, true, 1) }
             if d.id == o.picked { (look.border, look.heavy, look.opacity) = (0xFFFFFF, true, 1) }
@@ -246,6 +308,13 @@ struct HouseScene: Equatable {
                 }
             }
         }
+        show.doorways = doorways(in: model)
+        for w in show.doorways where w.open {
+            // Nothing else tells how far the overhead door is up.
+            let d = model.floors[w.floor].doors[w.index]
+            guard d.kind == .overhead, let i = d.panel, !show.covers.contains(where: { $0.isDoor && $0.floor == w.floor && $0.index == i }) else { continue }
+            show.covers.append(.init(floor: w.floor, index: i, isDoor: true, open: 1))
+        }
         for a in links.from {
             for b in links.to where a.id != b.id && show.arcs.count < 40 {
                 show.arcs.append(.init(from: at(a), fromFloor: a.spot.floor, to: at(b), toFloor: b.spot.floor))
@@ -256,6 +325,22 @@ struct HouseScene: Equatable {
 
     /// A device of the automation looked at.
     static let linkedDot = (look: HouseShow.Look(symbol: "", glyph: 0xFFB85C, fill: 0x0A111B, border: 0xFFB85C, heavy: true), size: HouseMarks.alarm)
+
+    /// The doorways with a door that is not locked or stands open, whichever
+    /// of the devices at them says so.
+    func doorways(in model: HouseModel) -> [HouseShow.Doorway] {
+        var all: [HouseShow.Doorway] = []
+        for d in devices where d.isUnlocked || d.saysOpen {
+            guard let i = model.door(at: d.spot, d.doorways) else { continue }
+            if let k = all.firstIndex(where: { $0.floor == d.spot.floor && $0.index == i }) {
+                all[k].unlocked = all[k].unlocked || d.isUnlocked
+                all[k].open = all[k].open || d.saysOpen
+            } else {
+                all.append(.init(floor: d.spot.floor, index: i, unlocked: d.isUnlocked, open: d.saysOpen))
+            }
+        }
+        return all
+    }
 
     /// The side of a square as large as the device's room, in metres.
     static func side(_ d: HouseDevice, in model: HouseModel) -> Float {

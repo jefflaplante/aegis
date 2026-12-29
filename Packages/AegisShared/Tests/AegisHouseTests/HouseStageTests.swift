@@ -530,5 +530,66 @@ final class HouseStageTests: XCTestCase {
         stage.frame(animated: false)
         _ = try await picture(stage, name: "whole")
     }
+
+    /// An unlocked door is red, and no longer once it is locked.
+    func testAnUnlockedDoorIsRed() async throws {
+        let model = HouseModel(SampleHouse.plan), stage = try HouseStage(model)
+        let i = try XCTUnwrap(model.floors[0].doors.firstIndex { $0.panel != nil && $0.kind == .hinged }), d = model.floors[0].doors[i]
+        var show = HouseShow()
+        show.still = true
+        settle(stage, show)
+        stage.frame(animated: false)
+        func red(_ name: String) async throws -> Int {
+            let b = try await picture(stage, name: name)
+            return stride(from: 0, to: b.count, by: 4).filter { b[$0 + 2] > 220 && b[$0 + 1] < 130 && b[$0] < 150 }.count
+        }
+        let locked = try await red("door-locked")
+        show.doorways = [.init(floor: 0, index: i, unlocked: true)]
+        settle(stage, show)
+        let unlocked = try await red("door-unlocked")
+        XCTAssertGreaterThan(unlocked, locked + 60)
+        // Cut away with the walls.
+        show.floor = 0
+        settle(stage, show)
+        let cut = try await red("door-cut")
+        XCTAssertGreaterThan(cut, 40)
+        show.doorways = []
+        settle(stage, show)
+        let again = try await red("door-again")
+        XCTAssertLessThan(again, 20)
+        XCTAssertEqual(d.sides.contains(nil), true)
+    }
+
+    /// A door that stands open has an amber frame and its leaf swung in.
+    func testAnOpenDoorIsAmber() async throws {
+        let model = HouseModel(SampleHouse.plan), stage = try HouseStage(model), doors = model.floors[0].doors
+        var show = HouseShow()
+        show.still = true
+        settle(stage, show)
+        stage.frame(animated: false)
+        func amber(_ name: String) async throws -> Int {
+            let b = try await picture(stage, name: name)
+            return stride(from: 0, to: b.count, by: 4).filter { b[$0 + 2] > 240 && (165...230).contains(b[$0 + 1]) && (60...150).contains(b[$0]) }.count
+        }
+        let shut = try await amber("contact-shut")
+        for kind in [HouseModel.Door.Kind.hinged, .overhead, .opening] {
+            let i = try XCTUnwrap(doors.firstIndex { $0.kind == kind && ($0.panel != nil || kind == .opening) })
+            show.doorways = [.init(floor: 0, index: i, open: true)]
+            // One between two rooms is seen from above.
+            show.floor = kind == .opening ? 0 : nil
+            settle(stage, show)
+            let open = try await amber("contact-\(kind)")
+            XCTAssertGreaterThan(open, shut + 200, "\(kind)")
+        }
+        show.floor = 0
+        show.doorways = doors.indices.map { .init(floor: 0, index: $0, open: true) }
+        settle(stage, show)
+        let all = try await amber("contact-cut")
+        XCTAssertGreaterThan(all, shut + 200)
+        show.doorways = []
+        settle(stage, show)
+        let again = try await amber("contact-again")
+        XCTAssertLessThan(again, shut + 20)
+    }
 }
 #endif

@@ -121,6 +121,19 @@ final class HouseWireTests: XCTestCase {
         XCTAssertTrue(Capability.declared.contains(Capability.houseCamerasV1))
     }
 
+    func testADoorsCamera() throws {
+        let frame = #"{"house":"home","rev":3,"door_cameras":true,"placements":[{"entity":"lock.a","floor":"g","x":1,"y":2,"z":2,"camera":"camera:c1"},{"entity":"lock.b","floor":"g","x":1,"y":2,"z":2}]}"#
+        let state = try JSONDecoder().decode(HouseStateIn.self, from: Data(frame.utf8))
+        XCTAssertTrue(state.doorCameras)
+        XCTAssertEqual(state.placements.map(\.doorCamera), ["camera:c1", nil])
+        XCTAssertNil(state.placements[0].camera, "the lock is no camera")
+        func sent(_ p: HousePlaced) throws -> [String: Any] {
+            try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(HousePlaceOut(requestID: "r", house: "home", placed: p))) as? [String: Any])
+        }
+        XCTAssertEqual(try sent(state.placements[0])["camera"] as? String, "camera:c1")
+        XCTAssertNil(try sent(state.placements[1])["camera"], "nothing said: the gateway keeps what it has")
+    }
+
     func testDeclared() { XCTAssertTrue(Capability.declared.contains(Capability.houseV1)) }
 
     /// Nothing about it goes to a gateway unless the owner said something.

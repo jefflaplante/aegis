@@ -184,11 +184,11 @@ final class HouseSceneTests: XCTestCase {
             XCTAssertEqual(lost.status, "not connected")
         }
         // A stream only for a camera that is on and a panel that is seen.
-        XCTAssertTrue(HouseCameraPanel.streams(running: true, device: on, demo: false, full: false))
-        XCTAssertFalse(HouseCameraPanel.streams(running: false, device: on, demo: false, full: false), "in the background")
-        XCTAssertFalse(HouseCameraPanel.streams(running: true, device: on, demo: false, full: true), "the whole view has its own")
-        XCTAssertFalse(HouseCameraPanel.streams(running: true, device: on, demo: true, full: false))
-        XCTAssertFalse(HouseCameraPanel.streams(running: true, device: off, demo: false, full: false))
+        XCTAssertTrue(HouseCameraPanel.streams(running: true, online: on.available, demo: false, full: false))
+        XCTAssertFalse(HouseCameraPanel.streams(running: false, online: on.available, demo: false, full: false), "in the background")
+        XCTAssertFalse(HouseCameraPanel.streams(running: true, online: on.available, demo: false, full: true), "the whole view has its own")
+        XCTAssertFalse(HouseCameraPanel.streams(running: true, online: on.available, demo: true, full: false))
+        XCTAssertFalse(HouseCameraPanel.streams(running: true, online: off.available, demo: false, full: false))
         // The one that is open stands out.
         var contents = HouseContents()
         contents.take(HouseStateIn(plan: "p", rev: 1, placements: [HousePlaced(entity: id, at)]))
@@ -392,6 +392,21 @@ final class HouseSceneTests: XCTestCase {
         await settle(model)
     }
 
+    /// The same for a door's camera, and moving the door keeps it.
+    func testUndoTakesADoorsCameraBack() async throws {
+        let model = await demo(), hub = model.houseHub
+        func now() -> HousePlaced? { hub.houses["home"]?.contents.placed("lock.front_door") }
+        var next = try XCTUnwrap(now())
+        next.doorCamera = HousePlaced.camera("demo-side-gate")
+        XCTAssertEqual(next.moved(to: next.placement).doorCamera, next.doorCamera)
+        model.changeHouse("home", entity: next.entity, to: next)
+        await settle(model)
+        XCTAssertEqual(now()?.doorCamera, "camera:demo-side-gate")
+        model.undoHouse("home")
+        XCTAssertEqual(now()?.doorCamera, HousePlaced.doorCameraAuto)
+        await settle(model)
+    }
+
     func testNobodyElseMayChangeIt() async {
         let model = await demo(), hub = model.houseHub
         hub.update("home") { $0.contents.offline() }
@@ -408,5 +423,128 @@ final class HouseSceneTests: XCTestCase {
         XCTAssertNotNil(hub.houses["home"])
         hub.belongs(to: 2)
         XCTAssertTrue(hub.houses.isEmpty)
+    }
+
+    /// By kind, then by name as people count, in every list of a room.
+    func testListsGoByKindThenName() throws {
+        let made = HouseModel(SampleHouse.plan), den = try XCTUnwrap(made.room(named: "Den"))
+        let at = try XCTUnwrap(made.place(at: den.label, height: 1, floor: den.floor))
+        let names = [
+            "sensor.a": "Air", "climate.a": "Heat", "lock.a": "Back", "button.a": "Alley", "switch.pump": "Pump", "switch.b": "bench 10",
+            "light.a": "Bench 9", "light.b": "arch", "fan.a": "Fan", "cover.a": "Blind", "camera.old": "Porch", "alarm_control_panel.a": "Alarm",
+            "media_player.a": "Radio", "input_boolean.a": "Away",
+        ]
+        var placed = names.keys.map { HousePlaced(entity: $0, at) } + [HousePlaced(entity: HousePlaced.camera("c1"), at, label: "Bell")]
+        placed[placed.firstIndex { $0.entity == "switch.pump" }!].shows = HousePlaced.showsSwitch
+        func groups() throws -> [[String]] {
+            var contents = HouseContents()
+            contents.take(HouseStateIn(plan: "p", rev: 1, placements: placed.shuffled()))
+            let scene = HouseScene(model: made, contents: contents, states: { id in names[id].map { EntityState(id: id, name: $0, state: "on") } }, live: true)
+            let g = try XCTUnwrap(scene.groups(in: made).first), runs = HouseScene.runs(g.devices)
+            XCTAssertEqual(runs.flatMap { $0 }, g.devices)
+            return runs.map { $0.map(\.name) }
+        }
+        let rest = [["Bell", "Porch"], ["Alley", "Back"], ["Blind"], ["Fan"], ["Heat"], ["Alarm"], ["Air"], ["Radio"]]
+        XCTAssertEqual(try groups(), [["arch", "Bench 9", "bench 10"], ["Away", "Pump"]] + rest)
+        // Said to be a lamp after all, it moves.
+        placed[placed.firstIndex { $0.entity == "switch.pump" }!].shows = HousePlaced.showsLight
+        XCTAssertEqual(try groups(), [["arch", "Bench 9", "bench 10", "Pump"], ["Away"]] + rest)
+        XCTAssertTrue(HouseScene.runs([]).isEmpty)
+    }
+
+    /// Red while the lock says it is open, and its door with it.
+    func testAnUnlockedDoorIsRed() throws {
+        let made = HouseModel(SampleHouse.plan), red = HouseShow.Doorway.red
+        let front = try XCTUnwrap(made.floors[0].doors.firstIndex { $0.panel != nil && $0.kind == .hinged })
+        var contents = HouseContents(), all = DemoHouse.placements(in: made)
+        contents.take(HouseStateIn(plan: "p", rev: 1, placements: all, automations: [HouseAutomation(id: "automation.x", name: "X", targets: ["lock.front_door"])]))
+        func scene(_ state: String, available: Bool = true, live: Bool = true, door: String? = nil) -> HouseScene {
+            HouseScene(model: made, contents: contents, states: { id in
+                guard ["lock.front_door", "button.side_door"].contains(id) else { return nil }
+                return EntityState(id: id, name: id, state: state, attributes: door.map { ["door": .string($0)] } ?? [:], available: available)
+            }, live: live)
+        }
+        for state in ["unlocked", "unlocking", "open", "opening"] {
+            let s = scene(state), d = try XCTUnwrap(s.device("lock.front_door"))
+            XCTAssertEqual([d.look.glyph, d.look.border, d.dot.look.glyph], [red, red, red], state)
+            XCTAssertEqual(s.show(in: made, .init()).doorways.filter(\.unlocked), [.init(floor: 0, index: front, unlocked: true)], state)
+            // Picked, or part of the automation looked at, it is still red.
+            for o in [HouseScene.Options(picked: d.id), HouseScene.Options(automation: "automation.x")] {
+                let b = try XCTUnwrap(s.show(in: made, o).badges.first { $0.id == d.id })
+                XCTAssertEqual([b.look.glyph, b.dot.glyph], [red, red], state)
+            }
+            XCTAssertNotEqual(s.device("button.side_door")?.look.glyph, red, "it does not say whether it is locked")
+        }
+        for s in [scene("locked"), scene("locking"), scene("unknown"), scene("unlocked", available: false), scene("unlocked", live: false), scene("locked", door: "open")] {
+            XCTAssertNotEqual(s.device("lock.front_door")?.look.glyph, red)
+            XCTAssertFalse(s.show(in: made, .init()).doorways.contains(where: \.unlocked))
+        }
+        // Away from any door only the icon is.
+        let hall = try XCTUnwrap(made.room(named: "Studio")), i = try XCTUnwrap(all.firstIndex { $0.entity == "lock.front_door" })
+        all[i] = HousePlaced(entity: "lock.front_door", try XCTUnwrap(made.place(at: hall.label, height: 1, floor: hall.floor)))
+        contents.take(HouseStateIn(plan: "p", rev: 2, placements: all))
+        XCTAssertTrue(scene("unlocked").show(in: made, .init()).doorways.isEmpty)
+        XCTAssertEqual(scene("unlocked").device("lock.front_door")?.look.glyph, red)
+    }
+
+    /// A contact on a door lights its doorway while it says "open".
+    func testAnOpenContactLightsItsDoorway() throws {
+        let made = HouseModel(SampleHouse.plan), g = made.floors[0], amber = HouseShow.Doorway.amber
+        let front = try XCTUnwrap(g.doors.firstIndex { $0.panel != nil && $0.kind == .hinged })
+        let up = try XCTUnwrap(g.doors.firstIndex { $0.kind == .overhead })
+        let gap = try XCTUnwrap(g.doors.firstIndex { $0.kind == .opening })
+        func by(_ i: Int, _ entity: String) throws -> HousePlaced {
+            let d = g.doors[i], p = (d.from + d.to) / 2 + d.inwards * 0.3
+            return HousePlaced(entity: entity, try XCTUnwrap(made.place(at: p, height: 1, floor: 0)))
+        }
+        func scene(_ all: [HousePlaced], _ states: [String: (String, String?)], gone: Set<String> = []) -> HouseScene {
+            var contents = HouseContents()
+            contents.take(HouseStateIn(plan: "p", rev: 1, placements: all))
+            return HouseScene(model: made, contents: contents, states: { id in
+                states[id].map { EntityState(id: id, name: id, state: $0.0, attributes: $0.1.map { ["device_class": .string($0)] } ?? [:], available: !gone.contains(id)) }
+            }, live: true)
+        }
+        func ways(_ s: HouseScene) -> [HouseShow.Doorway] { s.show(in: made, .init()).doorways }
+        let a = "binary_sensor.zone_1", b = "binary_sensor.zone_2", lock = "lock.front_door"
+
+        // Each class, and only at the doorways it may be on.
+        for (at, kind, lit) in [(front, "door", true), (front, "opening", true), (front, "garage_door", false), (front, "window", false), (front, "motion", false),
+                                (gap, "door", true), (gap, "opening", true), (up, "garage_door", true), (up, "opening", true), (up, "door", false)] {
+            let s = scene([try by(at, a)], [a: ("on", kind)])
+            XCTAssertEqual(ways(s), lit ? [.init(floor: 0, index: at, open: true)] : [], "\(kind) at \(at)")
+        }
+        XCTAssertTrue(ways(scene([try by(front, a)], [a: ("on", nil)])).isEmpty, "without a class it is no door sensor")
+
+        // The icon says so too, near and far.
+        let open = try XCTUnwrap(scene([try by(front, a)], [a: ("on", "door")]).device(a))
+        XCTAssertEqual([open.look.glyph, open.look.border, open.dot.look.glyph], [amber, amber, amber])
+        XCTAssertEqual([open.symbol, open.status], ["door.left.hand.open", "open"])
+        let shut = scene([try by(front, a)], [a: ("off", "door")]), closed = try XCTUnwrap(shut.device(a))
+        XCTAssertEqual([closed.symbol, closed.status], ["door.left.hand.closed", "closed"])
+        XCTAssertNotEqual(closed.look.glyph, amber)
+        XCTAssertTrue(ways(shut).isEmpty)
+        // Nobody knows: not lit, and not drawn as closed.
+        for s in [scene([try by(front, a)], [a: ("on", "door")], gone: [a]), scene([try by(front, a)], [a: ("unknown", "door")])] {
+            XCTAssertTrue(ways(s).isEmpty)
+            XCTAssertEqual(s.device(a)?.symbol, "questionmark")
+        }
+
+        // With a lock at the same door red wins, and the door still stands open.
+        let both = [try by(front, a), try by(front, b), try by(front, lock)]
+        XCTAssertEqual(ways(scene(both, [a: ("on", "door"), b: ("off", "door"), lock: ("unlocked", nil)])), [.init(floor: 0, index: front, unlocked: true, open: true)])
+        XCTAssertEqual(ways(scene(both, [a: ("off", "door"), b: ("on", "door"), lock: ("locked", nil)])), [.init(floor: 0, index: front, open: true)])
+        XCTAssertEqual(HouseShow.Doorway(floor: 0, index: 0, unlocked: true, open: true).color, HouseShow.Doorway.red)
+
+        // Nothing near.
+        let studio = try XCTUnwrap(made.room(named: "Studio"))
+        XCTAssertTrue(ways(scene([HousePlaced(entity: a, try XCTUnwrap(made.place(at: studio.label, height: 1, floor: studio.floor)))], [a: ("on", "door")])).isEmpty)
+
+        // The cover moves the overhead door; the contact only without one.
+        let contact = try by(up, a), cover = try by(up, "cover.garage")
+        func raised(_ s: HouseScene) -> [Float] { s.show(in: made, .init()).covers.filter(\.isDoor).map(\.open) }
+        XCTAssertEqual(raised(scene([contact], [a: ("on", "garage_door")])), [1])
+        let differ = scene([contact, cover], [a: ("on", "garage_door"), "cover.garage": ("closed", "garage")])
+        XCTAssertEqual(raised(differ), [0])
+        XCTAssertEqual(ways(differ), [.init(floor: 0, index: up, open: true)])
     }
 }

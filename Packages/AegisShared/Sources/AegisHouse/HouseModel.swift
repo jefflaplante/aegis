@@ -82,6 +82,7 @@ public struct HouseModel: Sendable {
         public var steps: [Step] = []
         /// Outside doors.
         public var panels: [Panel] = []
+        public var doors: [Door] = []
         public var windows: [Window] = []
         public var objects: [Object] = []
         public var symbols: [Symbol] = []
@@ -251,6 +252,7 @@ public struct HouseModel: Sendable {
         for s in F.steps {
             mesh.prism(Clip.union([s.ring]), s.z.upperBound - 0.2, s.z.upperBound, .stair, .init(under: true, foot: false))
         }
+        var open = leaves.map { ($0.ring, $0.z!) }
         for e in leaves { mesh.prism(Clip.union([e.ring]), e.z!.lowerBound + 0.01, e.z!.upperBound - 0.02, .door) }
         // Leaves the plan has only as a drawn outline.
         for e in areas(Layer.doors, .line) where e.points.count == 5 && e.isClosed {
@@ -258,17 +260,39 @@ public struct HouseModel: Sendable {
             guard s.min()! < 0.04, s.max()! > 0.2,
                   !leaves.contains(where: { PlaneMath.length(PlaneMath.middle($0.ring) - m) < 0.1 }) else { continue }
             mesh.prism(Clip.union([e.ring]), base + 0.01, base + 2.1, .door)
+            open.append((Array(e.ring.prefix(4)), base...base + 2.1))
         }
         rail(&mesh, &F, entities.filter { $0.floor == F.id && $0.layer == Layer.railing }, roomAt)
         furnish(&mesh, &glass, &F, own)
 
         for e in doors {
             let c = PlaneMath.middle(e.ring), sides = beside(e.ring, roomAt)
-            guard let k = longest(e.ring), sides[0] == nil || sides[1] == nil else { continue }
+            guard let k = longest(e.ring) else { continue }
             let r = e.ring, d = r[(k + 1) % r.count] - r[k], l = PlaneMath.length(d)
             let u = d / l * (l / 2), n = PlanPoint(-d.y, d.x) / l, t = n * 0.025
+            guard sides[0] == nil || sides[1] == nil else {
+                // Its leaf hangs at one of its ends.
+                let leaf = open.first { leaf, _ in
+                    leaf.count == 4 && abs((PlaneMath.sides(leaf).max() ?? 0) - l) < 0.3
+                        && leaf.contains { p in min(PlaneMath.length(p - c - u), PlaneMath.length(p - c + u)) < 0.15 }
+                }
+                F.doors.append(Door(
+                    kind: .hinged, ring: leaf?.0 ?? [c - u - t, c + u - t, c + u + t, c - u + t], z: leaf?.1 ?? e.z!, from: c - u, to: c + u, sides: sides,
+                    stands: leaf != nil, inwards: n))
+                continue
+            }
+            F.doors.append(Door(
+                kind: l > 3 ? .overhead : .hinged, ring: [c - u - t, c + u - t, c + u + t, c - u + t], z: e.z!,
+                from: sides[0] == nil ? c + u : c - u, to: sides[0] == nil ? c - u : c + u, sides: sides, panel: F.panels.count, inwards: sides[0] == nil ? -n : n))
             F.panels.append(Panel(ring: [c - u - t, c + u - t, c + u + t, c - u + t], z: e.z!, width: l, middle: c,
                                   normal: sides[0] == nil ? n : -n, room: sides[0] ?? sides[1], isOverhead: l > 3))
+        }
+        for e in openings where e.z!.lowerBound < base + 0.3 {
+            let c = PlaneMath.middle(e.ring), sides = beside(e.ring, roomAt)
+            guard let k = longest(e.ring), sides.contains(where: { $0 != nil }) else { continue }
+            let d = e.ring[(k + 1) % e.ring.count] - e.ring[k], l = PlaneMath.length(d)
+            F.doors.append(Door(
+                kind: .opening, ring: e.ring, z: e.z!, from: c - d / 2, to: c + d / 2, sides: sides, inwards: PlanPoint(-d.y, d.x) / l))
         }
         for p in F.panels where !p.isOverhead {
             mesh.prism(Clip.union([p.ring]), p.z.lowerBound + 0.01, p.z.upperBound - 0.01, .door)

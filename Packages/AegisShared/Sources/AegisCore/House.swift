@@ -75,7 +75,18 @@ public struct HousePlaced: Codable, Equatable, Sendable, Identifiable {
     /// only: commands and confirmations follow the entity.
     public var shows: String?
 
+    /// For a door: whose picture stands over the question about it. A
+    /// camera's placement id, or `doorCameraNone`; nil: none was chosen.
+    /// `doorCameraAuto` takes a choice back, as nil says nothing.
+    public var doorCamera: String?
+
     public static let showsLight = "light", showsSwitch = "switch"
+    public static let doorCameraAuto = "auto", doorCameraNone = "none"
+
+    private enum CodingKeys: String, CodingKey {
+        case entity, floor, x, y, z, room, dx, dy, ox, oy, label, shows
+        case doorCamera = "camera"
+    }
 
     public var id: String { entity }
 
@@ -106,7 +117,8 @@ public struct HousePlaced: Codable, Equatable, Sendable, Identifiable {
 
     public init(
         entity: String, floor: String, x: Double, y: Double, z: Double, room: String? = nil, dx: Double? = nil,
-        dy: Double? = nil, label: String? = nil, shows: String? = nil, ox: Double? = nil, oy: Double? = nil
+        dy: Double? = nil, label: String? = nil, shows: String? = nil, ox: Double? = nil, oy: Double? = nil,
+        doorCamera: String? = nil
     ) {
         self.entity = entity
         self.floor = floor
@@ -120,6 +132,7 @@ public struct HousePlaced: Codable, Equatable, Sendable, Identifiable {
         self.oy = oy
         self.label = label
         self.shows = shows
+        self.doorCamera = doorCamera
     }
 }
 
@@ -211,16 +224,20 @@ public struct HouseStateIn: Decodable, Equatable, Sendable {
     public var shows: Bool
     /// The gateway keeps places outside the house (`HousePlaced.ox`).
     public var outside: Bool
+    /// The gateway tells of cameras here and keeps the one chosen for a
+    /// door (`HousePlaced.doorCamera`).
+    public var doorCameras: Bool
 
     enum CodingKeys: String, CodingKey {
         case house, plan, rev, placements, editable, automations, relations, shows, outside
+        case doorCameras = "door_cameras"
         case requestID = "request_id"
     }
 
     public init(
         requestID: String? = nil, house: String = HouseSpec.defaultHouse, plan: String?, rev: Int64 = 0,
         placements: [HousePlaced] = [], editable: Bool = false, automations: [HouseAutomation] = [], relations: Bool = false,
-        shows: Bool = false, outside: Bool = false
+        shows: Bool = false, outside: Bool = false, doorCameras: Bool = false
     ) {
         self.requestID = requestID
         self.house = house
@@ -232,6 +249,7 @@ public struct HouseStateIn: Decodable, Equatable, Sendable {
         self.relations = relations
         self.shows = shows
         self.outside = outside
+        self.doorCameras = doorCameras
     }
 
     public init(from decoder: Decoder) throws {
@@ -247,6 +265,7 @@ public struct HouseStateIn: Decodable, Equatable, Sendable {
         relations = (try? c.decodeIfPresent(Bool.self, forKey: .relations)) ?? false
         shows = (try? c.decodeIfPresent(Bool.self, forKey: .shows)) ?? false
         outside = (try? c.decodeIfPresent(Bool.self, forKey: .outside)) ?? false
+        doorCameras = (try? c.decodeIfPresent(Bool.self, forKey: .doorCameras)) ?? false
     }
 }
 

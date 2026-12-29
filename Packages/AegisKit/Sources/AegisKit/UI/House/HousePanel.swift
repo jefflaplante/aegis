@@ -81,22 +81,33 @@ struct HousePanel: View {
         ForEach(groups) { g in
             VStack(alignment: .leading, spacing: 4) {
                 heading(g)
-                ForEach(g.devices) { device($0, detail: $0.spot.outside ? $0.spot.room.map { "by \(made.rooms[$0].name)" } : nil) }
+                byKind(g.devices) { device($0, detail: $0.spot.outside ? $0.spot.room.map { "by \(made.rooms[$0].name)" } : nil) }
             }
         }
     }
 
     /// The picked room, also one with nothing in it.
     @ViewBuilder private func oneRoom(_ r: HouseModel.Room) -> some View {
-        let here = scene.devices.filter { $0.spot.room == r.id }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        let here = scene.devices.filter { $0.spot.room == r.id }
         VStack(alignment: .leading, spacing: 4) {
             Button { room = nil } label: { line(Text("All rooms"), count: nil, symbol: "chevron.left") }
                 .buttonStyle(.plain)
             roomHeading(r, count: here.count)
             if here.isEmpty { Text("No devices in this room.").font(Theme.body(12)).foregroundStyle(Theme.faint) }
-            ForEach(here) { device($0, detail: $0.spot.outside ? "outside" : nil) }
+            byKind(here) { device($0, detail: $0.spot.outside ? "outside" : nil) }
         }
         if !scene.automations(in: r.id).isEmpty { automations }
+    }
+
+    /// Devices by kind and name, a thin line between the kinds.
+    private func byKind<Row: View>(_ devices: [HouseDevice], @ViewBuilder row: @escaping (HouseDevice) -> Row) -> some View {
+        let runs = HouseScene.runs(devices)
+        return ForEach(runs, id: \.first?.kind) { run in
+            if run.first?.kind != runs.first?.first?.kind {
+                Rectangle().fill(Theme.line).frame(height: 1).padding(.vertical, 2).accessibilityHidden(true)
+            }
+            ForEach(run) { row($0) }
+        }
     }
 
     private func line(_ text: Text, count: Int?, symbol: String) -> some View {
@@ -146,7 +157,7 @@ struct HousePanel: View {
     // MARK: Devices
 
     private var devices: some View {
-        let shown = scene.devices.filter { room == nil || $0.spot.room == room }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        let shown = scene.devices.filter { room == nil || $0.spot.room == room }
         return VStack(alignment: .leading, spacing: 4) {
             HUDLabel(text: room.map { "Devices in \(made.rooms[$0].name)" } ?? "Devices", color: Theme.dim, size: 10)
                 .accessibilityAddTraits(.isHeader)
@@ -154,7 +165,12 @@ struct HousePanel: View {
                 Text(room == nil ? "No devices are placed in this house yet." : "No devices in this room.")
                     .font(Theme.body(12)).foregroundStyle(Theme.faint)
             }
-            ForEach(shown) { device($0, detail: room == nil || $0.spot.outside ? $0.place(in: made) : nil) }
+            if room == nil {
+                // The whole house by name; its rooms are a list of their own.
+                ForEach(shown.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }) { device($0, detail: $0.place(in: made)) }
+            } else {
+                byKind(shown) { device($0, detail: $0.spot.outside ? $0.place(in: made) : nil) }
+            }
         }
     }
 
@@ -322,11 +338,11 @@ struct HousePanel: View {
                 ForEach(scene.groups(in: made)) { g in
                     VStack(alignment: .leading, spacing: 4) {
                         heading(g)
-                        ForEach(g.devices) { placed($0, detail: $0.spot.outside ? $0.spot.room.map { "by \(made.rooms[$0].name)" } : $0.status) }
+                        byKind(g.devices) { placed($0, detail: $0.spot.outside ? $0.spot.room.map { "by \(made.rooms[$0].name)" } : $0.status) }
                     }
                 }
             } else {
-                ForEach(scene.devices) { placed($0, detail: $0.place(in: made)) }
+                byKind(scene.devices) { placed($0, detail: $0.place(in: made)) }
             }
         }
     }

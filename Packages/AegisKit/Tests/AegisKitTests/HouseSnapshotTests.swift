@@ -65,7 +65,19 @@ final class HouseSnapshotTests: XCTestCase {
         let picture = CameraPicture(data: DemoCameras.snapshot("demo-front-door"), takenAt: Date())
         let decoded = await DisplayDecode.decode(picture.data, for: .init(width: 800, height: 450, cover: true, scale: 1, cap: 1920))
         model.cameraHub.shot("demo-front-door").show(try XCTUnwrap(decoded), of: picture, pixels: 800)
+        model.refreshCameraList(maxAge: 0)
+        for _ in 0..<100 where model.cameraHub.cameras.isEmpty { try? await Task.sleep(nanoseconds: 20_000_000) }
+        for (size, name) in [(wide, "wide"), (phone, "phone"), (CGSize(width: 844, height: 390), "side")] {
+            _ = try draw(screen(asking: "lock.front_door"), size, "ask-camera-\(name)")
+        }
         _ = try draw(screen(watched: camera), wide, "camera")
+        var open = try XCTUnwrap(model.entityHub.store.states["lock.front_door"])
+        let locked = open
+        open.state = "unlocked"
+        model.handleEntityState(EntityStateIn(snapshot: false, entities: [open]))
+        _ = try draw(screen(), wide, "unlocked")
+        _ = try draw(screen(room: made.room(named: "Hall")?.id), phone, "unlocked-phone")
+        model.handleEntityState(EntityStateIn(snapshot: false, entities: [locked]))
         _ = try draw(screen(room: den, watched: camera), wide, "camera-room")
         _ = try draw(screen(watched: camera), phone, "camera-phone")
         _ = try draw(screen(watched: camera), CGSize(width: 844, height: 390), "camera-side")
@@ -76,6 +88,13 @@ final class HouseSnapshotTests: XCTestCase {
                 house: "home", device: scene.device(id)!, made: made, model: model, hub: hub, canEdit: true, removed: { _ in }, close: {})
         }
         _ = try draw(sheet("switch.desk_lamp"), phone, "sheet-switch")
+        let cameras = HouseCameras(model.cameraHub), there = HouseScene(
+            model: made, contents: hub.houses["home"]!.contents, states: { model.entityHub.store.shown($0) }, cameras: cameras, live: true)
+        let lock = try XCTUnwrap(there.device("lock.front_door"))
+        _ = try draw(
+            HouseDeviceSheet(
+                house: "home", device: lock, made: made, model: model, hub: hub, canEdit: true,
+                doorCameras: HouseDoorCameras(lock, in: there, cameras: cameras, keeps: true), removed: { _ in }, close: {}), phone, "sheet-door")
         _ = try draw(
             HouseDeviceSheet(
                 house: "home", device: HouseScene(

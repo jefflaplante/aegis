@@ -16,6 +16,11 @@ struct HouseAsk: Equatable {
     /// The gateway would not ask.
     var local: Bool
     var sent = false
+    /// What was said once it was done, while the camera's picture stays.
+    var held: String?
+
+    /// How long one can watch the door after it was unlocked.
+    static let watching: TimeInterval = 15
 
     /// Overhead doors, doors behind a reader, and locks.
     static func takes(_ d: HouseDevice) -> Bool { d.isGarage || d.isDoor || d.domain == "lock" }
@@ -58,6 +63,14 @@ struct HouseAsk: Equatable {
     /// because of it.
     func stands(_ state: EntityState?) -> Bool { sent || state.flatMap(Self.command) == command }
 
+    /// Said once the door did it, for those that answer with their state
+    /// alone. Nil: it did not.
+    func done(_ state: EntityState?) -> String? {
+        guard sent, let state, state.available, Self.command(for: state) != command else { return nil }
+        let words = EntityControl.readout(state)
+        return words.prefix(1).uppercased() + words.dropFirst()
+    }
+
     enum Face: Equatable {
         /// `ready` false: the gateway has not asked yet.
         case question(ready: Bool)
@@ -76,6 +89,7 @@ struct HouseAsk: Equatable {
         if prompt(in: queue) != nil { return .question(ready: true) }
         if queue.isAwaitingAnswer(device) { return sent ? .sending : .question(ready: false) }
         if let notice { return .said(notice.text, good: notice.isAcknowledgement) }
+        if let held { return .said(held, good: true) }
         return .over
     }
 
@@ -101,6 +115,8 @@ struct HouseAsk: Equatable {
     }
 }
 
+enum HouseAskMetrics { static let padding: CGFloat = 12 }
+
 /// Where the drawing that shows now has a device.
 @MainActor
 final class HouseAnchor {
@@ -113,22 +129,40 @@ struct HouseAskPlace<Card: View>: View {
     let device: String
     let below: CGFloat
     let moving: Bool
-    @ViewBuilder let card: Card
+    /// The shape of the picture that goes with the question, if one does.
+    var shape: Double?
+    @ViewBuilder let card: (CGSize?) -> Card
 
     @State private var size = CGSize(width: 230, height: 110)
+    @State private var picture: CGSize?
 
     var body: some View {
         GeometryReader { geo in
             TimelineView(.animation(minimumInterval: 1 / 30, paused: !moving)) { _ in
                 let mark = anchor.find?(device)
-                card
+                card(picture)
                     .fixedSize()
                     .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
                     .position(HouseAsk.place(
                         size, beside: mark.map { CGPoint(x: CGFloat($0.at.x), y: CGFloat($0.at.y)) }, across: CGFloat(mark?.size ?? 0),
                         in: geo.size, below: below))
             }
+            .onChange(of: geo.size, initial: true) { _, view in fit(view) }
+            // The drawing takes its new size after the view: once more, before
+            // the button wakes. Then the card keeps its size while the house
+            // turns.
+            .task(id: geo.size) {
+                try? await Task.sleep(nanoseconds: 250_000_000)
+                if !Task.isCancelled { fit(geo.size) }
+            }
         }
+    }
+
+    private func fit(_ view: CGSize) {
+        guard let shape else { return }
+        let mark = anchor.find?(device)
+        picture = HouseDoorCamera.size(
+            shape: shape, in: view, beside: mark.map { CGPoint(x: CGFloat($0.at.x), y: CGFloat($0.at.y)) }, across: CGFloat(mark?.size ?? 0), below: below)
     }
 }
 
@@ -136,21 +170,35 @@ struct HouseAskPlace<Card: View>: View {
 /// went away while it stood.
 struct HouseAskWatch: ViewModifier {
     let over: Bool, stands: Bool
+    /// What was said, for as long as the picture is to stay.
+    var said: String?, held = false
+    var hold: (String) -> Void = { _ in }
     let done: () -> Void, stop: () -> Void
 
     func body(content: Content) -> some View {
         content
             .onChange(of: over) { _, over in if over { done() } }
             .onChange(of: stands) { _, stands in if !stands { stop() } }
+            .onChange(of: said) { _, said in if let said { hold(said) } }
+            .task(id: held) {
+                guard held else { return }
+                try? await Task.sleep(nanoseconds: UInt64(HouseAsk.watching * 1_000_000_000))
+                if !Task.isCancelled { done() }
+            }
     }
 }
 
-struct HouseAskCard: View {
+struct HouseAskCard<Picture: View>: View {
     let ask: HouseAsk
     let face: HouseAsk.Face
     let prompt: EntityPrompt?
     let yes: () -> Void
     let no: () -> Void
+    /// The camera's picture and its size; the question never waits for it.
+    var size: CGSize?
+    /// The door as it is now.
+    var look: HouseShow.Look?
+    @ViewBuilder let picture: Picture
 
     /// Asleep for a moment, as every confirmation: the rest of a double tap
     /// answers nothing.
@@ -159,13 +207,19 @@ struct HouseAskCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
+            if let size, face != .over {
+                picture.frame(width: size.width, height: size.height).frame(maxWidth: .infinity)
+            }
             switch face {
             case .question(let ready):
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(verbatim: ask.question).font(Theme.body(15)).fontWeight(.semibold).foregroundStyle(Theme.text)
-                        .fixedSize(horizontal: false, vertical: true)
-                    // Which device it is, whatever it is called.
-                    Text(verbatim: ask.device).font(Theme.mono(10)).foregroundStyle(Theme.dim).lineLimit(1).truncationMode(.middle)
+                HStack(alignment: .top, spacing: 8) {
+                    badge
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(verbatim: ask.question).font(Theme.body(15)).fontWeight(.semibold).foregroundStyle(Theme.text)
+                            .fixedSize(horizontal: false, vertical: true)
+                        // Which device it is, whatever it is called.
+                        Text(verbatim: ask.device).font(Theme.mono(10)).foregroundStyle(Theme.dim).lineLimit(1).truncationMode(.middle)
+                    }
                 }
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(prompt?.text ?? ask.question)
@@ -183,14 +237,21 @@ struct HouseAskCard: View {
             case .sending:
                 Text("Sending\u{2026}").font(Theme.body(14)).foregroundStyle(Theme.dim)
             case .said(let text, let good):
-                Text(verbatim: text).font(Theme.body(14)).fontWeight(.semibold).foregroundStyle(good ? Theme.ok : Theme.warn)
-                    .fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: 8) {
+                    badge
+                    Text(verbatim: text).font(Theme.body(14)).fontWeight(.semibold).foregroundStyle(good ? Theme.ok : Theme.warn)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if size != nil {
+                        Spacer(minLength: 0)
+                        HUDButton(title: "Close", tint: Theme.dim, action: no).fixedSize()
+                    }
+                }
             case .over:
                 EmptyView()
             }
         }
-        .frame(maxWidth: 260, alignment: .leading)
-        .padding(12)
+        .frame(maxWidth: size.map { max(240, $0.width) } ?? 260, alignment: .leading)
+        .padding(HouseAskMetrics.padding)
         .background(ChamferedRect(cut: 8).fill(Theme.deep.opacity(0.96)))
         .overlay(ChamferedRect(cut: 8).strokeBorder(Theme.warn, lineWidth: 1.5))
         .shadow(color: .black.opacity(0.5), radius: 14, y: 5)
@@ -199,5 +260,9 @@ struct HouseAskCard: View {
         .onTapGesture {}
         .accessibilityElement(children: .contain)
         .onAppear { focused = true }
+    }
+
+    @ViewBuilder private var badge: some View {
+        if let look { HouseBadge(look: look, size: 26).accessibilityHidden(true) }
     }
 }

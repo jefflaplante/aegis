@@ -105,7 +105,7 @@ extension HousePlaced {
     /// The same device somewhere else.
     func moved(to p: HousePlacement) -> HousePlaced {
         var next = HousePlaced(entity: entity, p, label: label)
-        next.shows = shows
+        (next.shows, next.doorCamera) = (shows, doorCamera)
         return next
     }
 
