@@ -81,6 +81,20 @@ final class HouseGatewayTests: XCTestCase {
         await wait("undone") { hub.changes.isEmpty }
         XCTAssertEqual(contents().placed("light.den")!.x, was.x, accuracy: 0.001)
 
+        // What a switch shows as: kept, through a move too, and taken back.
+        // A gateway from before says it cannot, and the switch is a light.
+        XCTAssertTrue(contents().placed("switch.desk")!.isLight)
+        if contents().state?.shows == true {
+            var desk = try XCTUnwrap(contents().placed("switch.desk"))
+            desk.shows = "switch"
+            model.changeHouse("home", entity: "switch.desk", to: desk)
+            await wait("shows as a switch") { hub.changes.isEmpty && contents().placed("switch.desk")?.shows == "switch" }
+            XCTAssertFalse(contents().placed("switch.desk")!.isLight)
+            model.undoHouse("home")
+            await wait("a light again") { hub.changes.isEmpty && contents().placed("switch.desk")?.isLight == true }
+        }
+        print("gateway keeps shows: \(contents().state?.shows == true)")
+
         // A light, a lock that asks first, and an automation.
         model.toggleEntity("light.den")
         await wait("light off") { model.entityHub.store.states["light.den"]?.isOn == false }
