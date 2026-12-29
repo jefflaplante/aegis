@@ -71,6 +71,70 @@ final class CameraViewSnapshotTests: XCTestCase {
         }
     }
 
+    /// Choosing a clip in a Mac window with the mouse: the scissors, a handle
+    /// pulled out, then the keys.
+    @MainActor
+    func testRenderChoosingAClipOnAMac() async throws {
+        guard let directory = ProcessInfo.processInfo.environment["AEGIS_SNAPSHOT_DIR"], !directory.isEmpty else {
+            throw XCTSkip("Set AEGIS_SNAPSHOT_DIR to render choosing a clip.")
+        }
+        for size in [CGSize(width: 1440, height: 860), CGSize(width: 900, height: 600)] {
+            let model = AppModel(), hub = model.cameraHub, tape = CameraTape(), flight = CameraFlight()
+            model.demoMode = true
+            model.updateCameraSupport()
+            hub.cameras = Dictionary(uniqueKeysWithValues: DemoCameras.list().map { ($0.id, $0) })
+            let before = CameraDayLog.day(of: CameraDayLog.day(of: Date()).start.addingTimeInterval(-7200))
+            let full = DemoCameras.events(before)
+            await hub.events.load(before) { _ in full }
+            let event = try XCTUnwrap(full.events.first { $0.camera == "demo-front-door" })
+            hub.servesFootage = true
+            hub.footage = CameraFootage(cameras: ["demo-front-door": .init(from: before.start.addingTimeInterval(-86400), gaps: [])])
+            tape.pose(.paused, at: event.start.addingTimeInterval(4), still: ImagePrep.decode(DemoCameras.snapshot("demo-front-door"), maxSide: 1280))
+            flight.open(from: nil, reduceMotion: true)
+            let host = NSHostingView(rootView: CameraLiveView(
+                model: model, hub: hub, camera: LiveCamera(id: "demo-front-door", title: "Front door", event: event), flight: flight, tape: tape)
+                .environment(\.windowInView, true).environment(\.colorScheme, .dark))
+            host.frame = CGRect(origin: .zero, size: size)
+            let window = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.contentView = host
+            window.orderBack(nil)
+            defer { window.close() }
+            func settle() async throws {
+                for _ in 0..<5 {
+                    try await Task.sleep(nanoseconds: 100_000_000)
+                    host.layoutSubtreeIfNeeded()
+                }
+            }
+            func mouse(_ type: NSEvent.EventType, _ x: Double, _ up: Double) async throws {
+                window.sendEvent(try XCTUnwrap(NSEvent.mouseEvent(
+                    with: type, location: CGPoint(x: x, y: up), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                    windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)))
+                try await Task.sleep(nanoseconds: 60_000_000)
+            }
+            func shoot(_ name: String) throws {
+                let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+                host.cacheDisplay(in: host.bounds, to: bitmap)
+                try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
+                    .write(to: URL(fileURLWithPath: directory).appendingPathComponent("camera-clip-mac-\(Int(size.width))-\(name).png"))
+            }
+            try await settle()
+            // The bar ends at the list beside it; the scissors are next to last.
+            let right = Double(size.width) - 300 - 12
+            try await mouse(.leftMouseDown, right - 68, 30)
+            try await mouse(.leftMouseUp, right - 68, 30)
+            try await settle()
+            try shoot("1-begins")
+            let width = right - 12 - 20, second = width / 180, middle = 22 + width / 2
+            // The detection with five seconds around it is in the middle.
+            let half = ((event.end ?? event.start).timeIntervalSince(event.start) + 10) / 2, left = middle - half * second - 8
+            try await mouse(.leftMouseDown, left, 90)
+            for step in 1...6 { try await mouse(.leftMouseDragged, left - Double(step) * 20, 90) }
+            try shoot("2-pulled")
+            try await mouse(.leftMouseUp, left - 120, 90)
+        }
+    }
+
     @MainActor
     func testRenderTheTimelineAndTheClip() async throws {
         guard let directory = ProcessInfo.processInfo.environment["AEGIS_SNAPSHOT_DIR"], !directory.isEmpty else {
