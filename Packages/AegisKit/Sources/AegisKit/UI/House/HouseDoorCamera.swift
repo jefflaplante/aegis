@@ -39,10 +39,14 @@ struct HouseDoorCamera: Equatable {
         return HouseDoorCamera(id: id, name: scene.device(HousePlaced.camera(id))?.name ?? known.name)
     }
 
+    /// What a card needs under its picture: a question of two lines, the
+    /// buttons, and its edges.
+    static let words: CGFloat = 150
+
     /// The picture over a card's words: as large as leaves the card inside
     /// the view and off the icon, and never cut. Nil: there is no room.
-    static func size(shape: Double, in view: CGSize, beside at: CGPoint?, across: CGFloat, below: CGFloat) -> CGSize? {
-        let edge: CGFloat = 10, words: CGFloat = 150, least: CGFloat = 90
+    static func size(shape: Double, in view: CGSize, beside at: CGPoint?, across: CGFloat, below: CGFloat, words: CGFloat = words) -> CGSize? {
+        let edge: CGFloat = 10, least: CGFloat = 90
         let width = min(300, view.width - 2 * edge - 2 * HouseAskMetrics.padding), card = width + 2 * HouseAskMetrics.padding
         let bottom = view.height - below - edge, whole = bottom - edge - words
         var height = whole

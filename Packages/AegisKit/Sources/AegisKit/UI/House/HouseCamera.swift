@@ -142,6 +142,8 @@ struct HouseCameraPanel: View {
                     }
                 }
                 .allowsHitTesting(!bare)
+                // On a card the picture is small: its name keeps to a line.
+                .lineLimit(bare ? 1 : nil).truncationMode(bare ? .middle : .tail)
                 .modifier(PictureShape(ratio: bare ? nil : max(0.5, shot.shape ?? CameraFrameShape.standard)))
                 .clipShape(ChamferedRect(cut: 8))
                 .overlay(ChamferedRect(cut: 8).strokeBorder(Theme.accent.opacity(0.7), lineWidth: 1))

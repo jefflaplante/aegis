@@ -1,6 +1,8 @@
 import AegisCore
 import AegisHouse
 import CoreGraphics
+import AegisScene
+import SwiftUI
 import XCTest
 @testable import AegisKit
 
@@ -274,7 +276,7 @@ final class HouseAskTests: XCTestCase {
                         let p = try XCTUnwrap(HouseDoorCamera.size(shape: shape, in: view, beside: at, across: 40, below: 44))
                         XCTAssertEqual(p.width / p.height, shape, accuracy: 0.01)
                         XCTAssertGreaterThanOrEqual(p.height, 80)
-                        let card = CGSize(width: max(240, p.width) + 24, height: p.height + 124)
+                        let card = CGSize(width: max(HouseAskMetrics.width, p.width) + 24, height: p.height + 124)
                         let c = HouseAsk.place(card, beside: at, across: 40, in: view, below: 44)
                         let r = CGRect(x: c.x - card.width / 2, y: c.y - card.height / 2, width: card.width, height: card.height)
                         XCTAssertTrue(CGRect(origin: .zero, size: view).contains(r), "\(view) \(shape) \(x) \(y)")
@@ -283,6 +285,9 @@ final class HouseAskTests: XCTestCase {
                 }
             }
         }
+        // Long words take from the picture.
+        let tall = try XCTUnwrap(HouseDoorCamera.size(shape: 0.56, in: CGSize(width: 390, height: 460), beside: nil, across: 0, below: 44, words: 220))
+        XCTAssertLessThanOrEqual(tall.height + 220, 460 - 44 - 20)
         XCTAssertNil(HouseDoorCamera.size(shape: 1.78, in: CGSize(width: 390, height: 200), beside: nil, across: 0, below: 44), "no room")
     }
 
@@ -318,4 +323,88 @@ final class HouseAskTests: XCTestCase {
         ask.refused = true
         XCTAssertEqual(ask.after(.over, lock("locked")), .nothing, "nothing to wait for")
     }
+
+    #if os(macOS)
+    /// The box holds all that is in it, however long the names are and
+    /// whatever shape the picture has.
+    func testTheCardHoldsItsContents() throws {
+        final class Seen { var picture = CGRect.zero }
+        let long = "The door between the workshop and the long hall behind it", was = Theme.textScale
+        defer { Theme.textScale = was }
+        for scale in [CGFloat(1), 1.25, 1.5] {
+        Theme.textScale = scale
+        for (i, name) in ["Side", "Workshop door", long].enumerated() {
+            for (j, size) in [nil, CGSize(width: 146, height: 260), CGSize(width: 300, height: 169), CGSize(width: 90, height: 90), CGSize(width: 300, height: 125)].enumerated() {
+                for face in [HouseAsk.Face.question(ready: true), .sending, .said("Unlock sent", good: true), .said(name, good: false)] {
+                    let seen = Seen(), ask = HouseAsk(device: "lock.side_door", name: name, command: EntityCommand(action: "unlock"), local: true)
+                    let look = HouseShow.Look(symbol: "lock.fill", glyph: 0xA9C6D8, fill: 0x0A111B, border: 0x4A7390)
+                    // Without a picture the first thing in it is what is looked for.
+                    let card = HouseAskCard(ask: ask, face: face, prompt: nil, yes: {}, no: {}, size: size, look: look) {
+                        Color.gray.onGeometryChange(for: CGRect.self) { $0.frame(in: .named("card")) } action: { seen.picture = $0 }
+                    }
+                    let whole = NSHostingView(rootView: card.fixedSize().coordinateSpace(.named("card")))
+                    let box = whole.fittingSize
+                    whole.frame = CGRect(origin: .zero, size: box)
+                    whole.layoutSubtreeIfNeeded()
+                    // As high as the same card given all the height it wants at that width.
+                    let free = NSHostingView(rootView: card.frame(width: box.width).fixedSize(horizontal: false, vertical: true)).fittingSize
+                    XCTAssertEqual(box.height, free.height, accuracy: 0.5, "\(name) \(face)")
+                    XCTAssertLessThanOrEqual(box.width, 300 + 24 + 0.5)
+                    if let size {
+                        RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+                        XCTAssertEqual(seen.picture.minY, 12, accuracy: 0.5, "\(name) \(face)")
+                        XCTAssertEqual(seen.picture.size.height, size.height, accuracy: 0.5)
+                        XCTAssertGreaterThan(box.height, size.height + 40)
+                    }
+                    if case .question = face, let dir = ProcessInfo.processInfo.environment["AEGIS_SNAPSHOT_DIR"] {
+                        let r = ImageRenderer(content: card.padding(20).background(.black))
+                        r.scale = 2
+                        try r.cgImage.map { try NSBitmapImageRep(cgImage: $0).representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: dir).appendingPathComponent("card-\(Int(scale * 100))-\(i)-\(j).png")) }
+                    }
+                }
+            }
+        }
+        }
+    }
+
+    /// In a drawing of any size the card is all inside, the picture whole,
+    /// and as high as what is in it.
+    func testTheCardFitsTheDrawing() async throws {
+        final class Seen { var card = CGRect.zero, picture = CGRect.zero }
+        let was = Theme.textScale
+        defer { Theme.textScale = was }
+        let views: [(CGSize, CGFloat)] = [
+            (CGSize(width: 390, height: 420), 1), (CGSize(width: 390, height: 460), 1.25), (CGSize(width: 500, height: 330), 1),
+            (CGSize(width: 560, height: 1100), 1.5), (CGSize(width: 1000, height: 800), 1), (CGSize(width: 1000, height: 800), 1.5),
+        ]
+        for (view, scale) in views {
+            Theme.textScale = scale
+            for shape in [0.56, 0.75, 1, 1.78, 2.4] {
+                let seen = Seen(), anchor = HouseAnchor()
+                anchor.find = { _ in (at: SIMD2(Float(view.width) * 0.8, Float(view.height) * 0.4), size: 40) }
+                let ask = HouseAsk(device: "lock.side_door", name: "Workshop side door", command: EntityCommand(action: "unlock"), local: true)
+                let look = HouseShow.Look(symbol: "lock.fill", glyph: 0xA9C6D8, fill: 0x0A111B, border: 0x4A7390)
+                let place = HouseAskPlace(anchor: anchor, device: "lock.side_door", below: 44, moving: false, shape: shape) { size in
+                    HouseAskCard(ask: ask, face: .question(ready: true), prompt: nil, yes: {}, no: {}, size: size, look: look) {
+                        Color.gray.onGeometryChange(for: CGRect.self) { $0.frame(in: .named("view")) } action: { seen.picture = $0 }
+                    }
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("view")) } action: { seen.card = $0 }
+                }
+                let host = NSHostingView(rootView: place.frame(width: view.width, height: view.height).coordinateSpace(.named("view")))
+                let w = NSWindow(contentRect: CGRect(origin: .zero, size: view), styleMask: [.borderless], backing: .buffered, defer: false)
+                w.isReleasedWhenClosed = false
+                w.contentView = host
+                host.layoutSubtreeIfNeeded()
+                try await Task.sleep(nanoseconds: 400_000_000)
+                let note = "\(view) \(scale) \(shape): \(seen.card) \(seen.picture)"
+                XCTAssertTrue(CGRect(origin: .zero, size: view).insetBy(dx: 9, dy: 9).contains(seen.card), note)
+                XCTAssertTrue(seen.card.insetBy(dx: 11.5, dy: 11.5).contains(seen.picture), note)
+                XCTAssertEqual(seen.picture.midX, seen.card.midX, accuracy: 0.6, note)
+                XCTAssertEqual(seen.picture.width / max(1, seen.picture.height), shape, accuracy: 0.03, note)
+                w.contentView = nil
+                w.close()
+            }
+        }
+    }
+    #endif
 }
