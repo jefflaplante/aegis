@@ -75,8 +75,9 @@ struct SessionView: View {
                     bottomBar(plan)
                 }
             } else {
-                // Finished from elsewhere while this was in view.
-                Color.clear.onAppear(perform: model.home)
+                // Finished from elsewhere while this was in view, or
+                // finished here and fading out over its summary.
+                Color.clear.onAppear(perform: model.leaveEndedSession)
             }
             if let overlay { overlayView(overlay) }
             if fullRest, let plan = model.plan, let rest = plan.rest {

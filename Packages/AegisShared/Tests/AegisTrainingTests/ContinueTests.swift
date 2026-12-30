@@ -271,4 +271,21 @@ final class ContinueTests: XCTestCase {
         let session = try XCTUnwrap(records.first { $0["id"] as? String == id })
         XCTAssertEqual(session["ended_at"] as? String ?? "", "")
     }
+
+    /// The session's screen, fading out with no session in it, must not
+    /// close the summary (and its Undo) that came in its place.
+    func testTheSummaryStaysWhenTheSessionsScreenLeaves() throws {
+        let model = try model()
+        model.start(model.nextRoutine)
+        model.logSet()
+        let id = try XCTUnwrap(model.plan).sessionID
+        model.leaveEndedSession()
+        XCTAssertEqual(model.route, .session, "a session that runs stays")
+        model.finish()
+        model.leaveEndedSession()
+        XCTAssertEqual(model.route, .summary(sessionID: id))
+        model.path = [.session]
+        model.leaveEndedSession()
+        XCTAssertNil(model.route, "finished from elsewhere: back to the pane")
+    }
 }
