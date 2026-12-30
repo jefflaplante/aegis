@@ -132,7 +132,11 @@ struct HouseAsk: Equatable {
     }
 }
 
-enum HouseAskMetrics { static let padding: CGFloat = 12 }
+enum HouseAskMetrics {
+    static let padding: CGFloat = 12
+    /// The words' least room under a picture, however narrow that is.
+    static let width: CGFloat = 264
+}
 
 /// Where the drawing that shows now has a device.
 @MainActor
@@ -152,6 +156,8 @@ struct HouseAskPlace<Card: View>: View {
 
     @State private var size = CGSize(width: 230, height: 110)
     @State private var picture: CGSize?
+    /// How high all but the picture is, once it is known.
+    @State private var words = HouseDoorCamera.words
 
     var body: some View {
         GeometryReader { geo in
@@ -159,7 +165,14 @@ struct HouseAskPlace<Card: View>: View {
                 let mark = anchor.find?(device)
                 card(picture)
                     .fixedSize()
-                    .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
+                    .onGeometryChange(for: CGSize.self) { $0.size } action: { now in
+                        size = now
+                        // Long names, or large letters: the picture makes room.
+                        if let picture, now.height - picture.height > words + 0.5 {
+                            words = now.height - picture.height
+                            fit(geo.size)
+                        }
+                    }
                     .position(HouseAsk.place(
                         size, beside: mark.map { CGPoint(x: CGFloat($0.at.x), y: CGFloat($0.at.y)) }, across: CGFloat(mark?.size ?? 0),
                         in: geo.size, below: below))
@@ -179,7 +192,7 @@ struct HouseAskPlace<Card: View>: View {
         guard let shape else { return }
         let mark = anchor.find?(device)
         picture = HouseDoorCamera.size(
-            shape: shape, in: view, beside: mark.map { CGPoint(x: CGFloat($0.at.x), y: CGFloat($0.at.y)) }, across: CGFloat(mark?.size ?? 0), below: below)
+            shape: shape, in: view, beside: mark.map { CGPoint(x: CGFloat($0.at.x), y: CGFloat($0.at.y)) }, across: CGFloat(mark?.size ?? 0), below: below, words: words)
     }
 }
 
@@ -209,6 +222,30 @@ struct HouseAskWatch: ViewModifier {
                 try? await Task.sleep(nanoseconds: UInt64(HouseAsk.watching * 1_000_000_000))
                 if !Task.isCancelled { done() }
             }
+    }
+}
+
+/// As wide as its words, up to a limit (under a picture always that), and then as high as they are once
+/// they wrap at that width. (A `maxWidth` under a `fixedSize` keeps the
+/// height of the unwrapped words.)
+private struct HouseAskWidth: ViewModifier {
+    let widest: CGFloat, fixed: Bool
+
+    func body(content: Content) -> some View { Snug(widest: widest, fixed: fixed) { content } }
+
+    private struct Snug: Layout {
+        let widest: CGFloat, fixed: Bool
+
+        func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+            guard let all = subviews.first else { return .zero }
+            let width = fixed ? widest : min(widest, all.sizeThatFits(.unspecified).width)
+            let size = all.sizeThatFits(.init(width: width, height: nil))
+            return CGSize(width: max(width, size.width), height: size.height)
+        }
+
+        func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+            subviews.first?.place(at: bounds.origin, proposal: .init(width: bounds.width, height: nil))
+        }
     }
 }
 
@@ -274,7 +311,7 @@ struct HouseAskCard<Picture: View>: View {
                 EmptyView()
             }
         }
-        .frame(maxWidth: size.map { max(240, $0.width) } ?? 260, alignment: .leading)
+        .modifier(HouseAskWidth(widest: size.map { max(HouseAskMetrics.width, $0.width) } ?? 260, fixed: size != nil))
         .padding(HouseAskMetrics.padding)
         .background(ChamferedRect(cut: 8).fill(Theme.deep.opacity(0.96)))
         .overlay(ChamferedRect(cut: 8).strokeBorder(Theme.warn, lineWidth: 1.5))
