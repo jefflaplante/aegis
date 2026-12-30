@@ -30,7 +30,7 @@ final class CameraFlight: ObservableObject {
     @Published private(set) var shown: Double = 1
     /// The controls are there.
     @Published private(set) var landed = false
-    /// The thumbnail in the window's coordinates.
+    /// The thumbnail in the live view's coordinates.
     @Published private(set) var from = CGRect.zero
     @Published private(set) var cut: CGFloat = 0
     /// How far a finger has pulled the picture down.
@@ -119,6 +119,15 @@ final class CameraFlight: ObservableObject {
     func drop() {
         generation += 1
         phase = .gone
+    }
+
+    /// Holds it at one moment of its way: for tests, which look at it.
+    func pose(_ phase: Phase, part: CGFloat, marks: Double = 0, flash: Double = 0, arrival: Double = 0) {
+        generation += 1
+        self.phase = phase
+        (self.part, tail, lock, shown) = (part, part, 1, 1)
+        (self.marks, self.flash, self.arrival) = (marks, flash, arrival)
+        landed = phase == .open
     }
 
     private func rise(_ mine: Int) {
@@ -443,6 +452,19 @@ final class CameraProbes {
     }
 }
 
+extension CameraProbeView {
+    /// All of the window, in this view's coordinates.
+    var wholeWindow: CGRect {
+        #if os(macOS)
+        let size = window?.contentView?.bounds.size ?? .zero
+        #else
+        let size = window?.bounds.size ?? .zero
+        #endif
+        let origin = inWindow.origin
+        return CGRect(x: -origin.x, y: -origin.y, width: size.width, height: size.height)
+    }
+}
+
 extension View {
     /// Says that a camera's thumbnail is here.
     func cameraPlace(_ id: UUID, camera: String, cut: CGFloat, in probes: CameraProbes) -> some View {
@@ -578,11 +600,17 @@ extension CameraProbe: UIViewRepresentable {
 struct CameraLiveHost: View {
     let model: AppModel
     @ObservedObject var hub: CameraHub
-    @StateObject private var flight = CameraFlight()
+    @StateObject private var flight: CameraFlight
     /// The camera that is drawn: it stays until it is back in its place.
     @State private var camera: LiveCamera?
     @State private var room = Room()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    init(model: AppModel, hub: CameraHub, flight: CameraFlight? = nil) {
+        _flight = StateObject(wrappedValue: flight ?? CameraFlight())
+        self.model = model
+        self.hub = hub
+    }
 
     final class Room { weak var view: CameraProbeView? }
 
@@ -590,7 +618,10 @@ struct CameraLiveHost: View {
 
     var body: some View {
         ZStack {
-            CameraProbe { [room] in room.view = $0 }.ignoresSafeArea().accessibilityHidden(true)
+            // It must lie exactly where the live view does, whose space the
+            // way is drawn in: within the safe area. A probe that reached
+            // under the title bar put everything lower by that bar's height.
+            CameraProbe { [room] in room.view = $0 }.accessibilityHidden(true)
             if let camera {
                 CameraLiveView(model: model, hub: hub, camera: camera, flight: flight)
                     .opacity(flight.shown)
@@ -613,8 +644,7 @@ struct CameraLiveHost: View {
                 flight.open(from: hub.liveFrom.flatMap { places[$0] }, reduceMotion: reduceMotion)
             }
         } else if let camera {
-            let window = room.view.map { CGRect(origin: .zero, size: $0.bounds.size) } ?? .zero
-            flight.close(to: places.home(for: camera.id, preferring: hub.liveFrom, in: window), reduceMotion: reduceMotion) {
+            flight.close(to: places.home(for: camera.id, preferring: hub.liveFrom, in: room.view?.wholeWindow ?? .zero), reduceMotion: reduceMotion) {
                 self.camera = nil
             }
         }

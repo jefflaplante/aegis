@@ -455,7 +455,9 @@ struct CameraLiveView: View {
     /// The picture over all there is, with the controls on it.
     private func filled(_ layout: CameraViewLayout, day: DateInterval, now: Date) -> some View {
         ZStack {
-            flying(stageView.ignoresSafeArea(), upright: false)
+            // The way is measured and drawn on the picture's whole room, the
+            // part under the title bar or the notch included.
+            flying(stageView, upright: false).ignoresSafeArea()
             VStack(spacing: 0) {
                 topBar(layout)
                     .modifier(landing(0))
