@@ -61,6 +61,8 @@ public struct SessionPlan: Codable, Equatable, Sendable {
     /// A set of the exercise in hand picked out of turn (its pill was
     /// tapped). Nil: the first not logged.
     public var currentSetID: String?
+    /// Set when the session had been finished and is being gone on with.
+    public var continued: Continued?
 
     // MARK: Building
 

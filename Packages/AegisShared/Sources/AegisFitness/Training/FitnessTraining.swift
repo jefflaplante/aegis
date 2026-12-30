@@ -60,6 +60,13 @@ extension TrainingModel {
         for _ in 0..<6 { training.logSet() }
         if let plan = training.plan, plan.items.count > 3 { training.skip(plan.items[3].id) }
         training.finish()
+    case "continue":
+        // Finished and left: the pane offers to go on with it.
+        training.start(training.nextRoutine)
+        for _ in 0..<6 { training.logSet() }
+        training.finish()
+        training.commitFinish()
+        training.home()
     case "summary":
         if let last = training.snapshot.finished.first {
             training.open(.summary(sessionID: last.id))

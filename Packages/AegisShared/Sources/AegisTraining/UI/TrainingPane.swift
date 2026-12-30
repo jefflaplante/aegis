@@ -67,6 +67,7 @@ struct TrainingHomeView: View {
             if let plan = model.plan {
                 running(plan)
             } else {
+                if let session = model.continuable { justFinished(session) }
                 next
             }
             // The newest change the assistant or the server made to a
@@ -214,6 +215,22 @@ struct TrainingHomeView: View {
             }
             TBar(fraction: plan.progress, tint: TrainingTint.done)
             TButton("Resume", tint: TrainingTint.done, prominent: true, big: true, icon: "play.fill") { model.start(nil) }
+        }
+    }
+
+    /// The way back into the session that ended last: finished too soon,
+    /// or there is time for more after all.
+    private func justFinished(_ session: SessionRecord) -> some View {
+        let sets = model.snapshot.sets(in: session.id).count
+        return TPanel(
+            title: "Last session", icon: TrainingIcon.done, trailing: session.ended.map { Fmt.time($0) },
+            tint: TrainingTint.done
+        ) {
+            TRow(
+                title: model.snapshot.routine(session.routineID)?.name ?? "Open session",
+                detail: "\(sets) \(sets == 1 ? "set" : "sets") logged", icon: TrainingIcon.session
+            ) { model.open(.sessionDetail(sessionID: session.id)) }
+            ContinueButton(model: model, sessionID: session.id)
         }
     }
 
