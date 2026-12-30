@@ -410,11 +410,18 @@ final class HouseAskTests: XCTestCase {
     /// The shape of a camera's first picture comes after the question: the
     /// card takes it on.
     func testTheCardTakesTheShapeOfTheFirstPicture() async throws {
+        // Before the card has settled, and after.
+        for wait in [UInt64(50), 400] { try await takesTheShape(after: wait) }
+    }
+
+    private func takesTheShape(after wait: UInt64) async throws {
         final class Seen { var picture = CGRect.zero }
         let seen = Seen(), shot = CameraShot(), anchor = HouseAnchor()
         anchor.find = { _ in (at: SIMD2(200, 300), size: 40) }
         let ask = HouseAsk(device: "lock.side_door", name: "Side door", command: EntityCommand(action: "unlock"), local: true)
-        let view = HouseAskShape(shot: shot) { shape in
+        var live: (Double) -> Void = { _ in }
+        let view = HouseAskShape(shot: shot) { shape, say in
+            let _ = live = say
             HouseAskPlace(anchor: anchor, device: "lock.side_door", below: 44, moving: false, shape: shape) { size in
                 HouseAskCard(ask: ask, face: .question(ready: true), prompt: nil, yes: {}, no: {}, size: size) {
                     Color.gray.onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { seen.picture = $0 }
@@ -425,14 +432,18 @@ final class HouseAskTests: XCTestCase {
         w.isReleasedWhenClosed = false
         w.contentView = NSHostingView(rootView: view.frame(width: 1000, height: 800))
         w.contentView?.layoutSubtreeIfNeeded()
-        try await Task.sleep(nanoseconds: 400_000_000)
+        try await Task.sleep(nanoseconds: wait * 1_000_000)
         XCTAssertEqual(seen.picture.width / max(1, seen.picture.height), CameraFrameShape.standard, accuracy: 0.03)
         let c = try XCTUnwrap(CGContext(data: nil, width: 48, height: 64, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
         let png = try XCTUnwrap(NSBitmapImageRep(cgImage: XCTUnwrap(c.makeImage())).representation(using: .png, properties: [:]))
         let decoded = await DisplayDecode.decode(png, for: .init(width: 48, height: 64, cover: true, scale: 1, cap: 1920))
         shot.show(try XCTUnwrap(decoded), of: CameraPicture(data: png, takenAt: Date()), pixels: 48)
-        for _ in 0..<40 where seen.picture.width > seen.picture.height { try await Task.sleep(nanoseconds: 50_000_000) }
+        try await Task.sleep(nanoseconds: 500_000_000)
         XCTAssertEqual(seen.picture.width / max(1, seen.picture.height), 0.75, accuracy: 0.03)
+        // The live picture's own shape goes before the still's.
+        live(1)
+        for _ in 0..<40 where seen.picture.width < seen.picture.height - 1 { try await Task.sleep(nanoseconds: 50_000_000) }
+        XCTAssertEqual(seen.picture.width / max(1, seen.picture.height), 1, accuracy: 0.03)
         w.contentView = nil
         w.close()
     }

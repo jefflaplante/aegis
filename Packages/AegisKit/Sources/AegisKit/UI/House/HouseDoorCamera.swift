@@ -46,7 +46,9 @@ struct HouseDoorCamera: Equatable {
     /// The picture over a card's words: as large as leaves the card inside
     /// the view and off the icon, and never cut. Nil: there is no room.
     static func size(shape: Double, in view: CGSize, beside at: CGPoint?, across: CGFloat, below: CGFloat, words: CGFloat = words) -> CGSize? {
-        let edge: CGFloat = 10, least: CGFloat = 90
+        let edge: CGFloat = 10
+        // A tall picture this low would be a stamp: it may cover the icon.
+        let least: CGFloat = shape < 1 ? 170 : 90
         let width = min(300, view.width - 2 * edge - 2 * HouseAskMetrics.padding), card = width + 2 * HouseAskMetrics.padding
         let bottom = view.height - below - edge, whole = bottom - edge - words
         var height = whole
