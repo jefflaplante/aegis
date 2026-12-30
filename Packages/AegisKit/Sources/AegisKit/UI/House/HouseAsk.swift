@@ -145,12 +145,16 @@ final class HouseAnchor {
 }
 
 /// Keeps a card beside a device while the house turns under it.
-/// Follows the shape of a camera's picture: it is known with the first one.
+/// Follows the shape of a camera's picture: that of the live one, which says
+/// it once it plays, else of the last still.
 struct HouseAskShape<Content: View>: View {
     @ObservedObject var shot: CameraShot
-    @ViewBuilder let content: (Double) -> Content
+    @ViewBuilder let content: (_ shape: Double, _ live: @escaping (Double) -> Void) -> Content
+    @State private var live: Double?
 
-    var body: some View { content(shot.shape.map { Double($0) } ?? CameraFrameShape.standard) }
+    var body: some View {
+        content(live ?? shot.shape.map { Double($0) } ?? CameraFrameShape.standard) { live = $0 }
+    }
 }
 
 struct HouseAskPlace<Card: View>: View {
@@ -191,7 +195,7 @@ struct HouseAskPlace<Card: View>: View {
             // The drawing takes its new size after the view: once more, before
             // the button wakes. Then the card keeps its size while the house
             // turns.
-            .task(id: geo.size) {
+            .task(id: "\(geo.size) \(shape ?? 0)") {
                 try? await Task.sleep(nanoseconds: 250_000_000)
                 if !Task.isCancelled { fit(geo.size) }
             }

@@ -594,7 +594,7 @@ struct HouseScreen: View {
         if let a = asking {
             Group {
                 if let c = askCamera {
-                    HouseAskShape(shot: cameras.shot(c.id)) { place(a, scene, shape: $0) }
+                    HouseAskShape(shot: cameras.shot(c.id)) { place(a, scene, shape: $0, live: $1) }
                 } else {
                     place(a, scene, shape: nil)
                 }
@@ -604,13 +604,13 @@ struct HouseScreen: View {
         }
     }
 
-    private func place(_ a: HouseAsk, _ scene: HouseScene, shape: Double?) -> some View {
+    private func place(_ a: HouseAsk, _ scene: HouseScene, shape: Double?, live: @escaping (Double) -> Void = { _ in }) -> some View {
         HouseAskPlace(anchor: anchor, device: a.device, below: controlsHeight, moving: seen, shape: shape) { size in
             HouseAskCard(ask: a, face: after(a) == .waits ? .sending : face(a), prompt: a.prompt(in: entities.queue), yes: answerYes, no: stopAsking,
                 size: askCamera == nil ? nil : size, look: scene.device(a.device)?.look) {
                 if let c = askCamera {
                     HouseCameraPanel(
-                        name: c.name, online: cameras.cameras[c.id]?.online == true, camera: c.id, model: model, hub: cameras, running: seen, bare: true)
+                        name: c.name, online: cameras.cameras[c.id]?.online == true, camera: c.id, model: model, hub: cameras, running: seen, bare: true, shape: live)
                         .id(c.id)
                 }
             }

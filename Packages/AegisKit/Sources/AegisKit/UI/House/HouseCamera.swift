@@ -56,22 +56,24 @@ struct HouseCameraPanel: View {
     let running: Bool
     /// Only the picture, in the size it is given: it takes no taps.
     var bare = false
+    /// Told the live picture's shape.
+    var shape: (Double) -> Void = { _ in }
     let close: () -> Void
 
     @StateObject private var feed: CameraLiveFeed
 
     init(
         name: String, online: Bool, camera: String, model: AppModel, hub: CameraHub, running: Bool, bare: Bool = false,
-        feed: CameraLiveFeed? = nil, close: @escaping () -> Void = {}
+        shape: @escaping (Double) -> Void = { _ in }, feed: CameraLiveFeed? = nil, close: @escaping () -> Void = {}
     ) {
-        (self.name, self.online, self.bare) = (name, online, bare)
+        (self.name, self.online, self.bare, self.shape) = (name, online, bare, shape)
         (self.camera, self.model, self.hub, self.running, self.close) = (camera, model, hub, running, close)
         _feed = StateObject(wrappedValue: feed ?? CameraLiveFeed())
     }
 
     var body: some View {
         Framed(
-            name: name, camera: camera, model: model, hub: hub, shot: hub.shot(camera), feed: feed, streams: streams, bare: bare, close: close)
+            name: name, camera: camera, model: model, hub: hub, shot: hub.shot(camera), feed: feed, streams: streams, bare: bare, shape: shape, close: close)
             .task(id: streams) {
                 guard streams else { return feed.stop() }
                 await feed.start(model: model, camera: camera, high: false)
@@ -96,11 +98,15 @@ struct HouseCameraPanel: View {
         @ObservedObject var feed: CameraLiveFeed
         let streams: Bool
         let bare: Bool
+        let shape: (Double) -> Void
         let close: () -> Void
         @Environment(\.windowInView) private var windowInView
         @State private var place = UUID()
 
         private var spec: CameraNodeSpec { CameraNodeSpec(camera: camera, label: name) }
+        private var liveShape: Double? {
+            live && feed.shown.size.width > 0 && feed.shown.size.height > 0 ? feed.shown.size.width / feed.shown.size.height : nil
+        }
         private var live: Bool { streams && feed.shown.picture }
         private var word: (text: String, color: Color)? {
             guard streams else { return nil }
@@ -143,8 +149,9 @@ struct HouseCameraPanel: View {
                 }
                 .allowsHitTesting(!bare)
                 // On a card the picture is small: its name keeps to a line.
-                .lineLimit(bare ? 1 : nil).truncationMode(bare ? .middle : .tail)
-                .modifier(PictureShape(ratio: bare ? nil : max(0.5, shot.shape ?? CameraFrameShape.standard)))
+                .lineLimit(bare ? 1 : nil).truncationMode(bare ? .middle : .tail).minimumScaleFactor(bare ? 0.7 : 1)
+                .modifier(PictureShape(ratio: bare ? nil : max(0.5, liveShape ?? shot.shape ?? CameraFrameShape.standard)))
+                .onChange(of: liveShape, initial: true) { _, now in if let now { shape(now) } }
                 .clipShape(ChamferedRect(cut: 8))
                 .overlay(ChamferedRect(cut: 8).strokeBorder(Theme.accent.opacity(0.7), lineWidth: 1))
                 .overlay(alignment: .topTrailing) {
