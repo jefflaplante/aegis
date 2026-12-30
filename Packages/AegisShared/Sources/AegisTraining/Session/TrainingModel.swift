@@ -194,6 +194,9 @@ public final class TrainingModel: ObservableObject {
     public func open(_ route: TrainingRoute) { path.append(route) }
     public func back() { if !path.isEmpty { path.removeLast() } }
     public func home() { path.removeAll() }
+    /// The session's screen has no session left to show: back to the pane,
+    /// unless another screen (its summary) has taken its place already.
+    func leaveEndedSession() { if plan == nil, route == .session { home() } }
     public var clock: Date { now() }
 
     // MARK: Reading
