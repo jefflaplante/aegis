@@ -145,6 +145,14 @@ final class HouseAnchor {
 }
 
 /// Keeps a card beside a device while the house turns under it.
+/// Follows the shape of a camera's picture: it is known with the first one.
+struct HouseAskShape<Content: View>: View {
+    @ObservedObject var shot: CameraShot
+    @ViewBuilder let content: (Double) -> Content
+
+    var body: some View { content(shot.shape.map { Double($0) } ?? CameraFrameShape.standard) }
+}
+
 struct HouseAskPlace<Card: View>: View {
     let anchor: HouseAnchor
     let device: String
@@ -178,6 +186,8 @@ struct HouseAskPlace<Card: View>: View {
                         in: geo.size, below: below))
             }
             .onChange(of: geo.size, initial: true) { _, view in fit(view) }
+            // A camera's first picture comes after the question.
+            .onChange(of: shape) { fit(geo.size) }
             // The drawing takes its new size after the view: once more, before
             // the button wakes. Then the card keeps its size while the house
             // turns.
@@ -225,9 +235,9 @@ struct HouseAskWatch: ViewModifier {
     }
 }
 
-/// As wide as its words, up to a limit (under a picture always that), and then as high as they are once
-/// they wrap at that width. (A `maxWidth` under a `fixedSize` keeps the
-/// height of the unwrapped words.)
+/// As wide as its words, up to a limit (under a picture always that), and
+/// then as high as they are once they wrap at that width. (A `maxWidth`
+/// under a `fixedSize` keeps the height of the unwrapped words.)
 private struct HouseAskWidth: ViewModifier {
     let widest: CGFloat, fixed: Bool
 
@@ -289,7 +299,8 @@ struct HouseAskCard<Picture: View>: View {
                     HUDButton(title: "Cancel", tint: Theme.dim, action: no).fixedSize()
                     HUDButton(title: ask.verb, tint: Theme.warn, prominent: true, enabled: ready && armed, action: yes).fixedSize()
                 }
-                .task(id: ready ? prompt?.id ?? "here" : nil) {
+                // Again when the picture takes another size: the button moved.
+                .task(id: ready ? "\(prompt?.id ?? "here") \(size.map { "\($0)" } ?? "")" : nil) {
                     armed = false
                     guard ready else { return }
                     try? await Task.sleep(nanoseconds: UInt64(EntityCommandQueue.promptArmDelay * 1_000_000_000))

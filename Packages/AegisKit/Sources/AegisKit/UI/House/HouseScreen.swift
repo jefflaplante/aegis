@@ -592,19 +592,28 @@ struct HouseScreen: View {
 
     @ViewBuilder private func question(_ scene: HouseScene) -> some View {
         if let a = asking {
-            HouseAskPlace(anchor: anchor, device: a.device, below: controlsHeight, moving: seen,
-                shape: askCamera.map { cameras.shot($0.id).shape ?? CameraFrameShape.standard }) { size in
-                HouseAskCard(ask: a, face: after(a) == .waits ? .sending : face(a), prompt: a.prompt(in: entities.queue), yes: answerYes, no: stopAsking,
-                    size: askCamera == nil ? nil : size, look: scene.device(a.device)?.look) {
-                    if let c = askCamera {
-                        HouseCameraPanel(
-                            name: c.name, online: cameras.cameras[c.id]?.online == true, camera: c.id, model: model, hub: cameras, running: seen, bare: true)
-                            .id(c.id)
-                    }
+            Group {
+                if let c = askCamera {
+                    HouseAskShape(shot: cameras.shot(c.id)) { place(a, scene, shape: $0) }
+                } else {
+                    place(a, scene, shape: nil)
                 }
             }
             .id(a.device)
             .transition(.opacity)
+        }
+    }
+
+    private func place(_ a: HouseAsk, _ scene: HouseScene, shape: Double?) -> some View {
+        HouseAskPlace(anchor: anchor, device: a.device, below: controlsHeight, moving: seen, shape: shape) { size in
+            HouseAskCard(ask: a, face: after(a) == .waits ? .sending : face(a), prompt: a.prompt(in: entities.queue), yes: answerYes, no: stopAsking,
+                size: askCamera == nil ? nil : size, look: scene.device(a.device)?.look) {
+                if let c = askCamera {
+                    HouseCameraPanel(
+                        name: c.name, online: cameras.cameras[c.id]?.online == true, camera: c.id, model: model, hub: cameras, running: seen, bare: true)
+                        .id(c.id)
+                }
+            }
         }
     }
 
