@@ -46,6 +46,8 @@ struct SummaryView: View {
                             TButton("Undo", tint: TrainingTint.caution, icon: "arrow.uturn.backward") { model.undoFinish() }
                                 .accessibilityLabel("Undo finish: reopen the session")
                         }
+                    } else {
+                        ContinueButton(model: model, sessionID: sessionID)
                     }
                     TPanel(
                         title: model.snapshot.routine(figures.session.routineID)?.name ?? "Open session", icon: TrainingIcon.done,
@@ -119,6 +121,22 @@ struct SummaryView: View {
     private func close() {
         model.commitFinish()
         if model.path.count > 1 { model.back() } else { model.home() }
+    }
+}
+
+/// Goes on with a session that ended a short while ago. Nothing for one
+/// that ended longer ago, or while another session runs.
+struct ContinueButton: View {
+    @ObservedObject var model: TrainingModel
+    let sessionID: String
+
+    var body: some View {
+        if model.canContinue(sessionID) {
+            TButton("Continue session", tint: TrainingTint.done, wide: true, icon: "play.fill") {
+                model.continueSession(sessionID)
+            }
+            .accessibilityHint("Reopens it with its logged sets, to log more")
+        }
     }
 }
 
@@ -481,6 +499,7 @@ struct SessionDetailView: View {
                                 TBadge("Imported", tint: Palette.dim, icon: "square.and.arrow.down")
                             }
                         }
+                        ContinueButton(model: model, sessionID: sessionID)
                         if !isRunning, figures.session.isFinished {
                             SessionWhenPanel(model: model, session: figures.session)
                         }

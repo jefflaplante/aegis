@@ -73,6 +73,12 @@ public final class TrainingModel: ObservableObject {
     private let now: @Sendable () -> Date
     private var surfaces: [RestSurface]
     private let workout: WorkoutSession
+    /// The end of a workout that is still being saved (the watch can take
+    /// half a minute), and what the workout is to be told once it is: a
+    /// session begun meanwhile would otherwise end with the one before it.
+    private var ending: Task<Void, Never>?
+    private var held: [@MainActor () -> Void] = []
+    private var endings = 0
     private var restWatch: Task<Void, Never>?
 
     public init(
@@ -93,7 +99,7 @@ public final class TrainingModel: ObservableObject {
         // A session that was running when the app was closed: its workout
         // picks up again (the watch's, if it is still going).
         if let plan {
-            self.workout.begin(sessionID: plan.sessionID, at: plan.startedAt)
+            self.workout.begin(sessionID: plan.sessionID, at: plan.workoutStart)
             self.workout.show(plan.workoutStatus(in: snapshot))
         }
     }
@@ -147,7 +153,7 @@ public final class TrainingModel: ObservableObject {
         workout.commanded = nil
         if plan != nil {
             pause()
-            workout.discard()
+            tellWorkout { $0.discard() }
         }
         for surface in surfaces {
             surface.restEnded()
@@ -239,9 +245,19 @@ public final class TrainingModel: ObservableObject {
     private func keep(_ plan: SessionPlan?) {
         self.plan = plan
         try? store.saveActivePlan(plan)
-        if let plan { workout.show(plan.workoutStatus(in: snapshot)) }
+        if let plan {
+            let status = plan.workoutStatus(in: snapshot)
+            tellWorkout { $0.show(status) }
+        }
         let live = plan?.liveState(in: snapshot)
         for surface in surfaces { surface.sessionChanged(live) }
+    }
+
+    /// Tells the workout something now, or, while the one before is still
+    /// being saved, straight after that.
+    private func tellWorkout(_ what: @escaping @MainActor (WorkoutSession) -> Void) {
+        guard ending != nil else { return what(workout) }
+        held.append { [workout] in what(workout) }
     }
 
     // MARK: Session
@@ -258,7 +274,7 @@ public final class TrainingModel: ObservableObject {
                     id: new.sessionID, routineID: routine?.id, routineRev: routine?.rev, startedAt: TrainingTime.string(at),
                     device: .phone), now: at)
             }
-            workout.begin(sessionID: new.sessionID, at: at)
+            tellWorkout { $0.begin(sessionID: new.sessionID, at: at) }
             keep(new)
         }
         if route != .session { path = [.session] }
@@ -309,13 +325,13 @@ public final class TrainingModel: ObservableObject {
     public func logSet() {
         guard var plan else { return }
         let at = now()
-        if plan.isPaused { workout.resume(at: at) }
+        if plan.isPaused { tellWorkout { $0.resume(at: at) } }
         plan.resume(now: at)
         guard let logged = plan.log(exercise: currentExercise, now: at) else { return }
         attempt("The set") { try store.save(logged.record, now: at) }
         lastLogged = logged.record
         keep(plan)
-        workout.setLogged(id: logged.record.id, at: at)
+        tellWorkout { $0.setLogged(id: logged.record.id, at: at) }
         announceRest()
     }
 
@@ -416,7 +432,7 @@ public final class TrainingModel: ObservableObject {
         plan.pause(now: at)
         keep(plan)
         announceRest()
-        workout.pause(at: at)
+        tellWorkout { $0.pause(at: at) }
     }
 
     public func resume() {
@@ -425,7 +441,7 @@ public final class TrainingModel: ObservableObject {
         plan.resume(now: at)
         keep(plan)
         announceRest()
-        workout.resume(at: at)
+        tellWorkout { $0.resume(at: at) }
     }
 
     /// The exercises still to come, in a new order.
@@ -541,13 +557,19 @@ public final class TrainingModel: ObservableObject {
     }
 
     /// Throws the running session away, logged sets and all: nothing is
-    /// kept here, sent, or saved to Health.
+    /// kept here, sent, or saved to Health. A session that had been
+    /// finished before goes back to how it was then.
     public func abandon() {
         guard let plan else { return }
         restWatch?.cancel()
+        if plan.continued != nil {
+            putBack(plan)
+            path = []
+            return
+        }
         for surface in surfaces { surface.restEnded() }
         attempt("The session") { try store.removeSession(id: plan.sessionID, now: now()) }
-        workout.discard()
+        tellWorkout { $0.discard() }
         keep(nil)
         path = []
         requestSync()
@@ -563,9 +585,15 @@ public final class TrainingModel: ObservableObject {
         for surface in surfaces { surface.restEnded() }
         lastLogged = nil
         commitFinish()
+        // Gone on with and nothing more done: it ended when it ended.
+        if plan.continued != nil, plan.setsSinceContinued.isEmpty {
+            putBack(plan)
+            path = [.summary(sessionID: plan.sessionID)]
+            return
+        }
         if plan.loggedCount == 0 {
             attempt("The session") { try store.discardEmptySession(id: plan.sessionID, now: at) }
-            workout.discard()
+            tellWorkout { $0.discard() }
             keep(nil)
             path = []
             requestSync()
@@ -576,6 +604,9 @@ public final class TrainingModel: ObservableObject {
             session.endedAt = TrainingTime.string(at)
             try store.save(session, now: at)
         }
+        // For going on with it later. Not a record: without it the plan is
+        // made from the routine again.
+        try? store.saveFinishedPlan(plan)
         keep(nil)
         finished = Finished(plan: plan, at: at, committed: false)
         path = [.summary(sessionID: plan.sessionID)]
@@ -594,14 +625,28 @@ public final class TrainingModel: ObservableObject {
         done.committed = true
         finished = done
         requestSync()
-        let sessionID = done.plan.sessionID
+        let plan = done.plan
         let at = done.at
-        // Held until it is done: the model may have been retired.
-        Task { [self] in
+        // One end at a time, each after what was asked before it. The model
+        // is held until it is done: it may have been retired.
+        let before = ending
+        let told = held
+        held = []
+        endings += 1
+        let mine = endings
+        ending = Task { [self] in
+            await before?.value
+            for tell in told { tell() }
             // Later: heart rate and the Health workout land here.
-            guard let measured = await self.workout.end(at: at) else { return }
-            self.apply(measured, to: sessionID)
-            self.requestSync()
+            if let measured = await workout.end(at: at) {
+                apply(measured, to: plan, endedAt: at)
+                requestSync()
+            }
+            guard mine == endings else { return }
+            ending = nil
+            let waiting = held
+            held = []
+            for tell in waiting { tell() }
         }
     }
 
@@ -619,6 +664,70 @@ public final class TrainingModel: ObservableObject {
         keep(done.plan)
         path = [.session]
         announceRest()
+    }
+
+    /// How long after its end a session can be gone on with. Later than
+    /// that a set done now belongs to a session of its own day, and one
+    /// that was forgotten is added in the session's screen.
+    public static let continueWindow: TimeInterval = 12 * 3600
+
+    /// Whether `sessionID` is over and can be gone on with now. One
+    /// session at a time: not while another runs.
+    public func canContinue(_ sessionID: String) -> Bool {
+        guard plan == nil, let session = snapshot.session(sessionID), !session.deleted, session.device != .imported,
+              let ended = session.ended else { return false }
+        return now().timeIntervalSince(ended) < Self.continueWindow
+    }
+
+    /// The session that ended last, while it can be gone on with.
+    public var continuable: SessionRecord? {
+        snapshot.finished.filter { canContinue($0.id) }.max { ($0.ended ?? .distantPast) < ($1.ended ?? .distantPast) }
+    }
+
+    /// Goes on with a finished session: it runs again under its id, with
+    /// what was logged and what was left to do. The time since its end
+    /// counts as a pause, and Health gets a second workout for what is
+    /// done from here.
+    public func continueSession(_ sessionID: String) {
+        if let done = finished, !done.committed {
+            if done.plan.sessionID == sessionID { return undoFinish() }
+            commitFinish()
+        }
+        guard canContinue(sessionID), let session = snapshot.session(sessionID) else { return }
+        let at = now()
+        let again = SessionPlan.again(
+            session, kept: (try? store.finishedPlan(sessionID: sessionID)) ?? nil, in: snapshot, now: at)
+        attempt("The session") {
+            guard var session = try store.session(id: sessionID) else { return }
+            session.endedAt = nil
+            try store.save(session, now: at)
+        }
+        guard problem == nil else { return }
+        finished = nil
+        lastLogged = nil
+        tellWorkout { $0.begin(sessionID: sessionID, at: at) }
+        keep(again)
+        path = [.session]
+        announceRest()
+    }
+
+    /// Ends a session gone on with as if it had not been: the sets logged
+    /// since are removed, its end is the one it had, and the workout begun
+    /// for the rest of it is not saved.
+    private func putBack(_ plan: SessionPlan) {
+        guard let continued = plan.continued else { return }
+        for surface in surfaces { surface.restEnded() }
+        lastLogged = nil
+        let at = now()
+        attempt("The session") {
+            for set in plan.setsSinceContinued { try store.removeSet(id: set.id, now: at) }
+            guard var session = try store.session(id: plan.sessionID) else { return }
+            session.endedAt = continued.endedAt
+            try store.save(session, now: at)
+        }
+        tellWorkout { $0.discard() }
+        keep(nil)
+        requestSync()
     }
 
     /// The planned sets that were not logged, logged as planned after
@@ -651,9 +760,17 @@ public final class TrainingModel: ObservableObject {
         if case .summary = route { if path.count > 1 { back() } else { home() } }
     }
 
-    private func apply(_ measured: WorkoutMeasurements, to sessionID: String) {
+    private func apply(_ measured: WorkoutMeasurements, to plan: SessionPlan, endedAt: Date) {
         attempt("The workout") {
-            guard var session = try store.session(id: sessionID) else { return }
+            guard var session = try store.session(id: plan.sessionID) else { return }
+            var measured = measured
+            if let continued = plan.continued {
+                if let earlier = session.hkWorkoutUUID, let new = measured.hkWorkoutUUID, earlier != new {
+                    try store.addEarlierWorkout(earlier, sessionID: session.id)
+                }
+                measured = measured.joined(
+                    to: session, firstS: continued.trainedS, secondS: plan.elapsed(now: endedAt) - continued.trainedS)
+            }
             session.hkWorkoutUUID = measured.hkWorkoutUUID
             session.energyKcal = measured.energyKcal
             session.hrAvg = measured.hrAvg
@@ -693,10 +810,11 @@ public final class TrainingModel: ObservableObject {
     /// it has heard of the session. Not for the session that is running.
     public func removeSession(_ sessionID: String) {
         guard plan?.sessionID != sessionID else { return }
-        let saved = (try? store.session(id: sessionID))??.hkWorkoutUUID
+        let last = (try? store.session(id: sessionID))??.hkWorkoutUUID
+        let saved = ((try? store.takeEarlierWorkouts(sessionID: sessionID)) ?? []) + [last].compactMap { $0 }
         attempt("The removal") { try store.removeSession(id: sessionID, now: now()) }
-        // Its workout in Health goes with it.
-        if let saved { workout.removeSaved(workoutUUID: saved) }
+        // Its workout in Health goes with it, one for each time it ran.
+        for uuid in saved { workout.removeSaved(workoutUUID: uuid) }
         path.removeAll { $0 == .sessionDetail(sessionID: sessionID) || $0 == .summary(sessionID: sessionID) }
         requestSync()
     }

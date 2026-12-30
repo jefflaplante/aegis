@@ -91,12 +91,15 @@ struct SessionView: View {
             sheetView(sheet)
                 .preferredColorScheme(.dark)
         }
-        .alert("Discard session?", isPresented: $confirmDiscard) {
+        .alert(model.plan?.continued == nil ? "Discard session?" : "Discard what was added?", isPresented: $confirmDiscard) {
             Button("Keep going", role: .cancel) {}
             Button("Discard", role: .destructive) { model.abandon() }
         } message: {
             let logged = model.plan?.loggedCount ?? 0
-            Text(logged == 0
+            let added = model.plan?.setsSinceContinued.count ?? 0
+            Text(model.plan?.continued != nil
+                ? "The session goes back to how it was finished\(added == 0 ? "" : ", without the \(added) \(added == 1 ? "set" : "sets") logged since")."
+                : logged == 0
                 ? "Nothing is logged yet. The session is thrown away."
                 : "The \(logged) logged \(logged == 1 ? "set is" : "sets are") thrown away, and no workout is saved to Health.")
         }
