@@ -255,6 +255,11 @@ tiles of that home screen again in one pass of 250 to 310 ms; now it
 builds the tiles that differ (two to four) and the longest pass in a
 minute of the same demo is 56 ms.
 
+What a tile compares must be the tile's own. The states of rows and the
+row actions on their way are kept for the whole home screen, and each tile
+is given only those of its own rows: with all of them, one row's change
+built every tile again.
+
 A hitch of `main_hitch_streaming_ms` is counted while any reply streams,
 in any thread; a turn's line under Last turns counts its own. Diagnostics
 lists the replies still streaming with their hitches so far, and the two

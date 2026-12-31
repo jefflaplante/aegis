@@ -46,7 +46,8 @@ final class RedrawSourceTests: XCTestCase {
                 tile: HomeBoard.tiles(widgets: [SurfaceWidget(id: "rain-card", title: title, slot: HomeBoard.slot, root: .object(["type": .string("text"), "text": .string("Rain")]))]).first { $0.id == "rain-card" }!,
                 freshness: age, folded: folded, kiosk: false, shared: false, notice: nil,
                 busyActions: busy, targets: [HomeTileInputs.Target(id: "p2", label: "2  House")], assistant: "Aegis", demo: true,
-                onGateway: true, listsOffered: false, lists: ListOutbox(), itemStates: [:], flapSound: nil, canReset: false)
+                onGateway: true, listsOffered: false, sheetsOffered: false, sheetButtonsOffered: false,
+                lists: ListOutbox(), itemStates: [:], flapSound: nil, canReset: false)
         }
         let model = AppModel()
         XCTAssertEqual(HomeTileView(model: model, inputs: inputs("Weather")), HomeTileView(model: model, inputs: inputs("Weather")))
@@ -56,6 +57,63 @@ final class RedrawSourceTests: XCTestCase {
         // The minute's tick changes a tile whose age text changed.
         XCTAssertNotEqual(inputs("Weather"), inputs("Weather", age: "1 min ago"))
         XCTAssertNotEqual(inputs("Weather"), inputs("Weather", folded: true))
+    }
+
+    private func tile(_ id: String, in model: AppModel) throws -> HomeTileInputs {
+        let page = try XCTUnwrap(model.homeBoard.first { $0.tiles.contains { $0.id == id } })
+        let tile = try XCTUnwrap(page.tiles.first { $0.id == id })
+        return HomeView(model: model).tileInputs(tile, now: Date(timeIntervalSince1970: 1_798_000_000), targets: [])
+    }
+
+    private func homeOfTwoLists() -> AppModel {
+        let model = AppModel()
+        func list(_ id: String) -> SurfaceWidget {
+            SurfaceWidget(id: id, title: id, slot: HomeBoard.slot, root: .object([
+                "type": .string("list"), "id": .string("rows"),
+                "items": .array([.object(["id": .string("r1"), "title": .string("Row")])]),
+            ]))
+        }
+        model.apply(SurfaceOp(
+            scope: HomeBoard.slot, op: "snapshot", rev: 1, widgets: [list("mail-list"), list("task-list")]))
+        return model
+    }
+
+    /// A row the gateway says something about is drawn again on its own
+    /// tile, and leaves the others as they are.
+    func testARowsStateChangesItsOwnTileOnly() throws {
+        let model = homeOfTwoLists()
+        let mail = try tile("mail-list", in: model), tasks = try tile("task-list", in: model)
+        model.feedDemo(#"{"type":"surface_op","scope":"home","rev":2,"op":"item.state","widget_id":"mail-list","node_id":"rows","item_id":"r1","state":{"flags":{"unread":true}}}"#)
+        XCTAssertEqual(model.home.itemStates.count, 1)
+        XCTAssertNotEqual(try tile("mail-list", in: model), mail)
+        XCTAssertEqual(try tile("task-list", in: model), tasks)
+    }
+
+    /// The same for what this device sent: the pending row, its Undo strip,
+    /// a refusal and a compose line are their own tile's.
+    func testAnActionOnItsWayChangesItsOwnTileOnly() throws {
+        let model = homeOfTwoLists()
+        let tasks = try tile("task-list", in: model)
+        let key = ListRowKey(widgetID: "mail-list", nodeID: "rows", itemID: "r1")
+        var last = try tile("mail-list", in: model)
+        func step(_ what: String, _ change: () -> Void) throws {
+            change()
+            let now = try tile("mail-list", in: model)
+            XCTAssertNotEqual(now, last, what)
+            XCTAssertEqual(try tile("task-list", in: model), tasks, what)
+            last = now
+        }
+        let action = ListAction(id: "archive", label: "Archive", effect: .remove)
+        try step("sent") { _ = model.listOutbox.begin(opID: "a", key: key, action: action, itemTitle: "Row") }
+        try step("undo offered") {
+            model.listOutbox.apply(SurfaceItemResultIn(opID: "a", ok: true, state: "queued", undoMS: 5000), now: Date())
+        }
+        try step("undone") { model.listOutbox.apply(SurfaceItemResultIn(opID: "a", ok: true, state: "cancelled"), now: Date()) }
+        try step("notice") { model.listOutbox.note("Not connected", key: key, now: Date()) }
+        try step("composed") { _ = model.listOutbox.compose(opID: "b", widgetID: "mail-list", nodeID: "rows", text: "Milk") }
+        try step("refused") {
+            model.listOutbox.apply(SurfaceItemResultIn(opID: "b", ok: false, code: "needs_approval"), now: Date())
+        }
     }
 
     func testTheCanvasIsTheSameUntilItsSurfaceOrThreadChanges() {

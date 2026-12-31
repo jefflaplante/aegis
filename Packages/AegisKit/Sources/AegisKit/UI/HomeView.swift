@@ -662,7 +662,7 @@ struct HomeView: View, Equatable {
     }
 
     /// What one tile shows, for `HomeTileView` to compare.
-    private func tileInputs(_ tile: HomeTile, now: Date, targets: [HomePageTiles]) -> HomeTileInputs {
+    func tileInputs(_ tile: HomeTile, now: Date, targets: [HomePageTiles]) -> HomeTileInputs {
         let shared = tile.widget != nil && model.isSharedHomeTile(tile)
         return HomeTileInputs(
             tile: tile,
@@ -677,8 +677,12 @@ struct HomeView: View, Equatable {
             demo: model.demoActive,
             onGateway: tile.widget.map { widget in model.home.widgets.contains { $0.id == widget.id } } ?? false,
             listsOffered: model.listActionsOffered,
-            lists: model.listOutbox,
-            itemStates: model.home.itemStates,
+            sheetsOffered: model.sheetsOffered,
+            sheetButtonsOffered: model.sheetButtonsOffered,
+            // This tile's rows only: with every tile's, one row's change
+            // built every tile again.
+            lists: model.listOutbox.only { $0 == tile.id },
+            itemStates: model.home.itemStates.filter { $0.key.widgetID == tile.id },
             flapSound: tile.widget.map { SceneTree.contains(type: FlapBoardSpec.nodeType, in: $0.root) } == true
                 ? model.settings.flapSound : nil,
             canReset: model.canResetHomeLayout && !tile.overridden.isEmpty)
@@ -777,7 +781,11 @@ struct HomeTileInputs: Equatable {
     /// the agent has not filled).
     let onGateway: Bool
     let listsOffered: Bool
-    /// What lists in the tile show before the gateway has answered.
+    /// Whether rows and buttons that carry a sheet open it.
+    let sheetsOffered: Bool
+    let sheetButtonsOffered: Bool
+    /// What lists in the tile show before the gateway has answered, and the
+    /// gateway's states of their rows: this tile's, not the others'.
     let lists: ListOutbox
     let itemStates: [ListRowKey: ListItemState]
     /// Whether the flap sound is on, for a tile with a split-flap board on

@@ -397,6 +397,16 @@ public struct ListOutbox: Equatable, Sendable {
 
     public init() {}
 
+    /// Only what is about the widgets `keep` takes: what one tile shows of
+    /// it, to compare. The outbox itself stays whole.
+    public func only(_ keep: (_ widgetID: String) -> Bool) -> ListOutbox {
+        var out = self
+        out.sent.removeAll { !keep($0.key.widgetID) }
+        if let notice, !keep(notice.key.widgetID) { out.notice = nil }
+        out.refused = refused.filter { keep($0.key.widgetID) }
+        return out
+    }
+
     /// Records a new gesture and returns its frame.
     public mutating func begin(
         opID: String, key: ListRowKey, action: ListAction, itemTitle: String, option: Int? = nil,
