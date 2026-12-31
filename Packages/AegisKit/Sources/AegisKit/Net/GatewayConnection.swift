@@ -227,6 +227,9 @@ public final class GatewayConnection: @unchecked Sendable {
                 // When a page was read from the socket, before it waits for
                 // the main actor (`RequestPhases`).
                 if case .threadHistory(let page)? = frame { Perf.requests.received(page.requestID, now: decoding.start) }
+                if case .surfaceSheet(let sheet)? = frame {
+                    Perf.sheets.received(sheet.requestID, now: decoding.start, bytes: data.count)
+                }
                 if !online {
                     online = true
                     ConnectTiming.firstFrame(socket)

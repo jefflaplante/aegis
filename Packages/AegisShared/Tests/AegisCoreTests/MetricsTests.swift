@@ -211,7 +211,8 @@ final class MetricsTests: XCTestCase {
         "media_loads_total", "media_load_ms", "media_load_bytes", "media_image_decode_ms",
         "media_image_decode_bytes", "camera_snapshot_ms", "camera_snapshot_bytes",
         "camera_snapshot_failures_total", "entity_state_ms", "entity_state_entities", "home_cache_write_ms",
-        "home_cache_bytes", "thread_switch_ms", "main_hitch_ms", "main_hitch_streaming_ms",
+        "home_cache_bytes", "sheet_opens_total", "sheet_open_ms", "sheet_open_tap_wait_ms", "sheet_open_queue_ms",
+        "sheet_open_round_trip_ms", "sheet_open_main_wait_ms", "sheet_open_build_ms", "sheet_open_draw_ms", "sheet_open_bytes", "thread_switch_ms", "main_hitch_ms", "main_hitch_streaming_ms",
         "main_pass_ms", "publishes_total", "view_bodies_total",
         "ridgeline_frame_ms", "ridgeline_gpu_ms", "ridgeline_spectrum_ms",
     ]
@@ -220,6 +221,7 @@ final class MetricsTests: XCTestCase {
         "thread_history", "thread_op", "session_info", "other", "invalid", "memory", "disk", "network", "joined",
         "failed", "read", "skipped", "read_after_list", "applied", "select", "swipe", "growing", "settled",
         "model", "transcript", "entities", "cameras", "voice", "interface", "home", "tile", "canvas", "chat",
+        "opened", "no_answer", "closed",
     ]
 
     func testTheDeclaredSetIsTheFixedSet() {

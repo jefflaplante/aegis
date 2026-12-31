@@ -53,6 +53,8 @@ public enum MetricLabel: Int, Sendable, CaseIterable {
     // Who said it changed; whose body was run.
     case model, transcript, entities, cameras, voice
     case interface, home, tile, canvas, chat
+    // How the opening of a sheet ended (`failed` too).
+    case opened, noAnswer, closed
 
     /// The label as the export writes it.
     public var name: String {
@@ -92,6 +94,9 @@ public enum MetricLabel: Int, Sendable, CaseIterable {
         case .tile: return "tile"
         case .canvas: return "canvas"
         case .chat: return "chat"
+        case .opened: return "opened"
+        case .noAnswer: return "no_answer"
+        case .closed: return "closed"
         }
     }
 
@@ -146,6 +151,15 @@ public enum Metric: Int, Sendable, CaseIterable {
     case entityStateEntities
     case homeCacheWrite
     case homeCacheBytes
+    case sheetOpens
+    case sheetOpen
+    case sheetOpenTapWait
+    case sheetOpenQueue
+    case sheetOpenRoundTrip
+    case sheetOpenMainWait
+    case sheetOpenBuild
+    case sheetOpenDraw
+    case sheetOpenBytes
     case threadSwitch
     case mainHitch
     case mainHitchStreaming
@@ -327,6 +341,40 @@ public enum Metric: Int, Sendable, CaseIterable {
             return Descriptor("home_cache_write_ms", .home, .milliseconds, "The home screen encoded and written to its file.")
         case .homeCacheBytes:
             return Descriptor("home_cache_bytes", .home, .bytes, "Size of the home screen file written.")
+        case .sheetOpens:
+            return Descriptor(
+                "sheet_opens_total", .home, .count,
+                "Sheets asked for, by how it ended: drawn, refused, not answered in time, or closed before it was drawn.",
+                labels: [.opened, .failed, .noAnswer, .closed])
+        case .sheetOpen:
+            return Descriptor(
+                "sheet_open_ms", .home, .milliseconds,
+                "The tap on a row or button handled to its sheet being drawn: queue, round trip, main wait and draw together.")
+        case .sheetOpenTapWait:
+            return Descriptor(
+                "sheet_open_tap_wait_ms", .home, .milliseconds,
+                "Mac only: the click or key that opened a sheet to the app handling it. Not part of sheet_open_ms.")
+        case .sheetOpenQueue:
+            return Descriptor(
+                "sheet_open_queue_ms", .home, .milliseconds, "The tap handled to the request written to the socket.")
+        case .sheetOpenRoundTrip:
+            return Descriptor(
+                "sheet_open_round_trip_ms", .home, .milliseconds,
+                "The request written to the socket to its answer read from it: the network both ways and the gateway.")
+        case .sheetOpenMainWait:
+            return Descriptor(
+                "sheet_open_main_wait_ms", .home, .milliseconds,
+                "The answer read from the socket to the main thread taking it up: decoding and waiting.")
+        case .sheetOpenBuild:
+            return Descriptor(
+                "sheet_open_build_ms", .home, .milliseconds,
+                "The main thread taking the answer up to the sheet's view being built with it. Inside sheet_open_draw_ms.")
+        case .sheetOpenDraw:
+            return Descriptor(
+                "sheet_open_draw_ms", .home, .milliseconds,
+                "The main thread taking the answer up to the end of the run-loop pass that put the contents in the window.")
+        case .sheetOpenBytes:
+            return Descriptor("sheet_open_bytes", .home, .bytes, "Size of the answer's frame.")
         case .threadSwitch:
             return Descriptor(
                 "thread_switch_ms", .ui, .milliseconds,

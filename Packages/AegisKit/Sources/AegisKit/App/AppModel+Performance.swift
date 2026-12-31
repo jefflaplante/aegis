@@ -2,6 +2,9 @@ import AegisCore
 import AegisScene
 import Foundation
 import os
+#if canImport(AppKit)
+import AppKit
+#endif
 
 /// What the model keeps to measure itself (`Perf`): the turns streaming
 /// now, the text waiting for its flush, and the last few finished turns
@@ -18,6 +21,8 @@ final class PerfState {
     var flushClock = StreamFlushClock()
     /// What the flush under way gathered.
     var flushing: StreamFlushClock.Flush?
+    /// When the model was made, which is when the app was launched.
+    let launched = Perf.registry.now()
 }
 
 extension AppModel {
@@ -148,6 +153,49 @@ extension AppModel {
         Perf.event(Perf.history, "CatchUp", count: read)
     }
 
+    // MARK: Sheets
+
+    /// A sheet is being asked for (`SheetPhases`: the socket says when it
+    /// took the request, and when the answer was read).
+    func perfSheetAsked(_ requestID: String) {
+        let now = Perf.registry.now()
+        Perf.sheets.asked(
+            requestID, now: now, at: Date(), uptimeS: MetricsRegistry.milliseconds(from: perf.launched, to: now) / 1000,
+            tapWaitMS: Self.tapWaitMS(now: now))
+    }
+
+    /// How long ago the click or key being handled was made, by the
+    /// system's stamp on it, so that one that waited behind a busy main
+    /// thread shows. Mac only: UIKit does not say which event is handled.
+    private static func tapWaitMS(now: UInt64) -> Double? {
+        #if canImport(AppKit)
+        guard let event = NSApp?.currentEvent, [.leftMouseUp, .keyDown].contains(event.type) else { return nil }
+        // The last event stays the current one: an old one is not the tap.
+        let wait = Double(now) / 1_000_000 - event.timestamp * 1000
+        return wait >= 0 && wait < 10_000 ? wait : nil
+        #else
+        return nil
+        #endif
+    }
+
+    /// The answer that was waited for is being taken up: a refusal ends
+    /// there, a sheet when its contents are in the window (`perfSheetShown`).
+    func perfSheetHandled(_ frame: SurfaceSheetIn) {
+        let id = frame.requestID, now = Perf.registry.now()
+        guard frame.ok, frame.sheetID != nil else {
+            Perf.sheets.end(id, frame.code == "no_answer" ? .noAnswer : .failed, now: now)
+            return
+        }
+        Perf.sheets.handled(id, now: now)
+    }
+
+    /// The contents of the sheet that was asked for by `requestID` are in
+    /// the window: it is open at the end of this pass of the main run loop,
+    /// which commits them.
+    func perfSheetShown(_ requestID: String) {
+        MainThreadWatch.shared.atEndOfPass { Perf.sheets.end(requestID, .opened, now: Perf.registry.now()) }
+    }
+
     // MARK: The interface
 
     /// The main thread was kept for `ms` by a pass of its run loop that
@@ -177,15 +225,21 @@ extension AppModel {
     func resetDiagnostics() {
         Perf.registry.reset()
         perf.timeline.clearRecent()
+        Perf.sheets.clearRecent()
     }
 
-    /// The metrics as text, then the last turns. The turns' ids are the
+    /// The metrics as text, then the last sheets opened and the last turns. The turns' ids are the
     /// gateway's trace ids, said to be correlation ids where they appear;
     /// nothing else here names anything.
     nonisolated static func diagnosticsText(
-        _ snapshot: MetricsSnapshot, turns: [TurnRecord], underWay: [TurnRecord] = []
+        _ snapshot: MetricsSnapshot, turns: [TurnRecord], underWay: [TurnRecord] = [],
+        sheets: [SheetPhases.Record] = []
     ) -> String {
         var text = snapshot.text
+        if !sheets.isEmpty {
+            text += "# last sheets opened, newest first; at is when the tap was handled, to find it in the gateway's log\n"
+            text += sheets.reversed().map { "sheet \($0.line)" }.joined(separator: "\n") + "\n"
+        }
         if !underWay.isEmpty {
             text += "# replies streaming now, in any thread; their hitches so far are in main_hitch_streaming_ms too\n"
             text += underWay.map { "turn_under_way \($0.line)" }.joined(separator: "\n") + "\n"

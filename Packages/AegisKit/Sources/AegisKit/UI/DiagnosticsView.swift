@@ -167,7 +167,7 @@ struct DiagnosticsView: View {
     private func close() { model.showDiagnostics = false }
 
     /// What Copy and Share give: as read last, so it matches the screen.
-    private var text: String { snapshot.map { AppModel.diagnosticsText($0, turns: turns, underWay: underWay) } ?? "" }
+    private var text: String { snapshot.map { AppModel.diagnosticsText($0, turns: turns, underWay: underWay, sheets: Perf.sheets.recent) } ?? "" }
 
     struct Row: Identifiable {
         let series: MetricSeries
