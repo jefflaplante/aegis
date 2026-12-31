@@ -225,6 +225,10 @@ and none of them may come back:
   every text and redraws every panel in it. The window's root (`RootView`)
   does not watch the model either. Menus that follow the model watch it
   in views of their own.
+- **One op of the home screen says so once.** A write to a published value
+  says the model changed, whether or not the value did, and an animation
+  around it lays the window out for as long as it runs. What an op may
+  settle (a drag, a move, a closed tile) is written only when it did.
 - **An environment value can be compared.** One that cannot (a function)
   is taken to have changed each time it is set, and every view that reads
   the environment is looked at again. `MediaFetch` is equal to another of

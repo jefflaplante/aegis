@@ -116,6 +116,43 @@ final class RedrawSourceTests: XCTestCase {
         }
     }
 
+    /// An op that settles nothing says the model changed once, for the home
+    /// screen itself.
+    func testAHomeOpIsSaidOnce() throws {
+        let model = homeOfTwoLists()
+        var said = 0
+        let watch = model.objectWillChange.sink { said += 1 }
+        defer { watch.cancel() }
+        var tile = try XCTUnwrap(model.home.widgets.first)
+        tile.title = "Another title"
+        model.apply(SurfaceOp(scope: HomeBoard.slot, op: "widget.put", rev: 2, widget: tile))
+        XCTAssertEqual(model.home.rev, 2)
+        XCTAssertEqual(said, 1)
+        model.feedDemo(#"{"type":"surface_op","scope":"home","rev":3,"op":"item.state","widget_id":"mail-list","node_id":"rows","item_id":"r1","state":{"flags":{"unread":true}}}"#)
+        XCTAssertEqual(model.home.rev, 3)
+        XCTAssertEqual(said, 2)
+    }
+
+    /// What an op does settle is still written: a move and a closed tile at
+    /// once, an answered drag after the moment its other tiles take to come.
+    func testAHomeOpStillSettlesMovesDragsAndClosedTiles() async throws {
+        let model = homeOfTwoLists()
+        model.homeMoves.begin("mail-list", to: "p2")
+        model.homeAwaiting = ["mail-list"]
+        model.homeReorders.begin(page: "p1", ids: ["task-list", "mail-list"], moved: "mail-list", column: nil)
+        let tile = try XCTUnwrap(model.home.widgets.first { $0.id == "mail-list" })
+        model.apply(SurfaceOp(scope: HomeBoard.slot, op: "widget.put", rev: 2, widget: tile))
+        XCTAssertTrue(model.homeMoves.pending.isEmpty)
+        XCTAssertTrue(model.homeAwaiting.isEmpty)
+        XCTAssertEqual(model.homeReorders.order, ["task-list", "mail-list"], "held until the rest have come")
+        try await Task.sleep(nanoseconds: 1_000_000_000)
+        XCTAssertTrue(model.homeReorders.pending.isEmpty)
+
+        model.homeReorders.begin(page: "p1", ids: ["task-list", "mail-list"], moved: "mail-list", column: nil)
+        model.apply(SurfaceOp(scope: HomeBoard.slot, op: "snapshot", rev: 3, widgets: [tile]))
+        XCTAssertTrue(model.homeReorders.pending.isEmpty)
+    }
+
     func testTheCanvasIsTheSameUntilItsSurfaceOrThreadChanges() {
         let model = AppModel()
         model.loadDemo()
