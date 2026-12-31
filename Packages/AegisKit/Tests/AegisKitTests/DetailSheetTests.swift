@@ -93,7 +93,7 @@ final class DetailSheetTests: XCTestCase {
         guard let directory = ProcessInfo.processInfo.environment["AEGIS_SNAPSHOT_DIR"], !directory.isEmpty else {
             throw XCTSkip("Set AEGIS_SNAPSHOT_DIR to render plugin sheets.")
         }
-        for name in ["mail", "short"] {
+        for name in ["mail", "short", "recipe", "cook"] {
             let model = AppModel()
             model.loadDemo()
             model.openDemoSheet(name)

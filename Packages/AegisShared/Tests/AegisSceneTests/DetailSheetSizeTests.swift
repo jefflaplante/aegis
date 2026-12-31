@@ -23,8 +23,8 @@ final class DetailSheetSizeTests: XCTestCase {
     }
 
     func testASmallWindowGetsItsShareAndALargeOneTheLimit() {
-        XCTAssertEqual(DetailSheetSize.fitted(in: CGSize(width: 1320, height: 820)), CGSize(width: 1122, height: 697))
-        XCTAssertEqual(DetailSheetSize.fitted(in: CGSize(width: 2560, height: 1440)), CGSize(width: 1200, height: 675))
+        XCTAssertEqual(DetailSheetSize.fitted(in: CGSize(width: 1320, height: 820)), CGSize(width: 1188, height: 738))
+        XCTAssertEqual(DetailSheetSize.fitted(in: CGSize(width: 2560, height: 1440)), CGSize(width: 1800, height: 1013))
     }
 
     func testTurningTheWindowTurnsTheSheet() {

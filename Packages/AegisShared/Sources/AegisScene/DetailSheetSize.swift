@@ -13,10 +13,10 @@ import SwiftUI
 
 public enum DetailSheetSize {
     /// How much of the window a sheet takes, each way.
-    static let share: CGFloat = 0.85
+    static let share: CGFloat = 0.9
     /// The largest a sheet gets, along the window's long side and across it.
-    static let longest: CGFloat = 1200
-    static let shortest: CGFloat = 900
+    static let longest: CGFloat = 1800
+    static let shortest: CGFloat = 1200
     /// What fills less than this much of the sheet gets one of its own
     /// height, and not a mostly empty card.
     static let sparse: CGFloat = 0.5

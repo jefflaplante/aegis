@@ -8,6 +8,8 @@ enum DemoSheets {
         let json: String
         switch name {
         case "short": json = short
+        case "recipe": json = recipe
+        case "cook": json = cook
         default: json = mail
         }
         return try? JSONDecoder().decode(SurfaceWidget.self, from: Data(json.utf8))
@@ -50,7 +52,7 @@ enum DemoSheets {
 }
 
 extension AppModel {
-    /// Opens an invented plugin's sheet over the demo: `mail` or `short`.
+    /// Opens an invented plugin's sheet over the demo: `mail`, `short`, `recipe` or `cook`.
     func openDemoSheet(_ name: String) {
         guard demoMode, let widget = DemoSheets.widget(name) else { return }
         var next = home
