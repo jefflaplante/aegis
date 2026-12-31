@@ -117,7 +117,10 @@ extension AppModel {
     /// screen again (once per such page).
     func homePagesChanged(by op: SurfaceOp) {
         homeReordersChanged(by: op)
-        let confirmed = withAnimation(.easeInOut(duration: 0.25)) { homeMoves.settle(by: op) }
+        // Written only when a move was settled: a write says the model changed.
+        var moves = homeMoves
+        let confirmed = moves.settle(by: op)
+        if moves != homeMoves { withAnimation(.easeInOut(duration: 0.25)) { homeMoves = moves } }
         for id in confirmed { dropFromHomeOrder(id) }
         guard homePageResync.needsSync(widgets: home.widgets, pages: home.pages) else { return }
         Task { [gateway] in try? await gateway?.send(SurfaceSyncOut(sessionKey: nil, scope: HomeBoard.slot)) }

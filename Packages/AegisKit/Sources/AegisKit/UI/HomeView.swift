@@ -662,7 +662,7 @@ struct HomeView: View, Equatable {
     }
 
     /// What one tile shows, for `HomeTileView` to compare.
-    private func tileInputs(_ tile: HomeTile, now: Date, targets: [HomePageTiles]) -> HomeTileInputs {
+    func tileInputs(_ tile: HomeTile, now: Date, targets: [HomePageTiles]) -> HomeTileInputs {
         let shared = tile.widget != nil && model.isSharedHomeTile(tile)
         return HomeTileInputs(
             tile: tile,
@@ -677,8 +677,12 @@ struct HomeView: View, Equatable {
             demo: model.demoActive,
             onGateway: tile.widget.map { widget in model.home.widgets.contains { $0.id == widget.id } } ?? false,
             listsOffered: model.listActionsOffered,
-            lists: model.listOutbox,
-            itemStates: model.home.itemStates,
+            sheetsOffered: model.sheetsOffered,
+            sheetButtonsOffered: model.sheetButtonsOffered,
+            // This tile's rows only: with every tile's, one row's change
+            // built every tile again.
+            lists: model.listOutbox.only { $0 == tile.id },
+            itemStates: model.home.itemStates.filter { $0.key.widgetID == tile.id },
             flapSound: tile.widget.map { SceneTree.contains(type: FlapBoardSpec.nodeType, in: $0.root) } == true
                 ? model.settings.flapSound : nil,
             canReset: model.canResetHomeLayout && !tile.overridden.isEmpty)
@@ -697,6 +701,8 @@ struct HomeView: View, Equatable {
 /// screen that reads something else of the model's must add it here, or it
 /// will show the old value until something listed changes.
 struct HomeInputs: Equatable {
+    /// Without the open sheets: opening one, and what it says, is not the
+    /// home screen's.
     let home: SurfaceState
     let board: [HomePageTiles]
     let pageInView: HomePage
@@ -714,16 +720,21 @@ struct HomeInputs: Equatable {
     let buttons: PluginButtons
     let lists: ListOutbox
     let listActions: Bool
+    let sheets: Bool
+    let sheetButtons: Bool
     let canMove: Bool
     let access: MemberAccess
     let household: Bool
+    /// Whether there is a Canvas button, and a Log food one.
+    let canvasButton: Bool
+    let food: Bool
     let assistant: String
     let kiosk: Bool
     let demo: Bool
 
     @MainActor
     init(_ model: AppModel) {
-        home = model.home
+        home = model.home.withoutSheets
         board = model.homeBoard
         pageInView = model.homePageInView
         pinned = HomeBoard.pinned(widgets: model.surface.widgets)
@@ -736,11 +747,15 @@ struct HomeInputs: Equatable {
         canReset = model.canResetHomeLayout
         notices = model.tileNotices
         buttons = model.pluginButtons
-        lists = model.listOutbox
+        lists = model.listOutbox.only { !PluginSheet.isSheet($0) }
         listActions = model.listActionsOffered
+        sheets = model.sheetsOffered
+        sheetButtons = model.sheetButtonsOffered
         canMove = model.canMoveHomeTiles
         access = model.memberAccess
         household = model.householdAvailable
+        canvasButton = CanvasButton.shown(model)
+        food = model.foodOffered
         assistant = model.assistantName
         kiosk = model.kiosk
         demo = model.demoActive
@@ -777,7 +792,11 @@ struct HomeTileInputs: Equatable {
     /// the agent has not filled).
     let onGateway: Bool
     let listsOffered: Bool
-    /// What lists in the tile show before the gateway has answered.
+    /// Whether rows and buttons that carry a sheet open it.
+    let sheetsOffered: Bool
+    let sheetButtonsOffered: Bool
+    /// What lists in the tile show before the gateway has answered, and the
+    /// gateway's states of their rows: this tile's, not the others'.
     let lists: ListOutbox
     let itemStates: [ListRowKey: ListItemState]
     /// Whether the flap sound is on, for a tile with a split-flap board on

@@ -300,6 +300,17 @@ public struct SurfaceState: Equatable, Sendable {
         itemStates = itemStates.filter { $0.key.widgetID != id }
     }
 
+    /// Home scope: what the home screen shows of this, to compare. Without
+    /// the open sheets and their rows, which are drawn over it, and without
+    /// the revision, which every op moves.
+    public var withoutSheets: SurfaceState {
+        var out = self
+        out.rev = 0
+        out.sheets = []
+        out.itemStates = itemStates.filter { !PluginSheet.isSheet($0.key.widgetID) }
+        return out
+    }
+
     public mutating func reset() { self = SurfaceState() }
 
     @discardableResult

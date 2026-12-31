@@ -225,12 +225,18 @@ and none of them may come back:
   every text and redraws every panel in it. The window's root (`RootView`)
   does not watch the model either. Menus that follow the model watch it
   in views of their own.
+- **One op of the home screen says so once.** A write to a published value
+  says the model changed, whether or not the value did, and an animation
+  around it lays the window out for as long as it runs. What an op may
+  settle (a drag, a move, a closed tile) is written only when it did.
 - **An environment value can be compared.** One that cannot (a function)
   is taken to have changed each time it is set, and every view that reads
   the environment is looked at again. `MediaFetch` is equal to another of
   the same owner for that reason.
 - **The home screen and the canvas do not watch the model.** They are
-  built again when what they show changes (`HomeInputs`, `CanvasInputs`),
+  built again when what they show changes (`HomeInputs`, `CanvasInputs`;
+  a sheet over the home screen, its rows and the op's revision are not
+  among it),
   and in the wide layout they are a tree of their own (`Stage`), so the
   conversation's changes go over the conversation only. A view of theirs
   that reads something new of the model's must add it to those inputs, and
@@ -254,6 +260,11 @@ must have it added there. Before that, one tile's change built all 91
 tiles of that home screen again in one pass of 250 to 310 ms; now it
 builds the tiles that differ (two to four) and the longest pass in a
 minute of the same demo is 56 ms.
+
+What a tile compares must be the tile's own. The states of rows and the
+row actions on their way are kept for the whole home screen, and each tile
+is given only those of its own rows: with all of them, one row's change
+built every tile again.
 
 A hitch of `main_hitch_streaming_ms` is counted while any reply streams,
 in any thread; a turn's line under Last turns counts its own. Diagnostics

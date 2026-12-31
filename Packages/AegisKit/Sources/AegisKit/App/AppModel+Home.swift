@@ -119,8 +119,12 @@ extension AppModel {
 
     /// The gateway answered drags: each is let go once the rest of its
     /// tiles have had a moment to arrive, so none jumps back meanwhile.
+    /// Nothing is written when no drag changed: a write says the model
+    /// changed, and most ops are about no drag.
     func homeReordersChanged(by op: SurfaceOp) {
-        let answered = withAnimation(.easeInOut(duration: 0.25)) { homeReorders.settle(by: op) }
+        var next = homeReorders
+        let answered = next.settle(by: op)
+        if next != homeReorders { withAnimation(.easeInOut(duration: 0.25)) { homeReorders = next } }
         for (page, serial) in answered {
             Task { [weak self] in
                 try? await Task.sleep(nanoseconds: 600_000_000)
@@ -335,7 +339,7 @@ extension AppModel {
     /// The home screen changed: closed shared tiles that are gone or have
     /// changed since are forgotten.
     func sharedTilesChanged() {
-        guard memberAccess.isMember, sharedTileHides.prune(home.widgets) else { return }
+        guard memberAccess.isMember, !sharedTileHides.hidden.isEmpty, sharedTileHides.prune(home.widgets) else { return }
         saveSharedTileHides()
     }
 
@@ -350,6 +354,7 @@ extension AppModel {
     /// The gateway changed the home screen: a close it confirmed, or a tile
     /// it put back, no longer needs hiding here.
     func homeTilesChanged(by op: SurfaceOp) {
+        guard !homeAwaiting.isEmpty else { return } // a write says the model changed
         switch op.op {
         case "snapshot", "widget.clear":
             homeAwaiting = []
