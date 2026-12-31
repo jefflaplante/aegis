@@ -213,6 +213,12 @@ public struct SceneNodeView: View, Equatable {
                     VStack(alignment: .leading, spacing: 10) { children }
                 }
             }
+            // A panel that asks for the accent is the one to look at.
+            .overlay {
+                if node.tone == .accent {
+                    ChamferedRect(cut: 12).fill(Theme.accent.opacity(0.07)).allowsHitTesting(false)
+                }
+            }
         case "spacer":
             let size = CGFloat(node.number("size") ?? 12)
             Color.clear.frame(width: size, height: size)
@@ -1327,14 +1333,22 @@ private struct ActionView: View {
         if flipped { on.toggle() }
         let today = node.tone == .accent
         let side = Theme.scaled(28)
+        // A tick is drawn as one, and a dot is a box still to be ticked.
+        let ticked = label == "\u{2713}"
+        let open = label == "\u{00B7}"
         return Button(action: press) {
-            Text(verbatim: label)
-                .font(Theme.mono(11))
+            Group {
+                if ticked {
+                    Image(systemName: "checkmark").font(.system(size: Theme.scaled(14), weight: .bold))
+                } else {
+                    Text(verbatim: open ? "" : label).font(Theme.mono(11))
+                }
+            }
                 .foregroundStyle(on ? Theme.void : (today ? Theme.accent : Theme.dim))
                 .frame(width: side, height: side)
                 .background {
                     ChamferedRect(cut: 5).fill(on ? Theme.accent.opacity(today ? 1 : 0.8) : Theme.line.opacity(0.25))
-                    ChamferedRect(cut: 5).stroke(today ? Theme.accent : Theme.line, lineWidth: today ? 1.4 : 1)
+                    ChamferedRect(cut: 5).stroke(today ? Theme.accent : (open ? Theme.dim : Theme.line), lineWidth: today || open ? 1.4 : 1)
                 }
                 .contentShape(Rectangle())
         }
@@ -1343,7 +1357,7 @@ private struct ActionView: View {
         .opacity(busy ? 0.45 : 1)
         .animation(.easeInOut(duration: 0.15), value: busy)
         .animation(.easeInOut(duration: 0.15), value: on)
-        .accessibilityLabel("\(label), \(on ? "marked" : "not marked")")
+        .accessibilityLabel((ticked || open ? "" : "\(label), ") + (on ? "marked" : "not marked"))
         .accessibilityAddTraits(on ? .isSelected : [])
     }
 }

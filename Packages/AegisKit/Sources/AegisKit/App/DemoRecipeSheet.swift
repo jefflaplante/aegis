@@ -5,7 +5,7 @@ extension DemoSheets {
         {"id": "plugin.recipes.recipe.0a1b2c3d4e5f", "slot": "home", "title": "Acme Roast Vegetable Pasta", "detail": "for 4", "root": {"type": "stack", "axis": "v", "gap": 14, "children": [
           {"axis": "v", "gap": 12, "type": "stack", "children": [
             {"lines": 4, "style": "body", "type": "text", "value": "A tray of vegetables roasted until sweet, tossed with pasta, garlic and a little of its own water. One tray, one pan, and good cold the next day."},
-            {"gap": 12, "min_cell": 90, "type": "grid", "children": [
+            {"gap": 12, "min_cell": 74, "type": "grid", "children": [
               {"axis": "v", "gap": 2, "type": "stack", "children": [
                 {"align": "center", "axis": "h", "gap": 4, "type": "stack", "children": [
                   {"name": "timer", "size": "s", "tone": "info", "type": "icon"},
@@ -44,100 +44,90 @@ extension DemoSheets {
           {"align": "center", "axis": "h", "gap": 8, "type": "stack", "wrap": true, "children": [
             {"action_id": "cook-mode", "label": "Go on at step 2", "sheet": {"args": {"id": "000000000001"}, "view": "cook"}, "tone": "accent", "type": "action"},
             {"action_id": "shop", "label": "Add to shopping list", "plugin": {"args": {"recipe": "000000000001", "servings": 4}, "tool": "shopping_add"}, "tone": "ok", "type": "action"},
-            {"action_id": "for-fewer", "label": "− 1 serving", "sheet": {"args": {"id": "000000000001", "servings": 3}, "view": "recipe"}, "tone": "info", "type": "action"},
-            {"action_id": "for-more", "label": "+ 1 serving", "sheet": {"args": {"id": "000000000001", "servings": 5}, "view": "recipe"}, "tone": "info", "type": "action"},
-            {"action_id": "for-double", "label": "Double", "sheet": {"args": {"id": "000000000001", "servings": 8}, "view": "recipe"}, "tone": "info", "type": "action"}
+            {"align": "center", "axis": "h", "gap": 8, "type": "stack", "children": [
+              {"action_id": "for-fewer", "label": "− 1 serving", "sheet": {"args": {"id": "000000000001", "servings": 3}, "view": "recipe"}, "tone": "info", "type": "action"},
+              {"action_id": "for-more", "label": "+ 1 serving", "sheet": {"args": {"id": "000000000001", "servings": 5}, "view": "recipe"}, "tone": "info", "type": "action"},
+              {"action_id": "for-double", "label": "Double", "sheet": {"args": {"id": "000000000001", "servings": 8}, "view": "recipe"}, "tone": "info", "type": "action"}
+            ]}
           ]},
           {"columns": 3, "gap": 14, "min_cell": 240, "type": "grid", "children": [
-            {"axis": "v", "gap": 14, "span": 1, "type": "stack", "children": [
-              {"subtitle": "3 of 10 ready", "title": "Ingredients", "tone": "ok", "type": "panel", "children": [
-                {"axis": "v", "gap": 8, "type": "stack", "children": [
-                  {"axis": "h", "gap": 10, "type": "stack", "children": [
-                    {"action_id": "ingredient-1", "label": "✓", "on": true, "plugin": {"args": {"done": false, "ingredient": 1, "recipe": "000000000001"}, "tool": "cook"}, "style": "square", "type": "action"},
-                    {"axis": "v", "gap": 1, "grow": 1, "type": "stack", "children": [
-                      {"style": "body", "tone": "muted", "type": "text", "value": "1", "weight": "bold"},
-                      {"style": "body", "tone": "muted", "type": "text", "value": "large red onion, cut in wedges"}
-                    ]}
-                  ]},
-                  {"axis": "h", "gap": 10, "type": "stack", "children": [
-                    {"action_id": "ingredient-2", "label": "✓", "on": true, "plugin": {"args": {"done": false, "ingredient": 2, "recipe": "000000000001"}, "tool": "cook"}, "style": "square", "type": "action"},
-                    {"axis": "v", "gap": 1, "grow": 1, "type": "stack", "children": [
-                      {"style": "body", "tone": "muted", "type": "text", "value": "2", "weight": "bold"},
-                      {"style": "body", "tone": "muted", "type": "text", "value": "zucchini, sliced"}
-                    ]}
-                  ]},
-                  {"axis": "h", "gap": 10, "type": "stack", "children": [
-                    {"action_id": "ingredient-3", "label": "✓", "on": true, "plugin": {"args": {"done": false, "ingredient": 3, "recipe": "000000000001"}, "tool": "cook"}, "style": "square", "type": "action"},
-                    {"axis": "v", "gap": 1, "grow": 1, "type": "stack", "children": [
-                      {"style": "body", "tone": "muted", "type": "text", "value": "2", "weight": "bold"},
-                      {"style": "body", "tone": "muted", "type": "text", "value": "red bell peppers, in strips"}
-                    ]}
-                  ]},
-                  {"axis": "h", "gap": 10, "type": "stack", "children": [
-                    {"action_id": "ingredient-4", "label": "·", "on": false, "plugin": {"args": {"done": true, "ingredient": 4, "recipe": "000000000001"}, "tool": "cook"}, "style": "square", "type": "action"},
-                    {"axis": "v", "gap": 1, "grow": 1, "type": "stack", "children": [
-                      {"style": "body", "tone": "ok", "type": "text", "value": "3 tbsp", "weight": "bold"},
-                      {"style": "body", "type": "text", "value": "olive oil"}
-                    ]}
-                  ]},
-                  {"axis": "h", "gap": 10, "type": "stack", "children": [
-                    {"action_id": "ingredient-5", "label": "·", "on": false, "plugin": {"args": {"done": true, "ingredient": 5, "recipe": "000000000001"}, "tool": "cook"}, "style": "square", "type": "action"},
-                    {"axis": "v", "gap": 1, "grow": 1, "type": "stack", "children": [
-                      {"style": "body", "tone": "ok", "type": "text", "value": "1 tsp", "weight": "bold"},
-                      {"style": "body", "type": "text", "value": "kosher salt"}
-                    ]}
-                  ]},
-                  {"axis": "h", "gap": 10, "type": "stack", "children": [
-                    {"action_id": "ingredient-6", "label": "·", "on": false, "plugin": {"args": {"done": true, "ingredient": 6, "recipe": "000000000001"}, "tool": "cook"}, "style": "square", "type": "action"},
-                    {"axis": "v", "gap": 1, "grow": 1, "type": "stack", "children": [
-                      {"style": "body", "tone": "ok", "type": "text", "value": "12 oz", "weight": "bold"},
-                      {"style": "body", "type": "text", "value": "penne"}
-                    ]}
-                  ]},
-                  {"axis": "h", "gap": 10, "type": "stack", "children": [
-                    {"action_id": "ingredient-7", "label": "·", "on": false, "plugin": {"args": {"done": true, "ingredient": 7, "recipe": "000000000001"}, "tool": "cook"}, "style": "square", "type": "action"},
-                    {"axis": "v", "gap": 1, "grow": 1, "type": "stack", "children": [
-                      {"style": "body", "tone": "ok", "type": "text", "value": "3 cloves", "weight": "bold"},
-                      {"style": "body", "type": "text", "value": "garlic, minced"}
-                    ]}
-                  ]},
-                  {"axis": "h", "gap": 10, "type": "stack", "children": [
-                    {"action_id": "ingredient-8", "label": "·", "on": false, "plugin": {"args": {"done": true, "ingredient": 8, "recipe": "000000000001"}, "tool": "cook"}, "style": "square", "type": "action"},
-                    {"axis": "v", "gap": 1, "grow": 1, "type": "stack", "children": [
-                      {"style": "body", "tone": "ok", "type": "text", "value": "½ cup", "weight": "bold"},
-                      {"style": "body", "type": "text", "value": "grated parmesan"}
-                    ]}
-                  ]},
-                  {"axis": "h", "gap": 10, "type": "stack", "children": [
-                    {"action_id": "ingredient-9", "label": "·", "on": false, "plugin": {"args": {"done": true, "ingredient": 9, "recipe": "000000000001"}, "tool": "cook"}, "style": "square", "type": "action"},
-                    {"axis": "v", "gap": 1, "grow": 1, "type": "stack", "children": [
-                      {"style": "body", "tone": "ok", "type": "text", "value": "1", "weight": "bold"},
-                      {"style": "body", "type": "text", "value": "lemon"}
-                    ]}
-                  ]},
-                  {"axis": "h", "gap": 10, "type": "stack", "children": [
-                    {"action_id": "ingredient-10", "label": "·", "on": false, "plugin": {"args": {"done": true, "ingredient": 10, "recipe": "000000000001"}, "tool": "cook"}, "style": "square", "type": "action"},
-                    {"axis": "v", "children": [{"style": "body", "type": "text", "value": "Fresh basil, to serve"}], "gap": 1, "grow": 1, "type": "stack"}
+            {"span": 1, "subtitle": "3 of 10 ready", "title": "Ingredients", "tone": "ok", "type": "panel", "children": [
+              {"axis": "v", "gap": 8, "type": "stack", "children": [
+                {"axis": "h", "gap": 10, "type": "stack", "children": [
+                  {"action_id": "ingredient-1", "label": "✓", "on": true, "plugin": {"args": {"done": false, "ingredient": 1, "recipe": "000000000001"}, "tool": "cook"}, "style": "square", "type": "action"},
+                  {"axis": "v", "gap": 1, "grow": 1, "type": "stack", "children": [
+                    {"style": "body", "tone": "muted", "type": "text", "value": "1", "weight": "bold"},
+                    {"style": "body", "tone": "muted", "type": "text", "value": "large red onion, cut in wedges"}
                   ]}
-                ]}
-              ]},
-              {"subtitle": "per serving", "title": "Nutrition", "tone": "info", "type": "panel", "children": [
-                {"columns": 2, "gap": 12, "type": "grid", "children": [
-                  {"label": "Calories", "size": "s", "tone": "accent", "type": "metric", "unit": "kcal", "value": "480"},
-                  {"label": "Protein", "size": "s", "tone": "ok", "type": "metric", "unit": "g", "value": "16"},
-                  {"label": "Carbs", "size": "s", "tone": "info", "type": "metric", "unit": "g", "value": "74"},
-                  {"label": "Fat", "size": "s", "tone": "warn", "type": "metric", "unit": "g", "value": "14"}
                 ]},
-                {"pairs": [{"k": "Fiber", "v": "8 g"}, {"k": "Sugar", "v": "11 g"}, {"k": "Sodium", "v": "610 mg"}], "type": "kv"},
-                {"style": "caption", "tone": "muted", "type": "text", "value": "Figures from the page."}
+                {"axis": "h", "gap": 10, "type": "stack", "children": [
+                  {"action_id": "ingredient-2", "label": "✓", "on": true, "plugin": {"args": {"done": false, "ingredient": 2, "recipe": "000000000001"}, "tool": "cook"}, "style": "square", "type": "action"},
+                  {"axis": "v", "gap": 1, "grow": 1, "type": "stack", "children": [
+                    {"style": "body", "tone": "muted", "type": "text", "value": "2", "weight": "bold"},
+                    {"style": "body", "tone": "muted", "type": "text", "value": "zucchini, sliced"}
+                  ]}
+                ]},
+                {"axis": "h", "gap": 10, "type": "stack", "children": [
+                  {"action_id": "ingredient-3", "label": "✓", "on": true, "plugin": {"args": {"done": false, "ingredient": 3, "recipe": "000000000001"}, "tool": "cook"}, "style": "square", "type": "action"},
+                  {"axis": "v", "gap": 1, "grow": 1, "type": "stack", "children": [
+                    {"style": "body", "tone": "muted", "type": "text", "value": "2", "weight": "bold"},
+                    {"style": "body", "tone": "muted", "type": "text", "value": "red bell peppers, in strips"}
+                  ]}
+                ]},
+                {"axis": "h", "gap": 10, "type": "stack", "children": [
+                  {"action_id": "ingredient-4", "label": "·", "on": false, "plugin": {"args": {"done": true, "ingredient": 4, "recipe": "000000000001"}, "tool": "cook"}, "style": "square", "type": "action"},
+                  {"axis": "v", "gap": 1, "grow": 1, "type": "stack", "children": [
+                    {"style": "body", "tone": "ok", "type": "text", "value": "3 tbsp", "weight": "bold"},
+                    {"style": "body", "type": "text", "value": "olive oil"}
+                  ]}
+                ]},
+                {"axis": "h", "gap": 10, "type": "stack", "children": [
+                  {"action_id": "ingredient-5", "label": "·", "on": false, "plugin": {"args": {"done": true, "ingredient": 5, "recipe": "000000000001"}, "tool": "cook"}, "style": "square", "type": "action"},
+                  {"axis": "v", "gap": 1, "grow": 1, "type": "stack", "children": [
+                    {"style": "body", "tone": "ok", "type": "text", "value": "1 tsp", "weight": "bold"},
+                    {"style": "body", "type": "text", "value": "kosher salt"}
+                  ]}
+                ]},
+                {"axis": "h", "gap": 10, "type": "stack", "children": [
+                  {"action_id": "ingredient-6", "label": "·", "on": false, "plugin": {"args": {"done": true, "ingredient": 6, "recipe": "000000000001"}, "tool": "cook"}, "style": "square", "type": "action"},
+                  {"axis": "v", "gap": 1, "grow": 1, "type": "stack", "children": [
+                    {"style": "body", "tone": "ok", "type": "text", "value": "12 oz", "weight": "bold"},
+                    {"style": "body", "type": "text", "value": "penne"}
+                  ]}
+                ]},
+                {"axis": "h", "gap": 10, "type": "stack", "children": [
+                  {"action_id": "ingredient-7", "label": "·", "on": false, "plugin": {"args": {"done": true, "ingredient": 7, "recipe": "000000000001"}, "tool": "cook"}, "style": "square", "type": "action"},
+                  {"axis": "v", "gap": 1, "grow": 1, "type": "stack", "children": [
+                    {"style": "body", "tone": "ok", "type": "text", "value": "3 cloves", "weight": "bold"},
+                    {"style": "body", "type": "text", "value": "garlic, minced"}
+                  ]}
+                ]},
+                {"axis": "h", "gap": 10, "type": "stack", "children": [
+                  {"action_id": "ingredient-8", "label": "·", "on": false, "plugin": {"args": {"done": true, "ingredient": 8, "recipe": "000000000001"}, "tool": "cook"}, "style": "square", "type": "action"},
+                  {"axis": "v", "gap": 1, "grow": 1, "type": "stack", "children": [
+                    {"style": "body", "tone": "ok", "type": "text", "value": "½ cup", "weight": "bold"},
+                    {"style": "body", "type": "text", "value": "grated parmesan"}
+                  ]}
+                ]},
+                {"axis": "h", "gap": 10, "type": "stack", "children": [
+                  {"action_id": "ingredient-9", "label": "·", "on": false, "plugin": {"args": {"done": true, "ingredient": 9, "recipe": "000000000001"}, "tool": "cook"}, "style": "square", "type": "action"},
+                  {"axis": "v", "gap": 1, "grow": 1, "type": "stack", "children": [
+                    {"style": "body", "tone": "ok", "type": "text", "value": "1", "weight": "bold"},
+                    {"style": "body", "type": "text", "value": "lemon"}
+                  ]}
+                ]},
+                {"axis": "h", "gap": 10, "type": "stack", "children": [
+                  {"action_id": "ingredient-10", "label": "·", "on": false, "plugin": {"args": {"done": true, "ingredient": 10, "recipe": "000000000001"}, "tool": "cook"}, "style": "square", "type": "action"},
+                  {"axis": "v", "children": [{"style": "body", "type": "text", "value": "Fresh basil, to serve"}], "gap": 1, "grow": 1, "type": "stack"}
+                ]}
               ]}
             ]},
-            {"span": 2, "subtitle": "1 of 6 done", "title": "Method", "type": "panel", "children": [
+            {"span": 2, "subtitle": "1 of 6 done", "title": "Method", "tone": "muted", "type": "panel", "children": [
               {"axis": "v", "gap": 12, "type": "stack", "children": [
                 {"tone": "ok", "type": "progress", "value": 0.16666666666666666},
-                {"axis": "h", "gap": 10, "type": "stack", "children": [
+                {"align": "center", "axis": "h", "gap": 10, "type": "stack", "children": [
                   {"action_id": "step-1", "label": "✓", "on": true, "plugin": {"args": {"done": false, "recipe": "000000000001", "step": 1}, "tool": "cook"}, "style": "square", "type": "action"},
-                  {"grow": 1, "lines": 1, "style": "body", "tone": "muted", "type": "text", "value": "Heat the oven to 425°F and line a large tray with paper."}
+                  {"grow": 1, "lines": 2, "style": "body", "tone": "muted", "type": "text", "value": "Heat the oven to 425°F and line a large tray with paper."}
                 ]},
                 {"title": "Next: step 2", "tone": "accent", "type": "panel", "children": [
                   {"axis": "h", "gap": 12, "type": "stack", "children": [
@@ -182,7 +172,19 @@ extension DemoSheets {
               ]}
             ]}
           ]},
-          {"children": [{"style": "body", "type": "text", "value": "Better with more garlic than it says."}], "title": "Notes", "tone": "info", "type": "panel"}
+          {"subtitle": "per serving", "title": "Nutrition", "tone": "info", "type": "panel", "children": [
+            {"gap": 12, "min_cell": 74, "type": "grid", "children": [
+              {"label": "Calories", "size": "s", "tone": "accent", "type": "metric", "unit": "kcal", "value": "480"},
+              {"label": "Protein", "size": "s", "tone": "ok", "type": "metric", "unit": "g", "value": "16"},
+              {"label": "Carbs", "size": "s", "tone": "info", "type": "metric", "unit": "g", "value": "74"},
+              {"label": "Fat", "size": "s", "tone": "warn", "type": "metric", "unit": "g", "value": "14"}
+            ]},
+            {"pairs": [{"k": "Fiber", "v": "8 g"}, {"k": "Sugar", "v": "11 g"}, {"k": "Sodium", "v": "610 mg"}], "type": "kv"},
+            {"style": "caption", "tone": "muted", "type": "text", "value": "Figures from the page."}
+          ]},
+          {"title": "Notes", "tone": "muted", "type": "panel", "children": [
+            {"style": "body", "type": "text", "value": "Better with more garlic than it says."}
+          ]}
         ]}}
         """
 
@@ -191,7 +193,7 @@ extension DemoSheets {
           {"tone": "ok", "type": "progress", "value": 0.16666666666666666},
           {"title": "Step 2 of 6", "tone": "accent", "type": "panel", "children": [
             {"axis": "v", "gap": 14, "type": "stack", "children": [
-              {"size": "l", "style": "title", "type": "text", "value": "Toss the onion, zucchini and bell peppers with the olive oil and salt, and spread them in one layer.", "weight": "medium"},
+              {"size": "xl", "style": "title", "type": "text", "value": "Toss the onion, zucchini and bell peppers with the olive oil and salt, and spread them in one layer.", "weight": "medium"},
               {"size": "l", "style": "body", "tone": "ok", "type": "text", "value": "1 large red onion  ·  2 zucchini  ·  2 red bell peppers  ·  3 tbsp olive oil  ·  1 tsp kosher salt"}
             ]}
           ]},
