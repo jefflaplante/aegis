@@ -1120,9 +1120,8 @@ the gateway sends the nearest thing an older client draws.
   before the "updated" time and quieter than the title ("2 rooms"). A
   sheet shows its own beside its title.
 - **The size of a sheet of details** (a row's details, a plugin's sheet) is
-  one rule, `DetailSheetSize`: 90% of the window in the window's own shape,
-  no larger than 1800 by 1200 points (1200 by 1800 when the window is
-  upright). What fills less than half of that gets a sheet as tall as
+  one rule, `DetailSheetSize`: 90% of the window's width, up to 1800 points,
+  and 95% of its height. What needs less height gets a sheet as tall as
   itself. On a phone it takes the width. `--demo --demo-sheet` opens an
   invented mail, `--demo-sheet=short` one with three rows, `=recipe` and
   `=cook` a recipe.

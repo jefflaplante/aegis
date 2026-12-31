@@ -12,25 +12,18 @@ final class DetailSheetSizeTests: XCTestCase {
         CGSize(width: 1210, height: 834), CGSize(width: 834, height: 1210), CGSize(width: 744, height: 1133),
     ]
 
-    func testASheetHasTheShapeOfItsWindowAndStaysInsideTheLimits() {
+    func testASheetTakesNearlyTheWholeHeightAndStaysInsideTheWindow() {
         for window in windows {
             let sheet = DetailSheetSize.fitted(in: window)
-            XCTAssertEqual(sheet.width / sheet.height, window.width / window.height, accuracy: 0.01, "\(window)")
+            XCTAssertEqual(sheet.height, window.height * DetailSheetSize.tall, accuracy: 1, "\(window)")
             XCTAssertLessThanOrEqual(sheet.width, window.width * DetailSheetSize.share + 1)
-            XCTAssertLessThanOrEqual(max(sheet.width, sheet.height), DetailSheetSize.longest)
-            XCTAssertLessThanOrEqual(min(sheet.width, sheet.height), DetailSheetSize.shortest)
+            XCTAssertLessThanOrEqual(sheet.width, DetailSheetSize.widest)
         }
     }
 
     func testASmallWindowGetsItsShareAndALargeOneTheLimit() {
-        XCTAssertEqual(DetailSheetSize.fitted(in: CGSize(width: 1320, height: 820)), CGSize(width: 1188, height: 738))
-        XCTAssertEqual(DetailSheetSize.fitted(in: CGSize(width: 2560, height: 1440)), CGSize(width: 1800, height: 1013))
-    }
-
-    func testTurningTheWindowTurnsTheSheet() {
-        let across = DetailSheetSize.fitted(in: CGSize(width: 1376, height: 1032))
-        let upright = DetailSheetSize.fitted(in: CGSize(width: 1032, height: 1376))
-        XCTAssertEqual(across, CGSize(width: upright.height, height: upright.width))
+        XCTAssertEqual(DetailSheetSize.fitted(in: CGSize(width: 1320, height: 820)), CGSize(width: 1188, height: 779))
+        XCTAssertEqual(DetailSheetSize.fitted(in: CGSize(width: 2560, height: 1440)), CGSize(width: 1800, height: 1368))
     }
 
     func testAWindowNotYetMeasuredStillHasASize() {

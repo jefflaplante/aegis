@@ -5,7 +5,7 @@ extension DemoSheets {
         {"id": "plugin.recipes.recipe.0a1b2c3d4e5f", "slot": "home", "title": "Acme Roast Vegetable Pasta", "detail": "for 4", "root": {"type": "stack", "axis": "v", "gap": 14, "children": [
           {"axis": "v", "gap": 12, "type": "stack", "children": [
             {"lines": 4, "style": "body", "type": "text", "value": "A tray of vegetables roasted until sweet, tossed with pasta, garlic and a little of its own water. One tray, one pan, and good cold the next day."},
-            {"gap": 12, "min_cell": 74, "type": "grid", "children": [
+            {"align": "center", "axis": "h", "gap": 22, "type": "stack", "wrap": true, "children": [
               {"axis": "v", "gap": 2, "type": "stack", "children": [
                 {"align": "center", "axis": "h", "gap": 4, "type": "stack", "children": [
                   {"name": "timer", "size": "s", "tone": "info", "type": "icon"},
@@ -132,7 +132,7 @@ extension DemoSheets {
                     {"action_id": "step-2", "label": "2", "on": false, "plugin": {"args": {"done": true, "recipe": "000000000001", "step": 2}, "tool": "cook"}, "style": "square", "tone": "accent", "type": "action"},
                     {"axis": "v", "gap": 8, "grow": 1, "type": "stack", "children": [
                       {"size": "l", "style": "body", "type": "text", "value": "Toss the onion, zucchini and bell peppers with the olive oil and salt, and spread them in one layer.", "weight": "medium"},
-                      {"style": "caption", "tone": "ok", "type": "text", "value": "1 large red onion  ·  2 zucchini  ·  2 red bell peppers  ·  3 tbsp olive oil  ·  1 tsp kosher salt"}
+                      {"style": "caption", "tone": "ok", "type": "text", "value": "1 large red onion  ·  2 zucchini  ·  2 red bell peppers  ·  3 tbsp olive oil  ·  1 tsp kosher salt"}
                     ]}
                   ]}
                 ]},
@@ -148,7 +148,7 @@ extension DemoSheets {
                   {"axis": "v", "gap": 5, "grow": 1, "type": "stack", "children": [
                     {"style": "body", "type": "text", "value": "Meanwhile boil the penne until just tender, about 11 minutes, and keep a cup of its water."},
                     {"align": "center", "axis": "h", "children": [{"style": "chip", "tone": "warn", "type": "text", "value": "11 min"}], "gap": 6, "type": "stack"},
-                    {"style": "caption", "tone": "ok", "type": "text", "value": "12 oz penne in all"}
+                    {"style": "caption", "tone": "ok", "type": "text", "value": "12 oz penne in all"}
                   ]}
                 ]},
                 {"axis": "h", "gap": 10, "type": "stack", "children": [
@@ -156,14 +156,14 @@ extension DemoSheets {
                   {"axis": "v", "gap": 5, "grow": 1, "type": "stack", "children": [
                     {"style": "body", "type": "text", "value": "Warm the garlic in the empty pan for 1 minute, then add the penne, the vegetables and a splash of the water."},
                     {"align": "center", "axis": "h", "children": [{"style": "chip", "tone": "warn", "type": "text", "value": "1 min"}], "gap": 6, "type": "stack"},
-                    {"style": "caption", "tone": "ok", "type": "text", "value": "12 oz penne in all  ·  3 cloves garlic"}
+                    {"style": "caption", "tone": "ok", "type": "text", "value": "12 oz penne in all  ·  3 cloves garlic"}
                   ]}
                 ]},
                 {"axis": "h", "gap": 10, "type": "stack", "children": [
                   {"action_id": "step-6", "label": "6", "on": false, "plugin": {"args": {"done": true, "recipe": "000000000001", "step": 6}, "tool": "cook"}, "style": "square", "type": "action"},
                   {"axis": "v", "gap": 5, "grow": 1, "type": "stack", "children": [
                     {"style": "body", "type": "text", "value": "Stir in the parmesan and the juice of the lemon, and finish with basil."},
-                    {"style": "caption", "tone": "ok", "type": "text", "value": "½ cup grated parmesan  ·  1 lemon"}
+                    {"style": "caption", "tone": "ok", "type": "text", "value": "½ cup grated parmesan  ·  1 lemon"}
                   ]}
                 ]},
                 {"action_id": "restart", "label": "Start over", "plugin": {"args": {"recipe": "000000000001", "restart": true}, "tool": "cook"}, "tone": "muted", "type": "action"}
@@ -172,7 +172,7 @@ extension DemoSheets {
           ]},
           {"subtitle": "per serving", "title": "Nutrition", "tone": "info", "type": "panel", "children": [
             {"columns": 2, "gap": 20, "min_cell": 260, "type": "grid", "children": [
-              {"columns": 4, "gap": 12, "type": "grid", "children": [
+              {"align": "center", "axis": "h", "gap": 22, "type": "stack", "wrap": true, "children": [
                 {"axis": "v", "gap": 2, "type": "stack", "children": [
                   {"style": "label", "type": "text", "value": "Calories"},
                   {"size": "m", "style": "mono", "tone": "accent", "type": "text", "value": "480 kcal"}
@@ -206,7 +206,7 @@ extension DemoSheets {
           {"title": "Step 2 of 6", "tone": "accent", "type": "panel", "children": [
             {"axis": "v", "gap": 14, "type": "stack", "children": [
               {"size": "xl", "style": "title", "type": "text", "value": "Toss the onion, zucchini and bell peppers with the olive oil and salt, and spread them in one layer.", "weight": "medium"},
-              {"size": "l", "style": "body", "tone": "ok", "type": "text", "value": "1 large red onion  ·  2 zucchini  ·  2 red bell peppers  ·  3 tbsp olive oil  ·  1 tsp kosher salt"}
+              {"size": "l", "style": "body", "tone": "ok", "type": "text", "value": "1 large red onion  ·  2 zucchini  ·  2 red bell peppers  ·  3 tbsp olive oil  ·  1 tsp kosher salt"}
             ]}
           ]},
           {"lines": 2, "style": "caption", "tone": "muted", "type": "text", "value": "Then: Roast for 25 to 30 minutes, turning once, until the edges are brown."},
