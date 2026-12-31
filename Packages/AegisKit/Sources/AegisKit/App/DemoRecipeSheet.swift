@@ -5,7 +5,7 @@ extension DemoSheets {
         {"id": "plugin.recipes.recipe.0a1b2c3d4e5f", "slot": "home", "title": "Acme Roast Vegetable Pasta", "detail": "for 4", "root": {"type": "stack", "axis": "v", "gap": 14, "children": [
           {"axis": "v", "gap": 12, "type": "stack", "children": [
             {"lines": 4, "style": "body", "type": "text", "value": "A tray of vegetables roasted until sweet, tossed with pasta, garlic and a little of its own water. One tray, one pan, and good cold the next day."},
-            {"gap": 12, "min_cell": 74, "type": "grid", "children": [
+            {"align": "center", "axis": "h", "gap": 22, "type": "stack", "wrap": true, "children": [
               {"axis": "v", "gap": 2, "type": "stack", "children": [
                 {"align": "center", "axis": "h", "gap": 4, "type": "stack", "children": [
                   {"name": "timer", "size": "s", "tone": "info", "type": "icon"},
@@ -172,7 +172,7 @@ extension DemoSheets {
           ]},
           {"subtitle": "per serving", "title": "Nutrition", "tone": "info", "type": "panel", "children": [
             {"columns": 2, "gap": 20, "min_cell": 260, "type": "grid", "children": [
-              {"columns": 4, "gap": 12, "type": "grid", "children": [
+              {"align": "center", "axis": "h", "gap": 22, "type": "stack", "wrap": true, "children": [
                 {"axis": "v", "gap": 2, "type": "stack", "children": [
                   {"style": "label", "type": "text", "value": "Calories"},
                   {"size": "m", "style": "mono", "tone": "accent", "type": "text", "value": "480 kcal"}

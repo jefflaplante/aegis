@@ -1,12 +1,13 @@
 #if os(macOS)
 @testable import AegisCore
+import AegisDesign
 @testable import AegisScene
 import AppKit
 import SwiftUI
 import XCTest
 @testable import AegisKit
 
-/// A row's details open in a sheet of the window's shape, and follow the
+/// A row's details open in a sheet sized to the window, and follow the
 /// window when it is resized. With AEGIS_SNAPSHOT_DIR set, what is on
 /// screen is also written there.
 @MainActor
@@ -68,14 +69,20 @@ final class DetailSheetTests: XCTestCase {
         return try XCTUnwrap(ListSpec(try XCTUnwrap(SceneNode(tile.root))).items.first { $0.id == "r4" })
     }
 
-    func testAnArticleTakesTheWindowsShapeAndFollowsIt() throws {
+    func testAnArticleIsSizedToTheWindowAndFollowsIt() throws {
         let item = try article()
         let sheet = try open(item, in: CGSize(width: 1100, height: 700))
-        XCTAssertEqual(sheet.contentLayoutRect.size, DetailSheetSize.fitted(in: CGSize(width: 1100, height: 700)))
+        func check(_ size: CGSize, line: UInt = #line) {
+            let most = DetailSheetSize.fitted(in: size), got = sheet.contentLayoutRect.size
+            XCTAssertEqual(got.width, most.width, line: line)
+            XCTAssertLessThanOrEqual(got.height, most.height, line: line)
+            XCTAssertGreaterThan(got.height, most.height / 2, line: line)
+        }
+        check(CGSize(width: 1100, height: 700))
         try snapshot(sheet, "details-article.png")
         window?.setContentSize(CGSize(width: 800, height: 640))
         settle(0.8)
-        XCTAssertEqual(sheet.contentLayoutRect.size, DetailSheetSize.fitted(in: CGSize(width: 800, height: 640)))
+        check(CGSize(width: 800, height: 640))
     }
 
     func testARowWithLittleToSayGetsAShortSheet() throws {
@@ -93,7 +100,9 @@ final class DetailSheetTests: XCTestCase {
         guard let directory = ProcessInfo.processInfo.environment["AEGIS_SNAPSHOT_DIR"], !directory.isEmpty else {
             throw XCTSkip("Set AEGIS_SNAPSHOT_DIR to render plugin sheets.")
         }
-        for name in ["mail", "short", "recipe", "cook"] {
+        defer { TextSize.chosen = 1 }
+        for (name, text) in [("mail", 1), ("short", 1), ("recipe", 1), ("recipe", 1.5), ("cook", 1)] as [(String, CGFloat)] {
+            TextSize.chosen = text
             let model = AppModel()
             model.loadDemo()
             model.openDemoSheet(name)
@@ -106,7 +115,7 @@ final class DetailSheetTests: XCTestCase {
             window.orderFront(nil)
             self.window = window
             settle(1.5)
-            try snapshot(window, "plugin-sheet-\(name).png")
+            try snapshot(window, "plugin-sheet-\(name)\(text == 1 ? "" : "-large-text").png")
             window.orderOut(nil)
         }
     }

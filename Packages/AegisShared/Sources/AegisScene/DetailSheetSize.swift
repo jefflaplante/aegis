@@ -6,31 +6,27 @@ import SwiftUI
 // sheet (a list row's own details, a plugin's sheet over the window, Aegis
 // Health's sheets), so that they do not drift apart again.
 //
-// On a Mac and an iPad it is the window, made smaller: the same shape,
-// `share` of its size, and never past a box of `longest` by `shortest`
-// points, which stands on end when the window does. On a phone, and in a
-// narrow split of an iPad, it is the whole width.
+// On a Mac and an iPad it takes nearly all of the window's height, since
+// what it shows is read downwards, and `share` of its width up to `widest`.
+// What needs less height gets less. On a phone, and in a narrow split of an
+// iPad, it is the whole width.
 
 public enum DetailSheetSize {
-    /// How much of the window a sheet takes, each way.
+    /// How much of the window's width and height a sheet takes.
     static let share: CGFloat = 0.9
-    /// The largest a sheet gets, along the window's long side and across it.
-    static let longest: CGFloat = 1800
-    static let shortest: CGFloat = 1200
-    /// What fills less than this much of the sheet gets one of its own
-    /// height, and not a mostly empty card.
+    static let tall: CGFloat = 0.95
+    /// The widest a sheet gets.
+    static let widest: CGFloat = 1800
+    /// What fills less than this much of the sheet is a short one.
     static let sparse: CGFloat = 0.5
     /// Lines of prose are no wider than this at the standard text size: the
     /// eye loses its place on the way back from a longer one.
     static let readingWidth: CGFloat = 860
 
-    /// The sheet for a window of `window`: its shape, inside the limits.
+    /// The most a sheet takes of a window of `window`.
     public static func fitted(in window: CGSize) -> CGSize {
         guard window.width > 0, window.height > 0 else { return CGSize(width: 900, height: 640) }
-        let wide = window.width >= window.height
-        let limit = CGSize(width: wide ? longest : shortest, height: wide ? shortest : longest)
-        let scale = min(share, limit.width / window.width, limit.height / window.height)
-        return CGSize(width: (window.width * scale).rounded(), height: (window.height * scale).rounded())
+        return CGSize(width: min(window.width * share, widest).rounded(), height: (window.height * tall).rounded())
     }
 
     /// Whether content of this height takes a sheet of the whole height.
@@ -144,7 +140,7 @@ private struct DetailSheetFrame: ViewModifier {
 
     private var height: CGFloat {
         let full = room.sheet.height
-        guard let content, !DetailSheetSize.fills(content, of: full) else { return full }
+        guard let content else { return full }
         return min(full, max(content.rounded(.up), 240))
     }
 }
