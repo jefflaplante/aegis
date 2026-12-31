@@ -701,6 +701,8 @@ struct HomeView: View, Equatable {
 /// screen that reads something else of the model's must add it here, or it
 /// will show the old value until something listed changes.
 struct HomeInputs: Equatable {
+    /// Without the open sheets: opening one, and what it says, is not the
+    /// home screen's.
     let home: SurfaceState
     let board: [HomePageTiles]
     let pageInView: HomePage
@@ -718,16 +720,21 @@ struct HomeInputs: Equatable {
     let buttons: PluginButtons
     let lists: ListOutbox
     let listActions: Bool
+    let sheets: Bool
+    let sheetButtons: Bool
     let canMove: Bool
     let access: MemberAccess
     let household: Bool
+    /// Whether there is a Canvas button, and a Log food one.
+    let canvasButton: Bool
+    let food: Bool
     let assistant: String
     let kiosk: Bool
     let demo: Bool
 
     @MainActor
     init(_ model: AppModel) {
-        home = model.home
+        home = model.home.withoutSheets
         board = model.homeBoard
         pageInView = model.homePageInView
         pinned = HomeBoard.pinned(widgets: model.surface.widgets)
@@ -740,11 +747,15 @@ struct HomeInputs: Equatable {
         canReset = model.canResetHomeLayout
         notices = model.tileNotices
         buttons = model.pluginButtons
-        lists = model.listOutbox
+        lists = model.listOutbox.only { !PluginSheet.isSheet($0) }
         listActions = model.listActionsOffered
+        sheets = model.sheetsOffered
+        sheetButtons = model.sheetButtonsOffered
         canMove = model.canMoveHomeTiles
         access = model.memberAccess
         household = model.householdAvailable
+        canvasButton = CanvasButton.shown(model)
+        food = model.foodOffered
         assistant = model.assistantName
         kiosk = model.kiosk
         demo = model.demoActive

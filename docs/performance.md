@@ -234,7 +234,9 @@ and none of them may come back:
   the environment is looked at again. `MediaFetch` is equal to another of
   the same owner for that reason.
 - **The home screen and the canvas do not watch the model.** They are
-  built again when what they show changes (`HomeInputs`, `CanvasInputs`),
+  built again when what they show changes (`HomeInputs`, `CanvasInputs`;
+  a sheet over the home screen, its rows and the op's revision are not
+  among it),
   and in the wide layout they are a tree of their own (`Stage`), so the
   conversation's changes go over the conversation only. A view of theirs
   that reads something new of the model's must add it to those inputs, and

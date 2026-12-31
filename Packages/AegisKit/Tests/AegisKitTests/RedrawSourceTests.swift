@@ -153,6 +153,53 @@ final class RedrawSourceTests: XCTestCase {
         XCTAssertTrue(model.homeReorders.pending.isEmpty)
     }
 
+    /// A sheet opened, changed, acted on and closed leaves the home screen
+    /// behind it as it is, while the sheet itself follows every step.
+    func testASheetLeavesTheHomeScreenAsItIs() throws {
+        let model = homeOfTwoLists()
+        let before = HomeInputs(model)
+        let id = "plugin.recipes.recipe.0123456789ab"
+        let key = ListRowKey(widgetID: id, nodeID: "rows", itemID: "r1")
+        func put(_ title: String, rev: UInt64) {
+            model.apply(SurfaceOp(
+                scope: HomeBoard.slot, op: "widget.put", rev: rev,
+                widget: SurfaceWidget(
+                    id: id, title: title, slot: HomeBoard.slot,
+                    root: .object(["type": .string("text"), "text": .string(title)]))))
+        }
+        put("Soup", rev: 2)
+        XCTAssertEqual(model.sheetWidget(id)?.title, "Soup")
+        XCTAssertEqual(HomeInputs(model), before)
+        put("Stew", rev: 3)
+        XCTAssertEqual(model.sheetWidget(id)?.title, "Stew")
+        XCTAssertEqual(HomeInputs(model), before)
+        model.feedDemo(#"{"type":"surface_op","scope":"home","rev":4,"op":"item.state","widget_id":"\#(id)","node_id":"rows","item_id":"r1","state":{"flags":{"unread":true}}}"#)
+        XCTAssertEqual(model.home.itemStates[key]?.flags, ["unread": true])
+        XCTAssertEqual(HomeInputs(model), before)
+        _ = model.listOutbox.begin(
+            opID: "a", key: key, action: ListAction(id: "archive", label: "Archive", effect: .remove), itemTitle: "Row")
+        model.listOutbox.apply(SurfaceItemResultIn(opID: "a", ok: true, state: "queued", undoMS: 5000), now: Date())
+        XCTAssertNotNil(model.listOutbox.undoable(widgetID: id, now: Date()))
+        XCTAssertEqual(HomeInputs(model), before)
+        model.apply(SurfaceOp(scope: HomeBoard.slot, op: "widget.remove", rev: 5, widgetID: id))
+        XCTAssertNil(model.sheetWidget(id))
+        XCTAssertEqual(HomeInputs(model), before)
+    }
+
+    /// A tile's row is the home screen's: its state and an action on it are
+    /// drawn, with or without a sheet up.
+    func testARowOfATileChangesTheHomeScreen() {
+        let model = homeOfTwoLists()
+        let before = HomeInputs(model)
+        model.feedDemo(#"{"type":"surface_op","scope":"home","rev":2,"op":"item.state","widget_id":"mail-list","node_id":"rows","item_id":"r1","state":{"flags":{"unread":true}}}"#)
+        let unread = HomeInputs(model)
+        XCTAssertNotEqual(unread, before)
+        _ = model.listOutbox.begin(
+            opID: "a", key: ListRowKey(widgetID: "mail-list", nodeID: "rows", itemID: "r1"),
+            action: ListAction(id: "archive", label: "Archive", effect: .remove), itemTitle: "Row")
+        XCTAssertNotEqual(HomeInputs(model), unread)
+    }
+
     func testTheCanvasIsTheSameUntilItsSurfaceOrThreadChanges() {
         let model = AppModel()
         model.loadDemo()
