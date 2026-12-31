@@ -9,11 +9,12 @@ import SwiftUI
 // and Undo are the same as on a tile.
 //
 // The panel is the size every sheet of details is (AegisScene,
-// DetailSheetSize): the window's shape with some room around it. One with
-// little in it is only as tall as that. On a screen as narrow as a phone's
-// it takes the width, is as tall as what it shows and hangs from the top,
-// so its title and Close stay where they are when rows come and go or the
-// keyboard rises; on a wider one it sits in the middle.
+// DetailSheetSize): nearly the window's height, and no taller than what it
+// shows. On a screen as narrow as a phone's it takes the width and hangs
+// from the top, so its title and Close stay where they are when rows come
+// and go or the keyboard rises. On a wider one a short one sits in the
+// middle, and a tall one hangs from where a full one begins: a ticked row
+// that changes its height does not move the rest.
 
 struct PluginSheetView: View {
     @ObservedObject var model: AppModel
@@ -28,7 +29,7 @@ struct PluginSheetView: View {
         let size = room.sheet
         // Until the content is measured the panel is a short one, so it
         // grows into place.
-        let full = !narrow && DetailSheetSize.fills(contentHeight ?? 80, of: size.height)
+        let hangs = !narrow && DetailSheetSize.fills(contentHeight ?? 80, of: size.height)
         let sheet = model.openSheet
         let widget = model.sheetWidget(sheet?.sheetID)
         let title = widget?.title.flatMap { $0.isEmpty ? nil : $0 } ?? sheet?.title ?? ""
@@ -44,7 +45,8 @@ struct PluginSheetView: View {
                     Text(verbatim: title)
                         .font(Theme.heading(18))
                         .foregroundStyle(Theme.text)
-                        .lineLimit(2)
+                        .lineLimit(3)
+                        .fixedSize(horizontal: false, vertical: true)
                         .accessibilityAddTraits(.isHeader)
                     Spacer(minLength: 8)
                     // The sheet's `detail`: quieter than its title.
@@ -98,18 +100,18 @@ struct PluginSheetView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { Measure.set(&contentHeight, to: $0, site: "plugin sheet height") }
                 }
-                // No taller than its content where that is short: a small
-                // collection leaves no empty card under it. That limit is
-                // on the rows and not on the panel, which would take the
-                // height whatever it held.
-                .frame(maxHeight: full ? .infinity : contentHeight ?? 80)
+                // No taller than its content: a small collection leaves
+                // no empty card under it. That limit is on the rows and not
+                // on the panel, which would take the height whatever it held.
+                .frame(maxHeight: contentHeight ?? 80)
                 .scrollBounceBehavior(.basedOnSize)
                 if let id = sheet?.sheetID { strip(id) }
             }
-            .frame(maxWidth: narrow ? .infinity : size.width, maxHeight: full ? size.height : nil)
+            .frame(maxWidth: narrow ? .infinity : size.width)
             .background(ChamferedRect(cut: 12).fill(Theme.deep))
             .overlay(ChamferedRect(cut: 12).strokeBorder(Theme.accent.opacity(0.55), lineWidth: 1.5))
             .shadow(color: .black.opacity(0.6), radius: 30, y: 10)
+            .frame(height: hangs ? size.height : nil, alignment: .top)
             .padding(.horizontal, 12)
             .padding(.vertical, 20)
             .accessibilityElement(children: .contain)
