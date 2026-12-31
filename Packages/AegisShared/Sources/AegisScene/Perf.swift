@@ -19,6 +19,8 @@ public enum Perf {
     public static let registry = MetricsRegistry.shared
     /// The requests that wait for an answer, timed in parts.
     public static let requests = RequestPhases()
+    /// The sheet being opened, timed in parts.
+    public static let sheets = SheetPhases()
 
     // One signposter per category (the metric areas).
     static let connection = OSSignposter(subsystem: subsystem, category: MetricArea.connection.rawValue)
@@ -189,6 +191,11 @@ public final class MainThreadWatch {
         switching = (Perf.registry.now(), label, state)
     }
 
+    /// Runs `work` at the end of this pass, once the system has committed
+    /// what the pass changed. One at a time: a later one takes its place.
+    public func atEndOfPass(_ work: @escaping () -> Void) { ending = work }
+    private var ending: (() -> Void)?
+
     private func passed(_ activity: CFRunLoopActivity) {
         let now = Perf.registry.now()
         if mark != 0 {
@@ -207,6 +214,10 @@ public final class MainThreadWatch {
             return
         }
         mark = 0
+        if let ending {
+            self.ending = nil
+            ending()
+        }
         if let done = switching {
             switching = nil
             let elapsed = Perf.registry.record(.threadSwitch, since: done.start, label: done.label)

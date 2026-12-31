@@ -69,6 +69,7 @@ Durations are milliseconds on this device's monotonic clock.
 | `media_loads_total` (`memory`, `disk`, `network`, `joined`, `failed`) | Where pictures come from. `joined` waited for a load already under way |
 | `media_load_ms`, `media_load_bytes` (`disk`, `network`) | What a disk read or a fetch costs |
 | `media_image_decode_ms`, `media_image_decode_bytes` | Decoding a picture for the place it is drawn in |
+| `sheet_open_ms`, `sheet_open_*_ms`, `sheet_open_bytes`, `sheet_opens_total` (`opened`, `failed`, `no_answer`, `closed`) | From the tap to a plugin's sheet being drawn, in parts; see [Reading a slow sheet](#reading-a-slow-sheet) |
 | `camera_snapshot_ms`, `camera_snapshot_bytes`, `camera_snapshot_failures_total` | Camera snapshots |
 | `entity_state_ms` (`applied`, `skipped`), `entity_state_entities` | An `entity_state` applied and published, or skipped because the store's revision did not move |
 | `home_cache_write_ms`, `home_cache_bytes` | Encoding and writing the home screen's file (off the main thread) |
@@ -424,6 +425,46 @@ reply); a large `history_page_round_trip_ms` is the network or the
 gateway, including requests the gateway answers in order on one
 connection (after a reconnect every thread is opened again before the
 pages are asked for).
+
+### Reading a slow sheet
+
+`sheet_open_ms` runs from the tap on a row or button being handled to the
+sheet being drawn, and is the sum of four parts:
+
+| Part | From | To |
+|---|---|---|
+| `sheet_open_queue_ms` | the tap handled | the socket took the request |
+| `sheet_open_round_trip_ms` | the socket took the request | its answer was read from the socket |
+| `sheet_open_main_wait_ms` | the answer read | the main thread took it up (decoding included) |
+| `sheet_open_draw_ms` | the main thread took it up | the end of the pass of the main run loop that put the contents in the window |
+
+The round trip is the network and the gateway, and the gateway logs its own
+share; the others are this device. `sheet_open_build_ms` is inside the
+draw: until the sheet's view was built with the answer in hand. "Drawn" is
+when the contents, not "Opening…", were in the window's tree of views and
+the pass that put them there had committed them to the system. It says
+nothing of an animation that then stands still. The frame reaches the screen a
+little later, the panel then grows to its content's height, and the
+sheet's pictures come when they are loaded: none of that is in it.
+
+`sheet_open_tap_wait_ms` comes before all of these and is not in the sum:
+the system's stamp on the click or key to the app handling it, which grows
+when the main thread was busy as the user clicked. It is measured on the
+Mac only. On the iPhone and iPad a tap that waited is not seen here.
+
+The parts are of sheets that opened. `sheet_opens_total` counts the rest
+too: `failed` (refused), `no_answer` (nothing in 10 seconds) and `closed`
+(closed, or another asked for, before it was drawn). A sheet asked for
+again after a reconnect is counted like one that was tapped.
+
+The copied text ends with the last 10 openings on lines that start with
+`sheet at=`: the time of the tap (UTC), how many seconds the app had been
+running (`up_s`, the Mac's sleep not counted), how it ended and its parts.
+Match `at` with the time of the gateway's `plugin sheet opened` line. They
+do not say which sheet it was. A `closed` line with `main_wait_ms` and no
+`build_ms` had its answer and never showed it. A `no_answer` line with
+`answer_late_ms` had its answer that long after it was given up on, and
+the sheet went on saying "No answer".
 
 ### A gateway that gathers deltas
 

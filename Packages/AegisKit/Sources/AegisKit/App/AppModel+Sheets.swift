@@ -1,4 +1,5 @@
 import AegisCore
+import AegisScene
 import SwiftUI
 
 // Sheets a plugin draws (`surface.sheet.v1`, AegisCore/ListSheet.swift): a
@@ -64,10 +65,19 @@ extension AppModel {
             if let old = openSheet?.sheetID { releaseSheet(old) }
             openSheet = OpenSheet(origin: origin, requestID: requestID, title: title)
         }
-        Task { try? await gateway.send(SurfaceSheetOpenOut(origin: origin, requestID: requestID)) }
+        sendSheetOpen(origin, requestID: requestID, over: gateway)
         Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: UInt64(Self.sheetPatience * 1_000_000_000))
             self?.handleSurfaceSheet(SurfaceSheetIn(requestID: requestID, ok: false, code: "no_answer"))
+        }
+    }
+
+    private func sendSheetOpen(_ origin: SheetOrigin, requestID: String, over gateway: GatewayConnection) {
+        perfSheetAsked(requestID)
+        Task {
+            try? await gateway.send(SurfaceSheetOpenOut(origin: origin, requestID: requestID)) {
+                Perf.sheets.sent(requestID, now: Perf.registry.now())
+            }
         }
     }
 
@@ -78,6 +88,7 @@ extension AppModel {
             if frame.ok, let id = frame.sheetID, openSheet?.sheetID != id { releaseSheet(id) }
             return
         }
+        perfSheetHandled(frame)
         guard frame.ok, let id = frame.sheetID else {
             let why = frame.code == "no_answer"
                 ? "No answer from the gateway" : PluginSheet.reason(code: frame.code, message: frame.message)
@@ -111,6 +122,7 @@ extension AppModel {
     /// The user closed the sheet.
     func closeSheet() {
         guard let sheet = openSheet else { return }
+        Perf.sheets.end(nil, .closed, now: Perf.registry.now())
         openSheet = nil
         if let id = sheet.sheetID { releaseSheet(id) }
     }
@@ -136,6 +148,6 @@ extension AppModel {
         sheet.next = nil
         openSheet = sheet
         let origin = sheet.origin
-        Task { try? await gateway.send(SurfaceSheetOpenOut(origin: origin, requestID: requestID)) }
+        sendSheetOpen(origin, requestID: requestID, over: gateway)
     }
 }
