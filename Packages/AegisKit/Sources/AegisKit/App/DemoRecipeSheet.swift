@@ -39,14 +39,12 @@ extension DemoSheets {
               {"style": "chip", "tone": "muted", "type": "text", "value": "dinner"},
               {"style": "chip", "tone": "muted", "type": "text", "value": "vegetarian"},
               {"style": "chip", "tone": "muted", "type": "text", "value": "one tray"}
-            ]}
-          ]},
-          {"align": "center", "axis": "h", "gap": 8, "type": "stack", "wrap": true, "children": [
-            {"action_id": "cook-mode", "label": "Go on at step 2", "sheet": {"args": {"id": "000000000001"}, "view": "cook"}, "tone": "accent", "type": "action"},
-            {"action_id": "shop", "label": "Add to shopping list", "plugin": {"args": {"recipe": "000000000001", "servings": 4}, "tool": "shopping_add"}, "tone": "ok", "type": "action"},
-            {"align": "center", "axis": "h", "gap": 8, "type": "stack", "children": [
-              {"action_id": "for-fewer", "label": "− 1 serving", "sheet": {"args": {"id": "000000000001", "servings": 3}, "view": "recipe"}, "tone": "info", "type": "action"},
-              {"action_id": "for-more", "label": "+ 1 serving", "sheet": {"args": {"id": "000000000001", "servings": 5}, "view": "recipe"}, "tone": "info", "type": "action"},
+            ]},
+            {"align": "center", "axis": "h", "gap": 8, "type": "stack", "wrap": true, "children": [
+              {"action_id": "cook-mode", "label": "Go on at step 2", "sheet": {"args": {"id": "000000000001"}, "view": "cook"}, "tone": "accent", "type": "action"},
+              {"action_id": "shop", "label": "Add to shopping list", "plugin": {"args": {"recipe": "000000000001", "servings": 4}, "tool": "shopping_add"}, "tone": "ok", "type": "action"},
+              {"action_id": "for-fewer", "label": "Serve 3", "sheet": {"args": {"id": "000000000001", "servings": 3}, "view": "recipe"}, "tone": "info", "type": "action"},
+              {"action_id": "for-more", "label": "Serve 5", "sheet": {"args": {"id": "000000000001", "servings": 5}, "view": "recipe"}, "tone": "info", "type": "action"},
               {"action_id": "for-double", "label": "Double", "sheet": {"args": {"id": "000000000001", "servings": 8}, "view": "recipe"}, "tone": "info", "type": "action"}
             ]}
           ]},
@@ -173,13 +171,27 @@ extension DemoSheets {
             ]}
           ]},
           {"subtitle": "per serving", "title": "Nutrition", "tone": "info", "type": "panel", "children": [
-            {"gap": 12, "min_cell": 74, "type": "grid", "children": [
-              {"label": "Calories", "size": "s", "tone": "accent", "type": "metric", "unit": "kcal", "value": "480"},
-              {"label": "Protein", "size": "s", "tone": "ok", "type": "metric", "unit": "g", "value": "16"},
-              {"label": "Carbs", "size": "s", "tone": "info", "type": "metric", "unit": "g", "value": "74"},
-              {"label": "Fat", "size": "s", "tone": "warn", "type": "metric", "unit": "g", "value": "14"}
+            {"columns": 2, "gap": 20, "min_cell": 260, "type": "grid", "children": [
+              {"columns": 4, "gap": 12, "type": "grid", "children": [
+                {"axis": "v", "gap": 2, "type": "stack", "children": [
+                  {"style": "label", "type": "text", "value": "Calories"},
+                  {"size": "m", "style": "mono", "tone": "accent", "type": "text", "value": "480 kcal"}
+                ]},
+                {"axis": "v", "gap": 2, "type": "stack", "children": [
+                  {"style": "label", "type": "text", "value": "Protein"},
+                  {"size": "m", "style": "mono", "tone": "ok", "type": "text", "value": "16 g"}
+                ]},
+                {"axis": "v", "gap": 2, "type": "stack", "children": [
+                  {"style": "label", "type": "text", "value": "Carbs"},
+                  {"size": "m", "style": "mono", "tone": "info", "type": "text", "value": "74 g"}
+                ]},
+                {"axis": "v", "gap": 2, "type": "stack", "children": [
+                  {"style": "label", "type": "text", "value": "Fat"},
+                  {"size": "m", "style": "mono", "tone": "warn", "type": "text", "value": "14 g"}
+                ]}
+              ]},
+              {"pairs": [{"k": "Fiber", "v": "8 g"}, {"k": "Sugar", "v": "11 g"}, {"k": "Sodium", "v": "610 mg"}], "type": "kv"}
             ]},
-            {"pairs": [{"k": "Fiber", "v": "8 g"}, {"k": "Sugar", "v": "11 g"}, {"k": "Sodium", "v": "610 mg"}], "type": "kv"},
             {"style": "caption", "tone": "muted", "type": "text", "value": "Figures from the page."}
           ]},
           {"title": "Notes", "tone": "muted", "type": "panel", "children": [
