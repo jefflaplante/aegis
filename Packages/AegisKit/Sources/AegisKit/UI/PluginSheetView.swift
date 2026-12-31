@@ -45,7 +45,8 @@ struct PluginSheetView: View {
                     Text(verbatim: title)
                         .font(Theme.heading(18))
                         .foregroundStyle(Theme.text)
-                        .lineLimit(2)
+                        .lineLimit(3)
+                        .fixedSize(horizontal: false, vertical: true)
                         .accessibilityAddTraits(.isHeader)
                     Spacer(minLength: 8)
                     // The sheet's `detail`: quieter than its title.

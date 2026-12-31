@@ -102,8 +102,9 @@ final class DetailSheetTests: XCTestCase {
         }
         defer { TextSize.chosen = 1 }
         for (name, text) in [("mail", 1), ("short", 1), ("recipe", 1), ("recipe", 1.5), ("cook", 1)] as [(String, CGFloat)] {
-            TextSize.chosen = text
             let model = AppModel()
+            // After the model, which sets the size the app was left at.
+            TextSize.chosen = text
             model.loadDemo()
             model.openDemoSheet(name)
             XCTAssertNotNil(model.sheetWidget(model.openSheet?.sheetID))

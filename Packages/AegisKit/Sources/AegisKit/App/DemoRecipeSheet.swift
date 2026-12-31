@@ -132,7 +132,7 @@ extension DemoSheets {
                     {"action_id": "step-2", "label": "2", "on": false, "plugin": {"args": {"done": true, "recipe": "000000000001", "step": 2}, "tool": "cook"}, "style": "square", "tone": "accent", "type": "action"},
                     {"axis": "v", "gap": 8, "grow": 1, "type": "stack", "children": [
                       {"size": "l", "style": "body", "type": "text", "value": "Toss the onion, zucchini and bell peppers with the olive oil and salt, and spread them in one layer.", "weight": "medium"},
-                      {"style": "caption", "tone": "ok", "type": "text", "value": "1 large red onion  ·  2 zucchini  ·  2 red bell peppers  ·  3 tbsp olive oil  ·  1 tsp kosher salt"}
+                      {"style": "caption", "tone": "ok", "type": "text", "value": "1 large red onion  ·  2 zucchini  ·  2 red bell peppers  ·  3 tbsp olive oil  ·  1 tsp kosher salt"}
                     ]}
                   ]}
                 ]},
@@ -148,7 +148,7 @@ extension DemoSheets {
                   {"axis": "v", "gap": 5, "grow": 1, "type": "stack", "children": [
                     {"style": "body", "type": "text", "value": "Meanwhile boil the penne until just tender, about 11 minutes, and keep a cup of its water."},
                     {"align": "center", "axis": "h", "children": [{"style": "chip", "tone": "warn", "type": "text", "value": "11 min"}], "gap": 6, "type": "stack"},
-                    {"style": "caption", "tone": "ok", "type": "text", "value": "12 oz penne in all"}
+                    {"style": "caption", "tone": "ok", "type": "text", "value": "12 oz penne in all"}
                   ]}
                 ]},
                 {"axis": "h", "gap": 10, "type": "stack", "children": [
@@ -156,14 +156,14 @@ extension DemoSheets {
                   {"axis": "v", "gap": 5, "grow": 1, "type": "stack", "children": [
                     {"style": "body", "type": "text", "value": "Warm the garlic in the empty pan for 1 minute, then add the penne, the vegetables and a splash of the water."},
                     {"align": "center", "axis": "h", "children": [{"style": "chip", "tone": "warn", "type": "text", "value": "1 min"}], "gap": 6, "type": "stack"},
-                    {"style": "caption", "tone": "ok", "type": "text", "value": "12 oz penne in all  ·  3 cloves garlic"}
+                    {"style": "caption", "tone": "ok", "type": "text", "value": "12 oz penne in all  ·  3 cloves garlic"}
                   ]}
                 ]},
                 {"axis": "h", "gap": 10, "type": "stack", "children": [
                   {"action_id": "step-6", "label": "6", "on": false, "plugin": {"args": {"done": true, "recipe": "000000000001", "step": 6}, "tool": "cook"}, "style": "square", "type": "action"},
                   {"axis": "v", "gap": 5, "grow": 1, "type": "stack", "children": [
                     {"style": "body", "type": "text", "value": "Stir in the parmesan and the juice of the lemon, and finish with basil."},
-                    {"style": "caption", "tone": "ok", "type": "text", "value": "½ cup grated parmesan  ·  1 lemon"}
+                    {"style": "caption", "tone": "ok", "type": "text", "value": "½ cup grated parmesan  ·  1 lemon"}
                   ]}
                 ]},
                 {"action_id": "restart", "label": "Start over", "plugin": {"args": {"recipe": "000000000001", "restart": true}, "tool": "cook"}, "tone": "muted", "type": "action"}
@@ -206,7 +206,7 @@ extension DemoSheets {
           {"title": "Step 2 of 6", "tone": "accent", "type": "panel", "children": [
             {"axis": "v", "gap": 14, "type": "stack", "children": [
               {"size": "xl", "style": "title", "type": "text", "value": "Toss the onion, zucchini and bell peppers with the olive oil and salt, and spread them in one layer.", "weight": "medium"},
-              {"size": "l", "style": "body", "tone": "ok", "type": "text", "value": "1 large red onion  ·  2 zucchini  ·  2 red bell peppers  ·  3 tbsp olive oil  ·  1 tsp kosher salt"}
+              {"size": "l", "style": "body", "tone": "ok", "type": "text", "value": "1 large red onion  ·  2 zucchini  ·  2 red bell peppers  ·  3 tbsp olive oil  ·  1 tsp kosher salt"}
             ]}
           ]},
           {"lines": 2, "style": "caption", "tone": "muted", "type": "text", "value": "Then: Roast for 25 to 30 minutes, turning once, until the edges are brown."},
