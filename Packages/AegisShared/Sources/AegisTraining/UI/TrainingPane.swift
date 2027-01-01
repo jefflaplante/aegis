@@ -54,6 +54,7 @@ public struct TrainingPane: View {
         case .routineEditor(let id): RoutineEditorView(model: model, routineID: id)
         case .exercises: ExercisesView(model: model)
         case .exerciseEditor(let id): ExerciseEditorView(model: model, exerciseID: id)
+        case .recovery: RecoveryView(model: model)
         case .sync: SyncView(model: model)
         case .share(let id): ShareProgrammeView(model: model, routineID: id)
         case .received: ReceivedProgrammeView(model: model)
@@ -149,6 +150,13 @@ struct TrainingHomeView: View {
                         title: "History", detail: "\(model.snapshot.finished.count) sessions", icon: TrainingIcon.history
                     ) { model.open(.history) }
                     TRule()
+                    if let recovery = model.recovery, !recovery.muscles.isEmpty {
+                        TRow(
+                            title: "Recovery", detail: "\(recovery.muscles.filter(\.isReady).count) of \(recovery.muscles.count) muscle groups ready",
+                            icon: TrainingIcon.recovery
+                        ) { model.open(.recovery) }
+                        TRule()
+                    }
                     TRow(
                         title: "Programme", detail: "\(Programme.rotation(in: model.snapshot).count) routines in rotation",
                         icon: TrainingIcon.programme
@@ -196,6 +204,12 @@ struct TrainingHomeView: View {
                     }
                     .frame(maxWidth: .infinity, alignment: .topLeading)
                     if let works { works }
+                }
+                TimelineView(.periodic(from: .now, by: 600)) { _ in
+                    if let ready = model.recovery.flatMap({ RoutineReady(routine, $0, in: model.snapshot) }) {
+                        Button { model.open(.recovery) } label: { ready.contentShape(Rectangle()) }.buttonStyle(.plain)
+                            .accessibilityHint("Opens the recovery of each muscle")
+                    }
                 }
                 // What each set will start at: the same prefill Start makes,
                 // raised where every rep was got last time.

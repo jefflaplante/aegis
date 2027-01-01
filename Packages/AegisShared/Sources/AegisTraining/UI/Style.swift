@@ -73,6 +73,8 @@ enum TrainingTint {
     /// Needs a look: refused, crossed, not saved. Always with a triangle,
     /// which is what tells it from a record.
     static let caution = Palette.warn
+    /// A muscle not ready yet. Always with an hourglass.
+    static let recovering = Palette.warn
     /// Removes something. A control's colour, never a figure's.
     static let danger = Palette.crit
 
@@ -110,6 +112,7 @@ enum TrainingIcon {
     static let note = "note.text"
     static let share = "square.and.arrow.up"
     static let saved = "externaldrive.fill"
+    static let recovery = "hourglass"
     static let revision = "clock.arrow.circlepath"
     static let yours = "person.fill"
     static let standard = "books.vertical.fill"

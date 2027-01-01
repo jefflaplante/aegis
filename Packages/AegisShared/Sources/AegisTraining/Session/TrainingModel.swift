@@ -12,6 +12,8 @@ public enum TrainingRoute: Hashable, Sendable {
     case programme
     case routineEditor(routineID: String?)
     case exercises
+    /// How recovered each muscle group is.
+    case recovery
     case exerciseEditor(exerciseID: String?)
     case sync
     /// Sending routines to someone: one, or (nil) those of the rotation.
@@ -30,7 +32,9 @@ public final class TrainingModel: ObservableObject {
     /// True for the demo: an invented store in memory.
     public let isDemo: Bool
 
-    @Published public private(set) var snapshot = TrainingSnapshot()
+    @Published public private(set) var snapshot = TrainingSnapshot() { didSet { estimate = nil } }
+    /// `recovery` as it was last worked out, and for which minute.
+    private var estimate: (minute: Int, recovery: MuscleRecovery)?
     /// The session that is running, if any.
     @Published public private(set) var plan: SessionPlan?
     /// The screens open over Training, the last one in view.
@@ -217,6 +221,18 @@ public final class TrainingModel: ObservableObject {
     }
 
     public var settings: TrainingSettings { snapshot.settings }
+
+    /// How recovered each muscle group is, worked out once a minute and
+    /// after each change. Nil in Aegis Health, which does not show it yet.
+    public var recovery: MuscleRecovery? {
+        guard !syncInApp else { return nil }
+        let at = now(), minute = Int(at.timeIntervalSince1970 / 60)
+        if let estimate, estimate.minute == minute { return estimate.recovery }
+        let recovery = MuscleRecovery(snapshot, now: at)
+        estimate = (minute, recovery)
+        return recovery
+    }
+
     /// The routine that comes up next and why: today's pin, else the
     /// rotation's turn.
     public var next: Programme.Next? { Programme.next(in: snapshot, now: now()) }

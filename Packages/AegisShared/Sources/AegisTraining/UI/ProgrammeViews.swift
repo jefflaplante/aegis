@@ -259,7 +259,15 @@ struct RoutineEditorView: View {
                     }
 
                     // The draft's, so it follows what is added and removed.
-                    if let work = RoutineWork(draft, in: model.snapshot) { RoutineMusclesPanel(work: work) }
+                    if let work = RoutineWork(draft, in: model.snapshot) {
+                        // The hours run down while the screen stays open.
+                        TimelineView(.periodic(from: .now, by: 600)) { _ in
+                            RoutineMusclesPanel(
+                                work: work, recovery: model.recovery,
+                                // Leaving drops what is not saved.
+                                onRecovery: changed ? nil : { model.open(.recovery) })
+                        }
+                    }
 
                     // What the assistant or the server changed, to keep
                     // or take back; else the version before this one.

@@ -84,6 +84,8 @@ extension TrainingModel {
     case "routine":
         training.open(.programme)
         training.open(.routineEditor(routineID: training.nextRoutine?.id))
+    case "recovery":
+        training.open(.recovery)
     case "exercises":
         training.open(.programme)
         training.open(.exercises)

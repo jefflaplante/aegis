@@ -1881,6 +1881,15 @@ have two columns: what is next or in hand, and beside it the rest.
   violet-blue, brighter the more sets a muscle gets. An
   exercise of your own that is like no standard one keeps the symbol of its
   equipment. With Reduce Motion the figure stands still.
+- **Recovery** (Aegis only). Training's first page says whether the next
+  routine's main muscles are ready, and a routine's own screen gives each
+  muscle still recovering its time. The Recovery screen has every muscle
+  group: the time left, when it is ready, the week's sets beside the usual,
+  and the exercises they came from. It is an estimate from the sets, effort
+  and times logged on this device, not a measurement, and works with no
+  connection. It is the same estimate as the reps plugin's Recovery tile:
+  its numbers change only together with reps, whose `docs/recovery.md`
+  gives their sources.
 - **Rest timer.** Logging a set starts it and the next log cancels it;
   +30 s and Skip rest change it. It is kept as an end time, so it is right
   after the app has been in the background. It also shows as a Live
@@ -1925,7 +1934,7 @@ are not part of it yet.
 **Demo:** `--demo --demo-training` opens the pane with an invented
 programme and eight weeks of invented sessions, kept in memory.
 `--demo-training=session` (also `summary`, `history`, `exercise`,
-`programme`, `routine`, `exercises`) opens one screen.
+`programme`, `routine`, `exercises`, `recovery`) opens one screen.
 
 ## Food log (iPhone and Mac)
 

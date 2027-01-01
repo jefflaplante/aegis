@@ -380,8 +380,12 @@ struct HeatKey: View {
 
 /// On a routine's own screen: everything its exercises work, the focus in
 /// one colour and what only helps in the other, brighter with more sets.
+/// Under each muscle still recovering, when it will be ready.
 struct RoutineMusclesPanel: View {
     let work: RoutineWork
+    var recovery: MuscleRecovery?
+    /// Opens every muscle's. Nil: not offered.
+    var onRecovery: (() -> Void)?
 
     var body: some View {
         let figure = work.figure
@@ -409,8 +413,18 @@ struct RoutineMusclesPanel: View {
                     .font(TrainingStyle.mono(10)).foregroundStyle(Palette.dim)
                     .fixedSize(horizontal: false, vertical: true)
             }
+            if let recovery, !recovery.muscles.isEmpty {
+                Text("Recovery is an estimate for each muscle group, not a measurement. A muscle without a time is ready, or has no sets logged lately.")
+                    .font(TrainingStyle.mono(10)).foregroundStyle(Palette.dim)
+                    .fixedSize(horizontal: false, vertical: true)
+                if let onRecovery { TButton("Recovery by muscle", wide: true, icon: TrainingIcon.recovery, action: onRecovery) }
+            }
             DrawingCredit()
         }
+    }
+
+    private func waiting(_ area: String) -> MuscleRecovery.Muscle? {
+        recovery?.muscle(MuscleRecovery.group(area)).flatMap { $0.isReady ? nil : $0 }
     }
 
     private var mixed: Bool { work.focus.contains { $0.accessory > 0 } }
@@ -428,24 +442,31 @@ struct RoutineMusclesPanel: View {
     private func row(_ muscle: RoutineWork.Muscle, _ figure: FigureWork) -> some View {
         let isFocus = muscle.focus > 0
         let name = ExerciseGuide.word(muscle.area), title = name.prefix(1).uppercased() + name.dropFirst()
-        return HStack(spacing: 7) {
-            Rectangle().fill(Color(cgColor: FigureColor.heat(figure.heat?[muscle.area] ?? 0, main: isFocus))).frame(width: 9, height: 9)
-            // "Front shoulders" beside "12 +15" has no room on one line of a
-            // small phone: two words take two, and one is made smaller.
-            Text(title).font(TrainingStyle.body(13)).foregroundStyle(Palette.text)
-                .lineLimit(name.contains(" ") ? 2 : 1).minimumScaleFactor(0.75)
-                .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 4)
-            HStack(spacing: 3) {
-                Text("\(isFocus ? muscle.focus : muscle.accessory)").foregroundStyle(Palette.text)
-                if isFocus, muscle.accessory > 0 { Text("+\(muscle.accessory)").foregroundStyle(DrawingTint.also) }
+        let waiting = waiting(muscle.area)
+        return VStack(alignment: .leading, spacing: 1) {
+            HStack(spacing: 7) {
+                Rectangle().fill(Color(cgColor: FigureColor.heat(figure.heat?[muscle.area] ?? 0, main: isFocus))).frame(width: 9, height: 9)
+                // "Front shoulders" beside "12 +15" has no room on one line of a
+                // small phone: two words take two, and one is made smaller.
+                Text(title).font(TrainingStyle.body(13)).foregroundStyle(Palette.text)
+                    .lineLimit(name.contains(" ") ? 2 : 1).minimumScaleFactor(0.75)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 4)
+                HStack(spacing: 3) {
+                    Text("\(isFocus ? muscle.focus : muscle.accessory)").foregroundStyle(Palette.text)
+                    if isFocus, muscle.accessory > 0 { Text("+\(muscle.accessory)").foregroundStyle(DrawingTint.also) }
+                }
+                .font(TrainingStyle.mono(12)).lineLimit(1).fixedSize()
             }
-            .font(TrainingStyle.mono(12)).lineLimit(1).fixedSize()
+            if let waiting {
+                RecoveryLine(text: "ready in \(waiting.hours)", nearly: waiting.isNearly).padding(.leading, 16)
+            }
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(
-            isFocus ? "\(title), focus of \(muscle.focus) sets\(muscle.accessory > 0 ? ", helps in \(muscle.accessory)" : "")"
+            (isFocus ? "\(title), focus of \(muscle.focus) sets\(muscle.accessory > 0 ? ", helps in \(muscle.accessory)" : "")"
                 : "\(title), helps in \(muscle.accessory) sets")
+                + (waiting.map { ", ready in about \(Int($0.hoursLeft.rounded(.up))) hours" } ?? ""))
     }
 }
 
