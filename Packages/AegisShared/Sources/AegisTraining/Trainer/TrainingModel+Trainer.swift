@@ -40,7 +40,9 @@ extension TrainingModel {
 
     /// Makes the file to send. Each one has the next number, sent or not:
     /// the trainer's side goes by which is later.
-    func progressFile(_ trainer: Data) -> (url: URL, report: ProgressReport)? {
+    @discardableResult
+    func progressFile(_ trainer: Data) -> ProgressMade? {
+        progressMade = nil
         guard var link = self.trainer(trainer), let signer = link.signingKey, let client = link.client else { return nil }
         let report = link.report(snapshot, now: now())
         guard !report.sessions.isEmpty else { return nil }
@@ -54,7 +56,8 @@ extension TrainingModel {
             try data.write(to: url, options: .atomic)
             link.files += 1
             save(link)
-            return problem == nil ? (url, report) : nil
+            progressMade = problem == nil ? ProgressMade(trainer: trainer, url: url, report: report) : nil
+            return progressMade
         } catch {
             return nil
         }
@@ -73,6 +76,13 @@ extension TrainingModel {
         guard let reminder else { return }
         reminder.set(trainers.contains { $0.reminds && $0.shares && unshared($0) > 0 }, now: now())
     }
+}
+
+/// A progress file on its way out, and what it says.
+struct ProgressMade: Equatable {
+    var trainer: Data
+    var url: URL
+    var report: ProgressReport
 }
 
 /// The weekly reminder: a notification next Sunday evening, set while

@@ -58,6 +58,9 @@ public final class TrainingModel: ObservableObject {
     /// Tells the owner once a week that there is progress to send. Nil:
     /// this model has no business outside the app (the demo, a client's).
     var reminder: ProgressReminder?
+    /// The progress file made last, ready to send: its screens show this
+    /// one, and not what another one would say.
+    @Published var progressMade: ProgressMade?
     /// Demo only: a screen of the session to open on (`--demo-training`).
     @Published public var demoScreen: String?
 

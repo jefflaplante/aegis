@@ -91,7 +91,7 @@ public struct TrainerLink: Codable, Equatable, Identifiable, Sendable {
             guard !session.deleted, let ended = session.ended, let at = programmes.firstIndex(where: { programme in
                 programme.days.contains { $0.mine == session.routineID }
             }), let day = programmes[at].days.first(where: { $0.mine == session.routineID }) else { return nil }
-            let sets: [ProgressReport.Set] = snapshot.sets(in: session.id).filter(\.counts).prefix(ProgressReport.mostSets).map { set in
+            let sets: [ProgressReport.Set] = snapshot.setsByExercise(in: session.id).flatMap(\.sets).filter(\.counts).prefix(ProgressReport.mostSets).map { set in
                 let movement = self.movement(set.exerciseID, programmes[at], snapshot)
                 let place = places[movement] ?? movements.count
                 if place == movements.count {

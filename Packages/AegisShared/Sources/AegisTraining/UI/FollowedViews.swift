@@ -189,7 +189,6 @@ struct ShareProgressView: View {
     @ObservedObject var model: TrainingModel
     let trainer: Data
 
-    @State private var made: (url: URL, report: ProgressReport)?
     @State private var failed = false
     @State private var sending = false
     @State private var refused = false
@@ -206,6 +205,8 @@ struct ShareProgressView: View {
         .task(id: key) { make() }
     }
 
+    private var made: ProgressMade? { model.progressMade?.trainer == trainer ? model.progressMade : nil }
+
     /// What a new file is made for.
     private var key: [String] {
         let link = model.trainer(trainer)
@@ -213,7 +214,7 @@ struct ShareProgressView: View {
     }
 
     private func make() {
-        made = model.progressFile(trainer)
+        model.progressFile(trainer)
         let link = model.trainer(trainer)
         failed = made == nil && link?.shares == true && !(link?.report(model.snapshot, now: model.clock).sessions.isEmpty ?? true)
     }
@@ -295,7 +296,8 @@ struct ShareProgressView: View {
             return "There is no finished session of this programme yet."
         }
         let count = report.sessions.count
-        return "The file covers \(ProgressLinesView.day(first)) to \(ProgressLinesView.day(last)), \(count) \(count == 1 ? "session" : "sessions")."
+        let days = ProgressLinesView.day(first) + (first == last ? "" : " to \(ProgressLinesView.day(last))")
+        return "The file covers \(days), \(count) \(count == 1 ? "session" : "sessions")."
     }
 
     private func remind(_ on: Bool) {
@@ -335,8 +337,8 @@ struct ProgressLinesView: View {
     var body: some View {
         VStack(spacing: 8) {
             TScreenHeader(title: "Every line", onBack: model.back)
-            if let link = model.trainer(trainer) {
-                let report = link.report(model.snapshot, now: model.clock)
+            if let link = model.trainer(trainer), let made = model.progressMade, made.trainer == trainer {
+                let report = made.report
                 TScreen(lazy: true) {
                     TPanel(title: "File", icon: "doc") {
                         words("Code \(link.client?.code ?? ""). Made \(Self.day(report.made)), number \(report.number).", tint: Palette.text)

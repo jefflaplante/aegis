@@ -208,6 +208,8 @@ final class FollowingTests: XCTestCase {
         XCTAssertEqual(opened.client, model.trainers[0].client)
         XCTAssertEqual(opened.report, made.report)
         XCTAssertEqual(opened.report.slot, "slot-prog")
+        // What the screens show is this file, not what the next would say.
+        XCTAssertEqual(model.progressMade?.report, opened.report)
         model.progressSent(key)
         XCTAssertEqual(model.unshared(model.trainers[0]), 0)
         // The next one is later and says all of it again.
