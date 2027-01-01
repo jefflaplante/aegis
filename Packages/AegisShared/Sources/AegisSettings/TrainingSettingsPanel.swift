@@ -43,11 +43,13 @@ public struct TrainingSettingsPanel: View {
                 .fixedSize(horizontal: false, vertical: true)
             #if os(iOS)
             HUDLabel(text: "Heart rate from")
-            HUDSegments(
-                options: HeartRateSource.allCases.map { (value: $0, label: $0.label) },
-                selection: Binding(
-                    get: { HeartRateSource(rawValue: heartSource) ?? .watch },
-                    set: { heartSource = $0.rawValue }))
+            if HeartRateSource.hasChoice {
+                HUDSegments(
+                    options: HeartRateSource.allCases.map { (value: $0, label: $0.label) },
+                    selection: Binding(
+                        get: { HeartRateSource(rawValue: heartSource) ?? .watch },
+                        set: { heartSource = $0.rawValue }))
+            }
             Text(heartSourceLine)
                 .font(Theme.body(11)).foregroundStyle(Theme.dim)
                 .fixedSize(horizontal: false, vertical: true)
@@ -79,7 +81,7 @@ public struct TrainingSettingsPanel: View {
     /// that the server has not acknowledged.
     private var syncLine: String {
         let status = training.syncStatus
-        guard status.enabled else { return "Off: sessions stay on this iPhone. Logging works the same either way." }
+        guard status.enabled else { return "Off: sessions stay on this \(HostApp.device). Logging works the same either way." }
         var parts: [String] = []
         if let last = status.lastSyncedAt {
             parts.append("Last synced \(last.formatted(date: .abbreviated, time: .shortened)).")
@@ -94,6 +96,9 @@ public struct TrainingSettingsPanel: View {
 
     #if os(iOS)
     private var heartSourceLine: String {
+        guard HeartRateSource.hasChoice else {
+            return "AirPods with a heart rate sensor, while they are in. An Apple Watch is paired with an iPhone and cannot be used from an iPad. Needs iPadOS 26."
+        }
         switch HeartRateSource(rawValue: heartSource) ?? .watch {
         case .watch:
             return "A session opens \(HostApp.name) on your watch, which measures heart rate. With no watch answering in ten seconds, this iPhone runs the workout and AirPods with a heart rate sensor measure it."

@@ -256,7 +256,10 @@ struct SettingsView: View {
                     }
 
                     #if os(iOS)
-                    if model.trainingOffered { TrainingSettingsPanel(training: model.training()) }
+                    if model.trainingOffered {
+                        TrainingSettingsPanel(training: model.training())
+                        TrainerSettingsPanel()
+                    }
                     #endif
 
                     #if canImport(Metal) && !os(watchOS)

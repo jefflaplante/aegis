@@ -31,6 +31,7 @@ struct HealthSettings: View {
                     }
                 }
                 TrainingSettingsPanel(training: home.trainingModel())
+                TrainerSettingsPanel()
                 healthPanel
                 if health.status.state.enabled {
                     HealthHistoryPanel(health: health)
@@ -105,6 +106,11 @@ struct HealthSettings: View {
         return HUDPanel(title: "Apple Health", trailing: state.enabled ? "\(on) of \(HealthCategory.allCases.count) on" : "off") {
             HUDSwitch(title: "Read Apple Health", isOn: Binding(
                 get: { health.status.state.enabled }, set: { health.setEnabled($0) }))
+            if !health.available {
+                note("Apple Health is not available on this \(HostApp.device). You can still log training, food and weight here.")
+            } else if HostApp.device == "iPad" {
+                note("An iPad has the readings your iPhone and Apple Watch put in iCloud: on the iPhone, Health has to be on in Settings, your name, iCloud.")
+            }
             note(home.coach.isOn ? "Read only, and kept on this \(HostApp.device). The coach reads the categories you open to it." : "Read only, and kept on this \(HostApp.device).")
             ForEach(HealthCategory.allCases, id: \.self) { category in
                 VStack(alignment: .leading, spacing: 3) {

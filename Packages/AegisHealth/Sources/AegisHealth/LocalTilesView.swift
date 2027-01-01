@@ -93,6 +93,8 @@ public struct LocalTilesView: View {
     /// Pulled down: what is new in the app's stores and Apple Health, first.
     private let refresh: () async -> Void
     @State private var target: LocalSceneTarget
+    /// Two columns on an iPad, where each is as wide as a phone's screen.
+    @State private var twoColumns = false
 
     public init(surface: LocalSurface, top: AnyView? = nil, refresh: @escaping () async -> Void = {}) {
         self.surface = surface
@@ -110,15 +112,19 @@ public struct LocalTilesView: View {
                     }
                 }
                 if let top { top }
-                ForEach(surface.tiles) { tile in
-                    HUDPanel(title: tile.title, detail: tile.detail) {
-                        LocalTileScene(tile: tile, target: target, busy: surface.busy)
+                if twoColumns {
+                    HStack(alignment: .top, spacing: 12) {
+                        column(0)
+                        column(1)
                     }
+                } else {
+                    ForEach(surface.tiles) { panel($0) }
                 }
             }
             // The page's margin is its window's (HealthRoot).
             .padding(.vertical, 12)
         }
+        .onGeometryChange(for: Bool.self) { HealthLayout.possible && $0.size.width >= Theme.scaled(680) } action: { twoColumns = $0 }
         .refreshable {
             await refresh()
             await surface.start()
@@ -130,6 +136,20 @@ public struct LocalTilesView: View {
         .onDisappear { surface.setVisible(false) }
         .sheet(item: Binding(get: { surface.sheet }, set: { if $0 == nil { surface.closeSheet() } })) { sheet in
             LocalSheet(surface: surface, sheet: sheet, target: target)
+        }
+    }
+
+    /// Every other tile, so that the first ones stay at the top.
+    private func column(_ side: Int) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            ForEach(Array(surface.tiles.enumerated()).filter { $0.offset % 2 == side }.map(\.element)) { panel($0) }
+        }
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+    }
+
+    private func panel(_ tile: LocalSurface.Tile) -> some View {
+        HUDPanel(title: tile.title, detail: tile.detail) {
+            LocalTileScene(tile: tile, target: target, busy: surface.busy)
         }
     }
 }

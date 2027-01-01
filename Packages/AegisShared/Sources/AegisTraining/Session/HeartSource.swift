@@ -1,3 +1,4 @@
+import AegisCore
 import Foundation
 
 /// Where a Training session's heart rate comes from on an iPhone: the
@@ -11,9 +12,13 @@ public enum HeartRateSource: String, CaseIterable, Sendable {
 
     public static let defaultsKey = "training.heartRateSource"
 
+    /// No watch is paired with an iPad, so none is asked there.
+    public static let hasChoice = HostApp.device != "iPad"
+
     /// The choice saved in `defaults`; the watch where none is.
     public static func saved(in defaults: UserDefaults = .standard) -> HeartRateSource {
-        defaults.string(forKey: defaultsKey).flatMap(HeartRateSource.init(rawValue:)) ?? .watch
+        guard hasChoice else { return .phone }
+        return defaults.string(forKey: defaultsKey).flatMap(HeartRateSource.init(rawValue:)) ?? .watch
     }
 
     public func save(in defaults: UserDefaults = .standard) {

@@ -405,12 +405,17 @@ targets:
           - UIInterfaceOrientationPortrait
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
-        NSHealthShareUsageDescription: Aegis Health reads the health categories you switch on, and your heart rate during a Training session, to draw your Health page, your food log and your training log. They stay on this iPhone, unless you turn on the coach and open a category to it.
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        NSHealthShareUsageDescription: Aegis Health reads the health categories you switch on, and your heart rate during a Training session, to draw your Health page, your food log and your training log. They stay on this device, unless you turn on the coach and open a category to it.
         NSHealthUpdateUsageDescription: Aegis Health writes the food, drinks and supplements you log to Health when you switch that on, and saves each Training session as a strength workout.
         NSCameraUsageDescription: Aegis Health uses the camera to scan barcodes and supplement labels for your food log.
         # On first use only, and never sent (Dictation.swift).
         NSMicrophoneUsageDescription: Aegis Health listens when you press the microphone in the food log, so that you can say what you ate. The sound stays on this iPhone and is not kept.
-        NSSpeechRecognitionUsageDescription: Aegis Health turns what you say in the food log into text on this iPhone. Nothing you say is sent to Apple or anyone else.
+        NSSpeechRecognitionUsageDescription: Aegis Health turns what you say in the food log into text on this device. Nothing you say is sent to Apple or anyone else.
         UIApplicationShortcutItems:
           - UIApplicationShortcutItemType: dev.aegis.ios.logfood
             UIApplicationShortcutItemTitle: Log food
@@ -455,7 +460,7 @@ targets:
         PRODUCT_NAME: Aegis Health
         # Not AegisHealth: that is the package's module.
         PRODUCT_MODULE_NAME: AegisHealthApp
-        TARGETED_DEVICE_FAMILY: "1"
+        TARGETED_DEVICE_FAMILY: "1,2"
   AegisHealthWidgets:
     type: app-extension
     platform: iOS
@@ -493,7 +498,7 @@ targets:
         # Must be prefixed by the iPhone app's bundle identifier.
         PRODUCT_BUNDLE_IDENTIFIER: $(AEGIS_IOS_BUNDLE_PREFIX).health.widgets
         PRODUCT_NAME: AegisHealthWidgets
-        TARGETED_DEVICE_FAMILY: "1"
+        TARGETED_DEVICE_FAMILY: "1,2"
         SKIP_INSTALL: YES
         ASSETCATALOG_COMPILER_APPICON_NAME: ""
   AegisHealthPreview:
@@ -530,7 +535,7 @@ targets:
         # Must be prefixed by the iPhone app's bundle identifier.
         PRODUCT_BUNDLE_IDENTIFIER: $(AEGIS_IOS_BUNDLE_PREFIX).health.preview
         PRODUCT_NAME: AegisHealthPreview
-        TARGETED_DEVICE_FAMILY: "1"
+        TARGETED_DEVICE_FAMILY: "1,2"
         SKIP_INSTALL: YES
         ASSETCATALOG_COMPILER_APPICON_NAME: ""
   # The Training session on the watch: heart rate, the set in hand, the

@@ -35,6 +35,8 @@ struct CoachWeekCard: View {
 struct CoachSheet: View {
     @ObservedObject var coach: Coach
     let start: CoachStart
+    /// A column beside the page, not a sheet over it.
+    let beside: Bool
     let onClose: () -> Void
 
     @StateObject private var chat: CoachChat
@@ -44,16 +46,17 @@ struct CoachSheet: View {
     @State private var access = false
     @FocusState private var typing: Bool
 
-    init(coach: Coach, start: CoachStart, onClose: @escaping () -> Void) {
+    init(coach: Coach, start: CoachStart, beside: Bool = false, onClose: @escaping () -> Void) {
         self.coach = coach
         self.start = start
+        self.beside = beside
         self.onClose = onClose
         _chat = StateObject(wrappedValue: CoachChat(coach: coach))
     }
 
     var body: some View {
         ZStack {
-            Backdrop()
+            if !beside { Backdrop() }
             VStack(spacing: 0) {
                 header
                 if listing {
@@ -65,7 +68,14 @@ struct CoachSheet: View {
                         },
                         onDelete: { id in Task { await chat.delete(id) } })
                 } else {
-                    thread
+                    // Not in the scroll view: a lazy stack with so little in
+                    // it can lose its place when a keyboard comes or goes.
+                    if chat.items.isEmpty, chat.state == "idle" {
+                        opening.padding(.horizontal, 14).padding(.vertical, 8)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+                    } else {
+                        thread
+                    }
                     if let problem = chat.problem {
                         Text(problem).font(Theme.body(12)).foregroundStyle(Theme.warn)
                             .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 14).padding(.bottom, 6)
@@ -102,7 +112,7 @@ struct CoachSheet: View {
                 listing = false
                 Task { await chat.open() }
             }
-            HUDIconButton(symbol: "xmark", label: "Close", action: onClose)
+            HUDIconButton(symbol: "xmark", label: beside ? "Hide the coach" : "Close", action: onClose)
         }
         .padding(14)
     }
@@ -111,7 +121,6 @@ struct CoachSheet: View {
         ScrollViewReader { reader in
             ScrollView(.vertical, showsIndicators: false) {
                 LazyVStack(alignment: .leading, spacing: 12) {
-                    if chat.items.isEmpty, chat.state == "idle" { opening }
                     ForEach(chat.items) { item in
                         CoachItemView(item: item, chat: chat) { access = true }
                     }

@@ -60,6 +60,8 @@ enum TrainingTint {
     static let rest = Palette.info
     /// Effort (RPE).
     static let effort = Palette.pink
+    /// A trainer's client: their data, never the owner's.
+    static let client = Palette.info
     /// The assistant's hand: a change it or the server made to the programme.
     static let assistant = Palette.violet
     /// A prefill raised over last time's (every rep was got). Always with

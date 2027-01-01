@@ -85,7 +85,7 @@ struct InterfaceView: View {
                 Stage(model: model, showsCanvas: showsCanvas)
             }
             if wideTraining {
-                TrainingPane(model: model.training(), bleed: 0)
+                TrainerDesk(model: model.training()) { TrainingPane(model: model.training(), bleed: 0) }
                     .opacity(showsCanvas ? 0 : 1)
                     .allowsHitTesting(!showsCanvas)
                     .accessibilityHidden(showsCanvas)
@@ -604,7 +604,7 @@ struct InterfaceView: View {
                     case .activity:
                         ActivityView(model: model)
                     case .training:
-                        TrainingPane(model: model.training())
+                        TrainerDesk(model: model.training()) { TrainingPane(model: model.training()) }
                     }
                 }
             }
@@ -759,7 +759,7 @@ struct InterfaceView: View {
                 case .activity:
                     ActivityView(model: model)
                 case .training:
-                    TrainingPane(model: model.training())
+                    TrainerDesk(model: model.training()) { TrainingPane(model: model.training()) }
                 }
                 if chatMounted || pane == .chat {
                     ChatView(model: model).id(model.activeThreadID)

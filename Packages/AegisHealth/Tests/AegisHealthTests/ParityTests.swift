@@ -20,7 +20,7 @@ final class ParityTests: XCTestCase {
 
     /// The shared screens, panels and services an app takes up itself.
     private static let shared = [
-        "TrainingPane(", "FoodLogSheet(", "TrainingSettingsPanel(", "HealthHistoryPanel(", "HealthLastSeenPanel(",
+        "TrainingPane(", "FoodLogSheet(", "TrainingSettingsPanel(", "TrainerSettingsPanel(", "TrainerDesk(", "HealthHistoryPanel(", "HealthLastSeenPanel(",
         "FoodBridge.wire(", "FoodBridge.readHealth(", "FoodHealthLink", "HealthCategory.allCases", "SupplementReminders.register(",
         "WaterNudges.category(", "GlanceWriter.shared.follow(food:", "FitnessTraining.follow(", "AegisSceneDelegate",
         "GlanceStore.name(in:", "openFoodLog(", "rescheduleReminders()", ".refreshable",

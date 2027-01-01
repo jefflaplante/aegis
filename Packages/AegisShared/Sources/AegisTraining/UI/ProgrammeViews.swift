@@ -1,3 +1,4 @@
+import AegisCore
 import AegisDesign
 import SwiftUI
 
@@ -120,7 +121,7 @@ struct FixedDaysPanel: View {
     }
 
     private func row(_ day: String, pinned: String?, isToday: Bool) -> some View {
-        let name = pinned.map { model.snapshot.routine($0)?.name ?? "A routine that is not on this iPhone" }
+        let name = pinned.map { model.snapshot.routine($0)?.name ?? "A routine that is not on this \(HostApp.device)" }
         let trouble = pinned.flatMap(trouble)
         let live = pinned != nil && trouble == nil
         return TRow(
@@ -157,7 +158,7 @@ struct FixedDaysPanel: View {
             if let pinned, let trouble = trouble(pinned) {
                 TFigure(
                     symbol: TrainingIcon.caution,
-                    text: trouble == "Archived" ? "Its routine is archived: the rotation decides this day." : "Its routine is not on this iPhone: the rotation decides this day.",
+                    text: trouble == "Archived" ? "Its routine is archived: the rotation decides this day." : "Its routine is not on this \(HostApp.device): the rotation decides this day.",
                     tint: TrainingTint.caution, size: 11)
             }
             if offered.isEmpty {

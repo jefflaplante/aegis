@@ -1,3 +1,4 @@
+import AegisCore
 import AegisDesign
 import Charts
 import SwiftUI
@@ -235,7 +236,7 @@ struct SavedPanel: View {
     var body: some View {
         let saved = model.saved(sessionID)
         TPanel(title: "Saved to", icon: TrainingIcon.saved) {
-            SavedRow(place: "This iPhone", state: "Saved", tint: TrainingTint.done, symbol: TrainingIcon.done)
+            SavedRow(place: "This \(HostApp.device)", state: "Saved", tint: TrainingTint.done, symbol: TrainingIcon.done)
             if !model.syncInApp {
                 TRule()
                 server(saved)

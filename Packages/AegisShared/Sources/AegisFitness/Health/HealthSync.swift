@@ -41,12 +41,15 @@ public final class HealthSync: ObservableObject {
     static let wakeBudget: TimeInterval = 12
 
     /// Whether this device has a Health sync screen: an iPhone with a
-    /// health store (or the demo on one).
-    public var available: Bool { engine != nil || (demo && Self.isPhone) }
+    /// health store (or the demo on one), and for Aegis Health an iPad.
+    public var available: Bool { engine != nil || (demo && Self.reads) }
 
-    private static var isPhone: Bool {
+    /// An iPad's health store is a copy of the iPhone's. Sent to one
+    /// gateway by both, every reading would arrive twice; kept in the app
+    /// it is the only one there.
+    private static var reads: Bool {
         #if os(iOS)
-        return UIDevice.current.userInterfaceIdiom == .phone
+        return UIDevice.current.userInterfaceIdiom == .phone || HostApp.isLocal
         #else
         return false
         #endif
@@ -67,7 +70,7 @@ public final class HealthSync: ObservableObject {
         self.person = person
         makeUploader = uploader
         #if os(iOS)
-        guard Self.isPhone else { return }
+        guard Self.reads else { return }
         makeEngine()
         guard engine != nil || person == nil else { return }
         UIDevice.current.isBatteryMonitoringEnabled = true
@@ -91,7 +94,7 @@ public final class HealthSync: ObservableObject {
         self.person = person
         guard started, !demo else { return }
         #if os(iOS)
-        guard Self.isPhone else { return }
+        guard Self.reads else { return }
         if let engine { Task { await engine.retire() } }
         engine = nil
         status = HealthSyncStatus()

@@ -9,15 +9,22 @@ import SwiftUI
 import UIKit
 #endif
 
-/// Training, Nutrition and Health on this iPhone, and Settings: a grid
+/// Training, Nutrition and Health on this device, and Settings: a grid
 /// backdrop, a header row whose corner icons choose what is shown, and the
 /// page under it inside the same margin. No system tab bar.
+///
+/// On an iPad with room for it, the header is a list at the left instead,
+/// and the coach can stay open at the right. In a narrow window an iPad
+/// has the iPhone's layout.
 struct HealthRoot: View {
     @ObservedObject var home: HealthHome
     @ObservedObject private var coach: Coach
     @Environment(\.scenePhase) private var phase
     @State private var section: HealthSection = .training
     @State private var asking: CoachStart?
+    /// The coach's column, where there is room for one.
+    @State private var beside = CoachStart()
+    @AppStorage("aegis.health.coach.beside") private var besideShown = true
 
     init(home: HealthHome) {
         self.home = home
@@ -27,7 +34,13 @@ struct HealthRoot: View {
     var body: some View {
         ZStack {
             Backdrop()
-            if home.restarting { RestartCover() } else { page }
+            if home.restarting {
+                RestartCover()
+            } else if HealthLayout.possible {
+                GeometryReader { room in content(HealthLayout(width: room.size.width)) }
+            } else {
+                content(HealthLayout(width: 0))
+            }
         }
         .tint(Theme.accent)
         .preferredColorScheme(.dark)
@@ -91,9 +104,42 @@ struct HealthRoot: View {
         }
     }
 
-    private var page: some View {
+    /// The page is one view in every layout, so that it keeps its place
+    /// when the window changes size.
+    private func content(_ layout: HealthLayout) -> some View {
+        HStack(spacing: 0) {
+            if layout.list {
+                HealthSidebar(home: home, coach: coach, section: $section, coachOpen: layout.coach && besideShown) {
+                    if layout.coach { besideShown.toggle() } else { asking = CoachStart() }
+                }
+                .frame(width: HealthLayout.listWidth)
+                divider
+            }
+            page(layout)
+            if layout.coach, coach.isOn, besideShown {
+                divider
+                CoachSheet(coach: coach, start: beside, beside: true, onClose: { besideShown = false })
+                    .id(beside.id)
+                    .frame(width: HealthLayout.coachWidth)
+            }
+        }
+    }
+
+    private var divider: some View { Rectangle().fill(Theme.line.opacity(0.5)).frame(width: 1).ignoresSafeArea() }
+
+    /// A question from a card: to the column where there is one.
+    private func ask(_ start: CoachStart, _ layout: HealthLayout) {
+        if layout.coach {
+            beside = start
+            besideShown = true
+        } else {
+            asking = start
+        }
+    }
+
+    private func page(_ layout: HealthLayout) -> some View {
         VStack(spacing: 10) {
-            header
+            if !layout.list { header }
             if let problem = home.problem {
                 HUDPanel(title: "Not done", tint: Theme.warn) {
                     Text(problem).font(Theme.body(12)).foregroundStyle(Theme.text)
@@ -108,21 +154,21 @@ struct HealthRoot: View {
             }
             Group {
                 switch section {
-                case .training: TrainingTab(home: home, top: weekCard)
-                case .nutrition: NutritionTab(home: home, top: weekCard)
+                case .training: TrainingTab(home: home, top: weekCard(layout), bleed: layout.list ? 0 : nil)
+                case .nutrition: NutritionTab(home: home, top: weekCard(layout))
                 case .health: HealthTab(home: home)
-                case .settings: HealthSettings(home: home)
+                case .settings: HealthSettings(home: home).frame(maxWidth: layout.list ? 680 : .infinity)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
         .padding(.horizontal, 14)
-        .padding(.top, 4)
+        .padding(.top, layout.list ? 14 : 4)
     }
 
-    private var weekCard: AnyView? {
+    private func weekCard(_ layout: HealthLayout) -> AnyView? {
         guard coach.isOn else { return nil }
-        return AnyView(CoachWeekCard(coach: coach) { asking = CoachStart(question: CoachStart.week) })
+        return AnyView(CoachWeekCard(coach: coach) { ask(CoachStart(question: CoachStart.week), layout) })
     }
 
     /// The name and the date, what is shown in words, and the icons that
@@ -158,7 +204,11 @@ struct HealthRoot: View {
         .frame(minHeight: 48)
     }
 
-    private var date: some View {
+    private var date: some View { HealthDate() }
+}
+
+struct HealthDate: View {
+    var body: some View {
         Ticking(every: 60) { now in
             HUDLabel(
                 text: now.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())
@@ -166,6 +216,91 @@ struct HealthRoot: View {
                 color: Theme.dim, size: 9, single: true)
                 .lineLimit(1).minimumScaleFactor(0.6)
         }
+    }
+}
+
+/// How the window's width is used.
+struct HealthLayout: Equatable {
+    /// The list at the left in place of the header's icons.
+    let list: Bool
+    /// Room for the coach beside the page.
+    let coach: Bool
+
+    static let listWidth: CGFloat = 220
+    static let coachWidth: CGFloat = 320
+    /// An iPhone keeps its one column, on its side too.
+    static let possible = HostApp.device == "iPad"
+
+    /// The page beside the list is then at least as wide as a phone's
+    /// screen, and larger text needs more room.
+    init(width: CGFloat) {
+        list = width >= Self.listWidth + Theme.scaled(440)
+        coach = list && width >= Self.listWidth + Self.coachWidth + Theme.scaled(460)
+    }
+}
+
+/// The iPad's list: the same four pages as the header's icons, and the coach.
+struct HealthSidebar: View {
+    @ObservedObject var home: HealthHome
+    @ObservedObject var coach: Coach
+    @Binding var section: HealthSection
+    let coachOpen: Bool
+    let onCoach: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: 5) {
+                HUDLabel(text: HostApp.name, color: Theme.text, size: 14)
+                if home.sample { HUDLabel(text: "sample data", color: Theme.accent, size: 9) } else { HealthDate() }
+            }
+            .padding(.horizontal, 14)
+            .padding(.bottom, 12)
+            ForEach(HealthSection.allCases, id: \.self) { item in
+                if item != .settings { row(item) }
+            }
+            if coach.isOn {
+                SidebarRow(symbol: "text.bubble", title: "Coach", lit: false, open: coachOpen, action: onCoach)
+            }
+            Spacer(minLength: 0)
+            row(.settings)
+        }
+        .padding(.top, 14)
+        .padding(.bottom, 10)
+        .frame(maxHeight: .infinity, alignment: .top)
+    }
+
+    private func row(_ item: HealthSection) -> some View {
+        SidebarRow(symbol: item.symbol, title: item.title, lit: section == item) { section = item }
+    }
+}
+
+struct SidebarRow: View {
+    let symbol: String
+    let title: String
+    let lit: Bool
+    /// Shown beside the page, which has its own row.
+    var open = false
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 11) {
+                Image(systemName: symbol).font(.system(size: Theme.scaled(14)))
+                    .foregroundStyle(lit || open ? Theme.accent : Theme.dim).frame(width: 22).accessibilityHidden(true)
+                Text(title).font(Theme.body(14)).foregroundStyle(lit ? Theme.text : Theme.dim)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 14)
+            .frame(minHeight: Theme.minTarget)
+            .background(lit ? Theme.accent.opacity(0.12) : .clear)
+            .overlay(alignment: .leading) { Rectangle().fill(lit ? Theme.accent : .clear).frame(width: 3) }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        #if os(iOS)
+        .hoverEffect()
+        #endif
+        .accessibilityAddTraits(lit || open ? .isSelected : [])
     }
 }
 
@@ -196,14 +331,16 @@ enum HealthSection: CaseIterable {
 struct TrainingTab: View {
     let home: HealthHome
     var top: AnyView?
+    /// As `TrainingPane`'s: 0 beside something else.
+    var bleed: CGFloat?
     @State private var showing = 0
 
     var body: some View {
-        VStack(spacing: 0) {
+        TrainerDesk(model: home.trainingModel()) {
             HUDSegments(options: [(0, "Log"), (1, "Progress")], selection: $showing)
                 .padding(.bottom, 10)
             if showing == 0 {
-                TrainingPane(model: home.trainingModel())
+                TrainingPane(model: home.trainingModel(), bleed: bleed)
             } else {
                 LocalTilesView(surface: home.progress, top: top, refresh: { await home.syncAll() })
             }

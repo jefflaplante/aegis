@@ -99,8 +99,8 @@ struct SyncView: View {
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     Text(status.enabled
-                        ? "Sessions and sets go to the reps plugin on your gateway. Everything is kept on this iPhone first, so logging never waits for it."
-                        : "Sync is off: nothing leaves this iPhone. Turn it on in Config > Training.")
+                        ? "Sessions and sets go to the reps plugin on your gateway. Everything is kept on this \(HostApp.device) first, so logging never waits for it."
+                        : "Sync is off: nothing leaves this \(HostApp.device). Turn it on in Config > Training.")
                         .font(TrainingStyle.body(12)).foregroundStyle(Palette.dim)
                         .fixedSize(horizontal: false, vertical: true)
                     if status.enabled {
@@ -118,7 +118,7 @@ struct SyncView: View {
                         title: "Refused by the server", icon: TrainingIcon.caution, trailing: "\(status.refused.count)",
                         tint: TrainingTint.caution
                     ) {
-                        Text("These stay on this iPhone. Sync now sends them again; changing one sends the new copy.")
+                        Text("These stay on this \(HostApp.device). Sync now sends them again; changing one sends the new copy.")
                             .font(TrainingStyle.body(12)).foregroundStyle(Palette.dim)
                             .fixedSize(horizontal: false, vertical: true)
                         VStack(alignment: .leading, spacing: 0) {
@@ -169,6 +169,6 @@ struct ConflictCard: View {
         case nil: who = "the server"
         }
         let what = conflict.type == .schedule ? "The rotation" : conflict.name
-        return "\(what) was changed here and by \(who) before this iPhone had synced. The server kept its version (revision \(conflict.serverRev))."
+        return "\(what) was changed here and by \(who) before this \(HostApp.device) had synced. The server kept its version (revision \(conflict.serverRev))."
     }
 }
