@@ -139,7 +139,7 @@ struct HealthRoot: View {
 
     private func page(_ layout: HealthLayout) -> some View {
         VStack(spacing: 10) {
-            if !layout.list { header }
+            if !layout.list { header.besideWindowControls() }
             if let problem = home.problem {
                 HUDPanel(title: "Not done", tint: Theme.warn) {
                     Text(problem).font(Theme.body(12)).foregroundStyle(Theme.text)
@@ -254,6 +254,7 @@ struct HealthSidebar: View {
                 if home.sample { HUDLabel(text: "sample data", color: Theme.accent, size: 9) } else { HealthDate() }
             }
             .padding(.horizontal, 14)
+            .besideWindowControls()
             .padding(.bottom, 12)
             ForEach(HealthSection.allCases, id: \.self) { item in
                 if item != .settings { row(item) }
@@ -391,5 +392,21 @@ struct HealthTab: View {
                     return .saved(saved.saved)
                 })
         }
+    }
+}
+
+private extension View {
+    /// On an iPad a window that does not fill the screen has its close and
+    /// resize buttons over its own top left corner.
+    @ViewBuilder func besideWindowControls() -> some View {
+        #if os(iOS)
+        if #available(iOS 26.0, *), HealthLayout.possible {
+            containerCornerOffset(.leading, sizeToFit: true)
+        } else {
+            self
+        }
+        #else
+        self
+        #endif
     }
 }
