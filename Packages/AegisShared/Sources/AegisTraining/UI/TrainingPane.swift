@@ -58,6 +58,8 @@ public struct TrainingPane: View {
         case .sync: SyncView(model: model)
         case .share(let id): ShareProgrammeView(model: model, routineID: id)
         case .received: ReceivedProgrammeView(model: model)
+        case .progress(let trainer): ShareProgressView(model: model, trainer: trainer)
+        case .progressLines(let trainer): ProgressLinesView(model: model, trainer: trainer)
         }
     }
 }
@@ -165,6 +167,7 @@ struct TrainingHomeView: View {
                     if let session = model.continuable { justFinished(session) }
                     next
                 }
+                ProgressCard(model: model)
                 // The newest change the assistant or the server made to a
                 // routine. The others are on the Programme screen.
                 let changes = model.programmeChanges

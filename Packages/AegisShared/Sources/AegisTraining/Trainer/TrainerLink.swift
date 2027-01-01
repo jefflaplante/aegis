@@ -20,8 +20,10 @@ public struct TrainerLink: Codable, Equatable, Identifiable, Sendable {
             /// What the trainer sent last, in the owner's exercises: where
             /// the routine differs from it, the owner changed it.
             public var items: [RoutineItem]
+            public var name: String
+            public var note: String
             /// Not in the programme any more. Its sessions still are.
-            public var dropped: Bool
+            public var dropped = false
         }
 
         public var id: String

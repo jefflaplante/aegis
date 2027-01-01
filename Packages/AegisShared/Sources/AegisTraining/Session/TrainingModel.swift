@@ -20,6 +20,9 @@ public enum TrainingRoute: Hashable, Sendable {
     case share(routineID: String?)
     /// A programme someone sent, before it is added (`received`).
     case received
+    /// Sending a trainer how it goes, and every line that is sent.
+    case progress(trainer: Data)
+    case progressLines(trainer: Data)
 }
 
 /// What the Training pane shows and does. Everything is read from the
@@ -50,6 +53,11 @@ public final class TrainingModel: ObservableObject {
     @Published public private(set) var finished: Finished?
     /// A programme that was opened from outside the app and not added yet.
     @Published public private(set) var received: Result<SharedProgramme, SharedProgramme.Failure>?
+    /// The trainers whose programmes are followed here.
+    @Published public private(set) var trainers: [TrainerLink] = []
+    /// Tells the owner once a week that there is progress to send. Nil:
+    /// this model has no business outside the app (the demo, a client's).
+    var reminder: ProgressReminder?
     /// Demo only: a screen of the session to open on (`--demo-training`).
     @Published public var demoScreen: String?
 
@@ -80,7 +88,7 @@ public final class TrainingModel: ObservableObject {
 
     private var sync: TrainingSync?
 
-    private let now: @Sendable () -> Date
+    let now: @Sendable () -> Date
     private var surfaces: [RestSurface]
     private let workout: WorkoutSession
     /// The end of a workout that is still being saved (the watch can take
@@ -134,7 +142,9 @@ public final class TrainingModel: ObservableObject {
                 try TrainingDemo.load(into: store)
                 try store.queueEverythingForSync()
             }
-            return TrainingModel(store: store, surfaces: liveSurfaces(notifications: true), workout: workout)
+            let model = TrainingModel(store: store, surfaces: liveSurfaces(notifications: true), workout: workout)
+            model.reminder = ProgressReminder()
+            return model
         } catch {
             // In memory so the pane still opens; nothing would be kept.
             let model = TrainingModel(store: (try? TrainingStore()) ?? Self.emptyStore, surfaces: [])
@@ -230,6 +240,8 @@ public final class TrainingModel: ObservableObject {
             // is when a sync brought nothing new.
             let (read, status) = (try store.snapshot(), try store.syncStatus())
             if read != snapshot { snapshot = read }
+            let links = try store.trainerLinks()
+            if links != trainers { trainers = links }
             if status != syncStatus { syncStatus = status }
         } catch {
             problem = "The training store could not be read."
@@ -273,7 +285,7 @@ public final class TrainingModel: ObservableObject {
         return snapshot.exercise(plan.items[current.item].exerciseID)
     }
 
-    private func attempt(_ what: String, _ work: () throws -> Void) {
+    func attempt(_ what: String, _ work: () throws -> Void) {
         do {
             try work()
             if problem != nil { problem = nil }
@@ -670,6 +682,7 @@ public final class TrainingModel: ObservableObject {
         done.committed = true
         finished = done
         requestSync()
+        remindOfProgress()
         let plan = done.plan
         let at = done.at
         // One end at a time, each after what was asked before it. The model

@@ -1101,7 +1101,7 @@ final class SyncMigrationTests: XCTestCase {
 
         let store = try TrainingStore(url: url)
 
-        XCTAssertEqual(try store.appliedMigrations(), ["1 records", "2 active session", "3 sync"])
+        XCTAssertEqual(try store.appliedMigrations(), ["1 records", "2 active session", "3 sync", "4 trainers"])
         let deadlift = try XCTUnwrap(store.exercise(id: "e-kg"))
         XCTAssertEqual(deadlift.stepUnit, .kg, "the unit it was last logged in")
         XCTAssertEqual(deadlift.barUnit, .kg)

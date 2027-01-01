@@ -57,6 +57,10 @@ struct SummaryView: View {
                         SessionMetrics(figures: figures, units: model.settings.units)
                     }
 
+                    if model.trainers.contains(where: { $0.followed(routineID: figures.session.routineID) != nil }) {
+                        ProgressCard(model: model)
+                    }
+
                     let records = Records.events(sessionID: sessionID, in: model.snapshot)
                     TPanel(
                         title: "PRs hit", icon: TrainingIcon.record, trailing: records.isEmpty ? nil : "\(records.count)",

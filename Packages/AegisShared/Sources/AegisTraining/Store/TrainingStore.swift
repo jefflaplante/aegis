@@ -252,6 +252,11 @@ public final class TrainingStore: @unchecked Sendable {
                 }
             }
         }
+        // This device only, never sent: the trainers whose programmes are
+        // followed here, and the key made for each (`TrainerLink`).
+        migrator.registerMigration("4 trainers") { db in
+            try db.execute(sql: "CREATE TABLE trainers (key TEXT PRIMARY KEY NOT NULL, link TEXT NOT NULL)")
+        }
         return migrator
     }
 
@@ -386,27 +391,29 @@ public final class TrainingStore: @unchecked Sendable {
     /// replaces. `routine.rev` is ignored: the store counts.
     @discardableResult
     public func save(_ routine: Routine, by: UpdatedBy = .device, now: Date = Date()) throws -> Routine {
-        try db.write { db in
-            var routine = routine
-            if let row = try Row.fetchOne(db, sql: "SELECT * FROM routines WHERE id = ?", arguments: [routine.id]) {
-                let old = Self.routine(row)
-                // Saved with nothing changed: not a new revision.
-                if old.name == routine.name, old.items == routine.items, old.note == routine.note, old.archived == routine.archived {
-                    return old
-                }
-                try db.execute(
-                    sql: "INSERT OR REPLACE INTO routine_revs (routine_id, rev, items, at, by) VALUES (?, ?, ?, ?, ?)",
-                    arguments: [old.id, old.rev, Self.encode(old.items), old.updatedAt, old.updatedBy.rawValue])
-                routine.rev = old.rev + 1
-            } else {
-                routine.rev = 1
+        try db.write { db in try Self.put(routine, by: by, now, db) }
+    }
+
+    private static func put(_ routine: Routine, by: UpdatedBy, _ now: Date, _ db: Database) throws -> Routine {
+        var routine = routine
+        if let row = try Row.fetchOne(db, sql: "SELECT * FROM routines WHERE id = ?", arguments: [routine.id]) {
+            let old = Self.routine(row)
+            // Saved with nothing changed: not a new revision.
+            if old.name == routine.name, old.items == routine.items, old.note == routine.note, old.archived == routine.archived {
+                return old
             }
-            routine.updatedAt = TrainingTime.string(now)
-            routine.updatedBy = by
-            try Self.write(routine, db)
-            try Self.queue(.routine, routine.id, now, db)
-            return routine
+            try db.execute(
+                sql: "INSERT OR REPLACE INTO routine_revs (routine_id, rev, items, at, by) VALUES (?, ?, ?, ?, ?)",
+                arguments: [old.id, old.rev, Self.encode(old.items), old.updatedAt, old.updatedBy.rawValue])
+            routine.rev = old.rev + 1
+        } else {
+            routine.rev = 1
         }
+        routine.updatedAt = TrainingTime.string(now)
+        routine.updatedBy = by
+        try Self.write(routine, db)
+        try Self.queue(.routine, routine.id, now, db)
+        return routine
     }
 
     public func save(_ schedule: Schedule, now: Date = Date()) throws {
@@ -422,9 +429,14 @@ public final class TrainingStore: @unchecked Sendable {
 
     /// Writes a received programme (`ProgrammeArrival`), all of it or none,
     /// and queues each record as if it had been made here.
-    public func add(_ records: ProgrammeArrival.Records, now: Date = Date()) throws {
+    /// `updates`: routines that are here already, each written as its next
+    /// revision. `link`: the trainer the programme is from.
+    public func add(
+        _ records: ProgrammeArrival.Records, updates: [Routine] = [], link: TrainerLink? = nil, now: Date = Date()
+    ) throws {
         try db.write { db in
             let at = TrainingTime.string(now)
+            if let link { try Self.write(link, db) }
             for var exercise in records.exercises {
                 exercise.updatedAt = at
                 try Self.write(exercise, db)
@@ -435,12 +447,30 @@ public final class TrainingStore: @unchecked Sendable {
                 try Self.write(routine, db)
                 try Self.queue(.routine, routine.id, now, db)
             }
+            for routine in updates { _ = try Self.put(routine, by: .device, now, db) }
             if var schedule = records.schedule {
                 schedule.rev = (try Int.fetchOne(db, sql: "SELECT rev FROM schedule WHERE id = 1") ?? 0) + 1
                 try Self.write(schedule, db)
                 try Self.queue(.schedule, Schedule.recordID, now, db)
             }
         }
+    }
+
+    // MARK: Trainers
+
+    /// The trainers followed here, in the order they were added.
+    public func trainerLinks() throws -> [TrainerLink] {
+        try db.read { db in
+            try String.fetchAll(db, sql: "SELECT link FROM trainers ORDER BY rowid").compactMap { Self.decode(TrainerLink.self, $0) }
+        }
+    }
+
+    public func save(_ link: TrainerLink) throws { try db.write { db in try Self.write(link, db) } }
+
+    private static func write(_ link: TrainerLink, _ db: Database) throws {
+        try db.execute(
+            sql: "INSERT INTO trainers (key, link) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET link = excluded.link",
+            arguments: [link.trainer.base64EncodedString(), encode(link)])
     }
 
     public func save(_ session: SessionRecord, now: Date = Date()) throws {

@@ -45,7 +45,7 @@ final class ProgressFileTests: XCTestCase {
             .init(
                 id: "prog", name: "Strength Base",
                 versions: [.init(number: 1, since: Fixture.at(1)), .init(number: 2, since: Fixture.at(3))],
-                days: [.init(theirs: "their-a", mine: "my-a", items: [], dropped: false)], exercises: [squat.id: "their-squat"]),
+                days: [.init(theirs: "their-a", mine: "my-a", items: [], name: "A", note: "")], exercises: [squat.id: "their-squat"]),
         ], shares: true)
         return (link, snapshot)
     }

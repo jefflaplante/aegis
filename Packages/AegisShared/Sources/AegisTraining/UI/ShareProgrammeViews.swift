@@ -134,10 +134,15 @@ struct ReceivedProgrammeView: View {
 
     var body: some View {
         VStack(spacing: 8) {
-            TScreenHeader(title: "Shared with you", backLabel: "Close", onBack: model.closeReceived)
+            TScreenHeader(title: (try? model.received?.get())?.trainer == nil ? "Shared with you" : "From your trainer", backLabel: "Close", onBack: model.closeReceived)
             TScreen {
                 switch model.received {
-                case .success(let programme): content(programme, ProgrammeArrival(programme, in: model.snapshot))
+                case .success(let programme):
+                    if let arrival = TrainerArrival(programme, links: model.trainers, in: model.snapshot) {
+                        TrainerProgrammeView(model: model, programme: programme, arrival: arrival)
+                    } else {
+                        content(programme, ProgrammeArrival(programme, in: model.snapshot))
+                    }
                 case .failure(let failure):
                     TPanel(title: "Not opened", icon: TrainingIcon.caution, tint: TrainingTint.caution) { words(failure.message) }
                 case nil: EmptyView()

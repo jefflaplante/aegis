@@ -117,6 +117,8 @@ enum TrainingIcon {
     static let recovery = "hourglass"
     static let revision = "clock.arrow.circlepath"
     static let yours = "person.fill"
+    /// A trainer, and the people they train.
+    static let trainer = "person.2.fill"
     static let standard = "books.vertical.fill"
 
     static func equipment(_ equipment: Equipment) -> String {

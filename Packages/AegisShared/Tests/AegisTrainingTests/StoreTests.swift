@@ -8,11 +8,11 @@ final class StoreTests: XCTestCase {
             .appendingPathComponent("training.sqlite")
         defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
         let first = try TrainingStore(url: url)
-        XCTAssertEqual(try first.appliedMigrations(), ["1 records", "2 active session", "3 sync"])
+        XCTAssertEqual(try first.appliedMigrations(), ["1 records", "2 active session", "3 sync", "4 trainers"])
         try first.save(Fixture.squat)
         // Opened again: nothing is run twice and what was written is there.
         let second = try TrainingStore(url: url)
-        XCTAssertEqual(try second.appliedMigrations(), ["1 records", "2 active session", "3 sync"])
+        XCTAssertEqual(try second.appliedMigrations(), ["1 records", "2 active session", "3 sync", "4 trainers"])
         XCTAssertEqual(try second.snapshot().exercises.map(\.name), ["Back Squat"])
     }
 

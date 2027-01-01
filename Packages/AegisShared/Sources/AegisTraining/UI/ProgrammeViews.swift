@@ -60,6 +60,20 @@ struct ProgrammeView: View {
 
                 FixedDaysPanel(model: model)
 
+                if !model.trainers.isEmpty {
+                    TPanel(title: "From a trainer", icon: TrainingIcon.trainer, tint: TrainingTint.client) {
+                        VStack(spacing: 0) {
+                            ForEach(Array(model.trainers.enumerated()), id: \.element.id) { index, link in
+                                if index > 0 { TRule() }
+                                TRow(
+                                    title: link.programmes.last?.name ?? "Programme",
+                                    detail: link.shares ? "Share your progress" : "Progress is not shared", icon: TrainingIcon.share
+                                ) { model.open(.progress(trainer: link.trainer)) }
+                            }
+                        }
+                    }
+                }
+
                 if !others.isEmpty {
                     TPanel(title: "Not in the rotation", icon: "tray", trailing: "\(others.count)", tint: Palette.dim) {
                         VStack(spacing: 0) {
