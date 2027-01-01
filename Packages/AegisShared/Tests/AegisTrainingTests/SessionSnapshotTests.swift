@@ -1,19 +1,18 @@
 #if os(macOS)
+import AegisDesign
 import AppKit
 import SwiftUI
 import XCTest
 @testable import AegisTraining
 
 /// When AEGIS_SNAPSHOT_DIR names a directory, PNG files of the running
-/// session as a phone shows it: running, and paused mid-rest.
+/// session as a phone shows it: running, and paused mid-rest; and of
+/// Training home and the session in an iPad's two columns. The figure at
+/// work is drawn by Metal and stays blank here.
 @MainActor
 final class SessionSnapshotTests: XCTestCase {
     func testRenderTheRunningSession() throws {
-        guard let directory = ProcessInfo.processInfo.environment["AEGIS_SNAPSHOT_DIR"], !directory.isEmpty else {
-            throw XCTSkip("Set AEGIS_SNAPSHOT_DIR to render session snapshots.")
-        }
-        let out = URL(fileURLWithPath: directory, isDirectory: true)
-        try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
+        let out = try directory()
         let store = try TrainingStore()
         try store.load(
             exercises: [Fixture.squat, Fixture.press, Fixture.curl, Fixture.pushdown],
@@ -34,14 +33,45 @@ final class SessionSnapshotTests: XCTestCase {
         try write(SessionView(model: model), to: out.appendingPathComponent("session-paused.png"))
     }
 
-    private func write<Content: View>(_ view: Content, to url: URL) throws {
-        let size = CGSize(width: 390, height: 1500)
+    /// An iPad on its side and upright, a margin of 14 points each way.
+    func testRenderTwoColumns() throws {
+        let out = try directory()
+        for (name, size) in [("wide", CGSize(width: 1000, height: 760)), ("upright", CGSize(width: 720, height: 1000))] {
+            let store = try TrainingStore()
+            try TrainingDemo.load(into: store)
+            let model = TrainingModel(store: store)
+            func write(_ view: some View, _ screen: String) throws {
+                try self.write(
+                    view.environment(\.trainingColumns, true).padding(14).background(Palette.void),
+                    size: size, to: out.appendingPathComponent("columns-\(name)-\(screen).png"))
+            }
+            XCTAssertTrue(TrainingColumns.fit(width: size.width - 28))
+            try write(TrainingHomeView(model: model), "home")
+            model.start(model.nextRoutine)
+            try write(SessionView(model: model), "session")
+            model.logSet()
+            try write(SessionView(model: model), "session-logged")
+            model.finish()
+            try write(TrainingHomeView(model: model), "home-done")
+        }
+    }
+
+    private func directory() throws -> URL {
+        guard let directory = ProcessInfo.processInfo.environment["AEGIS_SNAPSHOT_DIR"], !directory.isEmpty else {
+            throw XCTSkip("Set AEGIS_SNAPSHOT_DIR to render session snapshots.")
+        }
+        let out = URL(fileURLWithPath: directory, isDirectory: true)
+        try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
+        return out
+    }
+
+    private func write<Content: View>(_ view: Content, size: CGSize = CGSize(width: 390, height: 1500), to url: URL) throws {
         let host = NSHostingView(rootView: view.frame(width: size.width, height: size.height).environment(\.colorScheme, .dark))
         host.frame = CGRect(origin: .zero, size: size)
         let window = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
         window.contentView = host
         host.layoutSubtreeIfNeeded()
-        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+        RunLoop.main.run(until: Date().addingTimeInterval(1))
         let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
         host.cacheDisplay(in: host.bounds, to: bitmap)
         try XCTUnwrap(bitmap.representation(using: .png, properties: [:])).write(to: url)
