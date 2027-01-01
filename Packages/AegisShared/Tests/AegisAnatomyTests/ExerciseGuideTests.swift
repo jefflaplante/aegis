@@ -68,10 +68,11 @@ final class ExerciseGuideTests: XCTestCase {
         XCTAssertEqual(name("Barbell Back Squats", "barbell"), "Back Squat")
         XCTAssertEqual(name("RDL", "barbell"), "Romanian Deadlift")
         XCTAssertEqual(name("Lat Pulldown", "machine"), "Lat Pulldown")
+        XCTAssertEqual(name("Squat", "bodyweight"), "Bodyweight Squat")
         XCTAssertEqual(name("My heavy one", "barbell", "catalog:Bench Press"), "Bench Press")
         XCTAssertEqual(name("My heavy one", "barbell", "catalog:benchpress"), "Bench Press")
         // Done otherwise, or not known: no drawing, never a wrong one.
-        XCTAssertNil(name("Squat", "bodyweight"))
+        XCTAssertNil(name("Deadlift", "bodyweight"))
         XCTAssertNil(name("My heavy one", "barbell"))
         XCTAssertNil(name("", "other"))
     }

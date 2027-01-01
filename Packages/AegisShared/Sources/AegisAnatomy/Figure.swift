@@ -152,6 +152,8 @@ struct FigureMotion {
         self.origin = origin
         root = numbers["root"] ?? 0
         let raw = try guide.block(move.rows), n = move.frames
+        // Copies, for the closures below run before all of it is set.
+        let width = width, tracks = tracks
         guard n > 3, moving.count == detail.joints.count, raw.count == n * width * 2 else { throw ExerciseGuide.Failure.damaged }
         for part in parts {
             guard part.k.map({ $0 < tracks }) ?? true, max(part.a ?? 0, part.b ?? 0) < max(1, detail.points) else {

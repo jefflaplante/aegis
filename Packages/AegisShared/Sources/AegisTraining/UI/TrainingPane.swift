@@ -428,9 +428,10 @@ struct NextFacts: View {
         let last = Programme.lastDone(routineID: routine.id, in: snapshot)
         VStack(alignment: .leading, spacing: 4) {
             if count > 0 {
-                HStack(spacing: 10) {
-                    TFigure(symbol: TrainingIcon.exercise, text: exercises, tint: TrainingTint.load)
-                    TFigure(symbol: TrainingIcon.time, text: about, tint: Palette.text)
+                // Beside the body drawing a phone has no room for one line.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 10) { figures(exercises, about) }
+                    VStack(alignment: .leading, spacing: 4) { figures(exercises, about) }
                 }
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("\(exercises), \(about)")
@@ -439,6 +440,11 @@ struct NextFacts: View {
                 symbol: TrainingIcon.history, text: last.map { "Last done \(Fmt.day($0))" } ?? "Not done yet",
                 tint: Palette.dim, size: 11)
         }
+    }
+
+    @ViewBuilder private func figures(_ exercises: String, _ about: String) -> some View {
+        TFigure(symbol: TrainingIcon.exercise, text: exercises, tint: TrainingTint.load)
+        TFigure(symbol: TrainingIcon.time, text: about, tint: Palette.text)
     }
 }
 

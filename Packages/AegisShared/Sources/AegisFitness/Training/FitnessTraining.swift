@@ -40,7 +40,7 @@ extension TrainingModel {
     case "card":
         // The first set in hand, nothing logged: the raised line shows.
         training.start(training.nextRoutine)
-    case "keypad", "keypad-reps", "plates", "change", "change-typed", "change-search":
+    case "keypad", "keypad-reps", "plates", "change", "change-typed", "change-search", "movement":
         training.start(training.nextRoutine)
         training.logSet()
         training.skipRest()

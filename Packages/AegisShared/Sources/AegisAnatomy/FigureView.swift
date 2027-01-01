@@ -186,13 +186,14 @@ private struct FigureStage: FigureRepresentable {
 /// The figure on screen. It runs only while it is seen and something moves.
 final class FigureLayerView: FigureHostView {
     private let metal = CAMetalLayer()
-    private var link: CADisplayLink?
+    private(set) var link: CADisplayLink?
     private var last: CFTimeInterval = 0
     private var told: CFTimeInterval = 0
     private var busy = 0
     private var dirty = true
+    private var seen = true
     private var move: ExerciseGuide.Move?
-    private var scene: FigureScene?
+    private(set) var scene: FigureScene?
     private var loading: Task<Void, Never>?
     var clock: FigureClock?
     var awake = true
@@ -203,6 +204,8 @@ final class FigureLayerView: FigureHostView {
 
     /// Where a repetition that does not run stands: well into the work.
     static let pose = 0.3
+    /// Looks a second while it is out of sight.
+    static let looking: Float = 8
 
     init() {
         super.init(frame: .zero)
@@ -255,7 +258,7 @@ final class FigureLayerView: FigureHostView {
         weak var view: FigureLayerView?
         init(_ view: FigureLayerView) { self.view = view }
         @MainActor @objc func tick(_ link: CADisplayLink) {
-            if let view { view.tick(link) } else { link.invalidate() }
+            if let view { view.tick(at: link.timestamp) } else { link.invalidate() }
         }
     }
 
@@ -281,21 +284,33 @@ final class FigureLayerView: FigureHostView {
     func wake() {
         start()
         guard let link, link.isPaused, awake, scene != nil else { return }
-        let rate: Float = ProcessInfo.processInfo.isLowPowerModeEnabled ? 30 : 60
-        link.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: rate, preferred: rate)
         last = 0
+        pace(link, seen: true)
         link.isPaused = false
     }
 
-    private func tick(_ link: CADisplayLink) {
+    /// Out of sight it only looks, a few times a second, whether it has
+    /// been scrolled back: nothing tells a view of that.
+    private func pace(_ link: CADisplayLink, seen: Bool) {
+        self.seen = seen
+        let rate: Float = !seen ? Self.looking : ProcessInfo.processInfo.isLowPowerModeEnabled ? 30 : 60
+        link.preferredFrameRateRange = CAFrameRateRange(minimum: min(30, rate), maximum: rate, preferred: rate)
+    }
+
+    /// One turn of the link. The tests call it too: a Mac whose screen
+    /// sleeps has no link that turns.
+    func tick(at now: CFTimeInterval) {
+        guard let link, !link.isPaused else { return }
         guard let scene, let move, awake, window != nil, bounds.width > 1, bounds.height > 1 else {
             link.isPaused = true
             return
         }
-        let dt = last == 0 ? 0 : min(0.1, link.timestamp - last)
-        last = link.timestamp
+        let dt = last == 0 ? 0 : min(0.1, now - last)
+        last = now
         // Scrolled out of sight: time stands still, nothing is drawn.
-        guard isSeen else { return }
+        let seen = isSeen
+        if seen != self.seen { pace(link, seen: seen) }
+        guard seen else { return }
         if let wanted = clock?.wanted {
             clock?.wanted = nil
             scene.time = min(max(wanted, 0), 0.9999) * move.secs
@@ -303,8 +318,8 @@ final class FigureLayerView: FigureHostView {
         } else if play.playing {
             scene.time = (scene.time + dt * play.rate).truncatingRemainder(dividingBy: move.secs)
             dirty = true
-            if let clock, link.timestamp - told > 0.05 {
-                told = link.timestamp
+            if let clock, now - told > 0.05 {
+                told = now
                 clock.position = scene.time / move.secs
             }
         }
@@ -321,7 +336,8 @@ final class FigureLayerView: FigureHostView {
 
     private var isSeen: Bool {
         #if os(macOS)
-        return !visibleRect.isEmpty
+        // A view that does not clip has a visible part beyond its own edges.
+        return visibleRect.intersects(bounds)
         #else
         guard let window else { return false }
         return window.bounds.intersects(convert(bounds, to: window))
