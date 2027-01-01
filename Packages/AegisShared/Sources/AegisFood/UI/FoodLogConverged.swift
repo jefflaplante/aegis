@@ -256,6 +256,8 @@ enum FoodPickLook {
 struct FoodUsual: View {
     @ObservedObject var model: FoodModel
     @Binding var set: FoodPickSet
+    /// A food was ticked, or another list chosen.
+    var used: () -> Void = {}
 
     /// Rows are short, so more fit than tiles did.
     static let recentLimit = 14
@@ -270,7 +272,10 @@ struct FoodUsual: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 6) {
                     ForEach(FoodPickSet.allCases, id: \.self) { s in
-                        Button { set = s } label: { chip(s.label, on: s == set) }
+                        Button {
+                            set = s
+                            used()
+                        } label: { chip(s.label, on: s == set) }
                             .buttonStyle(.plain)
                             .accessibilityAddTraits(s == set ? .isSelected : [])
                     }
@@ -288,7 +293,10 @@ struct FoodUsual: View {
                     FoodPickRow(
                         model: model, id: pick.id, name: Text(pick.name).foregroundColor(Palette.text), pick: pick,
                         item: model.plateItem(pick.id)
-                    ) { model.toggle(pick) }
+                    ) {
+                        model.toggle(pick)
+                        used()
+                    }
                 }
             }
         }
@@ -802,7 +810,7 @@ struct FoodLogMain: View {
             if scanning {
                 FoodScanArea(model: model)
             } else if text.isEmpty {
-                FoodUsual(model: model, set: $set)
+                FoodUsual(model: model, set: $set, used: putKeyboardAway)
             } else if isLine, parts.contains(where: { !$0.words.isEmpty }) {
                 FoodLineCard(model: model, parts: parts, search: { query = $0 }, add: { addLine(parts) })
             } else {
@@ -830,7 +838,9 @@ struct FoodLogMain: View {
         }
         // Logged: back to the usual foods.
         .onChange(of: model.lastLogged.map(\.id)) { _, logged in
-            if !logged.isEmpty { query = "" }
+            guard !logged.isEmpty else { return }
+            query = ""
+            putKeyboardAway()
         }
         .onAppear { shown = true }
         .onDisappear {
@@ -852,6 +862,14 @@ struct FoodLogMain: View {
         .buttonStyle(.plain)
         .accessibilityLabel("More")
         .accessibilityValue(FoodMoreView.waits(model) ? "Something is waiting for you" : "")
+    }
+
+    /// Picking from the list needs the room the keyboard takes. The Mac's
+    /// box keeps the keys: nothing is covered there.
+    private func putKeyboardAway() {
+        #if os(iOS)
+        focus.wrappedValue = false
+        #endif
     }
 
     /// Ticks or unticks a result. The results stay, to tick another; the
