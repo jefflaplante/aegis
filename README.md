@@ -1860,7 +1860,7 @@ with no connection, and nothing in it asks the assistant anything.
 
 On an iPad the dumbbell in the window's upper right corner opens it in the
 home screen's place, beside the conversation, and a second tap brings the
-home screen back. In a narrow window (the iPad upright, or a split) it is a
+home screen back. In a narrow window (an 11-inch iPad upright, or a split) it is a
 tab. Where the pane is wide enough its home screen and a running session
 have two columns: what is next or in hand, and beside it the rest.
 
