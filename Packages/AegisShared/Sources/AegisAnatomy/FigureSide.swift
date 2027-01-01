@@ -51,6 +51,8 @@ public final class FigureSide: @unchecked Sendable {
     private let areas: [(id: Int, path: CGPath)]
     /// How much there is of an area, and how far down its middle is.
     private let extent: [Int: (size: CGFloat, middle: CGFloat)]
+    /// Where an area is, on the half that is kept.
+    private let bounds: [Int: CGRect]
 
     init(_ source: Source, name: Name, areas index: Figure.Index) {
         self.name = name
@@ -81,6 +83,7 @@ public final class FigureSide: @unchecked Sendable {
         }
         var areas: [(id: Int, path: CGPath)] = []
         var extent: [Int: (size: CGFloat, middle: CGFloat)] = [:]
+        var bounds: [Int: CGRect] = [:]
         for (id, list) in legs.sorted(by: { $0.key < $1.key }) where id != Self.mirror {
             let path = CGMutablePath()
             var used = Set<Int>()
@@ -101,10 +104,12 @@ public final class FigureSide: @unchecked Sendable {
                 sum += area * middle
             }
             areas.append((id, path))
+            bounds[id] = path.boundingBoxOfPath
             extent[id] = (abs(size), size == 0 ? 0 : sum / size)
         }
         self.areas = areas
         self.extent = extent
+        self.bounds = bounds
     }
 
     /// A smooth curve through the knots.
@@ -158,6 +163,18 @@ public final class FigureSide: @unchecked Sendable {
         let top = Window.whole.top, bottom = top + Window.whole.height
         guard height < bottom - top, middle > 0 else { return Window(top: top, height: min(height, bottom - top)) }
         return Window(top: min(max(middle - height / 2, top), bottom - height), height: height)
+    }
+
+    /// A square close around the main muscles, both sides of the body in
+    /// it: they fill it but for a margin, and a small one keeps enough of
+    /// what is round it to be known by. For a square drawing.
+    public func closeUp(of work: FigureWork) -> Window {
+        let all = Set(work.main.flatMap(index.numbers)).compactMap { bounds[$0] }
+        guard let first = all.first else { return .whole }
+        let box = all.dropFirst().reduce(first) { $0.union($1) }
+        let across = 2 * max(width / 2 - box.minX, box.maxX - width / 2)
+        let side = max(max(across, box.height) * 1.25, 0.2)
+        return Window(top: box.midY - side / 2, height: side)
     }
 
     // MARK: Drawing

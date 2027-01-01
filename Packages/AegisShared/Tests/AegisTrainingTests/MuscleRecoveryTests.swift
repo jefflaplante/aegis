@@ -121,6 +121,20 @@ final class MuscleRecoveryTests: XCTestCase {
         XCTAssertNil(model.recovery)
     }
 
+    @MainActor
+    func testEveryGroupHasItsPartOfTheFigure() throws {
+        let known = Set(try XCTUnwrap(ExerciseGuide.shared).moves.flatMap { $0.main + $0.also })
+        for muscle in Set(TrainingDemo.catalog().flatMap(\.exercise.muscles)) {
+            XCTAssertNotNil(MuscleTile(group: MuscleRecovery.group(muscle)), muscle)
+        }
+        for (group, areas) in MuscleTile.areas {
+            XCTAssertTrue(known.isSuperset(of: areas), group)
+            // Named as the estimate names them, not just alike.
+            if !["neck", "hips", "legs"].contains(group) { XCTAssertEqual(Set(areas.map(MuscleRecovery.group)), [group]) }
+        }
+        XCTAssertNil(MuscleTile(group: "antlers"))
+    }
+
     func testEveryAreaOfTheFigureHasAGroup() throws {
         let groups = Set(TrainingDemo.catalog().flatMap(\.exercise.muscles).map(MuscleRecovery.group)).union(["adductors", "neck", "traps"])
             // The server has no group for the shins: no set loads them.

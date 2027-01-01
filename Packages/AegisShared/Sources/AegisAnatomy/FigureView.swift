@@ -83,6 +83,7 @@ public struct BodyView: View {
     private let work: FigureWork
     private let side: FigureSide.Name?
     private let height: CGFloat?
+    private let isCloseUp: Bool
     @State private var made: (key: String, image: CGImage)?
     @Environment(\.displayScale) private var scale
 
@@ -90,13 +91,18 @@ public struct BodyView: View {
     /// is how much of the drawing's height is shown, with those muscles in
     /// the middle; nil is the whole body.
     public init(_ work: FigureWork, side: FigureSide.Name? = nil, height: CGFloat? = nil) {
-        (self.work, self.side, self.height) = (work, side, height)
+        (self.work, self.side, self.height, isCloseUp) = (work, side, height, false)
+    }
+
+    /// Only the main muscles and what is right round them, for a square.
+    public init(closeUp work: FigureWork, side: FigureSide.Name? = nil) {
+        (self.work, self.side, height, isCloseUp) = (work, side, nil, true)
     }
 
     public var body: some View {
         GeometryReader { space in
             let size = space.size
-            let key = "\(size.width)x\(size.height)@\(scale)|\(side?.rawValue ?? "")|\(height ?? 0)|\(work.main.sorted())|\(work.also.sorted())|\(Self.heats(work))"
+            let key = (isCloseUp ? "close|" : "") + "\(size.width)x\(size.height)@\(scale)|\(side?.rawValue ?? "")|\(height ?? 0)|\(work.main.sorted())|\(work.also.sorted())|\(Self.heats(work))"
             ZStack {
                 if let image = made?.key == key ? made?.image : BodyImages.held(key) {
                     Image(decorative: image, scale: scale).resizable()
@@ -105,7 +111,7 @@ public struct BodyView: View {
             .frame(width: size.width, height: size.height)
             .task(id: key) {
                 guard made?.key != key, size.width >= 1, size.height >= 1 else { return }
-                if let image = await BodyImages.image(key, work, side, height, size, scale) { made = (key, image) }
+                if let image = await BodyImages.image(key, work, side, height, isCloseUp, size, scale) { made = (key, image) }
             }
         }
         .accessibilityElement(children: .ignore)
@@ -135,13 +141,14 @@ private enum BodyImages {
     static func held(_ key: String) -> CGImage? { cache.object(forKey: key as NSString)?.image }
 
     static func image(
-        _ key: String, _ work: FigureWork, _ name: FigureSide.Name?, _ height: CGFloat?, _ size: CGSize, _ scale: CGFloat
+        _ key: String, _ work: FigureWork, _ name: FigureSide.Name?, _ height: CGFloat?, _ isCloseUp: Bool, _ size: CGSize,
+        _ scale: CGFloat
     ) async -> CGImage? {
         if let image = held(key) { return image }
         return await Task.detached(priority: .userInitiated) { () -> CGImage? in
             guard let guide = ExerciseGuide.shared else { return nil }
             let side = name.map { $0 == .front ? guide.front : guide.back } ?? guide.side(for: work)
-            let window = height.map { side.window(for: work, height: $0) } ?? .whole
+            let window = isCloseUp ? side.closeUp(of: work) : height.map { side.window(for: work, height: $0) } ?? .whole
             guard let image = side.image(
                 work, window: window, pixels: CGSize(width: size.width * scale, height: size.height * scale), scale: scale)
             else { return nil }

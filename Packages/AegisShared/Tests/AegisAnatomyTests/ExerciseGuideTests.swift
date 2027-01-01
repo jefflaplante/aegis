@@ -98,6 +98,27 @@ final class ExerciseGuideTests: XCTestCase {
         }
     }
 
+    func testACloseUpHoldsTheWholeMuscle() throws {
+        let guide = try guide()
+        let areas = Set(guide.moves.flatMap { $0.main + $0.also })
+        for area in areas.sorted() {
+            let work = FigureWork(main: [area], also: []), side = guide.side(for: work)
+            let window = side.closeUp(of: work), middle = side.lit(work).middle
+            XCTAssertLessThan(window.height, 0.5, area)
+            XCTAssertGreaterThan(middle, window.top, area)
+            XCTAssertLessThan(middle, window.top + window.height, area)
+            let image = try XCTUnwrap(side.image(work, window: window, pixels: CGSize(width: 204, height: 204), scale: 3), area)
+            keep(image, "close-\(area)")
+            // All of it is in the square: as much as in the whole drawing,
+            // whose pixels are smaller.
+            let whole = FigureSide.Window.whole
+            let all = try XCTUnwrap(side.image(work, window: whole, pixels: CGSize(width: 1000, height: 1000), scale: 3))
+            let close = try lit(image) * window.height * window.height, full = try lit(all) * whole.height * whole.height
+            XCTAssertEqual(close / full, 1, accuracy: 0.3, area)
+            XCTAssertGreaterThan(try lit(image), 0.03, area)
+        }
+    }
+
     func testAMainMuscleIsNotAlsoOneBesideIt() {
         let work = FigureWork(main: ["chest"], also: ["chest", "triceps"])
         XCTAssertEqual(work.also, ["triceps"])
