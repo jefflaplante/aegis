@@ -107,6 +107,7 @@ struct SessionView: View {
             if let overlay { overlayView(overlay) }
             if fullRest, let plan = model.plan, let rest = plan.rest {
                 FullRestView(model: model, plan: plan, rest: rest) { fullRest = false }
+                    .holdsSwipeBack()
                     .transition(.opacity)
             }
         }

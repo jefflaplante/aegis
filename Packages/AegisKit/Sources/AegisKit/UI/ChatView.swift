@@ -1,4 +1,5 @@
 import AegisCore
+import AegisDesign
 import AegisScene
 import PhotosUI
 import SwiftUI
@@ -198,6 +199,7 @@ struct ChatView: View {
                 ) {
                     ForEach(open.items) { item in ChatRow(item: item).equatable() }
                 }
+                .swipeBack { model.closeSubAgent() }
             } else if let text = selecting {
                 TranscriptSelectView(text: text) { selecting = nil }
                     // Another thread's text is another selection.

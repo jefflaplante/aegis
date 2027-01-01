@@ -722,6 +722,7 @@ struct TOverlay<Content: View>: View {
             .padding(8)
             .frame(maxWidth: 520)
         }
+        .holdsSwipeBack()
         .transition(.opacity)
     }
 }

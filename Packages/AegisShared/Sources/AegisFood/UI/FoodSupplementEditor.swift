@@ -76,6 +76,7 @@ struct FoodSupplementEditor: View {
                 if draft.original != nil { existing }
             }
         }
+        .holdsSwipeBack(whileChanged: draft)
     }
 
     private func take(_ label: SupplementLabel, _ existing: String?) {

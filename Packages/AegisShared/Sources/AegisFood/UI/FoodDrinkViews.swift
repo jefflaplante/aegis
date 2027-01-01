@@ -161,6 +161,7 @@ struct FoodDrinkBuilder: View {
             .disabled(pour == nil)
             FNote("It is saved as one of your foods the first time it is logged.", color: Palette.faint)
         }
+        .holdsSwipeBack(whileChanged: draft)
     }
 
     private func step(_ direction: Double) {

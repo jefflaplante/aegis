@@ -173,6 +173,7 @@ struct FoodBottleEditor: View {
                 }
             }
         }
+        .holdsSwipeBack(whileChanged: draft)
         .task {
             // fuel's list, when it can be had; what is picked stays picked.
             let fresh = await model.refreshBottleKinds()

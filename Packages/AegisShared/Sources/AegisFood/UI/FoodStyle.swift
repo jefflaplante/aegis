@@ -746,6 +746,7 @@ struct FScreen<Content: View>: View {
                 .padding(.bottom, 24)
             }
         }
+        .swipeBackInStack(isEnabled: !root) { dismiss() }
         .background(Palette.void.ignoresSafeArea())
         #if os(iOS)
         // The app's own bar, not the system's: see `header`.

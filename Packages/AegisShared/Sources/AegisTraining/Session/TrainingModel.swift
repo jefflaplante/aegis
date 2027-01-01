@@ -204,6 +204,19 @@ public final class TrainingModel: ObservableObject {
     public func open(_ route: TrainingRoute) { path.append(route) }
     public func back() { if !path.isEmpty { path.removeLast() } }
     public func home() { path.removeAll() }
+    /// What the back button of the screen in view does.
+    func leaveScreen() {
+        switch route {
+        case .session: home()
+        case .summary: leaveSummary()
+        case .received: closeReceived()
+        default: back()
+        }
+    }
+    func leaveSummary() {
+        commitFinish()
+        if path.count > 1 { back() } else { home() }
+    }
     /// The session's screen has no session left to show: back to the pane,
     /// unless another screen (its summary) has taken its place already.
     func leaveEndedSession() { if plan == nil, route == .session { home() } }

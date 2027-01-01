@@ -1,4 +1,5 @@
 import AegisCore
+import AegisDesign
 import AegisScene
 import SwiftUI
 
@@ -109,6 +110,7 @@ struct ArchivedThreadsSheet: View {
                 }
                 if let open = model.archivedTranscript {
                     ArchivedTranscriptPanel(model: model, transcript: open)
+                        .swipeBack { model.closeArchivedTranscript() }
                 } else if model.showingMemos, model.memosAvailable {
                     MemoRecallView(model: model)
                 } else {

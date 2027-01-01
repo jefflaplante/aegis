@@ -36,7 +36,7 @@ struct SummaryView: View {
 
     var body: some View {
         VStack(spacing: 8) {
-            TScreenHeader(title: "Summary", backLabel: "Training", onBack: close)
+            TScreenHeader(title: "Summary", backLabel: "Training", onBack: model.leaveSummary)
             if let figures = SessionFigures(sessionID, in: model.snapshot, now: model.clock) {
                 TScreen {
                     if let done = model.finished, done.plan.sessionID == sessionID, !done.committed {
@@ -118,10 +118,6 @@ struct SummaryView: View {
         }
     }
 
-    private func close() {
-        model.commitFinish()
-        if model.path.count > 1 { model.back() } else { model.home() }
-    }
 }
 
 /// Goes on with a session that ended a short while ago. Nothing for one

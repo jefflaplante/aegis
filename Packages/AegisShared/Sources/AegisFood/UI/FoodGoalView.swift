@@ -102,6 +102,7 @@ public struct FoodGoalView: View {
                 FNote("These figures mean little before about three weeks of logged days and weights.")
             }
         }
+        .holdsSwipeBack(whileChanged: [kind, goal, style, "\(rate)", "\(proteinPerKg)", "\(shift)"], saved: sent)
     }
 
     private func summary(_ phase: Phase) -> some View {
