@@ -209,8 +209,11 @@ public final class TrainingModel: ObservableObject {
 
     public func reload() {
         do {
-            snapshot = try store.snapshot()
-            syncStatus = try store.syncStatus()
+            // Every screen is drawn again for what is published: nothing
+            // is when a sync brought nothing new.
+            let (read, status) = (try store.snapshot(), try store.syncStatus())
+            if read != snapshot { snapshot = read }
+            if status != syncStatus { syncStatus = status }
         } catch {
             problem = "The training store could not be read."
         }
@@ -244,7 +247,7 @@ public final class TrainingModel: ObservableObject {
     private func attempt(_ what: String, _ work: () throws -> Void) {
         do {
             try work()
-            problem = nil
+            if problem != nil { problem = nil }
         } catch {
             problem = "\(what) could not be saved."
         }
@@ -253,7 +256,7 @@ public final class TrainingModel: ObservableObject {
 
     private func keep(_ plan: SessionPlan?) {
         self.plan = plan
-        try? store.saveActivePlan(plan)
+        store.keepActivePlan(plan)
         if let plan {
             let status = plan.workoutStatus(in: snapshot)
             tellWorkout { $0.show(status) }

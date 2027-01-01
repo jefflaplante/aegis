@@ -53,11 +53,7 @@ public enum Programme {
         guard !rotation.isEmpty else { return nil }
         // A session from a routine outside the rotation (a pinned day's,
         // an open one's) says nothing about where the rotation stands.
-        let newest = snapshot.sessions
-            .filter { $0.isFinished && !($0.routineID ?? "").isEmpty }
-            .sorted { ($0.started, $1.id) > ($1.started, $0.id) }
-            .prefix(rotationLookBack)
-        for session in newest {
+        for session in snapshot.index.rotationOrder(snapshot).prefix(rotationLookBack) {
             if let index = rotation.firstIndex(where: { $0.id == session.routineID }) {
                 return Next(routine: rotation[(index + 1) % rotation.count], why: .rotation, after: session.routineID)
             }
@@ -74,7 +70,7 @@ public enum Programme {
     public static func lastSets(exerciseID: String, in snapshot: TrainingSnapshot, excluding sessionID: String? = nil) -> [SetRecord] {
         var newest: (session: SessionRecord, sets: [SetRecord])?
         var bySession: [String: [SetRecord]] = [:]
-        for set in snapshot.sets where set.exerciseID == exerciseID && set.counts && set.sessionID != sessionID {
+        for set in snapshot.index.sets(ofExercise: exerciseID, snapshot) where set.sessionID != sessionID {
             bySession[set.sessionID, default: []].append(set)
         }
         for (id, sets) in bySession {

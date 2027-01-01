@@ -83,7 +83,7 @@ public enum Records {
     }
 
     /// What one session holds of an exercise, as candidate records.
-    private struct SessionBest {
+    struct SessionBest {
         var sessionID: String
         var at: Date
         var heaviest: SetRecord?
@@ -102,15 +102,19 @@ public enum Records {
     }
 
     private static func bests(exerciseID: String, in snapshot: TrainingSnapshot) -> [SessionBest] {
+        snapshot.index.bests(exerciseID) { makeBests(exerciseID: exerciseID, in: snapshot) }
+    }
+
+    private static func makeBests(exerciseID: String, in snapshot: TrainingSnapshot) -> [SessionBest] {
         var bySession: [String: [SetRecord]] = [:]
-        for set in snapshot.sets where set.exerciseID == exerciseID && eligible(set) {
+        for set in snapshot.index.sets(ofExercise: exerciseID, snapshot) where eligible(set) {
             bySession[set.sessionID, default: []].append(set)
         }
         var result: [SessionBest] = []
         for (sessionID, sets) in bySession {
             guard let session = snapshot.session(sessionID) else { continue }
             var best = SessionBest(sessionID: sessionID, at: session.started)
-            for set in sets.sorted(by: TrainingSnapshot.inOrder) {
+            for set in TrainingSnapshot.ordered(sets) {
                 if best.heaviest.map({ set.weightKg > $0.weightKg + 1e-9 }) ?? true { best.heaviest = set }
                 if eligibleFor1RM(set), best.best1RM.map({ oneRMKg(set) > oneRMKg($0) + 1e-9 }) ?? true { best.best1RM = set }
                 let k = key(set)
@@ -120,7 +124,8 @@ public enum Records {
             }
             result.append(best)
         }
-        return result.sorted { $0.at < $1.at }
+        // Two sessions begun in the same second keep one order.
+        return result.sorted { ($0.at, $0.sessionID) < ($1.at, $1.sessionID) }
     }
 
     private static func pr(_ kind: PRKind, _ set: SetRecord, _ best: SessionBest) -> PR {
@@ -151,7 +156,13 @@ public enum Records {
         history(exerciseID: exerciseID, in: snapshot).events
     }
 
-    private static func history(exerciseID: String, in snapshot: TrainingSnapshot) -> (records: ExerciseRecords, events: [PR]) {
+    typealias History = (records: ExerciseRecords, events: [PR])
+
+    private static func history(exerciseID: String, in snapshot: TrainingSnapshot) -> History {
+        snapshot.index.history(exerciseID) { makeHistory(exerciseID: exerciseID, in: snapshot) }
+    }
+
+    private static func makeHistory(exerciseID: String, in snapshot: TrainingSnapshot) -> History {
         var records = ExerciseRecords()
         var events: [PR] = []
         var heaviestKg = 0.0

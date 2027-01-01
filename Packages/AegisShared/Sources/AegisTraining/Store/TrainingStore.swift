@@ -9,6 +9,7 @@ import GRDB
 /// `TrainingSync` drains to the server when there is one.
 public final class TrainingStore: @unchecked Sendable {
     let db: DatabaseQueue
+    private let reader = SnapshotReader()
 
     /// A store in a file. The folder is made when missing and marked so
     /// the file can be read once the device has been unlocked after a
@@ -19,6 +20,7 @@ public final class TrainingStore: @unchecked Sendable {
         Self.protect(folder)
         db = try DatabaseQueue(path: url.path)
         try Self.migrator.migrate(db)
+        db.add(transactionObserver: reader.changes, extent: .databaseLifetime)
         // The file and what SQLite keeps beside it.
         for suffix in ["", "-wal", "-shm", "-journal"] {
             Self.protect(URL(fileURLWithPath: url.path + suffix))
@@ -29,6 +31,7 @@ public final class TrainingStore: @unchecked Sendable {
     public init() throws {
         db = try DatabaseQueue()
         try Self.migrator.migrate(db)
+        db.add(transactionObserver: reader.changes, extent: .databaseLifetime)
     }
 
     /// `Application Support/Training/training.sqlite`, or the person's own.
@@ -266,24 +269,10 @@ public final class TrainingStore: @unchecked Sendable {
 
     // MARK: Reading
 
-    /// Everything, read in one go. The store is small (a few thousand
-    /// sets a year), and the derived figures want all of it.
+    /// Everything, as it stands now. The derived figures want all of it;
+    /// only what was written since the last call is read.
     public func snapshot() throws -> TrainingSnapshot {
-        try db.read { db in
-            let exercises = try Row.fetchAll(db, sql: "SELECT * FROM exercises").map(Self.exercise)
-            let routines = try Row.fetchAll(db, sql: "SELECT * FROM routines").map(Self.routine)
-            let schedule = try Row.fetchOne(db, sql: "SELECT * FROM schedule WHERE id = 1").map(Self.schedule) ?? Schedule()
-            let sessions = try Row.fetchAll(db, sql: "SELECT * FROM sessions WHERE deleted = 0").map(Self.session)
-            let sets = try Row.fetchAll(
-                db, sql: "SELECT * FROM sets WHERE deleted = 0 AND session_id NOT IN (SELECT id FROM sessions WHERE deleted = 1)"
-            ).map(Self.set)
-            let outbox = try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM outbox") ?? 0
-            let revs = try Row.fetchAll(db, sql: "SELECT * FROM routine_revs ORDER BY routine_id, rev DESC").map(Self.routineRev)
-            return TrainingSnapshot(
-                exercises: exercises, routines: routines, schedule: schedule, sessions: sessions, sets: sets,
-                settings: try Self.settings(db), outboxCount: outbox, catalog: try Self.catalog(db), starts: try Self.starts(db),
-                routineRevs: revs, seenRevs: try Self.seenRevs(db))
-        }
+        try db.read { db in try reader.read(db) }
     }
 
     static func seenRevs(_ db: Database) throws -> [String: Int] {
@@ -585,14 +574,6 @@ public final class TrainingStore: @unchecked Sendable {
         return Int(try syncState(SyncKey.catalogRev, db) ?? "") ?? 0
     }
 
-    static func catalog(_ db: Database) throws -> [CatalogEntry] {
-        try syncState(SyncKey.catalog, db).flatMap { decode([CatalogEntry].self, $0) } ?? []
-    }
-
-    static func starts(_ db: Database) throws -> [StartWeight] {
-        try syncState(SyncKey.starts, db).flatMap { decode([StartWeight].self, $0) } ?? []
-    }
-
     // MARK: The running session
 
     public func activePlan() throws -> SessionPlan? {
@@ -603,15 +584,23 @@ public final class TrainingStore: @unchecked Sendable {
     }
 
     public func saveActivePlan(_ plan: SessionPlan?) throws {
-        try db.write { db in
-            guard let plan else {
-                try db.execute(sql: "DELETE FROM active_session")
-                return
-            }
-            try db.execute(
-                sql: "INSERT OR REPLACE INTO active_session (id, session_id, plan) VALUES (1, ?, ?)",
-                arguments: [plan.sessionID, Self.encode(plan)])
+        try db.write { db in try Self.write(activePlan: plan, db) }
+    }
+
+    /// The same without waiting for it. The store does one thing after
+    /// another in the order asked, so whoever reads it next finds the plan.
+    func keepActivePlan(_ plan: SessionPlan?) {
+        db.asyncWrite({ db in try Self.write(activePlan: plan, db) }, completion: { _, _ in })
+    }
+
+    private static func write(activePlan plan: SessionPlan?, _ db: Database) throws {
+        guard let plan else {
+            try db.execute(sql: "DELETE FROM active_session")
+            return
         }
+        try db.execute(
+            sql: "INSERT OR REPLACE INTO active_session (id, session_id, plan) VALUES (1, ?, ?)",
+            arguments: [plan.sessionID, encode(plan)])
     }
 
     // MARK: Rows
