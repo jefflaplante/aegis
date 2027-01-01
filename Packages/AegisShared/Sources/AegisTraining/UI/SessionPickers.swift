@@ -108,7 +108,7 @@ struct ExercisePicker: View {
         TOverlay(title: title, onClose: onClose) {
             TField(label: "", placeholder: "Search exercises", text: $query)
             ScrollView {
-                VStack(spacing: 0) {
+                LazyVStack(spacing: 0) {
                     let found = ExerciseSearch.owned(query, in: model.snapshot, archived: false, now: model.clock)
                     let standard = ExerciseSearch.standard(
                         query, in: model.snapshot, covered: ExerciseSearch.mainMuscles(of: inUse, in: model.snapshot))
@@ -144,7 +144,7 @@ struct StandardMovements: View {
 
     var body: some View {
         if !entries.isEmpty {
-            VStack(spacing: 0) {
+            LazyVStack(spacing: 0) {
                 HStack(spacing: 5) {
                     Image(systemName: TrainingIcon.standard).font(TrainingStyle.icon(9)).foregroundStyle(Palette.dim)
                         .accessibilityHidden(true)
