@@ -44,10 +44,14 @@ public struct SharedProgramme: Equatable, Sendable {
         /// Sessions a week, and for how many weeks, when the trainer said.
         public var perWeek: Int?
         public var weeks: Int?
+        /// The trainer would like heart rate too. The client still decides.
+        public var asksHeart = false
 
-        public init(programmeID: String, version: Int, key: Data, slot: String, perWeek: Int? = nil, weeks: Int? = nil) {
+        public init(
+            programmeID: String, version: Int, key: Data, slot: String, perWeek: Int? = nil, weeks: Int? = nil, asksHeart: Bool = false
+        ) {
             (self.programmeID, self.version, self.key, self.slot) = (programmeID, version, key, slot)
-            (self.perWeek, self.weeks) = (perWeek, weeks)
+            (self.perWeek, self.weeks, self.asksHeart) = (perWeek, weeks, asksHeart)
         }
     }
 
@@ -128,7 +132,7 @@ public struct SharedProgramme: Equatable, Sendable {
             trainer: trainer.map {
                 File.From(
                     programme: $0.programmeID, version: $0.version, key: $0.key.base64EncodedString(), slot: $0.slot,
-                    perWeek: $0.perWeek, weeks: $0.weeks)
+                    perWeek: $0.perWeek, weeks: $0.weeks, heart: $0.asksHeart ? true : nil)
             }))
     }
 
@@ -208,7 +212,7 @@ public struct SharedProgramme: Equatable, Sendable {
         return Trainer(
             programmeID: from.programme, version: from.version, key: key, slot: from.slot,
             perWeek: from.perWeek.flatMap { (1...14).contains($0) ? $0 : nil },
-            weeks: from.weeks.flatMap { (1...104).contains($0) ? $0 : nil })
+            weeks: from.weeks.flatMap { (1...104).contains($0) ? $0 : nil }, asksHeart: from.heart ?? false)
     }
 
     /// An id as the apps make them: nothing in it that a path, a query or
@@ -314,9 +318,10 @@ public struct SharedProgramme: Equatable, Sendable {
             var slot: String
             var perWeek: Int?
             var weeks: Int?
+            var heart: Bool?
 
             enum CodingKeys: String, CodingKey {
-                case programme, version, key, slot, weeks
+                case programme, version, key, slot, weeks, heart
                 case perWeek = "per_week"
             }
         }

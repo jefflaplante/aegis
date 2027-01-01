@@ -34,6 +34,8 @@ public struct TrainerLink: Codable, Equatable, Identifiable, Sendable {
         public var exercises: [String: String]
         public var perWeek: Int?
         public var weeks: Int?
+        /// The trainer asked for heart rate as well.
+        public var asksHeart: Bool?
 
         public var version: Int { versions.map(\.number).max() ?? 1 }
 

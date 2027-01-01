@@ -123,6 +123,7 @@ public struct TrainerArrival: Equatable, Sendable {
         if shares { link.startSharing() }
         var followed = self.followed ?? .init(id: from.programmeID, name: programme.name, versions: [], days: [], exercises: [:])
         (followed.name, followed.perWeek, followed.weeks) = (programme.name, from.perWeek, from.weeks)
+        followed.asksHeart = from.asksHeart ? true : nil
         followed.versions.append(.init(number: from.version, since: now))
         for (theirs, movement) in movements { followed.exercises[movement.exercise.id] = theirs }
 

@@ -86,6 +86,10 @@ public final class TrainingModel: ObservableObject {
     /// server: the pane then names no server, shows no sync line and no
     /// Sync screen, and never asks to choose between two versions.
     public var syncInApp = false
+    /// A client's training or the trainer's own programs, and not what
+    /// the owner does: nothing is logged here, no session is changed, and
+    /// nothing of it leaves the store for the phone's other parts.
+    public internal(set) var isClient = false
     /// There is a server that holds what is logged here.
     public var hasServer: Bool { canSync && !syncInApp }
 
@@ -256,7 +260,7 @@ public final class TrainingModel: ObservableObject {
     /// How recovered each muscle group is, worked out once a minute and
     /// after each change. Nil in Aegis Health, which does not show it yet.
     public var recovery: MuscleRecovery? {
-        guard !syncInApp else { return nil }
+        guard !syncInApp, !isClient else { return nil }
         let at = now(), minute = Int(at.timeIntervalSince1970 / 60)
         if let estimate, estimate.minute == minute { return estimate.recovery }
         let recovery = MuscleRecovery(snapshot, now: at)

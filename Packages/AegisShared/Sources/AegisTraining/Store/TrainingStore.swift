@@ -40,7 +40,7 @@ public final class TrainingStore: @unchecked Sendable {
         return support.appendingPathComponent("Training", isDirectory: true).appendingPathComponent("training.sqlite")
     }
 
-    private static func protect(_ url: URL) {
+    static func protect(_ url: URL) {
         #if os(iOS) || os(watchOS)
         guard FileManager.default.fileExists(atPath: url.path) else { return }
         try? FileManager.default.setAttributes(
@@ -532,6 +532,35 @@ public final class TrainingStore: @unchecked Sendable {
             try db.execute(sql: "DELETE FROM sets WHERE session_id = ?", arguments: [id])
             try db.execute(sql: "DELETE FROM sessions WHERE id = ?", arguments: [id])
             try db.execute(sql: "DELETE FROM outbox WHERE type = 'session' AND record_id = ?", arguments: [id])
+        }
+    }
+
+    /// Makes the finished sessions these and no others: a client's, as
+    /// their files say. What is the same already is left alone, so a file
+    /// that says nothing new writes nothing.
+    func replaceHistory(exercises: [Exercise], sessions: [SessionRecord], sets: [SetRecord], now: Date = Date()) throws {
+        let held = try snapshot()
+        let old = Dictionary(held.sessions.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        let oldSets = Dictionary(try allSets().filter { !$0.deleted }.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        let kept = Set(sessions.map(\.id)), keptSets = Set(sets.map(\.id))
+        try db.write { db in
+            for exercise in exercises where held.exercise(exercise.id) == nil {
+                try Self.write(exercise, db)
+                try Self.queue(.exercise, exercise.id, now, db)
+            }
+            for id in old.keys where !kept.contains(id) { try Self.remove(sessionID: id, now, db) }
+            for session in sessions where old[session.id] != session {
+                try Self.write(session, db)
+                try Self.queue(.session, session.id, now, db)
+            }
+            for (id, set) in oldSets where kept.contains(set.sessionID) && !keptSets.contains(id) {
+                try db.execute(sql: "UPDATE sets SET deleted = 1 WHERE id = ?", arguments: [id])
+                try Self.queue(.set, id, now, db)
+            }
+            for set in sets where oldSets[set.id] != set {
+                try Self.write(set, db)
+                try Self.queue(.set, set.id, now, db)
+            }
         }
     }
 
