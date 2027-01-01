@@ -420,9 +420,18 @@ final class FigureLayerView: FigureHostView {
 extension FigureLayerView: UIGestureRecognizerDelegate {
     /// Sideways turns the figure; up and down is the screen's own scroll.
     override func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
-        guard let pan = recognizer as? UIPanGestureRecognizer else { return true }
+        // A view is asked about the recognizers of the views round it too:
+        // the screen's scroll is not this one's to refuse.
+        guard let pan = recognizer as? UIPanGestureRecognizer, pan.view === self else {
+            return super.gestureRecognizerShouldBegin(recognizer)
+        }
         let way = pan.velocity(in: self)
         return play.turns && abs(way.x) > abs(way.y)
+    }
+
+    /// The scroll waits for that answer, so a drag is one or the other.
+    func gestureRecognizer(_ recognizer: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
+        other is UIPanGestureRecognizer && other.view is UIScrollView
     }
 }
 #endif
