@@ -31,11 +31,14 @@ struct SessionView: View {
         case amend(itemID: String)
     }
 
+    @Environment(\.trainingBleed) private var barBleed
+    @Environment(\.trainingColumns) private var sideBySide
     @State private var sheet: Sheet?
     @State private var overlay: Overlay?
     @State private var fullRest = false
     @State private var confirmDiscard = false
-    /// Up next shows four, then "and N more" until this is set.
+    /// Up next shows four, then "and N more" until this is set. In a
+    /// column of its own it shows them all.
     @State private var showAll = false
     /// The exercise being dragged to a new place in Up next.
     @State private var dragging: String?
@@ -54,13 +57,18 @@ struct SessionView: View {
                             if let last = model.lastLogged, last.sessionID == plan.sessionID {
                                 LoggedToast(model: model, record: last)
                             }
-                            if let current = plan.current {
-                                card(plan, current.item, current.set)
-                            } else {
-                                done(plan)
+                            // What is in hand, and beside it on a wide
+                            // pane (else under it) the rest of the plan.
+                            TColumns {
+                                if let current = plan.current {
+                                    card(plan, current.item, current.set)
+                                } else {
+                                    done(plan)
+                                }
+                            } trailing: {
+                                upNext(plan)
+                                finished(plan)
                             }
-                            upNext(plan)
-                            finished(plan)
                         }
                         .padding(.top, 10)
                         .padding(.bottom, 16)
@@ -178,7 +186,7 @@ struct SessionView: View {
         }
         .padding(.bottom, 6)
         .padding(.horizontal, Self.barInset)
-        .background(Palette.void.padding(.horizontal, -Self.barBleed))
+        .background(Palette.void.padding(.horizontal, -barBleed))
         .contentShape(Rectangle())
         .zIndex(1)
     }
@@ -356,7 +364,7 @@ struct SessionView: View {
     private func upNext(_ plan: SessionPlan) -> some View {
         let rest = plan.upNext
         if !rest.isEmpty {
-            let shown = showAll ? rest : Array(rest.prefix(4))
+            let shown = showAll || sideBySide ? rest : Array(rest.prefix(4))
             TPanel(title: "Up next", icon: "list.number", trailing: "tap: do now · hold: move") {
                 VStack(spacing: 0) {
                     ForEach(Array(shown.enumerated()), id: \.element.id) { index, item in
@@ -488,7 +496,7 @@ struct SessionView: View {
             .padding(.top, 8)
         }
         .padding(.horizontal, Self.barInset)
-        .background(Palette.void.padding(.horizontal, -Self.barBleed).ignoresSafeArea(edges: .bottom))
+        .background(Palette.void.padding(.horizontal, -barBleed).ignoresSafeArea(edges: .bottom))
         .contentShape(Rectangle())
     }
 
