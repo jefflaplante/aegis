@@ -466,7 +466,7 @@ struct RoutineMusclesPanel: View {
         .accessibilityLabel(
             (isFocus ? "\(title), focus of \(muscle.focus) sets\(muscle.accessory > 0 ? ", helps in \(muscle.accessory)" : "")"
                 : "\(title), helps in \(muscle.accessory) sets")
-                + (waiting.map { ", ready in about \(Int($0.hoursLeft.rounded(.up))) hours" } ?? ""))
+                + (waiting.map { ", ready in about \(Int($0.hoursLeft.rounded(.up))) \($0.hoursLeft <= 1 ? "hour" : "hours")" } ?? ""))
     }
 }
 
