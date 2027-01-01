@@ -546,7 +546,12 @@ extension TrainingStore {
     public func syncDeviceName() throws -> String {
         try db.write { db in
             if let name = try Self.syncState(SyncKey.device, db), !name.isEmpty { return name }
-            let name = "phone-" + UUID().uuidString.prefix(8).lowercased()
+            #if os(macOS)
+            let kind = "mac-"
+            #else
+            let kind = "phone-"
+            #endif
+            let name = kind + UUID().uuidString.prefix(8).lowercased()
             try Self.setSyncState(SyncKey.device, name, db)
             return name
         }

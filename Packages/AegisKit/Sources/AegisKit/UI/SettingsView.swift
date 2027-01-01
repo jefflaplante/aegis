@@ -255,9 +255,7 @@ struct SettingsView: View {
                             .fixedSize(horizontal: false, vertical: true)
                     }
 
-                    #if os(iOS)
                     if model.trainingOffered { TrainingSettingsPanel(training: model.training()) }
-                    #endif
 
                     #if canImport(Metal) && !os(watchOS)
                     if CoreMetalAvatar.available {

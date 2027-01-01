@@ -24,16 +24,14 @@ struct InterfaceView: View {
 
     private enum Pane: Hashable { case home, chat, activity, training }
 
-    /// The tabs of the narrow layout. Training is the iPhone's and the
-    /// iPad's: the gym logger, which reads its own store and never waits
-    /// for the gateway.
+    /// The tabs of the narrow layout. Training is the gym logger, which
+    /// reads its own store and never waits for the gateway; on the Mac it
+    /// has the programme and the exercises, and runs no session.
     /// Activity is not a tab: the bolt in the corner opens it, as on a
     /// wide layout, and no tab is lit while it is open.
     private var paneOptions: [(value: Pane, label: String)] {
         var options: [(value: Pane, label: String)] = [(.home, "Home"), (.chat, "Chat")]
-        #if os(iOS)
         if model.trainingOffered { options.append((.training, "Training")) }
-        #endif
         return options
     }
     @State private var pane: Pane = .home
@@ -55,13 +53,16 @@ struct InterfaceView: View {
 
     /// Training takes the home screen's place beside the conversation. It
     /// is the same pane as the narrow layout's tab, so it stays open when
-    /// the window is resized or the iPad is turned. Not on the Mac, and
-    /// not on a wall display.
+    /// the window is resized or the iPad is turned. Not on a wall display.
     private var wideTraining: Bool {
-        #if os(iOS)
         pane == .training && model.trainingOffered && !model.kiosk
+    }
+
+    private static var trainingKey: String {
+        #if os(macOS)
+        " (Shift-Command-T)"
         #else
-        false
+        ""
         #endif
     }
 
@@ -213,9 +214,9 @@ struct InterfaceView: View {
             }
         }
         #if os(macOS)
-        // Tab shows or hides the canvas. Not while Config is open, where
-        // Tab moves between its fields.
-        .modifier(CanvasTabKey(active: !model.showSettings) { model.toggleCanvasFromKey() })
+        // Tab shows or hides the canvas. Not while Config or Training is in
+        // view, where Tab moves between the fields.
+        .modifier(CanvasTabKey(active: !model.showSettings && !(wideTraining && !showsCanvas)) { model.toggleCanvasFromKey() })
         #endif
         // The size of the window, for the sheets of details over it.
         .modifier(WindowRoomReader())
@@ -271,14 +272,20 @@ struct InterfaceView: View {
         // An invite, or a tap on a Home Screen or Lock Screen widget.
         .onOpenURL { url in
             if model.openInvite(url) { return }
-            #if os(iOS)
-            // A programme someone sent, from Messages or Files.
+            // A programme someone sent, from Messages, Files or the Finder.
             if model.openProgramme(url) { return }
+            #if os(iOS)
             if model.openWidget(url) { pane = .training }
             #endif
         }
-        #if os(iOS)
         .onChange(of: model.programmesShown) { _, _ in pane = .training }
+        #if os(macOS)
+        .onChange(of: model.trainingToggles) { _, _ in toggleWideTraining() }
+        .onChange(of: wideTraining && !showsCanvas, initial: true) { _, shown in
+            if model.trainingShown != shown { model.trainingShown = shown }
+            // What changed on the phone since it was last looked at.
+            if shown { model.syncTraining() }
+        }
         #endif
         .overlay {
             if let pending = model.pendingInvite {
@@ -453,14 +460,12 @@ struct InterfaceView: View {
                                 .transition(.opacity)
                         }
                         #endif
-                        #if os(iOS)
                         if model.trainingOffered {
                             let lit = wideTraining && !showsCanvas
                             HUDIconButton(
-                                symbol: "dumbbell.fill", label: lit ? "Hide Training" : "Show Training",
+                                symbol: "dumbbell.fill", label: (lit ? "Hide Training" : "Show Training") + Self.trainingKey,
                                 tint: lit ? Theme.accent : Theme.dim, lit: lit, action: toggleWideTraining)
                         }
-                        #endif
                         cornerControls(activityShown: model.showActivity) { model.showActivity.toggle() }
                     }
                     #if os(macOS)

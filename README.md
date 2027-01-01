@@ -1851,7 +1851,7 @@ live view plays through a small proxy inside the app
 system picks, answers only under a random path, and exists for as long as
 one live view is open.
 
-## Training (iPhone and iPad)
+## Training (iPhone, iPad and Mac)
 
 The fourth pane on the iPhone is a gym logger, and the iPad has the same. It keeps its own store on
 the phone (SQLite, in Application Support) and never waits for the
@@ -1863,6 +1863,17 @@ home screen's place, beside the conversation, and a second tap brings the
 home screen back. In a narrow window (an 11-inch iPad upright, or a split) it is a
 tab. Where the pane is wide enough its home screen and a running session
 have two columns: what is next or in hand, and beside it the rest.
+
+On a Mac the pane is for the programme and the exercises; no session is
+started or logged there (`TrainingModel.logsSessions`). The same dumbbell,
+or View > Show Training (Shift-Command-T), opens it beside the
+conversation, and a window under 900 points wide has it as a tab. Its
+first screen is a library: the rotation, fixed days and routines on the
+left, every exercise with a search on the right, in one column when
+narrow. The editors, History, Recovery and sharing are the iPhone's.
+Command-S saves, Command-[ goes back, and Escape closes what is open over
+a screen. The Mac has a store of its own and syncs with reps as another
+device, so changes made there reach the phone when both have synced.
 
 - **Training** shows the next routine in the rotation with its targets,
   the week, and the records of the last 30 days.

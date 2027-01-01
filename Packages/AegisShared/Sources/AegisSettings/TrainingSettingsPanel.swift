@@ -79,7 +79,7 @@ public struct TrainingSettingsPanel: View {
     /// that the server has not acknowledged.
     private var syncLine: String {
         let status = training.syncStatus
-        guard status.enabled else { return "Off: sessions stay on this iPhone. Logging works the same either way." }
+        guard status.enabled else { return "Off: sessions stay on this \(HostApp.device). Logging works the same either way." }
         var parts: [String] = []
         if let last = status.lastSyncedAt {
             parts.append("Last synced \(last.formatted(date: .abbreviated, time: .shortened)).")
