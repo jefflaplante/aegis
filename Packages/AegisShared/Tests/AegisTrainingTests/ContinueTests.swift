@@ -288,4 +288,24 @@ final class ContinueTests: XCTestCase {
         model.leaveEndedSession()
         XCTAssertNil(model.route, "finished from elsewhere: back to the pane")
     }
+
+    /// A swipe does what the button of the same screen does.
+    func testLeavingAScreenGoesWhereItsBackButtonGoes() throws {
+        let model = try model()
+        model.path = [.exercises, .exerciseDetail(exerciseID: "x")]
+        model.leaveScreen()
+        XCTAssertEqual(model.path, [.exercises])
+        model.leaveScreen()
+        XCTAssertNil(model.route)
+        model.leaveScreen()
+        XCTAssertNil(model.route, "nothing before the first page")
+
+        model.path = [.programme]
+        model.start(model.nextRoutine)
+        model.logSet()
+        XCTAssertEqual(model.route, .session)
+        model.leaveScreen()
+        XCTAssertNil(model.route, "the session goes on behind the first page")
+        XCTAssertNotNil(model.plan)
+    }
 }

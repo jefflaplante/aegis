@@ -35,7 +35,7 @@ public struct TrainingPane: View {
                 }
                 .foregroundStyle(TrainingTint.caution)
             }
-            screen
+            screen.swipeBack(isEnabled: model.route != nil, model.leaveScreen)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .animation(.easeInOut(duration: 0.18), value: model.route)

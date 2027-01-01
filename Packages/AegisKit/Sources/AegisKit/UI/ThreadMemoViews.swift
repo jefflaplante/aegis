@@ -1,4 +1,5 @@
 import AegisCore
+import AegisDesign
 import AegisScene
 import SwiftUI
 
@@ -11,6 +12,7 @@ struct MemoRecallView: View {
     var body: some View {
         if let memo = model.memoList.open {
             MemoDetail(model: model, memo: memo)
+                .swipeBack { model.closeMemo() }
         } else {
             VStack(alignment: .leading, spacing: 12) {
                 HStack(alignment: .bottom, spacing: 8) {

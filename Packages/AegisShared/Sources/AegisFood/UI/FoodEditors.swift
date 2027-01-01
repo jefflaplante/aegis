@@ -114,6 +114,7 @@ struct FoodMealBuilder: View {
                 }
             }
         }
+        .holdsSwipeBack(whileChanged: draft)
     }
 
     /// The owner's foods that match and are not in the meal yet.
@@ -226,6 +227,7 @@ struct FoodEditor: View {
                 }
             }
         }
+        .holdsSwipeBack(whileChanged: [name, brand, servingLabel, servingGrams, flags.sorted().joined(), figures.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined()])
     }
 
     private func field(_ info: NutrientInfo) -> some View {

@@ -228,6 +228,7 @@ struct RoutineEditorView: View {
                 TScreenHeader(title: original == nil ? "New routine" : "Routine", onBack: model.back) {
                     TButton("Save", prominent: changed, icon: TrainingIcon.done) { save() }.disabled(!changed)
                 }
+                .holdsSwipeBack(changed)
                 TScreen {
                     TPanel(title: "Routine", icon: TrainingIcon.programme, trailing: original.map { "revision \($0.rev)" }) {
                         TField(label: "Name", placeholder: "Upper A", text: $draft.name)
@@ -721,6 +722,8 @@ struct ExerciseEditorView: View {
             TScreenHeader(title: isNew ? "New exercise" : "Exercise", onBack: model.back) {
                 TButton("Save", prominent: valid, icon: TrainingIcon.done) { save() }.disabled(!valid)
             }
+            .holdsSwipeBack(whileChanged: draft)
+            .holdsSwipeBack(whileChanged: muscles)
             TScreen {
                 TPanel(title: "Exercise", icon: TrainingIcon.equipment(draft.equipment)) {
                     TField(label: "Name", placeholder: "Front Squat", text: $draft.name)
