@@ -862,13 +862,16 @@ public enum FoodTime {
         return text.hasSuffix("Z") ? String(text.dropLast()) + "+00:00" : text
     }
 
-    public static func date(stamp: String) -> Date? {
+    /// Every entry of the log is read through here when its usual foods are
+    /// counted, and making a formatter costs many times what using one does.
+    private static let whole = ISO8601DateFormatter()
+    private static let fractional: ISO8601DateFormatter = {
         let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime]
-        if let date = formatter.date(from: stamp) { return date }
         formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return formatter.date(from: stamp)
-    }
+        return formatter
+    }()
+
+    public static func date(stamp: String) -> Date? { whole.date(from: stamp) ?? fractional.date(from: stamp) }
 
     /// mon, tue, ... for a day.
     public static func weekday(_ day: String, zone: TimeZone = .current) -> String {

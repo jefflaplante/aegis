@@ -1,23 +1,28 @@
 import AegisDesign
 import SwiftUI
 
-/// The plate, pinned under the log sheet while anything is on it: each
-/// item with its amount in its own unit (eggs, cups, slices, grams), a
-/// meal's ingredients to change for this once, the totals, when it was
-/// eaten, saving it as a meal, and Log. Once logged, a line says what
-/// went in, with Undo.
+/// What is ticked, pinned under the log sheet: how many, their totals,
+/// and Log. A tap on the totals opens the plate over it: each item with
+/// its amount in its own unit (eggs, cups, slices, grams), a meal's
+/// ingredients to change for this once, when it was eaten, and saving it
+/// as a meal. Once logged, a line says what went in, with Undo.
 struct FoodPlateView: View {
     @ObservedObject var model: FoodModel
     /// Nil is now, read at the moment Log is pressed.
     @State private var at: Date?
     @State private var open: Set<String> = []
-    @State private var folded = false
+    @State private var folded: Bool
     @State private var showsTime = false
     @State private var showsFit = false
     @State private var targets = true
     @State private var naming = false
     @State private var mealName = ""
     @State private var savedMeal: String?
+
+    init(model: FoodModel, opened: Bool = false) {
+        self.model = model
+        _folded = State(initialValue: !opened)
+    }
 
     var body: some View {
         if !model.plate.isEmpty {
@@ -67,22 +72,6 @@ struct FoodPlateView: View {
         let total = Plate.total(model.plate)
         let n = model.plate.count
         return VStack(alignment: .leading, spacing: 6) {
-            Button { folded.toggle() } label: {
-                HStack(spacing: 8) {
-                    FLabel("Plate", color: Palette.accent)
-                    FLabel(FoodUI.count(n, "item", "items"), color: Palette.faint, size: 9)
-                    if model.amending { FLabel("onto \(FoodUI.day(model.targetDay))", color: Palette.warn, size: 9) }
-                    Spacer()
-                    if !folded { Text("count each in its own unit").font(FoodStyle.body(11)).foregroundStyle(Palette.faint) }
-                    Image(systemName: folded ? "chevron.up" : "chevron.down")
-                        .font(.system(size: FoodStyle.scaled(11), weight: .semibold)).foregroundStyle(Palette.faint)
-                }
-                .frame(minHeight: FoodStyle.scaled(24))
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(folded ? "Show the plate" : "Fold the plate")
-
             if !folded {
                 // As tall as what is on it, up to a limit; past that it scrolls.
                 ScrollView(.vertical) {
@@ -104,15 +93,15 @@ struct FoodPlateView: View {
                     FTimeStepper(date: Binding(get: { at ?? model.plateMoment }, set: { at = $0 }), showsDay: true, label: "Eaten at")
                 }
             }
-            totals(total)
-            if TextSize.stacks {
-                HStack(spacing: 8) { tools }
-                log(n)
-            } else {
+            if !folded {
                 HStack(spacing: 8) {
                     tools
-                    log(n)
+                    Spacer(minLength: 0)
                 }
+            }
+            RowOrColumn(spacing: 12) {
+                summary(total, n)
+                log(n)
             }
             if let savedMeal { FNote("Saved \(savedMeal) to your meals.", color: Palette.text) }
         }
@@ -153,7 +142,8 @@ struct FoodPlateView: View {
             mealName = ""
             naming = true
         }
-        if model.mealPlan(at: at) != nil {
+        // Asked of the target alone: the plan itself reads the whole log.
+        if model.target(on: model.targetDay) != nil {
             square("chart.pie", label: showsFit ? "Hide how the plate fits this meal" : "How the plate fits this meal", on: showsFit) {
                 showsFit.toggle()
             }
@@ -166,13 +156,15 @@ struct FoodPlateView: View {
             at = nil
             open = []
             showsTime = false
+            folded = true
         } label: {
             HStack(spacing: 8) {
                 Image(systemName: "checkmark").font(.system(size: FoodStyle.scaled(15), weight: .bold))
-                Text(n == 1 ? "Log 1 item" : "Log all \(n)").font(FoodStyle.body(16).weight(.semibold)).lineLimit(1)
+                Text("Log \(n)").font(FoodStyle.body(16).weight(.semibold)).lineLimit(1)
             }
             .foregroundStyle(Palette.void)
-            .frame(maxWidth: .infinity, minHeight: Self.bar)
+            .padding(.horizontal, 22)
+            .frame(maxWidth: TextSize.stacks ? .infinity : nil, minHeight: Self.bar)
             .background(FChamfer(cut: 6).fill(Palette.accent))
             .contentShape(Rectangle())
         }
@@ -197,17 +189,36 @@ struct FoodPlateView: View {
         .accessibilityLabel(label)
     }
 
-    private func totals(_ n: Nutrients) -> some View {
-        HStack(spacing: 10) {
-            figure(n.kcal, "kcal", FMacroTint.kcal)
-            figure(n.protein, "P", FMacroTint.protein)
-            figure(n.carbs, "C", FMacroTint.carbs)
-            figure(n.fat, "F", FMacroTint.fat)
-            Spacer(minLength: 0)
+    /// How many and what they come to. A tap opens the plate, or folds it.
+    private func summary(_ n: Nutrients, _ count: Int) -> some View {
+        Button { folded.toggle() } label: {
+            HStack(spacing: 10) {
+                Image(systemName: folded ? "chevron.up" : "chevron.down")
+                    .font(.system(size: FoodStyle.scaled(12), weight: .semibold)).foregroundStyle(Palette.accent)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(when.map { "\(FoodUI.count(count, "item", "items")), \($0)" } ?? FoodUI.count(count, "item", "items"))
+                        .font(FoodStyle.body(14).weight(.medium)).foregroundStyle(Palette.text).lineLimit(1).minimumScaleFactor(0.8)
+                    HStack(spacing: 8) {
+                        figure(n.kcal, "kcal", FMacroTint.kcal)
+                        figure(n.protein, "P", FMacroTint.protein)
+                        figure(n.carbs, "C", FMacroTint.carbs)
+                        figure(n.fat, "F", FMacroTint.fat)
+                    }
+                    .font(FoodStyle.mono(11)).lineLimit(1).minimumScaleFactor(0.7)
+                }
+                Spacer(minLength: 0)
+            }
+            .frame(maxWidth: .infinity, minHeight: Self.bar)
+            .contentShape(Rectangle())
         }
-        .font(FoodStyle.mono(12))
-        .padding(.vertical, 2)
-        .accessibilityElement(children: .combine)
+        .buttonStyle(.plain)
+        .accessibilityHint(folded ? "Opens the plate: units, ingredients, time, save as a meal" : "Folds the plate")
+    }
+
+    /// When it goes in, where that is not simply now.
+    private var when: String? {
+        if let at { return at.formatted(date: .omitted, time: .shortened) }
+        return model.amending ? FoodUI.day(model.targetDay) : nil
     }
 
     private func figure(_ v: Double, _ unit: String, _ tint: Color) -> some View {
@@ -243,7 +254,7 @@ struct FoodPlateView: View {
             }
             if let amount {
                 RowOrColumn(spacing: 6) {
-                    stepper(item, amount: amount)
+                    FoodStepper(model: model, item: item, amount: amount)
                     if !TextSize.stacks { Spacer(minLength: 4) }
                     if case .meal = item.what {
                         Button {
@@ -270,31 +281,6 @@ struct FoodPlateView: View {
         .padding(.vertical, 7)
     }
 
-    private func stepper(_ item: PlateItem, amount: FoodUnits.Amount) -> some View {
-        HStack(spacing: 6) {
-            stepButton("minus", label: "Less \(item.name)") { change(item.id) { FoodUnits.step($0, by: -1, foods: model.snapshot.foods) } }
-                .disabled(amount.quantity <= amount.unit.step + 1e-9)
-            HStack(alignment: .firstTextBaseline, spacing: 4) {
-                Text(FoodUnits.format(amount.quantity)).font(FoodStyle.mono(14).weight(.medium)).foregroundStyle(Palette.text)
-                Text(FoodUnits.name(amount.unit, amount.quantity)).font(FoodStyle.mono(11)).foregroundStyle(Palette.dim)
-            }
-            .frame(minWidth: FoodStyle.scaled(96))
-            .accessibilityElement(children: .combine)
-            stepButton("plus", label: "More \(item.name)") { change(item.id) { FoodUnits.step($0, by: 1, foods: model.snapshot.foods) } }
-        }
-    }
-
-    private func stepButton(_ symbol: String, label: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: symbol).font(.system(size: FoodStyle.scaled(12), weight: .medium)).foregroundStyle(Palette.text)
-                .frame(width: FoodStyle.scaled(36), height: FoodStyle.scaled(34))
-                .overlay(Rectangle().strokeBorder(Palette.line, lineWidth: 1))
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(label)
-    }
-
     /// Up to three of the food's units and grams: switching keeps the amount.
     private func units(_ item: PlateItem, amount: FoodUnits.Amount) -> some View {
         let shown = Array(amount.units.filter { $0.name != "g" }.prefix(3)) + amount.units.filter { $0.name == "g" }
@@ -302,7 +288,7 @@ struct FoodPlateView: View {
             ForEach(shown) { unit in
                 let on = unit.name == amount.unit.name
                 Button {
-                    change(item.id) { FoodUnits.switchUnit($0, to: unit.name) }
+                    model.change(item.id) { FoodUnits.switchUnit($0, to: unit.name) }
                 } label: {
                     Text(unit.name).font(FoodStyle.mono(12).weight(.medium)).lineLimit(1)
                         .foregroundStyle(on ? Palette.void : Palette.dim)
@@ -330,24 +316,19 @@ struct FoodPlateView: View {
                             set: { v in
                                 // Nothing typed yet is not "remove": that is the button's.
                                 guard v > 0 else { return }
-                                change(item.id) { Plate.override($0, foodID: part.foodID, grams: v, foods: foods) }
+                                model.change(item.id) { Plate.override($0, foodID: part.foodID, grams: v, foods: foods) }
                             }),
                         unit: "g"
                     )
                     .frame(width: FoodStyle.scaled(88))
                     FIconButton(symbol: "minus", label: "Leave \(part.name) out this once", size: 32) {
-                        change(item.id) { Plate.override($0, foodID: part.foodID, grams: 0, foods: foods) }
+                        model.change(item.id) { Plate.override($0, foodID: part.foodID, grams: 0, foods: foods) }
                     }
                 }
             }
             if parts.isEmpty { FNote("No ingredients left.") }
         }
         .padding(.leading, 24)
-    }
-
-    private func change(_ id: String, _ edit: (PlateItem) -> PlateItem) {
-        guard let index = model.plate.firstIndex(where: { $0.id == id }) else { return }
-        model.plate[index] = edit(model.plate[index])
     }
 
     /// A meal for another number of servings. Ingredients changed for

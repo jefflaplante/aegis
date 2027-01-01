@@ -44,13 +44,14 @@ public enum FoodPicks {
 
     static func usage(_ snapshot: FoodSnapshot, hour: Int) -> [String: Usage] {
         var out: [String: Usage] = [:]
+        let calendar = FoodTime.calendar()
         for entry in snapshot.entries.sorted(by: { $0.at < $1.at }) where !entry.isDeleted && (entry.kind == "food" || entry.kind == "meal") {
             guard let id = entry.mealID ?? entry.foodID else { continue }
             var u = out[id] ?? Usage()
             u.uses += 1
             u.last = entry
             u.at = entry.at
-            if let date = FoodTime.date(stamp: entry.at), near(FoodTime.calendar().component(.hour, from: date), hour) {
+            if let date = FoodTime.date(stamp: entry.at), near(calendar.component(.hour, from: date), hour) {
                 u.near += 1
                 u.lastNear = entry
             }
@@ -91,7 +92,13 @@ public enum FoodPicks {
 
     /// One food or meal by id, at its usual amount at this hour.
     public static func pick(_ id: String, in snapshot: FoodSnapshot, hour: Int) -> FoodPick? {
-        let usage = usage(snapshot, hour: hour)
+        pick(id, in: snapshot, usage: usage(snapshot, hour: hour))
+    }
+
+    /// The same with the usage already counted. Counting reads the whole
+    /// log, so what draws a list counts once (`FoodModel.usage`), never once
+    /// a row.
+    static func pick(_ id: String, in snapshot: FoodSnapshot, usage: [String: Usage]) -> FoodPick? {
         if let meal = snapshot.meals.first(where: { $0.id == id }) { return pick(meal: meal, usage: usage[id], foods: snapshot.foods) }
         if let food = snapshot.foods[id] { return pick(food: food, usage: usage[id]) }
         return nil
@@ -101,7 +108,10 @@ public enum FoodPicks {
     /// most used at any hour to fill the set. Drinks with alcohol are left
     /// out: they have their own place.
     public static func recent(in snapshot: FoodSnapshot, hour: Int, limit: Int = 8) -> [FoodPick] {
-        let usage = usage(snapshot, hour: hour)
+        recent(in: snapshot, usage: usage(snapshot, hour: hour), limit: limit)
+    }
+
+    static func recent(in snapshot: FoodSnapshot, usage: [String: Usage], limit: Int) -> [FoodPick] {
         let mealsByID = Dictionary(snapshot.meals.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         let ranked = usage.filter { $0.value.uses > 0 }.sorted {
             ($0.value.near, $0.value.uses, $0.value.at) > ($1.value.near, $1.value.uses, $1.value.at)
@@ -119,16 +129,22 @@ public enum FoodPicks {
 
     /// The meals, the most used first.
     public static func meals(in snapshot: FoodSnapshot, hour: Int) -> [FoodPick] {
-        let usage = usage(snapshot, hour: hour)
-        return snapshot.meals.filter { !($0.archived ?? false) }
+        meals(in: snapshot, usage: usage(snapshot, hour: hour))
+    }
+
+    static func meals(in snapshot: FoodSnapshot, usage: [String: Usage]) -> [FoodPick] {
+        snapshot.meals.filter { !($0.archived ?? false) }
             .map { pick(meal: $0, usage: usage[$0.id], foods: snapshot.foods) }
             .sorted { ($0.near, $0.uses, $1.name) > ($1.near, $1.uses, $0.name) }
     }
 
     /// The starred foods and meals, in the order they were starred.
     public static func starred(_ ids: [String], in snapshot: FoodSnapshot, hour: Int) -> [FoodPick] {
-        let usage = usage(snapshot, hour: hour)
-        return ids.compactMap { id in
+        starred(ids, in: snapshot, usage: usage(snapshot, hour: hour))
+    }
+
+    static func starred(_ ids: [String], in snapshot: FoodSnapshot, usage: [String: Usage]) -> [FoodPick] {
+        ids.compactMap { id in
             if let meal = snapshot.meals.first(where: { $0.id == id }), !(meal.archived ?? false) {
                 return pick(meal: meal, usage: usage[id], foods: snapshot.foods)
             }

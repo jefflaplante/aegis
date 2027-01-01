@@ -1,34 +1,40 @@
 import AegisCore
 import AegisDesign
 import SwiftUI
+#if os(iOS)
+import UIKit
+#elseif os(macOS)
+import AppKit
+#endif
 
-// The log sheet's one way onto the plate: where the day stands, one box
-// to search, scan, say or write the whole plate in, the usual foods as
-// tiles to tap, and the plate pinned under it all.
+// The log sheet: one box to search, scan, say or write the whole plate
+// in, where the day stands in one line, one list to tick any number of
+// foods and meals in, and one button under it that logs them all.
+// Everything else the food log does is behind More.
 
 /// A state of the sheet to open in, for the demo and screenshots.
 public enum FoodLogDemo: String, CaseIterable, Sendable {
-    /// Tiles tapped: three things on the plate.
+    /// Three things ticked.
     case picked
-    /// The plate with foods in eggs, tubs and cups.
+    /// The plate opened, with foods in eggs, tubs and cups.
     case units
     /// Typing a name: the matches, one already ticked.
     case typing
     /// A whole plate written as one line.
     case line
-    /// The barcode scanner in place of the tiles.
+    /// The barcode scanner in place of the list.
     case scan
     /// Just logged: the note with Undo.
     case logged
-    /// Scrolled down to what else the sheet reaches.
+    /// What else the sheet reaches.
     case more
 }
 
 // MARK: Where the day stands
 
-/// Energy left as a ring, and protein, carbs and fat as bars, each with
-/// the plate drawn lighter after what is already logged.
-struct FoodMacroHeader: View {
+/// The day in one line: energy left, and protein, carbs and fat as thin
+/// bars, each with what is ticked drawn lighter after what is logged.
+struct FoodDayStrip: View {
     @ObservedObject var model: FoodModel
 
     var body: some View {
@@ -37,57 +43,39 @@ struct FoodMacroHeader: View {
         let plate = Plate.total(model.plate)
         let target = model.target(on: day)
         let room = day == model.today ? model.todayRoom : nil
-        HStack(alignment: .center, spacing: 18) {
-            ring(eaten: eaten.kcal, plate: plate.kcal, goal: target?.kcal)
-            VStack(spacing: 9) {
+        RowOrColumn(spacing: 14) {
+            energy(eaten.kcal + plate.kcal, goal: target?.kcal)
+            HStack(spacing: 10) {
                 bar("Protein", eaten.protein, plate.protein, target?.proteinG, FMacroTint.protein)
                 bar("Carbs", eaten.carbs, plate.carbs, room?.carbsG ?? target?.carbsG, FMacroTint.carbs)
                 bar("Fat", eaten.fat, plate.fat, room?.fatG ?? target?.fatG, FMacroTint.fat)
             }
         }
-        .padding(.top, 2)
     }
 
-    private func ring(eaten: Double, plate: Double, goal: Double?) -> some View {
-        let hasPlate = !model.plate.isEmpty
-        let eatF = goal.map { $0 > 0 ? min(1, eaten / $0) : 0 } ?? 0
-        let allF = goal.map { $0 > 0 ? min(1, (eaten + plate) / $0) : 0 } ?? 0
-        let left = (goal ?? 0) - eaten - plate
-        let figure = goal == nil ? eaten + plate : abs(left)
-        let words = goal == nil ? (hasPlate ? "kcal after" : "kcal today") : left >= 0 ? (hasPlate ? "left after" : "kcal left") : (hasPlate ? "past after" : "kcal past")
-        return ZStack {
-            Circle().stroke(Palette.line.opacity(0.9), lineWidth: 7)
-            Circle().trim(from: 0, to: eatF).stroke(FMacroTint.kcal, style: StrokeStyle(lineWidth: 7)).rotationEffect(.degrees(-90))
-            Circle().trim(from: eatF, to: allF).stroke(FMacroTint.kcal.opacity(0.38), style: StrokeStyle(lineWidth: 7))
-                .rotationEffect(.degrees(-90))
-            VStack(spacing: 2) {
-                Text(FoodFormat.whole(figure)).font(FoodStyle.display(26)).foregroundStyle(Palette.text).monospacedDigit()
-                    .lineLimit(1).minimumScaleFactor(0.6)
-                FLabel(words.capitals, color: Palette.dim, size: 8)
-            }
-            .padding(.horizontal, 10)
+    private func energy(_ have: Double, goal: Double?) -> some View {
+        let words = goal.map { have <= $0 ? "kcal left" : "kcal past" } ?? "kcal"
+        return HStack(alignment: .firstTextBaseline, spacing: 5) {
+            Text(FoodFormat.whole(goal.map { abs($0 - have) } ?? have)).font(FoodStyle.display(20)).foregroundStyle(FMacroTint.kcal).monospacedDigit()
+            Text(words).font(FoodStyle.body(12)).foregroundStyle(Palette.dim)
         }
-        // The bars beside it need the width more.
-        .frame(width: 104 * min(TextSize.scale, 1.25), height: 104 * min(TextSize.scale, 1.25))
+        .lineLimit(1).fixedSize()
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Energy")
         .accessibilityValue(
-            goal.map { g in "\(FoodFormat.whole(eaten + plate)) of \(FoodFormat.whole(g)) kilocalories\(hasPlate ? " with the plate" : ""), \(Against.words(eaten + plate, g, unit: "kilocalories"))" }
-                ?? "\(FoodFormat.whole(eaten + plate)) kilocalories")
+            goal.map { "\(FoodFormat.whole(have)) of \(FoodFormat.whole($0)) kilocalories, \(Against.words(have, $0, unit: "kilocalories"))" }
+                ?? "\(FoodFormat.whole(have)) kilocalories")
     }
 
     private func bar(_ label: String, _ eaten: Double, _ plate: Double, _ goal: Double?, _ tint: Color) -> some View {
         let have = eaten + plate
-        return VStack(spacing: 5) {
-            HStack(alignment: .firstTextBaseline) {
-                Text(label.capitals).font(FoodStyle.label(12)).foregroundStyle(tint)
-                Spacer(minLength: 6)
-                Text(goal.map { "\(FoodFormat.whole(have)) of \(FoodFormat.whole($0)) g" } ?? "\(FoodFormat.whole(have)) g")
-                    .font(FoodStyle.mono(12)).foregroundStyle(Palette.dim).lineLimit(1).minimumScaleFactor(0.7)
-            }
+        let g = max(goal ?? 0, 1)
+        return VStack(alignment: .leading, spacing: 4) {
+            (Text(String(label.prefix(1))).foregroundColor(tint)
+                + Text(" " + FoodFormat.whole(have) + (goal.map { "/" + FoodFormat.whole($0) } ?? " g")).foregroundColor(Palette.dim))
+                .font(FoodStyle.mono(11)).lineLimit(1).minimumScaleFactor(0.7)
             GeometryReader { geometry in
                 let w = geometry.size.width
-                let g = max(goal ?? 0, 1)
                 let a = goal == nil ? 0 : min(1, eaten / g)
                 let b = goal == nil ? 0 : min(1, have / g)
                 ZStack(alignment: .leading) {
@@ -96,8 +84,9 @@ struct FoodMacroHeader: View {
                     Rectangle().fill(tint.opacity(0.38)).frame(width: max(0, w * (b - a))).offset(x: w * a)
                 }
             }
-            .frame(height: 6)
+            .frame(height: 4)
         }
+        .frame(maxWidth: .infinity)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(label)
         .accessibilityValue(goal.map { "\(FoodFormat.whole(have)) of \(FoodFormat.whole($0)) grams" } ?? "\(FoodFormat.whole(have)) grams")
@@ -205,7 +194,7 @@ struct FoodSearchBox: View {
     }
 }
 
-// MARK: Tiles
+// MARK: The list
 
 enum FoodPickSet: String, CaseIterable {
     case recent, meals, starred
@@ -262,88 +251,178 @@ enum FoodPickLook {
     }
 }
 
-/// Recent, Meals and Starred, and a grid of tiles under them. A tap puts
-/// one on the plate at its usual amount; a second tap takes it off.
-struct FoodTiles: View {
+/// Recent, Meals and Starred, and the chosen one's foods as a list. Any
+/// number can be ticked; the button under the list logs them together.
+struct FoodUsual: View {
     @ObservedObject var model: FoodModel
     @Binding var set: FoodPickSet
 
+    /// Rows are short, so more fit than tiles did.
+    static let recentLimit = 14
+
     var body: some View {
-        let hour = model.hourNow
         let picks: [FoodPick] = switch set {
-        case .recent: FoodPicks.recent(in: model.snapshot, hour: hour)
-        case .meals: FoodPicks.meals(in: model.snapshot, hour: hour)
-        case .starred: FoodPicks.starred(model.starred, in: model.snapshot, hour: hour)
+        case .recent: FoodPicks.recent(in: model.snapshot, usage: model.usage, limit: Self.recentLimit)
+        case .meals: FoodPicks.meals(in: model.snapshot, usage: model.usage)
+        case .starred: FoodPicks.starred(model.starred, in: model.snapshot, usage: model.usage)
         }
         VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 6) {
-                ForEach(FoodPickSet.allCases, id: \.self) { s in
-                    Button { set = s } label: {
-                        Text(s.label).font(FoodStyle.body(13).weight(.medium)).lineLimit(1).fixedSize()
-                            .foregroundStyle(s == set ? Palette.void : Palette.text)
-                            .padding(.horizontal, 12).frame(height: FoodStyle.scaled(34))
-                            .background(s == set ? Palette.accent : Color.clear)
-                            .overlay(Rectangle().strokeBorder(s == set ? Palette.accent : Palette.line, lineWidth: 1))
-                            .contentShape(Rectangle())
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(FoodPickSet.allCases, id: \.self) { s in
+                        Button { set = s } label: { chip(s.label, on: s == set) }
+                            .buttonStyle(.plain)
+                            .accessibilityAddTraits(s == set ? .isSelected : [])
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(s == set ? .isSelected : [])
+                    NavigationLink(value: FoodRoute.copyDays) { chip("Copy a day", symbol: "doc.on.doc") }.buttonStyle(.plain)
                 }
-                Spacer(minLength: 6)
-                if !TextSize.stacks { FLabel("Tap several", color: Palette.faint, size: 9) }
             }
             if picks.isEmpty {
                 FNote(
                     set == .starred
-                        ? "Nothing starred yet. Press and hold a tile or a found food to star it."
-                        : set == .meals ? "No meals yet. Put foods on the plate and save it as a meal." : "Nothing logged lately. Search or scan to begin.",
+                        ? "Nothing starred yet. Press and hold a food to star it."
+                        : set == .meals ? "No meals yet. Tick foods, open the plate and save it as a meal." : "Nothing logged lately. Search or scan to begin.",
                     color: Palette.faint)
-            }
-            LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
-                ForEach(picks) { pick in FoodTile(model: model, pick: pick) }
+            } else {
+                FoodPickList(items: picks) { pick, _ in
+                    FoodPickRow(
+                        model: model, id: pick.id, name: Text(pick.name).foregroundColor(Palette.text), pick: pick,
+                        item: model.plateItem(pick.id)
+                    ) { model.toggle(pick) }
+                }
             }
         }
     }
+
+    private func chip(_ label: String, symbol: String? = nil, on: Bool = false) -> some View {
+        HStack(spacing: 5) {
+            if let symbol { Image(systemName: symbol).font(.system(size: FoodStyle.scaled(11))) }
+            Text(label).font(FoodStyle.body(13).weight(.medium)).lineLimit(1).fixedSize()
+        }
+        .foregroundStyle(on ? Palette.void : symbol == nil ? Palette.text : Palette.dim)
+        .padding(.horizontal, 12).frame(height: FoodStyle.scaled(34))
+        .background(on ? Palette.accent : Color.clear)
+        .overlay(Rectangle().strokeBorder(on ? Palette.accent : Palette.line, lineWidth: 1))
+        .contentShape(Rectangle())
+    }
 }
 
-/// A food or meal's tile.
-struct FoodTile: View {
+/// The frame both lists stand in: the usual foods and what a search finds.
+struct FoodPickList<Item: Identifiable, Row: View>: View {
+    let items: [Item]
+    @ViewBuilder var row: (Item, Int) -> Row
+
+    var body: some View {
+        // Lazy: only the rows on the screen are made.
+        LazyVStack(spacing: 0) {
+            ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+                VStack(spacing: 0) {
+                    if index > 0 { FRule() }
+                    row(item, index)
+                }
+            }
+        }
+        .padding(.horizontal, 12)
+        .background(FChamfer(cut: 10).fill(Palette.deep))
+        .overlay(FChamfer(cut: 10).strokeBorder(Palette.line, lineWidth: 1))
+    }
+}
+
+/// A food or meal to tick. Ticked, its amount can be changed right here.
+struct FoodPickRow: View {
     @ObservedObject var model: FoodModel
-    let pick: FoodPick
+    let id: String
+    let name: Text
+    let pick: FoodPick?
+    /// Its line on the plate while it is ticked.
+    let item: PlateItem?
+    var tag: String?
+    var conflicts: [String] = []
+    /// A reference food is not the owner's yet: it has no menu.
+    var menu = true
+    /// The keyboard is on it.
+    var highlighted = false
+    let toggle: () -> Void
     @State private var hovered = false
 
     var body: some View {
-        let on = model.onPlate(pick.id)
-        let n = pick.nutrients
-        Button { model.toggle(pick) } label: {
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(alignment: .top) {
-                    Image(systemName: FoodPickLook.symbol(pick)).font(.system(size: FoodStyle.scaled(15))).foregroundStyle(FoodPickLook.tint(pick))
-                    if model.isStarred(pick.id) {
-                        Image(systemName: "star.fill").font(.system(size: FoodStyle.scaled(9))).foregroundStyle(Palette.warn)
-                    }
-                    Spacer(minLength: 4)
+        let on = item != nil
+        let n = item?.nutrients ?? pick?.nutrients ?? [:]
+        VStack(alignment: .leading, spacing: 0) {
+            Button(action: toggle) {
+                HStack(spacing: 12) {
                     FoodTick(on: on, size: 26)
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: 5) {
+                            name.font(FoodStyle.body(15)).lineLimit(2).multilineTextAlignment(.leading)
+                            if model.isStarred(id) {
+                                Image(systemName: "star.fill").font(.system(size: FoodStyle.scaled(9))).foregroundStyle(Palette.warn)
+                            }
+                        }
+                        let detail = [on ? nil : pick?.amount, tag].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+                        if !detail.isEmpty {
+                            Text(detail).font(FoodStyle.body(12)).foregroundStyle(Palette.dim).lineLimit(TextSize.lines)
+                        }
+                        if !conflicts.isEmpty {
+                            Text("Contains " + conflicts.joined(separator: ", ")).font(FoodStyle.body(12)).foregroundStyle(Palette.warn)
+                        }
+                    }
+                    Spacer(minLength: 6)
+                    VStack(alignment: .trailing, spacing: 1) {
+                        Text(FoodFormat.whole(n.kcal) + " kcal").font(FoodStyle.mono(12).weight(.medium)).foregroundStyle(FMacroTint.kcal)
+                        Text("\(FoodFormat.whole(n.protein)) g P").font(FoodStyle.mono(11)).foregroundStyle(FMacroTint.protein)
+                    }
+                    .fixedSize()
                 }
-                Text(pick.name).font(FoodStyle.body(14).weight(.medium)).foregroundStyle(Palette.text).lineLimit(2)
-                    .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 0)
-                Text(pick.amount).font(FoodStyle.mono(11)).foregroundStyle(Palette.dim).lineLimit(TextSize.lines)
-                (Text(FoodFormat.whole(n.kcal)).foregroundColor(FMacroTint.kcal) + Text(" kcal · ").foregroundColor(Palette.faint)
-                    + Text("\(FoodFormat.whole(n.protein)) g").foregroundColor(FMacroTint.protein) + Text(" P").foregroundColor(Palette.faint))
-                    .font(FoodStyle.mono(11)).lineLimit(1).minimumScaleFactor(0.8)
+                .padding(.vertical, 7)
+                .frame(minHeight: FoodStyle.scaled(50))
+                .contentShape(Rectangle())
             }
-            .padding(10)
-            .frame(maxWidth: .infinity, minHeight: FoodStyle.scaled(104), alignment: .topLeading)
-            .background(FChamfer(cut: 8).fill(on ? Palette.accent.opacity(0.08) : hovered ? Palette.accent.opacity(0.04) : Palette.deep))
-            .overlay(FChamfer(cut: 8).strokeBorder(on ? Palette.accent : hovered ? Palette.accent.opacity(0.5) : Palette.line, lineWidth: 1))
-            .contentShape(Rectangle())
+            .buttonStyle(.plain)
+            .accessibilityValue(on ? "Ticked. Tap to take it off." : "Tap to tick it.")
+            .accessibilityAddTraits(on ? .isSelected : [])
+            if let item, let amount = FoodUnits.amount(of: item) {
+                FoodStepper(model: model, item: item, amount: amount).padding(.leading, 38).padding(.bottom, 9)
+            }
+        }
+        .background {
+            Palette.accent.opacity(highlighted ? 0.14 : on ? 0.08 : hovered ? 0.05 : 0).padding(.horizontal, -12)
+        }
+        .onHover { hovered = $0 }
+        .contextMenu { if menu { FoodPickMenu(model: model, id: id, isMeal: pick?.isMeal ?? false) } }
+    }
+}
+
+/// Less and more of one line of the plate, in its own unit.
+struct FoodStepper: View {
+    @ObservedObject var model: FoodModel
+    let item: PlateItem
+    let amount: FoodUnits.Amount
+
+    var body: some View {
+        HStack(spacing: 6) {
+            button("minus", label: "Less \(item.name)", by: -1).disabled(amount.quantity <= amount.unit.step + 1e-9)
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                Text(FoodUnits.format(amount.quantity)).font(FoodStyle.mono(14).weight(.medium)).foregroundStyle(Palette.text)
+                Text(FoodUnits.name(amount.unit, amount.quantity)).font(FoodStyle.mono(11)).foregroundStyle(Palette.dim)
+            }
+            .frame(minWidth: FoodStyle.scaled(96))
+            .accessibilityElement(children: .combine)
+            button("plus", label: "More \(item.name)", by: 1)
+        }
+    }
+
+    private func button(_ symbol: String, label: String, by presses: Int) -> some View {
+        Button {
+            model.change(item.id) { FoodUnits.step($0, by: presses, foods: model.snapshot.foods) }
+        } label: {
+            Image(systemName: symbol).font(.system(size: FoodStyle.scaled(12), weight: .medium)).foregroundStyle(Palette.text)
+                .frame(width: FoodStyle.scaled(40), height: FoodStyle.scaled(34))
+                .overlay(Rectangle().strokeBorder(Palette.line, lineWidth: 1))
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .onHover { hovered = $0 }
-        .contextMenu { FoodPickMenu(model: model, id: pick.id, isMeal: pick.isMeal) }
-        .accessibilityLabel("\(pick.name), \(pick.amount), \(FoodFormat.whole(n.kcal)) kilocalories")
-        .accessibilityValue(on ? "On the plate. Tap to take it off." : "Tap to put it on the plate.")
+        .accessibilityLabel(label)
     }
 }
 
@@ -392,28 +471,14 @@ struct FoodFound: View {
     let query: String
     /// The row the keyboard is on (arrows, then Return); nil until used.
     var highlight: Int? = nil
+    var toggle: (Hit) -> Void
     var quick: (String) -> Void
-    @State private var hovered: String?
 
     var body: some View {
         let asked = query.trimmingCharacters(in: .whitespaces)
         VStack(alignment: .leading, spacing: 8) {
             if !model.hits.isEmpty {
-                VStack(spacing: 0) {
-                    ForEach(Array(model.hits.enumerated()), id: \.element.id) { index, hit in
-                        if index > 0 { FRule() }
-                        row(hit)
-                            .background {
-                                if highlight == index || hovered == hit.id {
-                                    Palette.accent.opacity(highlight == index ? 0.14 : 0.07).padding(.horizontal, -12)
-                                }
-                            }
-                            .onHover { hovered = $0 ? hit.id : (hovered == hit.id ? nil : hovered) }
-                    }
-                }
-                .padding(.horizontal, 12)
-                .background(FChamfer(cut: 10).fill(Palette.deep))
-                .overlay(FChamfer(cut: 10).strokeBorder(Palette.line, lineWidth: 1))
+                FoodPickList(items: model.hits) { hit, index in row(hit, highlighted: highlight == index) }
             }
             if model.searching { FLabel("Searching the reference foods", size: 9) }
             if model.hits.isEmpty, !model.searching {
@@ -433,56 +498,21 @@ struct FoodFound: View {
                     FAddLabel("New drink", symbol: "wineglass", tint: FMacroTint.alcohol)
                 }
                 .buttonStyle(.plain)
-            } else {
-                FNote("Tip: write the whole plate, with commas: “2 eggs, toast, latte”.", color: Palette.faint)
             }
         }
     }
 
-    private func pick(_ hit: Hit) -> FoodPick? {
-        if let p = FoodPicks.pick(hit.food?.id ?? hit.id, in: model.snapshot, hour: model.hourNow) { return p }
-        if let food = hit.food { return FoodPicks.pick(food: food, usage: nil) }
-        if let meal = hit.meal { return FoodPicks.pick(meal: meal, usage: nil, foods: model.snapshot.foods) }
-        return nil
-    }
-
-    private func row(_ hit: Hit) -> some View {
-        let p = pick(hit)
-        let on = model.onPlate(hit.id) || hit.food.map { model.onPlate($0.id) } == true
-        let n = p?.nutrients ?? hit.nutrients ?? [:]
+    private func row(_ hit: Hit, highlighted on: Bool) -> some View {
         let tag: String = switch hit.kind {
         case "meal": "your meal"
         case "ref": hit.food?.brand.flatMap { $0.isEmpty ? nil : $0 } ?? "reference"
         default: (hit.uses ?? 0) > 0 ? "yours, \(hit.uses ?? 0)×" : "yours"
         }
-        return Button { model.toggle(hit) } label: {
-            HStack(spacing: 10) {
-                Image(systemName: p.map(FoodPickLook.symbol) ?? (hit.kind == "ref" ? "books.vertical" : "leaf"))
-                    .font(.system(size: FoodStyle.scaled(15))).foregroundStyle(p.map(FoodPickLook.tint) ?? Palette.dim).frame(width: FoodStyle.scaled(20))
-                VStack(alignment: .leading, spacing: 2) {
-                    highlighted(hit.name).font(FoodStyle.body(15)).lineLimit(2)
-                    Text([p?.amount, tag].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
-                        .font(FoodStyle.body(12)).foregroundStyle(Palette.dim).lineLimit(TextSize.lines)
-                    if let conflicts = hit.conflicts, !conflicts.isEmpty {
-                        Text("Contains " + conflicts.joined(separator: ", ")).font(FoodStyle.body(12)).foregroundStyle(Palette.warn)
-                    }
-                }
-                Spacer(minLength: 6)
-                VStack(alignment: .trailing, spacing: 1) {
-                    Text(FoodFormat.whole(n.kcal)).font(FoodStyle.mono(13).weight(.medium)).foregroundStyle(FMacroTint.kcal)
-                    Text("\(FoodFormat.whole(n.protein)) g P").font(FoodStyle.mono(11)).foregroundStyle(FMacroTint.protein)
-                }
-                FoodTick(on: on, size: 34)
-            }
-            .padding(.vertical, 8)
-            .frame(minHeight: FoodStyle.scaled(56))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .contextMenu {
-            if hit.kind != "ref" { FoodPickMenu(model: model, id: hit.id, isMeal: hit.kind == "meal") }
-        }
-        .accessibilityValue(on ? "On the plate. Tap to take it off." : "Tap to put it on the plate.")
+        return FoodPickRow(
+            model: model, id: hit.id, name: highlighted(hit.name), pick: model.pick(hit),
+            item: model.plateItem(hit.id) ?? hit.food.flatMap { model.plateItem($0.id) }, tag: tag, conflicts: hit.conflicts ?? [],
+            menu: hit.kind != "ref", highlighted: on
+        ) { toggle(hit) }
     }
 
     /// The name with what was typed underlined in the accent, where it is.
@@ -578,7 +608,7 @@ struct FoodLineCard: View {
 
 // MARK: The scanner
 
-/// The camera where the tiles were, while the barcode button is on. A
+/// The camera where the list was, while the barcode button is on. A
 /// product found goes on the plate at one serving.
 struct FoodScanArea: View {
     @ObservedObject var model: FoodModel
@@ -667,13 +697,42 @@ struct FoodScanArea: View {
 
 // MARK: The rest of the sheet
 
-/// What the log sheet reaches besides the plate.
+/// What does not belong to logging a meal: the day's alcohol, water,
+/// supplements due, the weekly check-in, and every other screen.
+struct FoodMoreView: View {
+    @ObservedObject var model: FoodModel
+
+    var body: some View {
+        FScreen(model: model, title: "More") {
+            // The day's alcohol, and the room made for it in carbs and fat,
+            // as the Today card has it.
+            if model.todayDrinks.alcoholG > 0 {
+                FoodAlcoholLine(alcohol: model.todayDrinks, stdDrinkG: model.snapshot.settings.standardDrinkG, room: model.todayRoom)
+            }
+            if !model.amending { FoodWaterRow(model: model) }
+            if let checkin = model.snapshot.checkin { FoodCheckinCard(model: model, checkin: checkin) }
+            if !model.dueNow.isEmpty {
+                FPanel(title: "Supplements", trailing: "due now", symbol: "pills", tint: Palette.violet) {
+                    FoodDueLines(model: model, lines: model.dueNow)
+                }
+            }
+            FoodMoreList(model: model)
+        }
+    }
+
+    /// Whether something in here waits for the owner.
+    @MainActor static func waits(_ model: FoodModel) -> Bool {
+        model.snapshot.checkin != nil || model.dueNow.contains { !$0.taken }
+    }
+}
+
+/// The screens the log sheet reaches.
 struct FoodMoreList: View {
     @ObservedObject var model: FoodModel
 
     var body: some View {
         let foods = model.snapshot.foods.values.filter { !($0.archived ?? false) }.count
-        FPanel(title: "More", symbol: "square.grid.2x2") {
+        FPanel(title: "Go to", symbol: "square.grid.2x2") {
             VStack(spacing: 0) {
                 link(.copyDays, "Copy a day", "Yesterday, last week, or any day the phone holds", "doc.on.doc")
                 FRule()
@@ -719,39 +778,35 @@ struct FoodLogMain: View {
     /// The result the arrow keys are on. On the Mac the first is on from
     /// the start, so Return takes it; elsewhere only once an arrow is used.
     @State private var highlight: Int?
+    /// Something was ticked since the last letter: the next one typed
+    /// begins a new search.
+    @State private var ticked = false
 
     var body: some View {
         let text = query.trimmingCharacters(in: .whitespaces)
         let isLine = !scanning && LineReader.isLine(text)
-        let parts = isLine ? LineReader.read(text, in: model.snapshot, hour: model.hourNow) : []
-        FScreen(model: model, title: model.amending ? "Amend \(FoodUI.day(model.targetDay))" : "Log food", root: true) {
+        let parts = isLine ? LineReader.read(text, in: model.snapshot, usage: model.usage) : []
+        FScreen(
+            model: model, title: model.amending ? "Amend \(FoodUI.day(model.targetDay))" : "Log food", root: true,
+            leading: AnyView(more),
+            pinned: AnyView(
+                VStack(spacing: 10) {
+                    FoodSearchBox(
+                        text: $query, scanning: $scanning, focus: focus, listening: model.dictation == nil ? nil : listening, onMic: mic,
+                        onSubmit: { submit(isLine: isLine, parts: parts) },
+                        onMove: move, onDeleteEmpty: removeLast)
+                    FoodDayStrip(model: model)
+                })
+        ) {
             if model.amending { FoodAmendingBanner(model: model) { path = [.day(model.targetDay)] } }
-            FoodMacroHeader(model: model)
-            // The day's alcohol, and the room made for it in carbs and fat,
-            // as the Today card had it (the vitamin floor is in Today's entries).
-            if !model.amending, model.todayDrinks.alcoholG > 0 {
-                FoodAlcoholLine(alcohol: model.todayDrinks, stdDrinkG: model.snapshot.settings.standardDrinkG, room: model.todayRoom)
-            }
-            if !model.amending { FoodWaterRow(model: model) }
-            FoodSearchBox(
-                text: $query, scanning: $scanning, focus: focus, listening: model.dictation == nil ? nil : listening, onMic: mic,
-                onSubmit: { submit(isLine: isLine, parts: parts) },
-                onMove: move, onDeleteEmpty: removeLast)
             if scanning {
                 FoodScanArea(model: model)
             } else if text.isEmpty {
-                FoodTiles(model: model, set: $set)
-                if let checkin = model.snapshot.checkin { FoodCheckinCard(model: model, checkin: checkin) }
-                if !model.dueNow.isEmpty {
-                    FPanel(title: "Supplements", trailing: "due now", symbol: "pills", tint: Palette.violet) {
-                        FoodDueLines(model: model, lines: model.dueNow)
-                    }
-                }
-                FoodMoreList(model: model)
+                FoodUsual(model: model, set: $set)
             } else if isLine, parts.contains(where: { !$0.words.isEmpty }) {
                 FoodLineCard(model: model, parts: parts, search: { query = $0 }, add: { addLine(parts) })
             } else {
-                FoodFound(model: model, query: text, highlight: highlight) { name in
+                FoodFound(model: model, query: text, highlight: highlight, toggle: tick) { name in
                     if name.isEmpty {
                         query = ""
                     } else {
@@ -766,12 +821,55 @@ struct FoodLogMain: View {
             // A line of the whole plate is read here; only a name is searched.
             model.search(LineReader.isLine(t) ? "" : t)
             highlight = Self.startsHighlighted ? 0 : nil
+            ticked = false
+        }
+        // Back in the box after ticking: what is typed next replaces the
+        // last search.
+        .onChange(of: focus.wrappedValue) { _, focused in
+            if focused, ticked { selectBox() }
+        }
+        // Logged: back to the usual foods.
+        .onChange(of: model.lastLogged.map(\.id)) { _, logged in
+            if !logged.isEmpty { query = "" }
         }
         .onAppear { shown = true }
         .onDisappear {
             // Left while it listens: the microphone goes off.
             shown = false
             if listening { mic() }
+        }
+    }
+
+    private var more: some View {
+        NavigationLink(value: FoodRoute.more) {
+            HStack(spacing: 5) {
+                FLabel("More", color: Palette.accent, size: 11)
+                if FoodMoreView.waits(model) { Circle().fill(Palette.warn).frame(width: 6, height: 6) }
+            }
+            .frame(minWidth: FoodStyle.scaled(64), minHeight: FoodStyle.minTarget, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("More")
+        .accessibilityValue(FoodMoreView.waits(model) ? "Something is waiting for you" : "")
+    }
+
+    /// Ticks or unticks a result. The results stay, to tick another; the
+    /// words in the box are selected, so typing begins the next search.
+    private func tick(_ hit: Hit) {
+        model.toggle(hit)
+        ticked = true
+        if focus.wrappedValue { selectBox() }
+    }
+
+    private func selectBox() {
+        // After the field has the keyboard.
+        DispatchQueue.main.async {
+            #if os(iOS)
+            UIApplication.shared.sendAction(#selector(UIResponder.selectAll(_:)), to: nil, from: nil, for: nil)
+            #elseif os(macOS)
+            NSApp.sendAction(#selector(NSResponder.selectAll(_:)), to: nil, from: nil)
+            #endif
         }
     }
 
@@ -788,7 +886,7 @@ struct FoodLogMain: View {
         if isLine {
             addLine(parts)
         } else if let highlight, model.hits.indices.contains(highlight) {
-            model.toggle(model.hits[highlight])
+            tick(model.hits[highlight])
         }
         focus.wrappedValue = true
     }
@@ -841,8 +939,6 @@ struct FoodLogMain: View {
 }
 
 #if os(macOS)
-import AppKit
-
 /// Keys for the search box on the Mac, heard before the text field: up and
 /// down walk the results, Escape empties the box (an empty box lets Escape
 /// close the sheet), Delete in an empty box takes the plate's last row off.
