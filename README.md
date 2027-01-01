@@ -1876,7 +1876,7 @@ have two columns: what is next or in hand, and beside it the rest.
   works lit. In a session the drawing is open until the first set of the
   exercise is logged and then folds to one row; a tap opens it large, to
   turn with a finger, stop or slow down. The same muscles stand before an
-  exercise in the lists, and the next routine shows all it works. An
+  exercise in the lists, and the next routine and a routine's own screen show all it works. An
   exercise of your own that is like no standard one keeps the symbol of its
   equipment. With Reduce Motion the figure stands still.
 - **Rest timer.** Logging a set starts it and the next log cancels it;

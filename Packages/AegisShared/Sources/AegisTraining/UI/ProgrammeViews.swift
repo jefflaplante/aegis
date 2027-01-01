@@ -258,6 +258,9 @@ struct RoutineEditorView: View {
                         }
                     }
 
+                    // The draft's, so it follows what is added and removed.
+                    if let work = RoutineWork(draft, in: model.snapshot) { RoutineMusclesPanel(work: work) }
+
                     // What the assistant or the server changed, to keep
                     // or take back; else the version before this one.
                     if let original {
