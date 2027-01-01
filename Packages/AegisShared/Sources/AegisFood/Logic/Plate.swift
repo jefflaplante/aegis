@@ -221,12 +221,17 @@ public enum Against {
 }
 
 public enum FoodFormat {
-    public static func whole(_ v: Double) -> String {
+    /// Made once: a list of foods asks for several figures a row.
+    private static let grouped: NumberFormatter = {
         let f = NumberFormatter()
         f.numberStyle = .decimal
         f.maximumFractionDigits = 0
         f.locale = Locale(identifier: "en_US")
-        return f.string(from: NSNumber(value: v.rounded())) ?? String(Int(v.rounded()))
+        return f
+    }()
+
+    public static func whole(_ v: Double) -> String {
+        grouped.string(from: NSNumber(value: v.rounded())) ?? String(Int(v.rounded()))
     }
 
     /// At most one decimal, none when whole.

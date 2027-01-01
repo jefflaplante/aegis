@@ -963,8 +963,8 @@ final class SyncTests: XCTestCase {
         await TrainingSync(store: store, transport: server, autoRetry: false).sync()
         let names = server.requests.compactMap { $0["device"] as? String }
         XCTAssertEqual(Set(names).count, 1, "the same name every time")
-        XCTAssertTrue(names[0].hasPrefix("phone-"))
-        XCTAssertEqual(names[0].count, 14)
+        XCTAssertTrue(names[0].hasPrefix("mac-"))
+        XCTAssertEqual(names[0].count, 12)
         // Another install is another name.
         let other = try TrainingStore()
         XCTAssertNotEqual(try other.syncDeviceName(), names[0])

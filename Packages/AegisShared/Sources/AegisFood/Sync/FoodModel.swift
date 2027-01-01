@@ -45,7 +45,7 @@ public final class FoodModel: ObservableObject {
     /// log itself is not touched.
     public var paused = false
 
-    @Published public private(set) var snapshot = FoodSnapshot()
+    @Published public private(set) var snapshot = FoodSnapshot() { didSet { counted = nil } }
     /// What is about to be logged.
     @Published public var plate: [PlateItem] = []
     /// Search results: the phone's own at once, the gateway's when they come.
@@ -342,7 +342,7 @@ public final class FoodModel: ObservableObject {
             plate.removeAll { $0.sourceID == hit.id || $0.sourceID == hit.food?.id }
             return
         }
-        if let pick = FoodPicks.pick(hit.food?.id ?? hit.id, in: snapshot, hour: hourNow) {
+        if let pick = pick(hit.food?.id ?? hit.id) {
             plate.append(pick.item)
         } else {
             add(hit)
@@ -351,6 +351,37 @@ public final class FoodModel: ObservableObject {
 
     /// The hour of the clock now, for what is usually eaten at it.
     public var hourNow: Int { FoodTime.calendar().component(.hour, from: now()) }
+
+    /// How often each food and meal was eaten, counted once for as long as
+    /// the log and the hour stay the same.
+    private var counted: (hour: Int, usage: [String: FoodPicks.Usage])?
+
+    var usage: [String: FoodPicks.Usage] {
+        let hour = hourNow
+        if let counted, counted.hour == hour { return counted.usage }
+        let usage = FoodPicks.usage(snapshot, hour: hour)
+        counted = (hour, usage)
+        return usage
+    }
+
+    /// A food or meal of the owner's at its usual amount at this hour.
+    func pick(_ id: String) -> FoodPick? { FoodPicks.pick(id, in: snapshot, usage: usage) }
+
+    /// A search hit as a tile would have it.
+    func pick(_ hit: Hit) -> FoodPick? {
+        if let pick = pick(hit.food?.id ?? hit.id) { return pick }
+        if let food = hit.food { return FoodPicks.pick(food: food, usage: nil) }
+        return hit.meal.map { FoodPicks.pick(meal: $0, usage: nil, foods: snapshot.foods) }
+    }
+
+    /// What is on the plate for a food or meal.
+    func plateItem(_ id: String) -> PlateItem? { plate.first { $0.sourceID == id } }
+
+    /// Changes one line of the plate.
+    func change(_ id: String, _ edit: (PlateItem) -> PlateItem) {
+        guard let index = plate.firstIndex(where: { $0.id == id }) else { return }
+        plate[index] = edit(plate[index])
+    }
 
     public func isStarred(_ id: String) -> Bool { starred.contains(id) }
 
@@ -959,26 +990,65 @@ public final class FoodModel: ObservableObject {
 
     // MARK: Search and scan
 
-    /// Searches the phone's own meals and foods at once, and the gateway
-    /// a quarter of a second after the last keystroke.
+    /// What fuel answered to the searches of this visit to the sheet, by
+    /// what was typed. Typing on, or back, shows from here at once.
+    private var answers: [String: [Hit]] = [:]
+
+    /// How long after a keystroke fuel is asked. In this app it answers in
+    /// a few milliseconds; a gateway takes five questions a second, so a
+    /// fast typist's letters are gathered a little.
+    private var searchPause: UInt64 { inApp ? 20_000_000 : 120_000_000 }
+
+    /// Searches the phone's own meals and foods at once, and fuel's
+    /// reference foods a moment after the last keystroke.
     public func search(_ q: String) {
         searchTask?.cancel()
         let text = q.trimmingCharacters(in: .whitespaces)
+        let key = text.lowercased()
         let local = LocalSearch.hits(text, in: snapshot)
-        hits = local
         guard text.count >= 2, let sync = syncer else {
-            searching = false
+            hits = local
+            if searching { searching = false }
             return
         }
-        searching = true
-        searchTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 250_000_000)
-            if Task.isCancelled { return }
-            let remote = (try? await sync.search(text)) ?? []
-            if Task.isCancelled { return }
-            self?.hits = LocalSearch.merge(local: local, remote: remote)
-            self?.searching = false
+        if let known = answers[key] {
+            hits = LocalSearch.merge(local: local, remote: known)
+            if searching { searching = false }
+            return
         }
+        // Until the answer comes: what the longest search before it found
+        // that fits this one too.
+        let before = answers.keys.filter { key.hasPrefix($0) }.max { $0.count < $1.count }.flatMap { answers[$0] } ?? []
+        hits = LocalSearch.merge(local: local, remote: LocalSearch.narrowed(before, to: text))
+        if !searching { searching = true }
+        let pause = searchPause
+        searchTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: pause)
+            if Task.isCancelled { return }
+            var remote: [Hit]?
+            do {
+                remote = try await sync.search(text)
+            } catch FoodSyncError.refused {
+                // Most likely asked too often: once more, a second later.
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                if Task.isCancelled { return }
+                remote = try? await sync.search(text)
+            } catch {}
+            guard !Task.isCancelled, let self else { return }
+            if let remote {
+                self.answers[key] = remote
+                self.hits = LocalSearch.merge(local: local, remote: remote)
+            }
+            self.searching = false
+        }
+    }
+
+    /// Forgets the searches of this visit: the sheet closed.
+    public func forgetSearches() {
+        searchTask?.cancel()
+        answers = [:]
+        hits = []
+        searching = false
     }
 
     public enum ScanResult: Equatable, Sendable {

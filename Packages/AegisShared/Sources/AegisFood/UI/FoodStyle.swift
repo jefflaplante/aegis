@@ -721,6 +721,10 @@ struct FScreen<Content: View>: View {
     let title: String
     /// The first screen of the sheet closes it; the others go back.
     var root = false
+    /// In the bar's left corner on the first screen.
+    var leading: AnyView? = nil
+    /// Under the bar, above what scrolls.
+    var pinned: AnyView? = nil
     @ViewBuilder var content: () -> Content
     @Environment(\.dismiss) private var dismiss
     @Environment(\.foodClose) private var close
@@ -728,6 +732,10 @@ struct FScreen<Content: View>: View {
     var body: some View {
         VStack(spacing: 0) {
             header
+            if let pinned {
+                pinned.padding(.horizontal, 14).padding(.vertical, 10)
+                    .overlay(alignment: .bottom) { Rectangle().fill(Palette.line.opacity(0.6)).frame(height: 1) }
+            }
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 12) {
                     if let problem = model.problem {
@@ -760,7 +768,7 @@ struct FScreen<Content: View>: View {
     private var header: some View {
         HStack(spacing: 10) {
             if root {
-                Color.clear.frame(width: FoodStyle.scaled(64), height: 1)
+                if let leading { leading } else { Color.clear.frame(width: FoodStyle.scaled(64), height: 1) }
             } else {
                 Button { dismiss() } label: {
                     HStack(spacing: 6) {

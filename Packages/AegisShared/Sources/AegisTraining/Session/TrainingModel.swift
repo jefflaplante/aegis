@@ -69,12 +69,15 @@ public final class TrainingModel: ObservableObject {
     /// A sync is going on now.
     @Published public private(set) var isSyncing = false
     /// False: this build or this mode has no server to sync with (the
-    /// demo, a Mac).
+    /// demo).
     public var canSync: Bool { sync != nil }
     /// The sync's other end is reps inside this app (Aegis Health), not a
     /// server: the pane then names no server, shows no sync line and no
     /// Sync screen, and never asks to choose between two versions.
     public var syncInApp = false
+    /// False on the Mac: the programme, the exercises and the history are
+    /// kept there, and no session is ever run.
+    public var logsSessions = true
     /// There is a server that holds what is logged here.
     public var hasServer: Bool { canSync && !syncInApp }
 
@@ -307,6 +310,7 @@ public final class TrainingModel: ObservableObject {
     /// added as they are done). One at a time: with a session running,
     /// this opens it.
     public func start(_ routine: Routine?) {
+        guard logsSessions else { return }
         if plan == nil {
             let at = now()
             let new = SessionPlan.start(routine: routine, in: snapshot, now: at)
@@ -719,7 +723,7 @@ public final class TrainingModel: ObservableObject {
     /// Whether `sessionID` is over and can be gone on with now. One
     /// session at a time: not while another runs.
     public func canContinue(_ sessionID: String) -> Bool {
-        guard plan == nil, let session = snapshot.session(sessionID), !session.deleted, session.device != .imported,
+        guard logsSessions, plan == nil, let session = snapshot.session(sessionID), !session.deleted, session.device != .imported,
               let ended = session.ended else { return false }
         return now().timeIntervalSince(ended) < Self.continueWindow
     }
@@ -1060,7 +1064,8 @@ public final class TrainingModel: ObservableObject {
         attempt("The programme") { try store.add(records, now: now()) }
         guard problem == nil else { return false }
         closeReceived()
-        if route != .programme { open(.programme) }
+        // The library shows the programme itself.
+        if !logsSessions { home() } else if route != .programme { open(.programme) }
         requestSync()
         return true
     }

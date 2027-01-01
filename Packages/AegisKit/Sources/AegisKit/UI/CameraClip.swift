@@ -120,16 +120,25 @@ final class CameraClipSaver: ObservableObject {
         guard to - from > 0.5, from > 0.05 || length - to > 0.05,
               let export = AVAssetExportSession(asset: asset, presetName: AVAssetExportPresetPassthrough) else { return url }
         let out = url.deletingLastPathComponent().appendingPathComponent("trimmed.mp4")
-        export.outputURL = out
-        export.outputFileType = .mp4
         export.timeRange = CMTimeRange(
             start: CMTime(seconds: from, preferredTimescale: 90000), end: CMTime(seconds: to, preferredTimescale: 90000))
-        await export.export()
-        guard export.status == .completed, (try? FileManager.default.replaceItemAt(url, withItemAt: out)) != nil else {
+        guard await write(export, to: out), (try? FileManager.default.replaceItemAt(url, withItemAt: out)) != nil else {
             try? FileManager.default.removeItem(at: out)
             return url
         }
         return url
+    }
+
+    private static func write(_ export: AVAssetExportSession, to out: URL) async -> Bool {
+        #if canImport(TailscaleKit)
+        // With the tailnet the app needs macOS 15.6 and iOS 18.1 anyway.
+        return (try? await export.export(to: out, as: .mp4)) != nil
+        #else
+        export.outputURL = out
+        export.outputFileType = .mp4
+        await export.export()
+        return export.status == .completed
+        #endif
     }
 
     #if os(macOS)
