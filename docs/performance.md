@@ -466,6 +466,22 @@ do not say which sheet it was. A `closed` line with `main_wait_ms` and no
 `answer_late_ms` had its answer that long after it was given up on, and
 the sheet went on saying "No answer".
 
+The end of a line says what went on from the answer taken up to the view
+built with it, for a long `build_ms`: `changes`, the times the model said it
+changed (the answer's own included); `redraws`, the times the whole interface
+was built; `stale` and `missing`, the times the sheet's view was built and had
+no contents, as if nothing had been answered or knowing the sheet and not
+finding its contents; and `last_change_ms`, from the last change to the
+build. After a long wait, a small `last_change_ms` says some later change
+ended it, so the answer's own was lost on the view; one as long as the wait
+says nothing was lost and the system was late to build.
+
+That is why a sheet's answer is not written inside `withAnimation`
+(`handleSurfaceSheet`). A change that is animated, right behind one that is
+not, has SwiftUI bring the views up to date for the first while the second
+is announced and not yet stored, and the view reads the old value. Let the
+view animate instead (`.animation(_:value:)`).
+
 ### A gateway that gathers deltas
 
 A gateway may gather the model's deltas for a few tens of milliseconds

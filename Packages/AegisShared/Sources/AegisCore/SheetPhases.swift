@@ -27,6 +27,33 @@ public final class SheetPhases: @unchecked Sendable {
         }
     }
 
+    /// What happened while a sheet whose answer was taken up had not been
+    /// built with it: who was late, the word that something changed or the
+    /// building.
+    public struct Wait: Equatable, Sendable {
+        /// Times the model said it changed, the answer's own included.
+        public var changes = 0
+        /// Times the whole interface was built.
+        public var redraws = 0
+        /// Times the sheet's view was built and still had no contents: as
+        /// if nothing had been answered (`stale`), or knowing the sheet
+        /// and not finding its contents (`missing`).
+        public var stale = 0
+        public var missing = 0
+        /// The last of `changes` to the sheet built with its contents.
+        /// Small after a long wait: that change is what ended it. As long
+        /// as the wait: nothing was lost and the building came late.
+        public var lastChangeMS: Double?
+
+        public init(changes: Int = 0, redraws: Int = 0, stale: Int = 0, missing: Int = 0, lastChangeMS: Double? = nil) {
+            self.changes = changes
+            self.redraws = redraws
+            self.stale = stale
+            self.missing = missing
+            self.lastChangeMS = lastChangeMS
+        }
+    }
+
     /// One opening that is over. A part it did not get to is nil.
     public struct Record: Equatable, Sendable {
         /// When the tap was handled, by the wall clock: what to look for in
@@ -47,6 +74,9 @@ public final class SheetPhases: @unchecked Sendable {
         /// show it.
         public var buildMS: Double?
         public var drawMS: Double?
+        /// What went on between the answer taken up and the view built with
+        /// it. Nil where the answer was not taken up.
+        public var wait: Wait?
         /// For one that was given up on: how long after that its answer was
         /// read after all.
         public var lateMS: Double?
@@ -66,6 +96,8 @@ public final class SheetPhases: @unchecked Sendable {
                 ms("queue_ms", queueMS), ms("round_trip_ms", roundTripMS), ms("main_wait_ms", mainWaitMS),
                 ms("build_ms", buildMS), ms("draw_ms", drawMS), ms("total_ms", totalMS),
                 ms("answer_late_ms", lateMS), bytes.map { "bytes=\($0)" },
+                wait.map { "changes=\($0.changes) redraws=\($0.redraws) stale=\($0.stale) missing=\($0.missing)" },
+                ms("last_change_ms", wait?.lastChangeMS),
             ].compactMap { $0 }.joined(separator: " ")
         }
     }
@@ -84,6 +116,8 @@ public final class SheetPhases: @unchecked Sendable {
         var handled: UInt64?
         var built: UInt64?
         var bytes: Int?
+        var wait = Wait()
+        var lastChange: UInt64?
     }
 
     private let registry: MetricsRegistry
@@ -149,6 +183,27 @@ public final class SheetPhases: @unchecked Sendable {
         }
     }
 
+    /// The model said it changed, the whole interface was built, or the
+    /// sheet's view was built without contents. Counted while an answer
+    /// that was taken up is not built.
+    public func changed(now: UInt64) {
+        whileWaiting { $0.wait.changes += 1; $0.lastChange = now }
+    }
+
+    public func redrawn() { whileWaiting { $0.wait.redraws += 1 } }
+
+    public func builtEmpty(knowsSheet: Bool) {
+        whileWaiting { if knowsSheet { $0.wait.missing += 1 } else { $0.wait.stale += 1 } }
+    }
+
+    private func whileWaiting(_ note: (inout Entry) -> Void) {
+        lock.withLock {
+            guard var entry = current, entry.handled != nil, entry.built == nil else { return }
+            note(&entry)
+            current = entry
+        }
+    }
+
     /// The opening is over; nil: whichever is under way. Nothing for one
     /// that is not followed (any more).
     public func end(_ requestID: String?, _ outcome: Outcome, now: UInt64) {
@@ -193,6 +248,12 @@ public final class SheetPhases: @unchecked Sendable {
         if let received, let handled { record.mainWaitMS = MetricsRegistry.milliseconds(from: received, to: handled) }
         if let handled, let built = entry.built {
             record.buildMS = MetricsRegistry.milliseconds(from: handled, to: min(built, end))
+        }
+        if handled != nil {
+            record.wait = entry.wait
+            if let last = entry.lastChange, let built = entry.built {
+                record.wait?.lastChangeMS = MetricsRegistry.milliseconds(from: last, to: max(last, built))
+            }
         }
         if let handled, outcome == .opened { record.drawMS = MetricsRegistry.milliseconds(from: handled, to: end) }
         return record

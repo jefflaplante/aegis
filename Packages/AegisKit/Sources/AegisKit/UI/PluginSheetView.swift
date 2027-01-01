@@ -32,7 +32,9 @@ struct PluginSheetView: View {
         let hangs = !narrow && DetailSheetSize.fills(contentHeight ?? 80, of: size.height)
         let sheet = model.openSheet
         let widget = model.sheetWidget(sheet?.sheetID)
-        let _ = widget == nil ? () : Perf.sheets.built(sheet?.requestID ?? "", now: Perf.registry.now())
+        let _ = widget == nil
+            ? Perf.sheets.builtEmpty(knowsSheet: sheet?.sheetID != nil)
+            : Perf.sheets.built(sheet?.requestID ?? "", now: Perf.registry.now())
         let title = widget?.title.flatMap { $0.isEmpty ? nil : $0 } ?? sheet?.title ?? ""
         ZStack(alignment: narrow ? .top : .center) {
             Theme.void.opacity(0.82)
@@ -131,6 +133,10 @@ struct PluginSheetView: View {
                     .frame(width: 0, height: 0)
                     .accessibilityHidden(true))
         }
+        // The answer comes in softly. Said here and not where the model
+        // takes it (`handleSurfaceSheet` says why).
+        .animation(.easeInOut(duration: 0.2), value: sheet?.sheetID)
+        .animation(.easeInOut(duration: 0.2), value: sheet?.failure)
         .transition(.opacity)
     }
 

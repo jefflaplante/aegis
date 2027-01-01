@@ -558,7 +558,10 @@ public final class AppModel: ObservableObject {
         MainThreadWatch.shared.onHitch = { [weak self] ms, start in
             MainActor.assumeIsolated { self?.perfHitch(ms, passFrom: start) }
         }
-        objectWillChange.sink { Perf.count(.publishes, label: .model) }.store(in: &publishWatch)
+        objectWillChange.sink {
+            Perf.count(.publishes, label: .model)
+            Perf.sheets.changed(now: Perf.registry.now())
+        }.store(in: &publishWatch)
         entityHub.objectWillChange.sink { Perf.count(.publishes, label: .entities) }.store(in: &publishWatch)
         cameraHub.objectWillChange.sink { Perf.count(.publishes, label: .cameras) }.store(in: &publishWatch)
         voice.objectWillChange.sink { Perf.count(.publishes, label: .voice) }.store(in: &publishWatch)
