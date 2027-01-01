@@ -73,6 +73,9 @@ final class RunViewTests: XCTestCase {
         for _ in 0..<50 where !sent.all.contains(where: { $0.contains("/tell") }) { try await Task.sleep(nanoseconds: 20_000_000) }
         let frame = try XCTUnwrap(sent.all.first { $0.contains("tell sub-1 skip the archive") })
         XCTAssertTrue(frame.contains("\"s\""))
+        model.threads[0].subagents = [agent]
+        XCTAssertTrue(model.tellSubAgent(agent, "and the drafts"))
+        XCTAssertEqual(model.items.last { $0.role == .user }?.text, "/tell survey and the drafts")
         let ended = SessionSubAgent(sessionKey: "sub-1", status: "completed")
         XCTAssertFalse(model.tellSubAgent(ended, "hello"))
     }

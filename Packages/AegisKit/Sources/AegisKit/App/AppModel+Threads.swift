@@ -319,7 +319,13 @@ extension AppModel {
     /// step; the thread's own turn is not touched.
     public func tellSubAgent(_ agent: SessionSubAgent, _ text: String) -> Bool {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard agent.isRunning, !text.isEmpty, send("/tell \(agent.sessionKey) \(text)") else { return false }
+        // By its label where that is one word no other sub-agent has: the
+        // line stays in the conversation.
+        let label = agent.label ?? ""
+        let named = !label.isEmpty && !label.contains(where: \.isWhitespace)
+            && threads[scopeIndex].subagents.filter { $0.label == label }.count == 1
+        guard agent.isRunning, !text.isEmpty,
+              send("/tell \(named ? label : agent.sessionKey) \(text)") else { return false }
         if openSubAgent?.agent.id == agent.id { openSubAgent?.items.append(ChatItem(role: .user, text: text)) }
         return true
     }
