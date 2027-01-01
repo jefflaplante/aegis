@@ -59,7 +59,15 @@ extension TrainerModel {
 
     /// Where the client's program stands, for a conversation about them
     /// that reads their training elsewhere.
-    public func standing(of clientID: String) -> String? { client(clientID).map { about($0, current(of: clientID)) } }
+    /// The days of the program they are on are named in it: their store has
+    /// those of every program, and no order.
+    public func standing(of clientID: String) -> String? {
+        guard let client = client(clientID) else { return nil }
+        let program = current(of: clientID)
+        let days = program.map { self.days(of: $0) } ?? []
+        guard !days.isEmpty else { return about(client, program) }
+        return about(client, program) + " Its days, in order: " + days.map { "\($0.name) (id \($0.id))" }.joined(separator: ", ") + "."
+    }
 
     /// What taking a suggested day would change in the program as it is
     /// now, in the words of a change that was sent. Nil: it says nothing.

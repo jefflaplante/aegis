@@ -126,32 +126,26 @@ struct ClientChatSheet: View {
     }
 
     private var thread: some View {
-        ScrollViewReader { reader in
-            ScrollView(.vertical, showsIndicators: false) {
-                LazyVStack(alignment: .leading, spacing: 12) {
-                    ForEach(chat.items) { item in
-                        ClientItemView(item: item, chat: chat, lines: item.kind == .card ? chat.lines(item) : [])
-                    }
-                    if chat.busy {
-                        HStack(spacing: 8) {
-                            ProgressView().controlSize(.small)
-                            Text("Working on it").font(Theme.body(12)).foregroundStyle(Theme.dim)
-                        }
-                        .accessibilityElement(children: .combine)
-                    }
-                    if chat.state == "stuck" {
-                        HUDButton(title: "Try again", symbol: "arrow.clockwise") { Task { await chat.tryAgain() } }
-                    }
-                    Color.clear.frame(height: 1).id("end")
-                }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 8)
+        ThreadScroll(follow: Moved(items: chat.items, state: chat.state), typing: typing) {
+            ForEach(chat.items) { item in
+                ClientItemView(item: item, chat: chat, lines: item.kind == .card ? chat.lines(item) : [])
             }
-            .scrollDismissesKeyboard(.interactively)
-            .defaultScrollAnchor(.bottom)
-            .onChange(of: chat.items) { _, _ in reader.scrollTo("end", anchor: .bottom) }
-            .onChange(of: chat.state) { _, _ in reader.scrollTo("end", anchor: .bottom) }
+            if chat.busy {
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text("Working on it").font(Theme.body(12)).foregroundStyle(Theme.dim)
+                }
+                .accessibilityElement(children: .combine)
+            }
+            if chat.state == "stuck" {
+                HUDButton(title: "Try again", symbol: "arrow.clockwise") { Task { await chat.tryAgain() } }
+            }
         }
+    }
+
+    private struct Moved: Equatable {
+        let items: [ClientTalkView.Item]
+        let state: String
     }
 
     private var compose: some View {

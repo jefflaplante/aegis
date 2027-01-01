@@ -124,6 +124,9 @@ final class TrainerGatewayTests: XCTestCase {
         await again.open(kept[0].id)
         XCTAssertEqual(again.items.first { $0.kind == .card }?.state, "accepted")
 
+        // For looking at the same two in the app.
+        if ProcessInfo.processInfo.environment["AEGIS_TEST_LEAVE"] != nil { return }
+
         // Gone from one, gone from all.
         mac.deleteClient(sam.id)
         await sync(mac, pad)

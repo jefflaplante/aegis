@@ -63,6 +63,7 @@ public struct TrainerDesk<Mine: View>: View {
                     mine
                 } else if let desk = trainer() {
                     TrainerPages(desk: desk, part: selection, notice: notice, listed: listed)
+                        .environment(\.clientsOnServer, desk.server.isOn)
                 }
             }
             if let file = inbox.file, !on { offer(file) }
@@ -96,13 +97,21 @@ public struct TrainerDesk<Mine: View>: View {
     }
 }
 
+extension EnvironmentValues {
+    /// The clients are on the trainer's server too, and not on this device
+    /// alone.
+    @Entry var clientsOnServer = false
+}
+
 /// Says on every page with a client's data that it is that, and not the
 /// owner's.
 struct ClientDataStrip: View {
+    @Environment(\.clientsOnServer) private var onServer
+
     var body: some View {
         HStack(spacing: 8) {
             Image(systemName: "lock").font(TrainingStyle.icon(11)).accessibilityHidden(true)
-            Text("Client data. On this \(HostApp.device) only, apart from your own.")
+            Text("Client data. \(onServer ? "On your server and your devices" : "On this \(HostApp.device) only"), apart from your own.")
                 .font(TrainingStyle.body(12)).fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
         }

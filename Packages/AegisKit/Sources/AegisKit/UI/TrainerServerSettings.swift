@@ -83,7 +83,7 @@ struct TrainerServerSettings: View {
 
         @ViewBuilder private var ask: some View {
             note("Turning this off copies everything to this \(device) first, then removes it from the server, with the conversations about your clients. Older server backups keep it until they rotate out.")
-            note("Your other devices keep the copy they have, and are no longer kept the same.")
+            note("Your other devices keep the copy they have. After this, a change on one is not seen on the others.")
             HStack(spacing: 8) {
                 HUDButton(title: "Copy, then remove", tint: Theme.warn) { apply(false) }
                 HUDButton(title: "Leave them there", tint: Theme.dim) { asking = false }
