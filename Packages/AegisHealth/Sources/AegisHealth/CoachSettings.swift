@@ -63,7 +63,7 @@ struct CoachPanel: View {
                 .fixedSize(horizontal: false, vertical: true)
         }
         if ending {
-            warn("This deletes the key and every conversation from this iPhone, and closes your health categories to the coach. What you logged stays.")
+            warn("This deletes the key and every conversation from this \(HostApp.device), and closes your health categories to the coach. What you logged stays.")
             HStack(spacing: 8) {
                 HUDButton(title: "Turn it off", tint: Theme.warn) {
                     ending = false
@@ -138,7 +138,7 @@ struct CoachSetup: View {
 
     @ViewBuilder private var consent: some View {
         HUDPanel(title: "What is sent") {
-            text("The coach is Claude, made by Anthropic. When you ask it something, this iPhone sends to Anthropic:")
+            text("The coach is Claude, made by Anthropic. When you ask it something, this \(HostApp.device) sends to Anthropic:")
             ForEach(Self.sent, id: \.self) { line in
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Rectangle().fill(Theme.accent).frame(width: 5, height: 5).accessibilityHidden(true)
@@ -162,7 +162,7 @@ struct CoachSetup: View {
 
     @ViewBuilder private var keyPanel: some View {
         HUDPanel(title: "Your Anthropic API key") {
-            text("Make one in the Claude Console and paste it here. A Claude subscription is not a key. It is kept in this iPhone's Keychain, and is never in a backup, an export or a log.")
+            text("Make one in the Claude Console and paste it here. A Claude subscription is not a key. It is kept in this \(HostApp.device)'s Keychain, and is never in a backup, an export or a log.")
             HUDButton(title: "Open the Claude Console", symbol: "arrow.up.right", tint: Theme.dim) {
                 openURL(URL(string: "https://platform.claude.com/settings/keys")!)
             }

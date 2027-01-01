@@ -96,8 +96,14 @@ own Anthropic API key.
 - **Its own:** `Packages/AegisHealth` (the app, the plugin library and its Go
   source in `Go/`) and `Apps/Health`.
 - **Data:** kept out of iCloud backups. Settings > Backup saves everything as
-  one `.aegishealth` file, which is not encrypted, and restores from one. A
-  file is checked and opened apart before it replaces anything.
+  one `.aegishealth` file and restores from one. A file is checked and opened
+  apart before it replaces anything. It is encrypted (`BackupSeal.swift`,
+  `BackupKeys.swift`): each file has a random key, kept in the file twice,
+  sealed to a key of the device that made it (Secure Enclave, never leaves
+  it) and to a recovery key that the owner's passphrase unlocks. So the
+  device opens its own files without asking, another one needs the
+  passphrase, and a lost passphrase cannot be recovered. Files from before
+  that (format 1, plain) still restore.
 - **Coach:** off until the owner has read what is sent and pasted a key
   (Settings > Coach). The loop is in Go (`Go/coach*.go`, the Anthropic Go SDK)
   and reads and writes through the plugins' own tools: health categories

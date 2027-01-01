@@ -44,12 +44,16 @@ struct HealthBackup {
 
     let folders: DataFolders
     let stores: any PluginStores
+    var keys = BackupKeys()
     var foodsDB: URL? = Bundle.main.url(forResource: "foods", withExtension: "db")
 
-    /// Writes a backup of the open stores into the temporary folder.
+    /// Writes a backup of the open stores into the temporary folder, locked
+    /// for this device and with the passphrase, which has to be set.
     func make(training: TrainingStore, food: FoodStore, app: String, now: Date = Date()) async throws -> URL {
         let work = FileManager.default.temporaryDirectory.appendingPathComponent("backup-\(UUID().uuidString)", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: work) }
+        let keys = keys
+        let (recovery, device) = try await Self.offMain { (try keys.recoveryLock(), try keys.deviceKeyOrNew()) }
         // The app's own stores first. What they hand to the plugins
         // meanwhile is then in both copies, which a sync takes as nothing
         // new; the other way round it would be in neither.
@@ -59,7 +63,7 @@ struct HealthBackup {
         }
         _ = try await stores.snapshot(to: work.appendingPathComponent(Self.plugins, isDirectory: true))
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(Self.name(now))
-        try await Self.offMain { try BackupFile.write(Self.paths, from: work, to: url, made: now, app: app) }
+        try await Self.offMain { try BackupFile.write(Self.paths, from: work, to: url, made: now, app: app, device: device, recovery: recovery) }
         return url
     }
 
@@ -76,15 +80,18 @@ struct HealthBackup {
     }
 
     /// Unpacks a file and opens every store in it as the app would. The
-    /// owner's data is not touched; a file that fails leaves nothing.
-    func examine(_ file: URL) async throws -> Tried {
+    /// owner's data is not touched; a file that fails leaves nothing. A file
+    /// of this device needs no passphrase; any other throws
+    /// `needsPassphrase` without one.
+    func examine(_ file: URL, passphrase: String? = nil) async throws -> Tried {
         let checking = folders.checking
+        let keys = keys
         do {
             let manifest = try await Self.offMain {
                 try? FileManager.default.removeItem(at: checking)
                 try FileManager.default.createDirectory(at: checking, withIntermediateDirectories: true)
                 GlanceStore.leaveOutOfBackups(checking)
-                return try BackupFile.unpack(file, paths: Self.paths, into: checking)
+                return try BackupFile.unpack(file, paths: Self.paths, into: checking, device: (try? keys.deviceKey()) ?? nil, passphrase: passphrase)
             }
             var tables = try await Self.offMain {
                 ["training": try TrainingStore.examine(checking.appendingPathComponent(Self.training)),
@@ -121,7 +128,7 @@ struct HealthBackup {
         }
     }
 
-    private static func offMain<T>(_ work: @escaping () throws -> T) async throws -> T {
+    static func offMain<T>(_ work: @escaping () throws -> T) async throws -> T {
         try await withCheckedThrowingContinuation { done in
             DispatchQueue.global(qos: .userInitiated).async { done.resume(with: Result { try work() }) }
         }

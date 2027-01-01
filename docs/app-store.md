@@ -174,8 +174,9 @@ Photos came later: who had agreed before is asked again before the first one
 microphone. Recognition is on-device only (`requiresOnDeviceRecognition`), and
 no sound is stored or sent.
 
-**Export compliance.** Only the operating system's and the Go standard
-library's HTTPS, which is exempt; `ITSAppUsesNonExemptEncryption` is false.
+**Export compliance.** The operating system's and the Go standard
+library's HTTPS, and backup files encrypted with the system's own CryptoKit
+and CommonCrypto (AES-GCM, HPKE, PBKDF2), which is exempt; `ITSAppUsesNonExemptEncryption` is false.
 
 **Review notes** (paste):
 
@@ -193,7 +194,7 @@ library's HTTPS, which is exempt; `ITSAppUsesNonExemptEncryption` is false.
 > service.
 >
 > The app is not a medical device and gives no diagnosis. Its data is left
-> out of iCloud backups; Settings > Backup makes a file instead.
+> out of iCloud backups; Settings > Backup makes an encrypted file instead.
 
 ### TestFlight for Aegis Health
 

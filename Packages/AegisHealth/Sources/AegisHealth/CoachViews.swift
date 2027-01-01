@@ -339,7 +339,7 @@ struct CoachTalksView: View {
                         }
                     }
                 }
-                Text("They are kept on this iPhone only, and are in no backup, the app's own file included.")
+                Text("They are kept on this \(HostApp.device) only, and are in no backup, the app's own file included.")
                     .font(Theme.body(11)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
             }
             .padding(14)

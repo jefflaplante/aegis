@@ -247,7 +247,7 @@ struct HealthTab: View {
         .sheet(isPresented: $addingLabs) {
             LabEntryView(
                 close: { addingLabs = false }, demo: false,
-                footnote: "They are kept on this iPhone, in Labs on the Health tab.",
+                footnote: "They are kept on this \(HostApp.device), in Labs on the Health tab.",
                 save: { entry in
                     let saved = await home.health.addLabs(entry)
                     if let problem = saved.problem, saved.saved == 0 { return .problem(problem) }

@@ -144,12 +144,18 @@ final class BackupTests: XCTestCase {
     private var base = URL(fileURLWithPath: "/")
     private let host = LocalPluginHost.shared
     private var folders: DataFolders { DataFolders(base: base) }
-    private var backup: HealthBackup { HealthBackup(folders: folders, stores: host, foodsDB: nil) }
+    /// The device the file is made on, and another one.
+    private var mine = BackupKeys.forTests()
+    private let other = BackupKeys.forTests()
+    private var backup: HealthBackup { HealthBackup(folders: folders, stores: host, keys: mine, foodsDB: nil) }
+    private var elsewhere: HealthBackup { HealthBackup(folders: folders, stores: host, keys: other, foodsDB: nil) }
+    private let passphrase = "quiet lamp orbit seven"
 
     override func setUp() async throws {
         base = FileManager.default.temporaryDirectory.appendingPathComponent("backup-tests-\(UUID().uuidString)")
         await host.close()
         try folders.settle()
+        try mine.setPassphrase(passphrase)
     }
 
     override func tearDown() async throws {
@@ -260,10 +266,10 @@ final class BackupTests: XCTestCase {
             XCTAssertTrue(try bytes() == before, "\(what) changed the data")
         }
 
-        for part in [0, 5, 13, 16, 40, 60, whole.count / 3, whole.count / 2, whole.count - 1] {
+        for part in [0, 5, 13, 16, 40, 60, 200, 393, whole.count / 3, whole.count / 2, whole.count - 1] {
             try await refused(whole.prefix(part), [.damaged, .notABackup], "cut to \(part)")
         }
-        for at in [0, 18, 30, 80, whole.count / 4, whole.count / 2, whole.count - 3] {
+        for at in [0, 18, 30, 80, 160, 230, 245, 300, 380, 400, whole.count / 4, whole.count / 2, whole.count - 3] {
             var bad = whole
             bad[at] ^= 0x41
             try await refused(bad, [.damaged, .notABackup], "a byte changed at \(at)")
@@ -271,7 +277,7 @@ final class BackupTests: XCTestCase {
         try await refused(whole + Data([0]), [.damaged], "something after the end")
         try await refused(Data("not a backup, a letter".utf8), [.notABackup], "another file")
         var newer = whole
-        newer[BackupFile.magic.count + 3] = 2
+        newer[BackupFile.magic.count + 3] = 3
         try await refused(newer, [.newer], "a newer format")
     }
 
@@ -284,7 +290,8 @@ final class BackupTests: XCTestCase {
         _ = try await host.snapshot(to: work.appendingPathComponent(HealthBackup.plugins))
         try TrainingStore(url: work.appendingPathComponent(HealthBackup.training)).pretendNewer()
         let file = base.appendingPathComponent("newer")
-        try BackupFile.write(HealthBackup.paths, from: work, to: file, made: Date(), app: "9.0")
+        let device = try mine.deviceKeyOrNew(), recovery = try mine.recoveryLock()
+        try BackupFile.write(HealthBackup.paths, from: work, to: file, made: Date(), app: "9.0", device: device, recovery: recovery)
         do {
             _ = try await backup.examine(file)
             XCTFail("a newer store was taken")
@@ -293,7 +300,7 @@ final class BackupTests: XCTestCase {
         try Data("no store".utf8).write(to: work.appendingPathComponent(HealthBackup.food))
         try FileManager.default.removeItem(at: work.appendingPathComponent(HealthBackup.training))
         try stores.training.snapshot(to: work.appendingPathComponent(HealthBackup.training))
-        try BackupFile.write(HealthBackup.paths, from: work, to: file, made: Date(), app: "1.0")
+        try BackupFile.write(HealthBackup.paths, from: work, to: file, made: Date(), app: "1.0", device: device, recovery: recovery)
         do {
             _ = try await backup.examine(file)
             XCTFail("no store was taken")
@@ -301,7 +308,7 @@ final class BackupTests: XCTestCase {
 
         // A file that names a path of its own choosing.
         try Data("x".utf8).write(to: work.appendingPathComponent("evil"))
-        try BackupFile.write(["evil"], from: work, to: file, made: Date(), app: "1.0")
+        try BackupFile.write(["evil"], from: work, to: file, made: Date(), app: "1.0", device: device, recovery: recovery)
         do {
             _ = try await backup.examine(file)
             XCTFail("another path was taken")
@@ -314,9 +321,69 @@ final class BackupTests: XCTestCase {
         let stores = try await open()
         let file = try await backup.make(training: stores.training, food: stores.food, app: "1.0")
         defer { try? FileManager.default.removeItem(at: file) }
-        XCTAssertEqual(try BackupFile.manifest(of: file).files.map(\.path), [
+        XCTAssertEqual(try BackupFile.manifest(of: file, device: mine.deviceKey(), passphrase: nil).files.map(\.path), [
             "Training/training.sqlite", "Food/food.sqlite", "Plugins/fuel/fuel.db", "Plugins/reps/reps.db", "Plugins/vitals/vitals.db",
         ])
+    }
+
+    private func outcome(_ backup: HealthBackup, _ file: URL, _ passphrase: String? = nil) async throws -> BackupFile.Failure? {
+        do {
+            _ = try await backup.examine(file, passphrase: passphrase)
+            XCTAssertTrue(FileManager.default.fileExists(atPath: folders.checking.path))
+            return nil
+        } catch let failure as BackupFile.Failure {
+            XCTAssertFalse(FileManager.default.fileExists(atPath: folders.checking.path))
+            return failure
+        }
+    }
+
+    /// The real stores through every way in and every way to be kept out.
+    func testThisDeviceOpensItsFilesAndAnotherNeedsThePassphrase() async throws {
+        let stores = try await open()
+        try await fill(stores)
+        let file = try await backup.make(training: stores.training, food: stores.food, app: "1.0 (1)")
+        defer { try? FileManager.default.removeItem(at: file) }
+        await host.close()
+        let before = try bytes()
+
+        let here = try await outcome(backup, file)
+        XCTAssertNil(here, "the device that made it asks nothing")
+        let asked = try await outcome(elsewhere, file)
+        XCTAssertEqual(asked, .needsPassphrase)
+        let wrong = try await outcome(elsewhere, file, "quiet lamp orbit eight")
+        XCTAssertEqual(wrong, .wrongPassphrase)
+        let right = try await outcome(elsewhere, file, passphrase)
+        XCTAssertNil(right)
+
+        // The same device without its key: erased, or the Keychain lost it.
+        try mine.secrets.write(nil, "device")
+        let lost = try await outcome(backup, file)
+        XCTAssertEqual(lost, .needsPassphrase)
+        let typed = try await outcome(backup, file, passphrase)
+        XCTAssertNil(typed)
+        XCTAssertTrue(try bytes() == before, "trying files changed the data")
+    }
+
+    /// A file from before they were encrypted, as the app wrote it then.
+    func testAVersionOneFileStillRestores() async throws {
+        let stores = try await open()
+        try await fill(stores)
+        let counts = try await backup.counts(training: stores.training, food: stores.food)
+        let work = base.appendingPathComponent("work")
+        try stores.training.snapshot(to: work.appendingPathComponent(HealthBackup.training))
+        try stores.food.snapshot(to: work.appendingPathComponent(HealthBackup.food))
+        _ = try await host.snapshot(to: work.appendingPathComponent(HealthBackup.plugins))
+        let file = base.appendingPathComponent("old.aegishealth")
+        try VersionOne.write(HealthBackup.paths, from: work, to: file, made: Date(), app: "0.35.0")
+        let tried = try await elsewhere.examine(file)
+        XCTAssertEqual(tried.app, "0.35.0")
+        XCTAssertEqual(tried.counts.lines.map(\.count), counts.lines.map(\.count))
+
+        var bad = try Data(contentsOf: file)
+        bad[bad.count / 2] ^= 1
+        try bad.write(to: file)
+        let spoiled = try await outcome(elsewhere, file)
+        XCTAssertEqual(spoiled, .damaged)
     }
 }
 #endif

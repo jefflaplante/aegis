@@ -29,6 +29,25 @@ public enum HostApp {
         isLocal ? local() : gateway()
     }
 
+    /// The device in the owner's hand, as it is called: what is kept "on this
+    /// iPhone" is kept on this iPad there. The model and not the idiom, which
+    /// only the main thread may ask for.
+    public static let device: String = {
+        #if os(macOS)
+        return "Mac"
+        #elseif os(watchOS)
+        return "Apple Watch"
+        #else
+        if let simulated = ProcessInfo.processInfo.environment["SIMULATOR_MODEL_IDENTIFIER"] {
+            return simulated.hasPrefix("iPad") ? "iPad" : "iPhone"
+        }
+        var system = utsname()
+        uname(&system)
+        let model = withUnsafeBytes(of: &system.machine) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
+        return model.hasPrefix("iPad") ? "iPad" : "iPhone"
+        #endif
+    }()
+
     /// Who else may have written a record: the assistant behind the
     /// gateway, or Aegis Health's coach.
     public static var agent: String { words("the assistant", local: "the coach") }

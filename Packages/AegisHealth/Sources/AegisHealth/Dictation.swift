@@ -1,3 +1,4 @@
+import AegisCore
 import AVFoundation
 import Foundation
 import Speech
@@ -13,10 +14,10 @@ final class Dictation {
 
         var errorDescription: String? {
             switch self {
-            case .microphoneOff: "The microphone is off for Aegis Health. Allow it in the iPhone's Settings, or type instead."
-            case .speechOff: "Speech recognition is off for Aegis Health. Allow it in the iPhone's Settings, or type instead."
+            case .microphoneOff: "The microphone is off for Aegis Health. Allow it in the \(HostApp.device)'s Settings, or type instead."
+            case .speechOff: "Speech recognition is off for Aegis Health. Allow it in the \(HostApp.device)'s Settings, or type instead."
             case .noMicrophone: "No microphone is available."
-            case .notHere: "This iPhone cannot turn speech in its language to text by itself. Type instead."
+            case .notHere: "This \(HostApp.device) cannot turn speech in its language to text by itself. Type instead."
             }
         }
     }

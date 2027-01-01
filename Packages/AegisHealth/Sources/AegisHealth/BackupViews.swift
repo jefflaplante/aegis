@@ -14,20 +14,30 @@ struct BackupPanel: View {
     @State private var making = false
     @State private var made: ExportedFile?
     @State private var restoring = false
+    /// Setting the passphrase: for the first file, or to change it.
+    @State private var setting: PassphraseSheet.Purpose?
+    /// The passphrase was set to save a file, which is made once its sheet
+    /// has gone.
+    @State private var saveNext = false
     @State private var problem: String?
     @State private var last = BackupReminder().made
+    @State private var passphraseSet = BackupKeys().passphraseSet
 
     var body: some View {
         HUDPanel(title: "Backup", trailing: last.map { "last \($0.formatted(date: .abbreviated, time: .omitted))" } ?? "none yet") {
-            note("Your data is only on this iPhone. It is not in your iCloud backup, so if the iPhone is lost or reset, it is gone unless you have saved a file.")
-            note("The file holds your training, food and health records and is not encrypted: anyone who has it can read it. Keep it somewhere private.")
+            note("Your data is only on this \(HostApp.device). It is not in your iCloud backup, so if the \(HostApp.device) is lost or reset, it is gone unless you have saved a file.")
+            note("The file holds your training, food and health records, and is encrypted. This \(HostApp.device) opens its own files by itself. Any other device needs your backup passphrase.")
             if home.sample {
                 note("This is the sample data. Switch to your own data to save or restore a file.")
             } else {
                 HUDButton(title: making ? "Making the file" : "Save a backup file", symbol: "square.and.arrow.up", enabled: !making) {
-                    Task { await make() }
+                    if passphraseSet == nil { setting = .first } else { Task { await make() } }
                 }
                 HUDButton(title: "Restore from a file", symbol: "arrow.counterclockwise", tint: Theme.dim) { restoring = true }
+                if let passphraseSet {
+                    note("Passphrase set \(passphraseSet.formatted(date: .abbreviated, time: .omitted)). Nobody can recover it if you lose it.")
+                    HUDButton(title: "Change the passphrase", symbol: "key", tint: Theme.dim) { setting = .change }
+                }
             }
             if let problem {
                 Text(problem).font(Theme.body(12)).foregroundStyle(Theme.warn).fixedSize(horizontal: false, vertical: true)
@@ -52,6 +62,18 @@ struct BackupPanel: View {
                 home.restartToRestore()
             } onClose: { restoring = false }
         }
+        .sheet(item: $setting, onDismiss: {
+            guard saveNext else { return }
+            saveNext = false
+            Task { await make() }
+        }) { purpose in
+            PassphraseSheet(purpose: purpose, keys: home.backup.keys) {
+                passphraseSet = BackupKeys().passphraseSet
+                problem = nil
+                saveNext = purpose == .first
+                setting = nil
+            } onClose: { setting = nil }
+        }
     }
 
     private func make() async {
@@ -60,6 +82,9 @@ struct BackupPanel: View {
         problem = nil
         do {
             made = ExportedFile(url: try await home.makeBackup())
+        } catch BackupFile.Failure.noPassphraseSet {
+            passphraseSet = nil
+            setting = .first
         } catch {
             problem = "The file could not be made, and your data is as it was: \(HealthBackup.failure(error).message)"
         }
@@ -67,6 +92,82 @@ struct BackupPanel: View {
 
     private func note(_ text: String) -> some View {
         Text(text).font(Theme.body(11)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// The passphrase that opens the owner's files on another device: typed
+/// twice here, and after that only to restore there.
+struct PassphraseSheet: View {
+    enum Purpose: String, Identifiable {
+        case first, change
+        var id: String { rawValue }
+    }
+
+    let purpose: Purpose
+    let keys: BackupKeys
+    let onSet: () -> Void
+    let onClose: () -> Void
+
+    @State private var first = ""
+    @State private var again = ""
+    @State private var working = false
+    @State private var problem: String?
+
+    var body: some View {
+        ZStack {
+            Backdrop()
+            ScrollView(.vertical, showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 14) {
+                    HStack {
+                        HUDLabel(text: purpose == .first ? "Backup passphrase" : "Change the passphrase", color: Theme.text, size: 13)
+                        Spacer()
+                        HUDButton(title: "Cancel", tint: Theme.dim, action: onClose)
+                    }
+                    HUDPanel(title: "What it is for") {
+                        text("Your backup files are encrypted. This \(HostApp.device) opens the ones it made without asking. To restore one on another device, or here after the \(HostApp.device) was erased or the app deleted, you type this passphrase.")
+                        if purpose == .change {
+                            text("It is for the files you save from now on. Files you saved before still need the passphrase they were saved with.")
+                        }
+                        Text("It is not kept anywhere, and nobody can recover it. Write it down in your password manager.")
+                            .font(Theme.body(13)).foregroundStyle(Theme.warn).fixedSize(horizontal: false, vertical: true)
+                    }
+                    HUDPanel(title: purpose == .first ? "Choose one" : "New passphrase") {
+                        HUDField(label: "Passphrase", placeholder: "four or more unrelated words", text: $first, secure: true, autofocus: true)
+                        HUDField(label: "The same again", text: $again, secure: true, onSubmit: set)
+                        if let problem {
+                            Text(problem).font(Theme.body(12)).foregroundStyle(Theme.warn).fixedSize(horizontal: false, vertical: true)
+                        }
+                        HUDButton(
+                            title: working ? "Setting it" : purpose == .first ? "Set it and save a file" : "Set it", symbol: "checkmark",
+                            prominent: !first.isEmpty && !again.isEmpty, enabled: !working && !first.isEmpty && !again.isEmpty, action: set)
+                    }
+                }
+                .padding(18)
+            }
+        }
+        .tint(Theme.accent)
+        .preferredColorScheme(.dark)
+        .interactiveDismissDisabled(working)
+    }
+
+    private func set() {
+        problem = RecoveryLock.problem(first, again: again)
+        guard problem == nil, !working else { return }
+        working = true
+        let keys = keys, passphrase = first
+        Task {
+            do {
+                try await HealthBackup.offMain { try keys.setPassphrase(passphrase) }
+                onSet()
+            } catch {
+                problem = HealthBackup.failure(error).message
+            }
+            working = false
+        }
+    }
+
+    private func text(_ words: String) -> some View {
+        Text(words).font(Theme.body(13)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
     }
 }
 
@@ -84,6 +185,9 @@ struct RestoreSheet: View {
     @State private var tried: HealthBackup.Tried?
     @State private var current: RecordCounts?
     @State private var problem: String?
+    /// The chosen file, brought here, while it waits for its passphrase.
+    @State private var locked: URL?
+    @State private var passphrase = ""
 
     var body: some View {
         ZStack {
@@ -95,7 +199,7 @@ struct RestoreSheet: View {
                         Spacer()
                         HUDButton(title: "Cancel", tint: Theme.dim, action: onClose)
                     }
-                    if let tried { decision(tried) } else { choice }
+                    if let tried { decision(tried) } else if locked != nil { unlock } else { choice }
                 }
                 .padding(18)
             }
@@ -105,8 +209,9 @@ struct RestoreSheet: View {
         .interactiveDismissDisabled(trying)
         .fileImporter(isPresented: $choosing, allowedContentTypes: [.data]) { result in
             guard case .success(let url) = result else { return }
-            Task { await attempt(url) }
+            Task { await bring(url) }
         }
+        .onDisappear { forget() }
     }
 
     private var choice: some View {
@@ -118,6 +223,24 @@ struct RestoreSheet: View {
             if let problem {
                 Text("\(problem) Nothing was changed.").font(Theme.body(12)).foregroundStyle(Theme.warn)
                     .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private var unlock: some View {
+        HUDPanel(title: "Passphrase") {
+            text("This file was saved on another device, or before this app was installed here. Type the backup passphrase it was saved with.")
+            HUDField(label: "Backup passphrase", text: $passphrase, secure: true, autofocus: true, onSubmit: tryPassphrase)
+            if let problem {
+                Text("\(problem) Nothing was changed.").font(Theme.body(12)).foregroundStyle(Theme.warn)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            HUDButton(title: trying ? "Opening the file" : "Open the file", symbol: "key", prominent: !passphrase.isEmpty,
+                      enabled: !trying && !passphrase.isEmpty, action: tryPassphrase)
+            HUDButton(title: "Choose another file", symbol: "folder", tint: Theme.dim, enabled: !trying) {
+                forget()
+                problem = nil
+                choosing = true
             }
         }
     }
@@ -144,7 +267,7 @@ struct RestoreSheet: View {
         }
         HUDPanel(title: "What happens", tint: Theme.warn) {
             text(current == nil
-                ? "The file becomes your data on this iPhone."
+                ? "The file becomes your data on this \(HostApp.device)."
                 : "Everything in the app now is replaced by what is in the file. The two are not put together: what you logged since the file was made is lost.")
             text("Reading Apple Health is off after a restore. Switch it on again in Settings.")
             HUDButton(title: current == nil ? "Use this file" : "Replace my data", symbol: "arrow.counterclockwise",
@@ -160,19 +283,52 @@ struct RestoreSheet: View {
         }
     }
 
-    private func attempt(_ url: URL) async {
+    private func bring(_ url: URL) async {
+        guard !trying else { return }
         trying = true
-        defer { trying = false }
+        forget()
         problem = nil
         do {
-            let copy = try await Self.copy(url)
-            defer { try? FileManager.default.removeItem(at: copy) }
-            let found = try await backup.examine(copy)
-            current = await now()
-            tried = found
+            await attempt(try await Self.copy(url), passphrase: nil)
         } catch {
             problem = HealthBackup.failure(error).message
         }
+        trying = false
+    }
+
+    private func tryPassphrase() {
+        guard let locked, !trying, !passphrase.isEmpty else { return }
+        trying = true
+        problem = nil
+        Task {
+            await attempt(locked, passphrase: passphrase)
+            trying = false
+        }
+    }
+
+    /// Keeps the copy only while another passphrase may open it.
+    private func attempt(_ copy: URL, passphrase: String?) async {
+        do {
+            let found = try await backup.examine(copy, passphrase: passphrase)
+            current = await now()
+            tried = found
+        } catch BackupFile.Failure.needsPassphrase {
+            locked = copy
+            return
+        } catch BackupFile.Failure.wrongPassphrase {
+            problem = BackupFile.Failure.wrongPassphrase.message
+            return
+        } catch {
+            problem = HealthBackup.failure(error).message
+        }
+        try? FileManager.default.removeItem(at: copy)
+        forget()
+    }
+
+    private func forget() {
+        if let locked { try? FileManager.default.removeItem(at: locked) }
+        locked = nil
+        passphrase = ""
     }
 
     /// The file as it is now, brought here from wherever Files has it.

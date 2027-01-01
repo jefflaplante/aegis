@@ -61,31 +61,31 @@ th { color: var(--dim); font-weight: 500; }
 <p>Deleting the app deletes everything it keeps on the device. Data on your Conduit server is under your control there; Aegis's developer cannot see or delete it.</p>
 
 <h2 id="aegis-health">Aegis Health</h2>
-<p>Aegis Health keeps your training, food and health log on the iPhone. It has no account and no server, and it does not connect to Conduit.</p>
+<p>Aegis Health keeps your training, food and health log on your iPhone or iPad, called “the device” below. It has no account and no server, and it does not connect to Conduit.</p>
 
 <h3>Where your data goes</h3>
 <table>
 <tr><th>Data</th><th>When</th><th>Sent to</th></tr>
-<tr><td>Workouts, routines, food, drinks, supplements, weight and lab results you log</td><td>When you log them</td><td>Nowhere: they are kept on the iPhone. To Apple Health, what you eat only if you switch that on, and each finished training session</td></tr>
-<tr><td>Apple Health figures (activity, heart, sleep, workouts, body, vitals)</td><td>Only for the categories you switch on in Settings</td><td>Nowhere: read and kept on the iPhone</td></tr>
-<tr><td>Barcodes you scan</td><td>When the product is not already in your log</td><td>The number alone goes to <a href="https://world.openfoodfacts.org/privacy">Open Food Facts</a>, and a supplement's also to the label database of the US National Institutes of Health. Like any website, they see your network address. The camera's picture stays on the iPhone</td></tr>
-<tr><td>What you say in the food log</td><td>While you use its microphone button</td><td>Nowhere: it is turned to text on the iPhone, and the sound is not kept</td></tr>
-<tr><td>A photo of a supplement's label</td><td>When you take or choose one</td><td>Nowhere: it is read on the iPhone. Only if you send it to the coach yourself, to Anthropic, under your own account</td></tr>
+<tr><td>Workouts, routines, food, drinks, supplements, weight and lab results you log</td><td>When you log them</td><td>Nowhere: they are kept on the device. To Apple Health, what you eat only if you switch that on, and each finished training session</td></tr>
+<tr><td>Apple Health figures (activity, heart, sleep, workouts, body, vitals)</td><td>Only for the categories you switch on in Settings</td><td>Nowhere: read and kept on the device</td></tr>
+<tr><td>Barcodes you scan</td><td>When the product is not already in your log</td><td>The number alone goes to <a href="https://world.openfoodfacts.org/privacy">Open Food Facts</a>, and a supplement's also to the label database of the US National Institutes of Health. Like any website, they see your network address. The camera's picture stays on the device</td></tr>
+<tr><td>What you say in the food log</td><td>While you use its microphone button</td><td>Nowhere: it is turned to text on the device, and the sound is not kept</td></tr>
+<tr><td>A photo of a supplement's label</td><td>When you take or choose one</td><td>Nowhere: it is read on the device. Only if you send it to the coach yourself, to Anthropic, under your own account</td></tr>
 <tr><td>What you write to the coach, and what it reads to answer: your training, food, drink, water and supplement logs, targets and weight trend, and figures from the health categories you open to it</td><td>Only when you ask the coach something. It is off until you set it up</td><td>Anthropic, under your own Anthropic account</td></tr>
 </table>
 
 <h3>The coach</h3>
-<p>The coach is optional and is Claude, made by Anthropic. It works only with an Anthropic API key of your own, and the app says what is sent, and to whom, before you give it one. Without a key the app sends nothing to Anthropic. Each question sends the whole conversation again, straight from the iPhone to Anthropic. A label's photo you send is part of the conversation: it is made smaller first, and the place and time it was taken are removed. Every health category starts closed to the coach; you open them one by one in Settings &gt; Coach. How long Anthropic keeps what it gets, and what it uses it for, is set by the terms of your account with it (<a href="https://www.anthropic.com/legal/privacy">Anthropic's privacy policy</a>).</p>
-<p>The key is kept in the iPhone's Keychain and conversations in the app. Neither is in any backup, the app's own backup file included. You can delete a conversation, with its photos, at any time. Turning the coach off deletes the key and all conversations from the iPhone.</p>
+<p>The coach is optional and is Claude, made by Anthropic. It works only with an Anthropic API key of your own, and the app says what is sent, and to whom, before you give it one. Without a key the app sends nothing to Anthropic. Each question sends the whole conversation again, straight from the device to Anthropic. A label's photo you send is part of the conversation: it is made smaller first, and the place and time it was taken are removed. Every health category starts closed to the coach; you open them one by one in Settings &gt; Coach. How long Anthropic keeps what it gets, and what it uses it for, is set by the terms of your account with it (<a href="https://www.anthropic.com/legal/privacy">Anthropic's privacy policy</a>).</p>
+<p>The key is kept in the device's Keychain and conversations in the app. Neither is in any backup, the app's own backup file included. You can delete a conversation, with its photos, at any time. Turning the coach off deletes the key and all conversations from the device.</p>
 
 <h3>Apple Health</h3>
 <p>Health data is used only to show your own health, food and training log back to you, and by the coach for the categories you open to it. It is never used for advertising, never sold and never stored in iCloud. You can switch any category off at any time, and revoke access in iOS Settings &gt; Health &gt; Data Access &amp; Devices.</p>
 
 <h3>Backups</h3>
-<p>The app keeps its data out of iCloud and computer backups of the iPhone. You can save a backup file yourself and restore from it. The file holds your training, food and health records and is not encrypted. It goes only where you save or send it.</p>
+<p>The app keeps its data out of iCloud and computer backups of the device. You can save a backup file yourself and restore from it. The file holds your training, food and health records and goes only where you save or send it. It is encrypted. The device that made it can open it by itself, with a key that stays in its Keychain; any other device needs the passphrase you set for your backups. The passphrase is not kept anywhere and nobody can recover it. Files saved by versions before this were not encrypted, and can still be restored.</p>
 
 <h3>Deleting your data</h3>
-<p>Deleting the app deletes everything it keeps on the iPhone. Backup files you saved, and what it wrote to Apple Health, stay until you delete them there.</p>
+<p>Deleting the app deletes your records from the device. iOS may leave the key that opens the device's own backup files in the Keychain; it holds none of your data. Backup files you saved, and what it wrote to Apple Health, stay until you delete them there.</p>
 
 <h2>Children</h2>
 <p>Neither app is directed at children under 13.</p>

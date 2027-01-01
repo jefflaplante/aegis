@@ -398,7 +398,8 @@ targets:
         AegisURLScheme: aegishealth
         AegisAppGroup: group.$(AEGIS_IOS_BUNDLE_PREFIX).health
         UILaunchScreen: {}
-        # HTTPS only, by the system's and Go's standard TLS: exempt.
+        # HTTPS by the system's and Go's standard TLS, and backup files by the
+        # system's CryptoKit (docs/app-store.md): exempt.
         ITSAppUsesNonExemptEncryption: false
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait

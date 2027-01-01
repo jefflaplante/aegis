@@ -1,3 +1,4 @@
+import AegisCore
 import AegisDesign
 import AegisFitness
 import AegisTraining
@@ -49,7 +50,7 @@ public final class HealthLaunch: ObservableObject {
             try folders.settle()
             return true
         } catch {
-            problem = "Your data could not be put in place, and is not lost. Restart the iPhone and open the app again. (\(error.localizedDescription))"
+            problem = "Your data could not be put in place, and is not lost. Restart the \(HostApp.device) and open the app again. (\(error.localizedDescription))"
             return false
         }
     }
