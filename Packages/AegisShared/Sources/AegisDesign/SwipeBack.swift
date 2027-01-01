@@ -117,17 +117,20 @@ private struct SwipeBack: ViewModifier {
             }
             return
         }
+        var still = Transaction()
+        still.disablesAnimations = true
         guard !reduceMotion else {
-            travel = 0
-            return action()
+            // At once: a fade would first show this one bright again.
+            return withTransaction(still) {
+                travel = 0
+                action()
+            }
         }
         // This one leaves to the right, then the one before comes in from
         // the left.
         withAnimation(.easeOut(duration: 0.14)) {
             travel = width
         } completion: {
-            var still = Transaction()
-            still.disablesAnimations = true
             withTransaction(still) {
                 travel = -width * 0.2
                 action()

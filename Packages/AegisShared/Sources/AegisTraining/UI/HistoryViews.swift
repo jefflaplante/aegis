@@ -102,7 +102,7 @@ struct SummaryView: View {
                     SavedPanel(model: model, sessionID: sessionID)
 
                     TButton("Edit sets", tint: Palette.dim, wide: true, icon: "pencil") { model.open(.sessionDetail(sessionID: sessionID)) }
-                    TButton("Done", prominent: true, big: true, icon: TrainingIcon.done, action: close)
+                    TButton("Done", prominent: true, big: true, icon: TrainingIcon.done, action: model.leaveSummary)
                 }
                 .onAppear {
                     guard !loaded else { return }
