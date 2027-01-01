@@ -50,15 +50,20 @@ type event struct {
 	State   string   `json:"state,omitempty"` // idle, thinking, waiting, or stuck: Try again goes on
 	Plugin  string   `json:"plugin,omitempty"`
 	Changed []string `json:"changed,omitempty"`
-	Used    *usage   `json:"used,omitempty"`
+	// Program is a day of a client's program the trainer accepted: see programOf.
+	Program string `json:"program,omitempty"`
+	Used    *usage `json:"used,omitempty"`
 }
 
 // talk is an open conversation.
 type talk struct {
-	dir    string
-	client anthropic.Client
-	http   *http.Client
-	host   func() (*inproc.Host, error)
+	dir  string
+	api  anthropic.Client
+	http *http.Client
+	host func() (*inproc.Host, error)
+	// client is set when the conversation is a trainer's about a client;
+	// host is not used then.
+	client *clientData
 
 	mu     sync.Mutex
 	file   *talkFile
@@ -103,16 +108,35 @@ func newID() string {
 	return time.Now().UTC().Format("20060102-150405-") + hex.EncodeToString(b)
 }
 
-// openTalk opens the conversation id, or begins one when id is empty.
+// openTalk opens the owner's conversation id, or begins one when id is empty.
 func openTalk(dir, id, model, key, base string, host func() (*inproc.Host, error)) (*talk, error) {
-	client, hc, err := coachClient(key, base)
+	return beginTalk(&talk{dir: dir, host: host}, id, model, key, base)
+}
+
+// openClientTalk does the same about a client, whose store is in folder.
+func openClientTalk(dir, id, model, key, base, folder string) (*talk, error) {
+	c, err := openClient(folder)
 	if err != nil {
 		return nil, err
 	}
-	t := &talk{dir: dir, client: client, http: hc, host: host, wake: make(chan struct{}, 1)}
+	t, err := beginTalk(&talk{dir: dir, client: c}, id, model, key, base)
+	if err != nil {
+		c.host.Close()
+	}
+	return t, err
+}
+
+func beginTalk(t *talk, id, model, key, base string) (_ *talk, err error) {
+	if t.api, t.http, err = coachClient(key, base); err != nil {
+		return nil, err
+	}
+	t.wake = make(chan struct{}, 1)
 	if id != "" {
-		if t.file, err = loadTalk(dir, id); err != nil {
+		if t.file, err = loadTalk(t.dir, id); err != nil {
 			return nil, err
+		}
+		if t.file.Client != (t.client != nil) {
+			return nil, errors.New("no such conversation")
 		}
 		t.repair()
 		return t, nil
@@ -120,17 +144,45 @@ func openTalk(dir, id, model, key, base string, host func() (*inproc.Host, error
 	if _, ok := prices[model]; !ok {
 		return nil, fmt.Errorf("there is no model %q here", model)
 	}
-	h, err := host()
-	if err != nil {
-		return nil, err
+	var system string
+	var tools []json.RawMessage
+	if t.client != nil {
+		system, tools, err = clientBrief(t.client.host)
+	} else {
+		var h *inproc.Host
+		if h, err = t.host(); err == nil {
+			system, tools, err = coachBrief(h)
+		}
 	}
-	system, tools, err := coachBrief(h)
 	if err != nil {
 		return nil, err
 	}
 	now := time.Now().UTC()
-	t.file = &talkFile{Version: 1, ID: newID(), Started: now, Updated: now, Model: model, System: system, Tools: tools, Items: []item{}}
+	t.file = &talkFile{Version: 1, ID: newID(), Client: t.client != nil, Started: now, Updated: now, Model: model, System: system, Tools: tools, Items: []item{}}
 	return t, nil
+}
+
+// loadClient gives a client's conversation what the app has of them now.
+func (t *talk) loadClient(data []byte) error {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	switch {
+	case t.client == nil:
+		return errors.New("this conversation is about nobody else")
+	case t.closed:
+		return errors.New("the conversation is closed")
+	case t.stop != nil:
+		return errors.New("the coach is still answering")
+	}
+	return t.client.load(data)
+}
+
+// who is at the other end of the conversation.
+func (t *talk) who() string {
+	if t.client != nil {
+		return "trainer"
+	}
+	return "owner"
 }
 
 // repair settles a turn the app was closed in: every tool call must have a
@@ -218,7 +270,7 @@ func (t *talk) note(text string) { t.put(item{ID: t.itemID(), Kind: "note", Text
 func (t *talk) save() {
 	t.file.Updated = time.Now().UTC()
 	if err := t.file.save(t.dir); err != nil {
-		t.emit(event{Type: "item", Item: &item{ID: t.itemID(), Kind: "note", Text: "This conversation could not be saved on the iPhone."}})
+		t.emit(event{Type: "item", Item: &item{ID: t.itemID(), Kind: "note", Text: "This conversation could not be saved on this device."}})
 	}
 }
 
@@ -257,7 +309,14 @@ func (t *talk) send(text, photo, now string) error {
 		return errors.New("the coach is still answering")
 	}
 	if text = strings.TrimSpace(text); text != "" {
-		blocks := []anthropic.ContentBlockParamUnion{anthropic.NewTextBlock("Sent " + now + ".")}
+		lead, sent := "Sent "+now+".", text
+		if t.client != nil {
+			if photo != "" {
+				return errors.New("a photo cannot go into a client's conversation")
+			}
+			lead, sent = t.client.says(strings.TrimSpace(lead+" "+t.client.about)), t.client.says(text)
+		}
+		blocks := []anthropic.ContentBlockParamUnion{anthropic.NewTextBlock(lead)}
 		name := ""
 		if photo != "" {
 			var err error
@@ -267,7 +326,7 @@ func (t *talk) send(text, photo, now string) error {
 			blocks = append(blocks, anthropic.NewImageBlockBase64("image/jpeg", photoMark+name))
 		}
 		t.file.Turn = len(t.file.Messages)
-		if err := t.message(anthropic.NewUserMessage(append(blocks, anthropic.NewTextBlock(text))...)); err != nil {
+		if err := t.message(anthropic.NewUserMessage(append(blocks, anthropic.NewTextBlock(sent))...)); err != nil {
 			return err
 		}
 		if t.file.Title == "" {
@@ -298,7 +357,7 @@ func (t *talk) run(ctx context.Context, done chan struct{}) {
 		}
 		t.mu.Lock()
 		if t.file.Pending != nil {
-			t.finishPending("Stopped by the owner before this ran.")
+			t.finishPending("Stopped by the " + t.who() + " before this ran.")
 		}
 		t.stop()
 		t.stop = nil
@@ -399,7 +458,7 @@ func (t *talk) reply(ctx context.Context) (*anthropic.Message, error) {
 
 // stream reads one reply. began says whether any of it came.
 func (t *talk) stream(ctx context.Context, params anthropic.MessageNewParams) (_ *anthropic.Message, began bool, err error) {
-	stream := t.client.Messages.NewStreaming(ctx, params)
+	stream := t.api.Messages.NewStreaming(ctx, params)
 	defer stream.Close()
 	message := anthropic.Message{}
 	shown := ""
@@ -587,6 +646,9 @@ func (t *talk) finishPending(missing string) {
 // Not under t.mu.
 func (t *talk) tool(ctx context.Context, name string, input json.RawMessage) (toolResult, bool) {
 	fail := func(why string) (toolResult, bool) { return toolResult{Text: why, Failed: true}, true }
+	if t.client != nil {
+		return t.clientTool(ctx, name, input)
+	}
 	if name == openTools {
 		return open(input), true // nothing the owner needs to see
 	}
@@ -673,19 +735,7 @@ func (t *talk) propose(ctx context.Context, h *inproc.Host, name string, tool *p
 		return toolResult{Text: "No card was shown.", Failed: true}, true
 	}
 	shown := item{ID: t.itemID(), Kind: "card", Text: c.title, Lines: c.lines, Plugin: "fuel", State: "waiting"}
-	answer := make(chan bool, 1)
-	t.mu.Lock()
-	t.put(shown)
-	t.card, t.answer = shown.ID, answer
-	t.save()
-	t.emit(event{Type: "state", State: "waiting"})
-	t.mu.Unlock()
-	accepted, answered := false, true
-	select {
-	case accepted = <-answer:
-	case <-ctx.Done():
-		answered = false
-	}
+	accepted, answered := t.ask(ctx, shown)
 	r := toolResult{Text: "The owner declined. Nothing was changed."}
 	shown.State = "declined"
 	var changed []string
@@ -714,6 +764,25 @@ func (t *talk) propose(ctx context.Context, h *inproc.Host, name string, tool *p
 	return r, answered
 }
 
+// ask shows a card and waits for its answer. answered is false when the
+// turn was stopped instead. The caller puts the card's new state and ends
+// the wait. Not under t.mu.
+func (t *talk) ask(ctx context.Context, shown item) (accepted, answered bool) {
+	answer := make(chan bool, 1)
+	t.mu.Lock()
+	t.put(shown)
+	t.card, t.answer = shown.ID, answer
+	t.save()
+	t.emit(event{Type: "state", State: "waiting"})
+	t.mu.Unlock()
+	select {
+	case accepted = <-answer:
+		return accepted, true
+	case <-ctx.Done():
+		return false, false
+	}
+}
+
 // decide is the owner's answer to the card id.
 func (t *talk) decide(id string, accept bool) error {
 	t.mu.Lock()
@@ -736,7 +805,7 @@ func (t *talk) undo(id string) error {
 		}
 	}
 	t.mu.Unlock()
-	if it.Undo == nil || it.Undo.Done {
+	if it.Undo == nil || it.Undo.Done || t.client != nil {
 		return errors.New("there is nothing to undo")
 	}
 	h, err := t.host()
@@ -751,7 +820,7 @@ func (t *talk) undo(id string) error {
 	if current.Rev != u.Rev {
 		return errors.New("the routine has been changed since. Open it in Training to see its revisions")
 	}
-	device := protocol.CallContext{Origin: protocol.OriginDevice, Principal: protocol.PrincipalOwner, Client: "this iPhone"}
+	device := protocol.CallContext{Origin: protocol.OriginDevice, Principal: protocol.PrincipalOwner, Client: "this device"}
 	var res *protocol.CallResult
 	if u.ToRev > 0 {
 		args, _ := json.Marshal(map[string]any{"routine": u.Routine, "to_rev": u.ToRev})
@@ -787,29 +856,12 @@ type routineState struct {
 }
 
 func routineNow(h *inproc.Host, id string) (*routineState, error) {
-	res, err := h.Call("reps", "programme_get", json.RawMessage(`{}`), ownerCall)
+	now, err := programmeNow(h)
 	if err != nil {
 		return nil, err
 	}
-	if !res.OK {
-		return nil, errors.New(res.Error)
-	}
-	b, err := json.Marshal(res.Data)
-	if err != nil {
-		return nil, err
-	}
-	var d struct {
-		Programme struct {
-			Routines []routineState `json:"routines"`
-		} `json:"programme"`
-	}
-	if err := json.Unmarshal(b, &d); err != nil {
-		return nil, err
-	}
-	for i := range d.Programme.Routines {
-		if d.Programme.Routines[i].ID == id {
-			return &d.Programme.Routines[i], nil
-		}
+	if r := now.routine(id); r != nil {
+		return r, nil
 	}
 	return nil, errors.New("the routine is no longer there")
 }
@@ -829,6 +881,9 @@ func (t *talk) halt() {
 func (t *talk) close() {
 	t.halt()
 	t.mu.Lock()
+	if t.client != nil && !t.closed {
+		t.client.host.Close()
+	}
 	t.closed = true
 	t.events = nil
 	select {
@@ -860,7 +915,7 @@ func explain(err error) (string, bool) {
 			return "The reply broke off.", true
 		}
 		if errors.Is(err, errNoPhoto) {
-			return "A photo of this conversation is gone from the iPhone, so it cannot go on. Start a new one.", false
+			return "A photo of this conversation is gone from this device, so it cannot go on. Start a new one.", false
 		}
 		return "Anthropic could not be reached. Check the connection.", true
 	}

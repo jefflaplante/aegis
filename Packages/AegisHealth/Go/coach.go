@@ -62,7 +62,9 @@ func onTalk(handle C.longlong, fn func(t *talk) error) *C.char {
 }
 
 // coach_open opens a conversation, or begins one. The request is {dir, id,
-// model, key, base_url}; base_url is for tests and must be this device.
+// model, key, base_url, client}; base_url is for tests and must be this
+// device. client is the folder of the one client the conversation is
+// about, or empty for the owner's own.
 //
 //export coach_open
 func coach_open(request *C.char) *C.char {
@@ -73,11 +75,19 @@ func coach_open(request *C.char) *C.char {
 			Model string `json:"model"`
 			Key   string `json:"key"`
 			Base  string `json:"base_url"`
+			// Client is a folder nothing but that client's data is in.
+			Client string `json:"client"`
 		}
 		if json.Unmarshal([]byte(C.GoString(request)), &r) != nil {
 			return nil, errors.New("the request is not JSON")
 		}
-		t, err := openTalk(r.Dir, r.ID, r.Model, r.Key, r.Base, openPlugins)
+		var t *talk
+		var err error
+		if r.Client != "" {
+			t, err = openClientTalk(r.Dir, r.ID, r.Model, r.Key, r.Base, r.Client)
+		} else {
+			t, err = openTalk(r.Dir, r.ID, r.Model, r.Key, r.Base, openPlugins)
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -95,6 +105,15 @@ func coach_open(request *C.char) *C.char {
 		return map[string]any{"ok": true, "handle": handle, "id": t.file.ID, "model": t.file.Model,
 			"items": t.file.Items, "used": t.file.Used, "state": state}, nil
 	})
+}
+
+// coach_client gives a client's conversation what the app has of them: the
+// name to keep back, where their program stands, and their training. It
+// comes before each message.
+//
+//export coach_client
+func coach_client(handle C.longlong, data *C.char) *C.char {
+	return onTalk(handle, func(t *talk) error { return t.loadClient([]byte(C.GoString(data))) })
 }
 
 // coach_send sends the owner's message; an empty one goes on with a turn

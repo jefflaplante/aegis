@@ -226,7 +226,11 @@ type rig struct {
 	order   []string
 	state   string
 	changed []string
+	// The days of a client's program it gave the app.
+	programs []string
 }
+
+type httpWriter = http.ResponseWriter
 
 func newRig(t *testing.T, replies ...func(http.ResponseWriter)) *rig {
 	coachRetryWaits = []time.Duration{time.Millisecond, time.Millisecond}
@@ -253,7 +257,7 @@ func (r *rig) open(id string) {
 func (r *rig) call(plugin, tool, args string) map[string]any {
 	r.t.Helper()
 	ctx := ownerCall
-	if tool == "routine_put" || tool == "exercise_put" {
+	if tool == "routine_put" || tool == "exercise_put" || tool == "sync" {
 		ctx.Origin = "device"
 	}
 	res, err := r.h.Call(plugin, tool, json.RawMessage(args), ctx)
@@ -285,6 +289,9 @@ func (r *rig) until(states ...string) {
 			delete(r.items, e.ID)
 		case "changed":
 			r.changed = append(r.changed, e.Plugin)
+			if e.Program != "" {
+				r.programs = append(r.programs, e.Program)
+			}
 		case "state":
 			r.state = e.State
 			for _, s := range states {
@@ -785,7 +792,7 @@ func TestCoachPhoto(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.say("And now?")
-	if n := r.last("note"); !strings.Contains(n.Text, "gone from the iPhone") || r.state != "idle" {
+	if n := r.last("note"); !strings.Contains(n.Text, "gone from this device") || r.state != "idle" {
 		t.Errorf("it said %q, state %s", n.Text, r.state)
 	}
 	if err := os.Rename(path+".away", path); err != nil {
@@ -886,7 +893,7 @@ func TestCoachErrors(t *testing.T) {
 		}
 		api.replies = []func(http.ResponseWriter){no}
 		client, hc, _ := coachClient(testKeyText, api.server.URL)
-		tk := &talk{client: client, http: hc, wake: make(chan struct{}, 1), file: &talkFile{Model: "claude-opus-5-6", System: "s",
+		tk := &talk{api: client, http: hc, wake: make(chan struct{}, 1), file: &talkFile{Model: "claude-opus-5-6", System: "s",
 			Messages: []json.RawMessage{json.RawMessage(`{"role":"user","content":[{"type":"text","text":"x"}]}`)}}}
 		params, err := tk.request()
 		if err != nil {

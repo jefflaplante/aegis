@@ -29,6 +29,9 @@ type talkFile struct {
 	Started time.Time `json:"started"`
 	Updated time.Time `json:"updated"`
 	Model   string    `json:"model"`
+	// Client is set when it is a trainer's conversation about a client. It
+	// opens as nothing else.
+	Client bool `json:"client,omitempty"`
 
 	// The API's side. System and Tools never change, and Messages only
 	// grows: each reply's reasoning is tied to everything before it.
@@ -211,7 +214,7 @@ func (f *talkFile) whole(dir string, message json.RawMessage) (json.RawMessage, 
 	return message, nil
 }
 
-var errNoPhoto = errors.New("a photo of this conversation is gone from the iPhone")
+var errNoPhoto = errors.New("a photo of this conversation is gone from this device")
 
 // talkSummary is a conversation in the list.
 type talkSummary struct {
