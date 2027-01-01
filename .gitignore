@@ -10,6 +10,7 @@ Apps/macOS/Info.plist
 Apps/macOS/Aegis.entitlements
 Apps/iOS/Info.plist
 Apps/iOSWidgets/Info.plist
+Apps/iOSPreview/Info.plist
 Apps/iOS/Aegis.entitlements
 Apps/iOSWidgets/AegisWidgets.entitlements
 Apps/watchOS/Info.plist

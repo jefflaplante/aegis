@@ -134,8 +134,8 @@ Registered in App Store Connect; not submitted yet.
 
 ### In the repository
 
-- Bundle identifiers `<your iOS prefix>.health`, `.health.widgets` and
-  `.health.watchkitapp`; App Group `group.<your iOS prefix>.health`;
+- Bundle identifiers `<your iOS prefix>.health`, `.health.widgets`,
+  `.health.preview` and `.health.watchkitapp`; App Group `group.<your iOS prefix>.health`;
   URL scheme `aegishealth`; the backup file's type
   `<your iOS prefix>.health.backup` (`.aegishealth`).
 - `make health-sim` (simulator), `make health-unsigned` (device, unsigned,

@@ -187,4 +187,16 @@ final class SharedProgrammeTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
         XCTAssertEqual(SharedProgramme.read(url), .failure(.unreadable))
     }
+
+    func testThePageShowsTheProgrammeAndNoneOfItsTextAsMarkup() throws {
+        let squat = Exercise(id: "x", name: "Squat <script>alert(1)</script>")
+        let routine = Routine(id: "r", name: "Legs & \"back\"", items: [RoutineItem(exerciseID: "x", sets: [SetTarget(reps: 5)])])
+        let data = try SharedProgramme(
+            name: "<img src=x>", routineIDs: ["r"], in: TrainingSnapshot(exercises: [squat], routines: [routine])).data()
+        let page = ProgrammePage.html(of: data)
+        XCTAssertTrue(page.contains("Squat &lt;script&gt;alert(1)&lt;/script&gt;"))
+        XCTAssertTrue(page.contains("Legs &amp; &quot;back&quot;"))
+        XCTAssertFalse(page.contains("<script") || page.contains("<img"))
+        XCTAssertTrue(ProgrammePage.html(of: Data("no".utf8)).contains("could not be read"))
+    }
 }

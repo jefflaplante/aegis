@@ -126,6 +126,8 @@ targets:
       - target: AegisWatch
       # The rest timer's Live Activity (Training).
       - target: AegisWidgets
+      # Quick Look for a shared programme.
+      - target: AegisPreview
     info:
       path: Apps/iOS/Info.plist
       properties:
@@ -275,6 +277,41 @@ targets:
         SKIP_INSTALL: YES
         # No icon of its own: it has no asset catalog.
         ASSETCATALOG_COMPILER_APPICON_NAME: ""
+  # What a shared programme looks like when its file is tapped in Messages,
+  # which opens only files that Quick Look can show (ProgrammePage).
+  AegisPreview:
+    type: app-extension
+    platform: iOS
+    sources:
+      - Apps/iOSPreview
+      # These files and not the package, which would make it 20 MB.
+      - Packages/AegisShared/Sources/AegisTraining/Derived/SharedProgramme.swift
+      - Packages/AegisShared/Sources/AegisTraining/Derived/ProgrammePage.swift
+      - Packages/AegisShared/Sources/AegisTraining/Derived/Snapshot.swift
+      - Packages/AegisShared/Sources/AegisTraining/Store/Records.swift
+      - Packages/AegisShared/Sources/AegisTraining/Store/Catalog.swift
+    info:
+      path: Apps/iOSPreview/Info.plist
+      properties:
+        CFBundleDisplayName: Aegis
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        ITSAppUsesNonExemptEncryption: false
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.quicklook.preview
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ProgrammePreview
+          NSExtensionAttributes:
+            QLIsDataBasedPreview: true
+            QLSupportsSearchableItems: false
+            QLSupportedContentTypes: [$(AEGIS_IOS_BUNDLE_PREFIX).programme]
+    settings:
+      base:
+        # Must be prefixed by the iPhone app's bundle identifier.
+        PRODUCT_BUNDLE_IDENTIFIER: $(AEGIS_IOS_BUNDLE_PREFIX).ios.preview
+        PRODUCT_NAME: AegisPreview
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SKIP_INSTALL: YES
+        ASSETCATALOG_COMPILER_APPICON_NAME: ""
   AegisWatch:
     type: application
     platform: watchOS
@@ -346,6 +383,7 @@ targets:
         product: AegisHealth
       - target: AegisHealthWatch
       - target: AegisHealthWidgets
+      - target: AegisHealthPreview
     info:
       path: Apps/Health/iOS/Info.plist
       properties:
@@ -451,6 +489,40 @@ targets:
         # Must be prefixed by the iPhone app's bundle identifier.
         PRODUCT_BUNDLE_IDENTIFIER: $(AEGIS_IOS_BUNDLE_PREFIX).health.widgets
         PRODUCT_NAME: AegisHealthWidgets
+        TARGETED_DEVICE_FAMILY: "1"
+        SKIP_INSTALL: YES
+        ASSETCATALOG_COMPILER_APPICON_NAME: ""
+  AegisHealthPreview:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Apps/iOSPreview
+        excludes: [Info.plist]
+      # These files and not the package, which would make it 20 MB.
+      - Packages/AegisShared/Sources/AegisTraining/Derived/SharedProgramme.swift
+      - Packages/AegisShared/Sources/AegisTraining/Derived/ProgrammePage.swift
+      - Packages/AegisShared/Sources/AegisTraining/Derived/Snapshot.swift
+      - Packages/AegisShared/Sources/AegisTraining/Store/Records.swift
+      - Packages/AegisShared/Sources/AegisTraining/Store/Catalog.swift
+    info:
+      path: Apps/Health/Preview/Info.plist
+      properties:
+        CFBundleDisplayName: Aegis Health
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        ITSAppUsesNonExemptEncryption: false
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.quicklook.preview
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ProgrammePreview
+          NSExtensionAttributes:
+            QLIsDataBasedPreview: true
+            QLSupportsSearchableItems: false
+            QLSupportedContentTypes: [$(AEGIS_IOS_BUNDLE_PREFIX).programme]
+    settings:
+      base:
+        # Must be prefixed by the iPhone app's bundle identifier.
+        PRODUCT_BUNDLE_IDENTIFIER: $(AEGIS_IOS_BUNDLE_PREFIX).health.preview
+        PRODUCT_NAME: AegisHealthPreview
         TARGETED_DEVICE_FAMILY: "1"
         SKIP_INSTALL: YES
         ASSETCATALOG_COMPILER_APPICON_NAME: ""

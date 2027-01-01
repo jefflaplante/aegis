@@ -1900,6 +1900,9 @@ have two columns: what is next or in hand, and beside it the rest.
   a new one, and goes at the end of the rotation, in place of it, or
   outside it. The records are written and synced like any made by hand.
   (`SharedProgramme`, in AegisTraining; both apps declare the file type.)
+  A tap on the file in Messages shows a Quick Look page of it, whose share
+  button opens it in the app (`ProgrammePage`, `Apps/iOSPreview`): Messages
+  does nothing at a tap on a file that has no preview.
 
 Config > Training has the units (lb or kg) for new exercises and the
 default rest. Weights stay in the unit they were entered in.
