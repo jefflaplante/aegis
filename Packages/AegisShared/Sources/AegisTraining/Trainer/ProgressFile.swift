@@ -21,7 +21,7 @@ public enum ProgressFile {
             switch self {
             case .unreadable: return "This progress file is damaged or was not made by Aegis. Ask for it to be sent again."
             case .newer: return "This progress file comes from a newer version of the app. Update this one, then open it again."
-            case .notForYou: return "This progress file was made for another trainer, or for a key you no longer have. Send your client the programme again to start afresh."
+            case .notForYou: return "This progress file was made for another trainer, or for a key you no longer have. Send your client the program again to start afresh."
             }
         }
     }

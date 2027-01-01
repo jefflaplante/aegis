@@ -85,6 +85,7 @@ struct HealthRoot: View {
                 section = .training
                 home.foodLog = nil
                 asking = nil
+                askingAbout = nil
                 return
             }
             // Progress someone sent to their trainer: Training shows it.
@@ -92,6 +93,7 @@ struct HealthRoot: View {
                 section = .training
                 home.foodLog = nil
                 asking = nil
+                askingAbout = nil
                 return
             }
             // A Home Screen or Lock Screen widget: its own page.
@@ -350,6 +352,9 @@ struct HealthSidebar: View {
         .padding(.top, 14)
         .padding(.bottom, 10)
         .frame(maxHeight: .infinity, alignment: .top)
+        // The keyboard is for the page or the coach: over the list, it
+        // would otherwise squeeze the clients away.
+        .ignoresSafeArea(.keyboard)
     }
 
     private func row(_ item: HealthSection) -> some View {

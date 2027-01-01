@@ -69,9 +69,13 @@ private struct ClientHome: View {
                             ForEach(figures.notes, id: \.self) { words($0, tint: Palette.text) }
                         }
                     }
-                    TColumns { lifts(figures) } trailing: {
-                        weeks(figures, program)
-                        sessions
+                    if figures.lifts.isEmpty {
+                        TColumns { weeks(figures, program) } trailing: { sessions }
+                    } else {
+                        TColumns { lifts(figures) } trailing: {
+                            weeks(figures, program)
+                            sessions
+                        }
                     }
                 }
                 phones
@@ -353,7 +357,8 @@ struct ArrivalView: View {
     private func so(far id: String) -> String {
         let all = desk.training(of: id).snapshot.finished
         guard let first = all.last?.started, let last = all.first?.started else { return "no sessions" }
-        return "\(count(all.count, "session")), \(TrainerDates.near(first, desk.now())) to \(TrainerDates.near(last, desk.now()))"
+        let (from, to) = (TrainerDates.near(first, desk.now()), TrainerDates.near(last, desk.now()))
+        return "\(count(all.count, "session")), \(from == to ? to : "\(from) to \(to)")"
     }
 
     private func on(_ date: Date) -> String {

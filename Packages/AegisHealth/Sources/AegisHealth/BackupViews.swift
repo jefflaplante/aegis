@@ -2,6 +2,7 @@ import AegisCore
 import AegisDesign
 import AegisFood
 import AegisScene
+import AegisTraining
 import SwiftUI
 import UniformTypeIdentifiers
 #if os(iOS)
@@ -11,6 +12,7 @@ import UIKit
 /// Settings, Backup: one file out, one file in, and what neither does.
 struct BackupPanel: View {
     @ObservedObject var home: HealthHome
+    @AppStorage(TrainerTools.key) private var trains = false
     @State private var making = false
     @State private var made: ExportedFile?
     @State private var restoring = false
@@ -26,7 +28,7 @@ struct BackupPanel: View {
     var body: some View {
         HUDPanel(title: "Backup", trailing: last.map { "last \($0.formatted(date: .abbreviated, time: .omitted))" } ?? "none yet") {
             note("Your data is only on this \(HostApp.device). It is not in your iCloud backup, so if the \(HostApp.device) is lost or reset, it is gone unless you have saved a file.")
-            note("The file holds your training, food and health records, and is encrypted. This \(HostApp.device) opens its own files by itself. Any other device needs your backup passphrase.")
+            note("The file holds your training, food and health records\(trains ? ", your clients and your programs" : ""), and is encrypted. This \(HostApp.device) opens its own files by itself. Any other device needs your backup passphrase.")
             if home.sample {
                 note("This is the sample data. Switch to your own data to save or restore a file.")
             } else {

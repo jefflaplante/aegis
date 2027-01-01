@@ -105,7 +105,7 @@ struct CoachSheet: View {
         HStack(spacing: 8) {
             VStack(alignment: .leading, spacing: 4) {
                 if let client {
-                    HUDLabel(text: "About \(client.name ?? "the client")", color: Palette.info, size: 13)
+                    HUDLabel(text: "About \(client.firstName)", color: Palette.info, size: 13)
                 } else {
                     HUDLabel(text: "Coach", color: Theme.text, size: 13)
                 }
