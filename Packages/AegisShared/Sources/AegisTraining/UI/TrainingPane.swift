@@ -108,18 +108,43 @@ struct TColumns<Leading: View, Trailing: View>: View {
     }
 }
 
+/// Takes the room it is offered without asking what is in it. A stack
+/// offers a scroll view several sizes to learn how it stretches, and the
+/// scroll view measures all of its content for each, though it always ends
+/// up filling what is left.
+struct FillLayout: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        if let width = proposal.width, let height = proposal.height { return CGSize(width: width, height: height) }
+        return subviews.first?.sizeThatFits(proposal) ?? .zero
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
+    }
+}
+
 /// A screen's content, scrolling under its header.
 struct TScreen<Content: View>: View {
+    /// Makes the panels below the fold once they are scrolled to: for a
+    /// long screen that only shows things.
+    var lazy = false
     @ViewBuilder var content: () -> Content
 
     var body: some View {
-        ScrollView(.vertical, showsIndicators: false) {
-            VStack(alignment: .leading, spacing: 12, content: content)
-                .padding(.bottom, 24)
+        FillLayout {
+            ScrollView(.vertical, showsIndicators: false) {
+                if lazy {
+                    LazyVStack(alignment: .leading, spacing: 12, content: content)
+                        .padding(.bottom, 24)
+                } else {
+                    VStack(alignment: .leading, spacing: 12, content: content)
+                        .padding(.bottom, 24)
+                }
+            }
+            #if os(iOS)
+            .scrollDismissesKeyboard(.interactively)
+            #endif
         }
-        #if os(iOS)
-        .scrollDismissesKeyboard(.interactively)
-        #endif
     }
 }
 
@@ -128,7 +153,7 @@ struct TrainingHomeView: View {
     @State private var pickRoutine = false
 
     var body: some View {
-        TScreen {
+        TScreen(lazy: true) {
             TColumns {
                 if let plan = model.plan {
                     running(plan)

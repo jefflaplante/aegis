@@ -212,13 +212,44 @@ struct TPanel<Content: View>: View {
         .frame(maxWidth: .infinity, alignment: .topLeading)
         .background(Chamfer(cut: 12).fill(Palette.deep.opacity(0.72)))
         .overlay(
-            Chamfer(cut: 12)
-                .strokeBorder(
-                    LinearGradient(
-                        colors: [tint.opacity(0.55), Palette.line, Palette.line, tint.opacity(0.35)],
-                        startPoint: .topLeading, endPoint: .bottomTrailing),
-                    lineWidth: 1))
+            LinearGradient(
+                colors: [tint.opacity(0.55), Palette.line, Palette.line, tint.opacity(0.35)],
+                startPoint: .topLeading, endPoint: .bottomTrailing)
+                .clipShape(ChamferEdge(cut: 12))
+                .allowsHitTesting(false))
     }
+}
+
+/// The line along a chamfer's inside, as an area. A gradient cut to it is
+/// drawn by the GPU; stroked with a gradient, the line is painted into a
+/// picture of the whole panel by the CPU each time the panel's size changes.
+struct ChamferEdge: Shape {
+    var cut: CGFloat = 10
+    var width: CGFloat = 1
+
+    func path(in rect: CGRect) -> Path {
+        Chamfer(cut: cut, insetAmount: width / 2).path(in: rect).strokedPath(StrokeStyle(lineWidth: width))
+    }
+}
+
+/// A part of a screen that is made again only when what it shows is
+/// another: a tap that changes one figure leaves the rest of the screen
+/// alone. Everything `content` shows must come from `value` (or from the
+/// environment); what it does when tapped may ask `owner`.
+struct TPart<Value: Equatable, Content: View>: View, Equatable {
+    let value: Value
+    let owner: ObjectIdentifier
+    let content: (Value) -> Content
+
+    init(_ value: Value, of owner: AnyObject, @ViewBuilder content: @escaping (Value) -> Content) {
+        self.value = value
+        self.owner = ObjectIdentifier(owner)
+        self.content = content
+    }
+
+    nonisolated static func == (a: Self, b: Self) -> Bool { a.owner == b.owner && a.value == b.value }
+
+    var body: some View { content(value) }
 }
 
 /// How a pressed control lights: filled with its own colour.

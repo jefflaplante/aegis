@@ -12,15 +12,24 @@ enum EffortChips {
 /// "✓ Bench Press · 180 × 5" with Undo, and "How hard?" with the effort
 /// chips. Above the card while the next set waits.
 struct LoggedToast: View {
-    @ObservedObject var model: TrainingModel
+    /// Only asked when something is tapped: what it shows is in `shown`.
+    let model: TrainingModel
+    let name: String
     let record: SetRecord
+
+    struct Shown: Equatable {
+        let name: String
+        let figures: String
+        let rpe: Double?
+    }
+    var shown: Shown { Shown(name: name, figures: Self.figures(record), rpe: record.rpe) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
                 Image(systemName: TrainingIcon.done).font(TrainingStyle.icon(12, weight: .bold)).foregroundStyle(TrainingTint.done)
                     .accessibilityHidden(true)
-                Text("\(model.snapshot.exerciseName(record.exerciseID)) · \(Self.figures(record))")
+                Text("\(name) · \(Self.figures(record))")
                     .font(TrainingStyle.mono(13)).foregroundStyle(Palette.text).lineLimit(TextSize.lines).minimumScaleFactor(0.8)
                 Spacer(minLength: 6)
                 TButton("Undo", tint: TrainingTint.caution, icon: "arrow.uturn.backward") { model.undoLastSet() }
@@ -54,7 +63,7 @@ struct LoggedToast: View {
 /// The rest at the thumb: a thin line, the time left (a tap fills the
 /// screen with it), +30 s and Next set.
 struct RestBarView: View {
-    @ObservedObject var model: TrainingModel
+    let model: TrainingModel
     let rest: RestTimer
     let onExpand: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion

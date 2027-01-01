@@ -1,3 +1,4 @@
+import AegisAnatomy
 import AegisDesign
 import SwiftUI
 import UniformTypeIdentifiers
@@ -56,35 +57,46 @@ struct SessionView: View {
         ZStack {
             if let plan = model.plan {
                 VStack(spacing: 0) {
-                    header(plan)
-                    ScrollView(.vertical, showsIndicators: false) {
-                        VStack(alignment: .leading, spacing: 12) {
-                            if let last = model.lastLogged, last.sessionID == plan.sessionID {
-                                LoggedToast(model: model, record: last)
-                            }
-                            // What is in hand, and beside it on a wide
-                            // pane (else under it) the rest of the plan.
-                            TColumns {
-                                if let current = plan.current {
-                                    card(plan, current.item, current.set)
-                                } else {
-                                    done(plan)
+                    part(Header(plan, heart: model.heartRate, bleed: barBleed)) { header($0) }.zIndex(1)
+                    FillLayout {
+                        ScrollView(.vertical, showsIndicators: false) {
+                            VStack(alignment: .leading, spacing: 12) {
+                                if let last = model.lastLogged, last.sessionID == plan.sessionID {
+                                    let logged = LoggedToast(
+                                        model: model, name: model.snapshot.exerciseName(last.exerciseID), record: last)
+                                    part(logged.shown) { _ in logged }
                                 }
-                            } trailing: {
-                                upNext(plan)
-                                finished(plan)
+                                // What is in hand, and beside it on a wide
+                                // pane (else under it) the rest of the plan.
+                                TColumns {
+                                    if let current = plan.current {
+                                        card(plan, current.item, current.set)
+                                    } else {
+                                        done(plan)
+                                    }
+                                } trailing: {
+                                    let rest = plan.upNext
+                                    if !rest.isEmpty {
+                                        part(UpNext(rest, all: showAll || sideBySide, in: model.snapshot)) { upNext($0) }
+                                    }
+                                    let currentID = plan.current.map { plan.items[$0.item].id }
+                                    let over = plan.items.filter { !$0.isOpen && $0.id != currentID }
+                                    if !over.isEmpty {
+                                        part(over.map { Named(item: $0, name: model.snapshot.exerciseName($0.exerciseID)) }) { finished($0) }
+                                    }
+                                }
                             }
+                            .padding(.top, 10)
+                            .padding(.bottom, 16)
                         }
-                        .padding(.top, 10)
-                        .padding(.bottom, 16)
+                        // Nothing scrolled draws over the header, and no row
+                        // under it takes its taps.
+                        .clipped()
+                        .contentShape(Rectangle())
+                        #if os(iOS)
+                        .scrollDismissesKeyboard(.interactively)
+                        #endif
                     }
-                    // Nothing scrolled draws over the header, and no row
-                    // under it takes its taps.
-                    .clipped()
-                    .contentShape(Rectangle())
-                    #if os(iOS)
-                    .scrollDismissesKeyboard(.interactively)
-                    #endif
                     bottomBar(plan)
                 }
             } else {
@@ -120,12 +132,47 @@ struct SessionView: View {
         .onAppear(perform: openDemoScreen)
     }
 
+    /// Made again only when `value` is another (`TPart`).
+    private func part<Value: Equatable>(_ value: Value, @ViewBuilder _ content: @escaping (Value) -> some View) -> some View {
+        TPart(value, of: model, content: content).equatable()
+    }
+
+    /// An exercise of the plan with the name it goes by.
+    private struct Named: Equatable, Identifiable {
+        let item: PlanItem
+        let name: String
+        var exercise: Exercise?
+        var id: String { item.id }
+    }
+
     // MARK: Header
+
+    /// What the header shows.
+    private struct Header: Equatable {
+        let name: String
+        /// The clock where a pause holds it; nil while it runs.
+        let paused: String?
+        let clockStart: Date
+        let heart: Int?
+        let logged: Int
+        let planned: Int
+        let progress: Double
+        let bleed: CGFloat
+
+        init(_ plan: SessionPlan, heart: Double?, bleed: CGFloat) {
+            name = plan.routineName
+            paused = plan.pausedAt.map { Fmt.clock(Int(plan.elapsed(now: $0))) }
+            clockStart = plan.clockStart
+            self.heart = heart.map { Int($0.rounded()) }
+            (logged, planned, progress) = (plan.loggedCount, plan.plannedCount, plan.progress)
+            self.bleed = bleed
+        }
+    }
 
     /// Back, the routine, Finish; under them the clock, the heart and the
     /// sets, and the progress line. Opaque and in front: it never lets a
     /// tap through to what scrolled under it.
-    private func header(_ plan: SessionPlan) -> some View {
+    private func header(_ shown: Header) -> some View {
         VStack(spacing: 6) {
             HStack(spacing: 8) {
                 Button(action: model.home) {
@@ -141,15 +188,15 @@ struct SessionView: View {
                 .accessibilityLabel("Back to Training")
                 Spacer(minLength: 4)
                 if !TextSize.stacks {
-                    routineTitle(plan)
+                    routineTitle(shown.name)
                     Spacer(minLength: 4)
                 }
                 TIconButton(
-                    symbol: plan.isPaused ? "play.fill" : "pause.fill",
-                    label: plan.isPaused ? "Resume session" : "Pause session",
-                    tint: plan.isPaused ? TrainingTint.done : Palette.dim, size: 36
+                    symbol: shown.paused != nil ? "play.fill" : "pause.fill",
+                    label: shown.paused != nil ? "Resume session" : "Pause session",
+                    tint: shown.paused != nil ? TrainingTint.done : Palette.dim, size: 36
                 ) {
-                    if plan.isPaused { model.resume() } else { model.pause() }
+                    if shown.paused != nil { model.resume() } else { model.pause() }
                 }
                 TButton("Finish", tint: TrainingTint.done, icon: TrainingIcon.done) {
                     // The hold that discards ends in a tap too.
@@ -164,44 +211,43 @@ struct SessionView: View {
                 .fixedSize()
             }
             // In large text the name has the width to itself.
-            if TextSize.stacks { routineTitle(plan).frame(maxWidth: .infinity, alignment: .leading) }
+            if TextSize.stacks { routineTitle(shown.name).frame(maxWidth: .infinity, alignment: .leading) }
             HStack(spacing: 14) {
-                if let pausedAt = plan.pausedAt {
-                    TFigure(symbol: "pause.fill", text: Fmt.clock(Int(plan.elapsed(now: pausedAt))), tint: TrainingTint.caution, size: 13)
-                        .accessibilityLabel("Paused at \(Fmt.clock(Int(plan.elapsed(now: pausedAt))))")
+                if let paused = shown.paused {
+                    TFigure(symbol: "pause.fill", text: paused, tint: TrainingTint.caution, size: 13)
+                        .accessibilityLabel("Paused at \(paused)")
                 } else {
                     HStack(spacing: 4) {
                         Image(systemName: TrainingIcon.time).font(TrainingStyle.icon(11)).accessibilityHidden(true)
-                        Text(plan.clockStart, style: .timer).font(TrainingStyle.mono(13)).monospacedDigit()
+                        Text(shown.clockStart, style: .timer).font(TrainingStyle.mono(13)).monospacedDigit()
                     }
                     .foregroundStyle(Palette.text)
                     .accessibilityElement(children: .combine)
                     .accessibilityLabel("Elapsed")
                 }
-                if let heart = model.heartRate {
-                    TFigure(symbol: TrainingIcon.heart, text: "\(Int(heart.rounded()))", tint: TrainingTint.heart, size: 13)
-                        .accessibilityLabel("Heart rate \(Int(heart.rounded()))")
+                if let heart = shown.heart {
+                    TFigure(symbol: TrainingIcon.heart, text: "\(heart)", tint: TrainingTint.heart, size: 13)
+                        .accessibilityLabel("Heart rate \(heart)")
                 } else {
                     TFigure(symbol: TrainingIcon.heart, text: "--", tint: Palette.dim, size: 13)
                         .accessibilityLabel("Heart rate not measured")
                 }
                 Spacer(minLength: 4)
-                Text("\(plan.loggedCount) of \(plan.plannedCount) work sets")
+                Text("\(shown.logged) of \(shown.planned) work sets")
                     .font(TrainingStyle.mono(12)).foregroundStyle(TrainingTint.done)
                     .lineLimit(TextSize.lines).multilineTextAlignment(TextSize.trailing)
             }
             .padding(.horizontal, 2)
-            TBar(fraction: plan.progress, tint: TrainingTint.done, height: 3)
+            TBar(fraction: shown.progress, tint: TrainingTint.done, height: 3)
         }
         .padding(.bottom, 6)
         .padding(.horizontal, Self.barInset)
-        .background(Palette.void.padding(.horizontal, -barBleed))
+        .background(Palette.void.padding(.horizontal, -shown.bleed))
         .contentShape(Rectangle())
-        .zIndex(1)
     }
 
-    private func routineTitle(_ plan: SessionPlan) -> some View {
-        Text(plan.routineName)
+    private func routineTitle(_ name: String) -> some View {
+        Text(name)
             .font(TrainingStyle.heading(15)).foregroundStyle(Palette.text).lineLimit(TextSize.lines)
             .accessibilityAddTraits(.isHeader)
     }
@@ -237,11 +283,14 @@ struct SessionView: View {
             }
 
             if let move = exercise?.drawing {
-                SessionDrawing(
-                    move: move, isOpen: DrawingFold.isOpen(logged: item.logged, byHand: drawings[item.id]),
-                    covered: sheet != nil || fullRest, fold: { drawings[item.id] = $0 },
-                    show: { sheet = .movement(exerciseID: item.exerciseID) }
-                )
+                let (id, exerciseID) = (item.id, item.exerciseID)
+                part(Drawing(
+                    move: move, isOpen: DrawingFold.isOpen(logged: item.logged, byHand: drawings[id]), covered: sheet != nil || fullRest
+                )) {
+                    SessionDrawing(
+                        move: $0.move, isOpen: $0.isOpen, covered: $0.covered, fold: { drawings[id] = $0 },
+                        show: { sheet = .movement(exerciseID: exerciseID) })
+                }
                 // Another exercise's figure begins at its own beginning.
                 .id(item.id)
             }
@@ -254,49 +303,67 @@ struct SessionView: View {
                 .foregroundStyle(TrainingTint.raised)
             }
             if let from = item.swappedFrom {
-                fact("arrow.left.arrow.right", "In place of \(model.snapshot.exerciseName(from)) today.", TrainingTint.load)
+                factPart("arrow.left.arrow.right", "In place of \(model.snapshot.exerciseName(from)) today.", TrainingTint.load)
             }
             if let partners = partners(of: item, in: plan) {
-                fact(TrainingIcon.superset, "Superset with \(partners).", TrainingTint.rest)
+                factPart(TrainingIcon.superset, "Superset with \(partners).", TrainingTint.rest)
             }
             if let note = item.note, !note.isEmpty {
-                fact(TrainingIcon.note, note, Palette.dim)
+                factPart(TrainingIcon.note, note, Palette.dim)
             }
 
             HStack(spacing: 10) {
                 if !timed {
-                    NumberTile(
-                        label: exercise?.kind == .bodyweightLoad ? "Added load" : "Weight", value: Fmt.number(set.weight),
-                        unit: set.unit.rawValue
-                    ) { sheet = .keypad(.weight) }
+                    part([exercise?.kind == .bodyweightLoad ? "Added load" : "Weight", Fmt.number(set.weight), set.unit.rawValue]) {
+                        NumberTile(label: $0[0], value: $0[1], unit: $0[2]) { sheet = .keypad(.weight) }
+                    }
                 }
-                NumberTile(label: timed ? "Seconds" : "Reps", value: "\(set.reps)") { sheet = .keypad(.reps) }
+                part([timed ? "Seconds" : "Reps", "\(set.reps)"]) {
+                    NumberTile(label: $0[0], value: $0[1]) { sheet = .keypad(.reps) }
+                }
             }
             .fixedSize(horizontal: false, vertical: true)
 
-            HStack(spacing: 6) {
-                if timed {
-                    NudgeChip(text: "−5 s") { model.stepReps(-1) }
-                    NudgeChip(text: "+5 s") { model.stepReps(1) }
-                } else {
-                    let unit = set.unit.rawValue
-                    NudgeChip(text: "−\(Fmt.number(step)) \(unit)") { model.stepWeight(-1) }
-                    NudgeChip(text: "+\(Fmt.number(step)) \(unit)") { model.stepWeight(1) }
-                    NudgeChip(text: "+\(Fmt.number(step * 2)) \(unit)") { model.stepWeight(2) }
-                    NudgeChip(text: "−1 rep", tint: Palette.dim) { model.stepReps(-1) }
-                }
-            }
+            part(Nudges(timed: timed, step: step, unit: set.unit)) { nudges($0) }
 
             if let line = LoadWords.lastTime(last) {
-                fact(TrainingIcon.history, "last time \(line)", Palette.dim)
+                factPart(TrainingIcon.history, "last time \(line)", Palette.dim)
             } else {
-                fact(TrainingIcon.history, "Not done before.", Palette.dim)
+                factPart(TrainingIcon.history, "Not done before.", Palette.dim)
             }
 
             if exercise?.equipment == .barbell, let exercise, !timed {
                 barLoad(exercise: exercise, plan: plan, item: item, set: set, setIndex: setIndex, last: last)
             } else if let words = LoadWords.equipment(exercise, weight: set.weight, unit: set.unit) {
-                fact(TrainingIcon.equipment(exercise?.equipment ?? .other), words, TrainingTint.load)
+                factPart(TrainingIcon.equipment(exercise?.equipment ?? .other), words, TrainingTint.load)
+            }
+        }
+    }
+
+    /// What the drawing in the card shows.
+    private struct Drawing: Equatable {
+        let move: ExerciseGuide.Move
+        let isOpen: Bool
+        let covered: Bool
+    }
+
+    private struct Nudges: Equatable {
+        let timed: Bool
+        let step: Double
+        let unit: WeightUnit
+    }
+
+    private func nudges(_ shown: Nudges) -> some View {
+        HStack(spacing: 6) {
+            if shown.timed {
+                NudgeChip(text: "−5 s") { model.stepReps(-1) }
+                NudgeChip(text: "+5 s") { model.stepReps(1) }
+            } else {
+                let (step, unit) = (shown.step, shown.unit.rawValue)
+                NudgeChip(text: "−\(Fmt.number(step)) \(unit)") { model.stepWeight(-1) }
+                NudgeChip(text: "+\(Fmt.number(step)) \(unit)") { model.stepWeight(1) }
+                NudgeChip(text: "+\(Fmt.number(step * 2)) \(unit)") { model.stepWeight(2) }
+                NudgeChip(text: "−1 rep", tint: Palette.dim) { model.stepReps(-1) }
             }
         }
     }
@@ -306,27 +373,39 @@ struct SessionView: View {
     @ViewBuilder
     private func barLoad(exercise: Exercise, plan: SessionPlan, item: PlanItem, set: PlanSet, setIndex: Int, last: [SetRecord]) -> some View {
         if let load = Plates.load(total: set.weight, bar: exercise.bar(in: set.unit), unit: set.unit) {
-            Button { sheet = .plates } label: {
-                VStack(alignment: .leading, spacing: 4) {
-                    PlateBarView(load: load, height: 50)
-                    Text(load.sideLine).font(TrainingStyle.mono(13)).foregroundStyle(Palette.text)
-                    if let before = Self.previousLoad(item: item, setIndex: setIndex, last: last, exercise: exercise, unit: set.unit) {
-                        Text(load.change(from: before.load, total: before.total))
-                            .font(TrainingStyle.mono(11)).foregroundStyle(Palette.dim)
-                    }
-                    if let inexact = load.inexact(asked: set.weight) {
-                        Text(inexact).font(TrainingStyle.mono(11)).foregroundStyle(TrainingTint.caution)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityElement(children: .combine)
-            .accessibilityHint("Opens the plate calculator")
+            let before = Self.previousLoad(item: item, setIndex: setIndex, last: last, exercise: exercise, unit: set.unit)
+            part(Bar(
+                load: load, change: before.map { load.change(from: $0.load, total: $0.total) }, inexact: load.inexact(asked: set.weight)
+            )) { bar($0) }
         } else {
-            fact("circle.circle", "Lighter than the \(Fmt.number(exercise.bar(in: set.unit))) bar.", TrainingTint.caution)
+            factPart("circle.circle", "Lighter than the \(Fmt.number(exercise.bar(in: set.unit))) bar.", TrainingTint.caution)
         }
+    }
+
+    private struct Bar: Equatable {
+        let load: PlateLoad
+        let change: String?
+        let inexact: String?
+    }
+
+    private func bar(_ shown: Bar) -> some View {
+        Button { sheet = .plates } label: {
+            VStack(alignment: .leading, spacing: 4) {
+                PlateBarView(load: shown.load, height: 50)
+                Text(shown.load.sideLine).font(TrainingStyle.mono(13)).foregroundStyle(Palette.text)
+                if let change = shown.change {
+                    Text(change).font(TrainingStyle.mono(11)).foregroundStyle(Palette.dim)
+                }
+                if let inexact = shown.inexact {
+                    Text(inexact).font(TrainingStyle.mono(11)).foregroundStyle(TrainingTint.caution)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+        .accessibilityHint("Opens the plate calculator")
     }
 
     /// The load of the set before: the last one logged of this exercise
@@ -358,6 +437,16 @@ struct SessionView: View {
         .foregroundStyle(tint)
     }
 
+    private struct Fact: Equatable {
+        let symbol: String
+        let text: String
+        let tint: Color
+    }
+
+    private func factPart(_ symbol: String, _ text: String, _ tint: Color) -> some View {
+        part(Fact(symbol: symbol, text: text, tint: tint)) { fact($0.symbol, $0.text, $0.tint) }
+    }
+
     private func partners(of item: PlanItem, in plan: SessionPlan) -> String? {
         guard let group = item.group, !group.isEmpty else { return nil }
         let names = plan.items.filter { $0.group == group && $0.id != item.id }.map { model.snapshot.exerciseName($0.exerciseID) }
@@ -379,42 +468,52 @@ struct SessionView: View {
 
     // MARK: Up next
 
-    @ViewBuilder
-    private func upNext(_ plan: SessionPlan) -> some View {
-        let rest = plan.upNext
-        if !rest.isEmpty {
-            let shown = showAll || sideBySide ? rest : Array(rest.prefix(4))
-            TPanel(title: "Up next", icon: "list.number", trailing: "tap: do now · hold: move") {
-                VStack(spacing: 0) {
-                    ForEach(Array(shown.enumerated()), id: \.element.id) { index, item in
-                        if index > 0 { TRule() }
-                        upNextRow(item, upNext: rest)
-                    }
-                    if rest.count > shown.count {
-                        TRule()
-                        Button { showAll = true } label: {
-                            Text("and \(rest.count - shown.count) more")
-                                .font(TrainingStyle.mono(12)).foregroundStyle(Palette.dim)
-                                .padding(.vertical, TextSize.rowPadding).frame(maxWidth: .infinity, minHeight: TrainingStyle.minTarget, alignment: .leading)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-                .animation(.easeInOut(duration: 0.15), value: rest.map(\.id))
+    /// What is still to come, and how much of it is shown.
+    private struct UpNext: Equatable {
+        let rest: [Named]
+        let all: Bool
+
+        init(_ rest: [PlanItem], all: Bool, in snapshot: TrainingSnapshot) {
+            self.rest = rest.map {
+                Named(item: $0, name: snapshot.exerciseName($0.exerciseID), exercise: snapshot.exercise($0.exerciseID))
             }
+            self.all = all
+        }
+    }
+
+    private func upNext(_ next: UpNext) -> some View {
+        let rest = next.rest
+        let shown = next.all ? rest : Array(rest.prefix(4))
+        return TPanel(title: "Up next", icon: "list.number", trailing: "tap: do now · hold: move") {
+            VStack(spacing: 0) {
+                ForEach(Array(shown.enumerated()), id: \.element.id) { index, row in
+                    if index > 0 { TRule() }
+                    upNextRow(row, upNext: rest.map(\.id))
+                }
+                if rest.count > shown.count {
+                    TRule()
+                    Button { showAll = true } label: {
+                        Text("and \(rest.count - shown.count) more")
+                            .font(TrainingStyle.mono(12)).foregroundStyle(Palette.dim)
+                            .padding(.vertical, TextSize.rowPadding).frame(maxWidth: .infinity, minHeight: TrainingStyle.minTarget, alignment: .leading)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .animation(.easeInOut(duration: 0.15), value: rest.map(\.id))
         }
     }
 
     /// One exercise still to come: a tap does it now (it takes the place
     /// of the one in hand, which comes next); held and dragged it moves.
-    private func upNextRow(_ item: PlanItem, upNext: [PlanItem]) -> some View {
-        let exercise = model.snapshot.exercise(item.exerciseID)
+    private func upNextRow(_ row: Named, upNext: [String]) -> some View {
+        let (item, exercise) = (row.item, row.exercise)
         return Button { model.doNow(item.id) } label: {
             HStack(spacing: 10) {
                 ExerciseTile(exercise: exercise)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(model.snapshot.exerciseName(item.exerciseID)).font(TrainingStyle.body(14)).foregroundStyle(Palette.text)
+                    Text(row.name).font(TrainingStyle.body(14)).foregroundStyle(Palette.text)
                         .lineLimit(TextSize.lines)
                     Text((exercise?.equipment.label ?? "Other") + (item.group?.isEmpty == false ? " · superset" : ""))
                         .font(TrainingStyle.mono(10)).foregroundStyle(Palette.faint).lineLimit(TextSize.lines)
@@ -435,18 +534,18 @@ struct SessionView: View {
             dragging = item.id
             return NSItemProvider(object: item.id as NSString)
         }
-        .onDrop(of: [.text], delegate: UpNextDrop(target: item.id, upNext: upNext.map(\.id), dragging: $dragging) { order in
+        .onDrop(of: [.text], delegate: UpNextDrop(target: item.id, upNext: upNext, dragging: $dragging) { order in
             model.reorder(upNext: order)
         })
         .accessibilityElement(children: .combine)
         .accessibilityHint("Double tap to do it now. Hold and drag to move it.")
         .accessibilityActions {
-            if let index = upNext.firstIndex(where: { $0.id == item.id }) {
+            if let index = upNext.firstIndex(of: item.id) {
                 if index > 0 {
-                    Button("Move up") { model.reorder(upNext: Self.moving(item.id, to: index - 1, in: upNext.map(\.id))) }
+                    Button("Move up") { model.reorder(upNext: Self.moving(item.id, to: index - 1, in: upNext)) }
                 }
                 if index < upNext.count - 1 {
-                    Button("Move down") { model.reorder(upNext: Self.moving(item.id, to: index + 1, in: upNext.map(\.id))) }
+                    Button("Move down") { model.reorder(upNext: Self.moving(item.id, to: index + 1, in: upNext)) }
                 }
             }
             Button("Do it later") { model.later(item.id) }
@@ -456,28 +555,24 @@ struct SessionView: View {
 
     /// Exercises that are over (done or skipped): a tap opens what was
     /// logged of them, to amend.
-    @ViewBuilder
-    private func finished(_ plan: SessionPlan) -> some View {
-        let currentID = plan.current.map { plan.items[$0.item].id }
-        let over = plan.items.filter { !$0.isOpen && $0.id != currentID }
-        if !over.isEmpty {
-            TPanel(title: "Done", icon: TrainingIcon.done, trailing: "tap to amend", tint: TrainingTint.done) {
-                VStack(spacing: 0) {
-                    ForEach(Array(over.enumerated()), id: \.element.id) { index, item in
-                        if index > 0 { TRule() }
-                        TRow(
-                            title: model.snapshot.exerciseName(item.exerciseID),
-                            detail: item.skipped ? "skipped today" : nil,
-                            value: item.skipped ? "\(item.logged)/\(item.sets.count)" : "\(item.logged) sets",
-                            tint: item.skipped ? Palette.dim : Palette.text,
-                            icon: item.skipped ? "forward.end" : TrainingIcon.done,
-                            iconTint: item.skipped ? Palette.dim : TrainingTint.done,
-                            valueTint: item.skipped ? Palette.dim : TrainingTint.done, chevron: item.logged > 0
-                        ) {
-                            if item.logged > 0 { overlay = .amend(itemID: item.id) } else { model.doNow(item.id) }
-                        }
-                        .accessibilityHint(item.logged > 0 ? "Opens its sets to amend" : "Does it now")
+    private func finished(_ over: [Named]) -> some View {
+        TPanel(title: "Done", icon: TrainingIcon.done, trailing: "tap to amend", tint: TrainingTint.done) {
+            VStack(spacing: 0) {
+                ForEach(Array(over.enumerated()), id: \.element.id) { index, row in
+                    let item = row.item
+                    if index > 0 { TRule() }
+                    TRow(
+                        title: row.name,
+                        detail: item.skipped ? "skipped today" : nil,
+                        value: item.skipped ? "\(item.logged)/\(item.sets.count)" : "\(item.logged) sets",
+                        tint: item.skipped ? Palette.dim : Palette.text,
+                        icon: item.skipped ? "forward.end" : TrainingIcon.done,
+                        iconTint: item.skipped ? Palette.dim : TrainingTint.done,
+                        valueTint: item.skipped ? Palette.dim : TrainingTint.done, chevron: item.logged > 0
+                    ) {
+                        if item.logged > 0 { overlay = .amend(itemID: item.id) } else { model.doNow(item.id) }
                     }
+                    .accessibilityHint(item.logged > 0 ? "Opens its sets to amend" : "Does it now")
                 }
             }
         }
@@ -501,7 +596,7 @@ struct SessionView: View {
             TRule()
             Group {
                 if let rest = plan.rest, !plan.isPaused {
-                    RestBarView(model: model, rest: rest) { fullRest = true }
+                    part(rest) { RestBarView(model: model, rest: $0) { fullRest = true } }
                 } else if let rest = plan.rest, let pausedAt = plan.pausedAt {
                     HStack {
                         TFigure(symbol: "pause.fill", text: "Rest paused at \(Fmt.clock(rest.remainingSeconds(now: pausedAt)))", tint: TrainingTint.caution)
@@ -521,16 +616,20 @@ struct SessionView: View {
 
     private func logBar(_ plan: SessionPlan) -> some View {
         HStack(spacing: 8) {
-            TIconButton(symbol: "plus", label: "Change the plan", tint: TrainingTint.load, size: 58) {
-                changeQuery = ""
-                sheet = .change
+            part(true) { _ in
+                TIconButton(symbol: "plus", label: "Change the plan", tint: TrainingTint.load, size: 58) {
+                    changeQuery = ""
+                    sheet = .change
+                }
             }
             if let current = plan.current {
                 let set = plan.items[current.item].sets[current.set]
                 let timed = model.currentExercise?.kind == .timed
                 let figures = timed ? Fmt.clock(set.reps) : SetPills.figures(set).replacingOccurrences(of: " lb", with: "").replacingOccurrences(of: " kg", with: "")
-                TButton("Log \(figures)", prominent: true, big: true, icon: TrainingIcon.done) { model.logSet() }
-                    .accessibilityLabel("Log \(SetPills.figures(set))")
+                part([figures, SetPills.figures(set)]) {
+                    TButton("Log \($0[0])", prominent: true, big: true, icon: TrainingIcon.done) { model.logSet() }
+                        .accessibilityLabel("Log \($0[1])")
+                }
             } else if !plan.items.isEmpty {
                 TButton("Finish", tint: TrainingTint.done, prominent: true, big: true, icon: TrainingIcon.done) { model.finish() }
             } else {

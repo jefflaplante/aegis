@@ -793,59 +793,63 @@ struct ExerciseDetailView: View {
                     }
                     if let move = exercise.drawing { MovementPanel(move: move) }
                 }
-                TPanel(
-                    title: "Estimated 1RM", icon: TrainingIcon.record,
-                    trailing: series.last.map { Fmt.weight(($0.value * 10).rounded() / 10, unit) }, tint: TrainingTint.record
-                ) {
-                    if series.count < 2 {
-                        Text(series.isEmpty ? "No work sets of ten reps or fewer yet." : "One session so far. The line starts with the second.")
-                            .font(TrainingStyle.body(12)).foregroundStyle(Palette.dim)
-                            .frame(maxWidth: .infinity, minHeight: TrainingStyle.scaled(80), alignment: .leading)
-                    } else {
-                        OneRMChart(series: series)
-                    }
-                }
-
-                TPanel(title: "Records", icon: TrainingIcon.record, tint: TrainingTint.record) {
-                    if records.isEmpty {
-                        Text("None yet.").font(TrainingStyle.body(12)).foregroundStyle(Palette.dim)
-                    } else {
-                        VStack(spacing: 0) {
-                            ForEach(Array([records.heaviest, records.best1RM, records.volume].compactMap { $0 }.enumerated()), id: \.offset) { index, pr in
-                                if index > 0 { TRule() }
-                                PRRow(pr: pr, name: "", showName: false) { model.open(.sessionDetail(sessionID: pr.sessionID)) }
-                            }
+                // Below the fold, made once scrolled to. The figure's panel
+                // is not: whether it plays is its own to remember.
+                LazyVStack(alignment: .leading, spacing: 12) {
+                    TPanel(
+                        title: "Estimated 1RM", icon: TrainingIcon.record,
+                        trailing: series.last.map { Fmt.weight(($0.value * 10).rounded() / 10, unit) }, tint: TrainingTint.record
+                    ) {
+                        if series.count < 2 {
+                            Text(series.isEmpty ? "No work sets of ten reps or fewer yet." : "One session so far. The line starts with the second.")
+                                .font(TrainingStyle.body(12)).foregroundStyle(Palette.dim)
+                                .frame(maxWidth: .infinity, minHeight: TrainingStyle.scaled(80), alignment: .leading)
+                        } else {
+                            OneRMChart(series: series)
                         }
-                        if !records.repsAtWeight.isEmpty {
-                            TLabel("Most reps at each weight", size: 9).padding(.top, 4)
+                    }
+
+                    TPanel(title: "Records", icon: TrainingIcon.record, tint: TrainingTint.record) {
+                        if records.isEmpty {
+                            Text("None yet.").font(TrainingStyle.body(12)).foregroundStyle(Palette.dim)
+                        } else {
                             VStack(spacing: 0) {
-                                ForEach(Array(records.repsAtWeight.prefix(6).enumerated()), id: \.offset) { index, pr in
+                                ForEach(Array([records.heaviest, records.best1RM, records.volume].compactMap { $0 }.enumerated()), id: \.offset) { index, pr in
                                     if index > 0 { TRule() }
-                                    HStack {
-                                        Text(Fmt.weight(pr.value, pr.unit)).font(TrainingStyle.mono(13)).foregroundStyle(TrainingTint.load)
-                                        Spacer()
-                                        Text("\(pr.reps ?? 0) reps").font(TrainingStyle.mono(13)).foregroundStyle(TrainingTint.record)
-                                        Text(Fmt.day(pr.at)).font(TrainingStyle.mono(10)).foregroundStyle(Palette.faint)
-                                            .frame(width: TrainingStyle.scaled(84), alignment: .trailing)
+                                    PRRow(pr: pr, name: "", showName: false) { model.open(.sessionDetail(sessionID: pr.sessionID)) }
+                                }
+                            }
+                            if !records.repsAtWeight.isEmpty {
+                                TLabel("Most reps at each weight", size: 9).padding(.top, 4)
+                                VStack(spacing: 0) {
+                                    ForEach(Array(records.repsAtWeight.prefix(6).enumerated()), id: \.offset) { index, pr in
+                                        if index > 0 { TRule() }
+                                        HStack {
+                                            Text(Fmt.weight(pr.value, pr.unit)).font(TrainingStyle.mono(13)).foregroundStyle(TrainingTint.load)
+                                            Spacer()
+                                            Text("\(pr.reps ?? 0) reps").font(TrainingStyle.mono(13)).foregroundStyle(TrainingTint.record)
+                                            Text(Fmt.day(pr.at)).font(TrainingStyle.mono(10)).foregroundStyle(Palette.faint)
+                                                .frame(width: TrainingStyle.scaled(84), alignment: .trailing)
+                                        }
+                                        .frame(minHeight: TrainingStyle.scaled(30))
+                                        .accessibilityElement(children: .combine)
                                     }
-                                    .frame(minHeight: TrainingStyle.scaled(30))
-                                    .accessibilityElement(children: .combine)
                                 }
                             }
                         }
                     }
-                }
 
-                let past = pastSessions
-                TPanel(title: "Past sessions", icon: TrainingIcon.history, trailing: "\(past.count)") {
-                    if past.isEmpty {
-                        Text("Not done yet.").font(TrainingStyle.body(12)).foregroundStyle(Palette.dim)
-                    }
-                    VStack(spacing: 0) {
-                        ForEach(Array(past.prefix(20).enumerated()), id: \.offset) { index, entry in
-                            if index > 0 { TRule() }
-                            TRow(title: Fmt.day(entry.session.started), detail: SessionFigures.line(entry.sets)) {
-                                model.open(.sessionDetail(sessionID: entry.session.id))
+                    let past = pastSessions
+                    TPanel(title: "Past sessions", icon: TrainingIcon.history, trailing: "\(past.count)") {
+                        if past.isEmpty {
+                            Text("Not done yet.").font(TrainingStyle.body(12)).foregroundStyle(Palette.dim)
+                        }
+                        VStack(spacing: 0) {
+                            ForEach(Array(past.prefix(20).enumerated()), id: \.offset) { index, entry in
+                                if index > 0 { TRule() }
+                                TRow(title: Fmt.day(entry.session.started), detail: SessionFigures.line(entry.sets)) {
+                                    model.open(.sessionDetail(sessionID: entry.session.id))
+                                }
                             }
                         }
                     }

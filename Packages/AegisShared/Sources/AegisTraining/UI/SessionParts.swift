@@ -116,27 +116,10 @@ struct SetPills: View {
     var body: some View {
         HStack(spacing: 6) {
             ForEach(Array(item.sets.enumerated()), id: \.element.id) { index, set in
-                let state: SetRow.State = set.isLogged ? .done : (index == current ? .current : .planned)
-                let tag = set.kind == .warmup ? "W" : "\(item.sets[...index].filter { $0.kind != .warmup }.count)"
-                Button { onTap(set) } label: {
-                    HStack(spacing: 3) {
-                        Text(tag).font(TrainingStyle.label(12))
-                        Image(systemName: state == .done ? "checkmark" : (state == .current ? "circle.fill" : "circle"))
-                            .font(.system(size: TrainingStyle.scaled(state == .current ? 6 : 8), weight: .bold))
-                    }
-                    .foregroundStyle(state == .current ? Palette.void : (state == .done ? TrainingTint.done : Palette.dim))
-                    .frame(minWidth: TrainingStyle.scaled(40), minHeight: TrainingStyle.minTarget * 0.82)
-                    .background(Chamfer(cut: 5).fill(
-                        state == .current ? TrainingTint.load : (state == .done ? TrainingTint.done.opacity(0.1) : Color.clear)))
-                    .overlay(Chamfer(cut: 5).strokeBorder(
-                        state == .current ? TrainingTint.load : (state == .done ? TrainingTint.done.opacity(0.5) : Palette.line),
-                        lineWidth: 1))
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(
-                    "\(tag == "W" ? "Warm-up" : "Set \(tag)"), \(Self.figures(set)), \(state == .done ? "done" : (state == .current ? "in hand" : "to do"))")
-                .accessibilityHint(state == .done ? "Opens it to correct" : (state == .current ? "" : "Makes it the set in hand"))
+                SetPill(
+                    set: set, state: set.isLogged ? .done : (index == current ? .current : .planned),
+                    tag: set.kind == .warmup ? "W" : "\(item.sets[...index].filter { $0.kind != .warmup }.count)", onTap: onTap)
+                    .equatable()
             }
             Spacer(minLength: 0)
         }
@@ -144,6 +127,39 @@ struct SetPills: View {
 
     static func figures(_ set: PlanSet) -> String {
         set.weight > 0 ? "\(Fmt.weight(set.weight, set.unit)) × \(set.reps)" : "× \(set.reps)"
+    }
+}
+
+/// One pill, made again only when it is another. What a tap does goes by
+/// the set it is given, never by the pill's own idea of the others.
+private struct SetPill: View, Equatable {
+    let set: PlanSet
+    let state: SetRow.State
+    let tag: String
+    let onTap: (PlanSet) -> Void
+
+    nonisolated static func == (a: Self, b: Self) -> Bool { a.set == b.set && a.state == b.state && a.tag == b.tag }
+
+    var body: some View {
+        Button { onTap(set) } label: {
+            HStack(spacing: 3) {
+                Text(tag).font(TrainingStyle.label(12))
+                Image(systemName: state == .done ? "checkmark" : (state == .current ? "circle.fill" : "circle"))
+                    .font(.system(size: TrainingStyle.scaled(state == .current ? 6 : 8), weight: .bold))
+            }
+            .foregroundStyle(state == .current ? Palette.void : (state == .done ? TrainingTint.done : Palette.dim))
+            .frame(minWidth: TrainingStyle.scaled(40), minHeight: TrainingStyle.minTarget * 0.82)
+            .background(Chamfer(cut: 5).fill(
+                state == .current ? TrainingTint.load : (state == .done ? TrainingTint.done.opacity(0.1) : Color.clear)))
+            .overlay(Chamfer(cut: 5).strokeBorder(
+                state == .current ? TrainingTint.load : (state == .done ? TrainingTint.done.opacity(0.5) : Palette.line),
+                lineWidth: 1))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(
+            "\(tag == "W" ? "Warm-up" : "Set \(tag)"), \(SetPills.figures(set)), \(state == .done ? "done" : (state == .current ? "in hand" : "to do"))")
+        .accessibilityHint(state == .done ? "Opens it to correct" : (state == .current ? "" : "Makes it the set in hand"))
     }
 }
 
