@@ -33,6 +33,27 @@ final class SessionSnapshotTests: XCTestCase {
         try write(SessionView(model: model), to: out.appendingPathComponent("session-paused.png"))
     }
 
+    /// A routine's own screen: as it is, and on the narrowest phone with
+    /// many sets for nearly every muscle and an exercise nothing is known of.
+    func testRenderTheRoutineScreen() throws {
+        let out = try directory()
+        let store = try TrainingStore()
+        try TrainingDemo.load(into: store)
+        let own = Exercise(name: "Rex's sled thing", equipment: .other)
+        var long = Routine(id: "long", name: "Everything", rev: 1, items: [])
+        let snapshot = try store.snapshot()
+        long.items = (snapshot.exercises + [own]).map { RoutineItem(exerciseID: $0.id, sets: [SetTarget](repeating: SetTarget(reps: 8), count: 5)) }
+        let demo = try XCTUnwrap(snapshot.routines.first)
+        let full = try TrainingStore()
+        try full.load(exercises: snapshot.exercises + [own], routines: [demo, long])
+        let model = TrainingModel(store: full)
+        for (name, id, width) in [("routine", demo.id, 390), ("routine-long", long.id, 375)] as [(String, String, CGFloat)] {
+            try write(
+                RoutineEditorView(model: model, routineID: id).padding(14).background(Palette.void),
+                size: CGSize(width: width, height: 1100), to: out.appendingPathComponent("\(name).png"))
+        }
+    }
+
     /// An iPad on its side and upright, a margin of 14 points each way.
     func testRenderTwoColumns() throws {
         let out = try directory()

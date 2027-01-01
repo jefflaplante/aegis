@@ -430,7 +430,11 @@ struct RoutineMusclesPanel: View {
         let name = ExerciseGuide.word(muscle.area), title = name.prefix(1).uppercased() + name.dropFirst()
         return HStack(spacing: 7) {
             Rectangle().fill(Color(cgColor: FigureColor.heat(figure.heat?[muscle.area] ?? 0, main: isFocus))).frame(width: 9, height: 9)
-            Text(title).font(TrainingStyle.body(13)).foregroundStyle(Palette.text).lineLimit(1).minimumScaleFactor(0.75)
+            // "Front shoulders" beside "12 +15" has no room on one line of a
+            // small phone: two words take two, and one is made smaller.
+            Text(title).font(TrainingStyle.body(13)).foregroundStyle(Palette.text)
+                .lineLimit(name.contains(" ") ? 2 : 1).minimumScaleFactor(0.75)
+                .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 4)
             HStack(spacing: 3) {
                 Text("\(isFocus ? muscle.focus : muscle.accessory)").foregroundStyle(Palette.text)
