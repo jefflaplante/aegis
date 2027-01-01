@@ -56,6 +56,9 @@ public struct SessionInfo: Decodable, Equatable, Sendable {
     /// The session's sub-agents. Nil from a gateway that does not report
     /// them; an empty list means there are none.
     public var subagents: [SessionSubAgent]?
+    /// The work of the turn in progress: its tasks, its steps. Nil when no
+    /// turn works, or from a gateway that does not report it.
+    public var run: RunState?
     /// The gateway stops this session's work when no client has had it
     /// open for a while (asked for by a client).
     public var stopOnDisconnect: Bool?
@@ -72,7 +75,7 @@ public struct SessionInfo: Decodable, Equatable, Sendable {
         case contextTokens = "context_tokens"
         case messageCount = "message_count"
         case sessionCost = "session_cost"
-        case busy, models, commands, subagents
+        case busy, models, commands, subagents, run
         case stopOnDisconnect = "stop_on_disconnect"
         case disconnectStoppedAt = "disconnect_stopped_at"
     }

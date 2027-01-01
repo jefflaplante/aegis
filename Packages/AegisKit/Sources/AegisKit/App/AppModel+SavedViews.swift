@@ -186,7 +186,11 @@ extension AppModel {
 
     /// The hello's answer arrived: the list must follow within the grace.
     private func helloAnswered() {
-        guard savedViews.helloAnswered(now: Date()) else { return }
+        // Asked with every session report, about one a second while a turn
+        // works: only a change is set, since setting it redraws the app.
+        var answered = savedViews
+        guard answered.helloAnswered(now: Date()) else { return }
+        savedViews = answered
         Task { [weak self] in
             try? await Task.sleep(nanoseconds: UInt64(SavedViews.listGrace * 1_000_000_000))
             self?.savedViews.listOverdue()

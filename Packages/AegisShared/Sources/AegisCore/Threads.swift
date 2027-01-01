@@ -186,6 +186,8 @@ public struct SessionSubAgent: Decodable, Equatable, Sendable, Identifiable {
     public var status: String
     public var startedAt: String?
     public var endedAt: String?
+    /// What it has done and has left, kept after it ended.
+    public var run: RunState?
 
     public var id: String { sessionKey }
     public var isRunning: Bool { status == "running" }
@@ -198,13 +200,14 @@ public struct SessionSubAgent: Decodable, Equatable, Sendable, Identifiable {
 
     enum CodingKeys: String, CodingKey {
         case sessionKey = "session_key"
-        case label, task, model, status
+        case label, task, model, status, run
         case startedAt = "started_at"
         case endedAt = "ended_at"
     }
 
     public init(sessionKey: String, label: String? = nil, task: String? = nil, model: String? = nil,
-                status: String, startedAt: String? = nil, endedAt: String? = nil) {
+                status: String, startedAt: String? = nil, endedAt: String? = nil, run: RunState? = nil) {
+        self.run = run
         self.sessionKey = sessionKey
         self.label = label
         self.task = task

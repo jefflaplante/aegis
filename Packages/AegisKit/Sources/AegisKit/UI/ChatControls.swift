@@ -934,7 +934,9 @@ struct SubAgentStrip: View {
                 ForEach(subagents.prefix(8)) { agent in
                     HStack(spacing: 0) {
                         StatusPill(
-                            label: agent.isRunning ? agent.name : "\(agent.name) \u{00B7} \(agent.status)",
+                            label: agent.isRunning
+                                ? [agent.name, agent.run?.taskCount].compactMap { $0 }.joined(separator: " \u{00B7} ")
+                                : "\(agent.name) \u{00B7} \(agent.status)",
                             color: color(agent.status), pulsing: agent.isRunning)
                             .overlay(ChamferedRect(cut: 5).strokeBorder(Theme.accent.opacity(openID == agent.id ? 0.9 : 0), lineWidth: 1))
                             .help(agent.task ?? agent.name)
@@ -986,9 +988,13 @@ private struct SubAgentCloseMark: View {
 struct SubAgentPanel<Rows: View>: View {
     let transcript: SubAgentTranscript
     let onStop: () -> Void
+    /// Sends the running sub-agent a message; false when it was not sent.
+    var onTell: ((String) -> Bool)?
     let onRefresh: () -> Void
     let onClose: () -> Void
     @ViewBuilder var rows: () -> Rows
+
+    @State private var message = ""
 
     private var statusColor: Color {
         switch transcript.agent.status {
@@ -1024,6 +1030,24 @@ struct SubAgentPanel<Rows: View>: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .defaultScrollAnchor(.bottom)
+            if let run = transcript.agent.run, run.worthShowing {
+                RunStrip(run: run, running: transcript.agent.isRunning, startsOpen: true)
+            }
+            if transcript.agent.isRunning, let onTell {
+                HStack(spacing: 8) {
+                    TextField("Message \(transcript.agent.name)", text: $message, prompt: Text("Message \(transcript.agent.name)").foregroundStyle(Theme.faint))
+                        .textFieldStyle(.plain)
+                        .font(Theme.body(13))
+                        .foregroundStyle(Theme.text)
+                        .tint(Theme.accent)
+                        .padding(.horizontal, 10)
+                        .frame(minHeight: max(32, Theme.minTarget))
+                        .background(ChamferedRect(cut: 6).fill(Theme.void.opacity(0.65)))
+                        .overlay(ChamferedRect(cut: 6).strokeBorder(Theme.line, lineWidth: 1))
+                        .onSubmit { tell(onTell) }
+                    BarChip(title: "Send", accessibilityName: "Send to this sub-agent") { tell(onTell) }
+                }
+            }
         }
         .padding(8)
         .background(ChamferedRect(cut: 8).fill(Theme.void.opacity(0.35)))
@@ -1048,5 +1072,9 @@ struct SubAgentPanel<Rows: View>: View {
             BarChip(title: "Refresh", accessibilityName: "Fetch the transcript again", action: onRefresh)
             BarChip(title: "Back", accessibilityName: "Back to the conversation", action: onClose)
         }
+    }
+
+    private func tell(_ send: (String) -> Bool) {
+        if send(message) { message = "" }
     }
 }

@@ -275,7 +275,11 @@ extension AppModel {
     }
 
     private func householdHelloAnswered() {
-        guard household.helloAnswered(now: Date()) else { return }
+        // Asked with every session report, about one a second while a turn
+        // works: only a change is set, since setting it redraws the app.
+        var answered = household
+        guard answered.helloAnswered(now: Date()) else { return }
+        household = answered
         Task { [weak self] in
             try? await Task.sleep(nanoseconds: UInt64(HouseholdState.listGrace * 1_000_000_000))
             guard let self else { return }
