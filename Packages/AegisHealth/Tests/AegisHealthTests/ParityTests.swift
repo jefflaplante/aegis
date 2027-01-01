@@ -24,6 +24,7 @@ final class ParityTests: XCTestCase {
         "FoodBridge.wire(", "FoodBridge.readHealth(", "FoodHealthLink", "HealthCategory.allCases", "SupplementReminders.register(",
         "WaterNudges.category(", "GlanceWriter.shared.follow(food:", "FitnessTraining.follow(", "AegisSceneDelegate",
         "GlanceStore.name(in:", "openFoodLog(", "rescheduleReminders()", ".refreshable",
+        "SharedProgramme.read(",
     ]
 
     func testBothAppsUseEverySharedPart() throws {

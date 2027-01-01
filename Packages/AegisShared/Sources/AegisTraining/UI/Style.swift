@@ -106,6 +106,7 @@ enum TrainingIcon {
     /// A routine fixed to a weekday.
     static let pin = "pin.fill"
     static let note = "note.text"
+    static let share = "square.and.arrow.up"
     static let saved = "externaldrive.fill"
     static let revision = "clock.arrow.circlepath"
     static let yours = "person.fill"

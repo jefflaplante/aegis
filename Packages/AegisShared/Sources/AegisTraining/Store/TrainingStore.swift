@@ -431,6 +431,29 @@ public final class TrainingStore: @unchecked Sendable {
         }
     }
 
+    /// Writes a received programme (`ProgrammeArrival`), all of it or none,
+    /// and queues each record as if it had been made here.
+    public func add(_ records: ProgrammeArrival.Records, now: Date = Date()) throws {
+        try db.write { db in
+            let at = TrainingTime.string(now)
+            for var exercise in records.exercises {
+                exercise.updatedAt = at
+                try Self.write(exercise, db)
+                try Self.queue(.exercise, exercise.id, now, db)
+            }
+            for var routine in records.routines {
+                (routine.rev, routine.updatedAt, routine.updatedBy) = (1, at, .device)
+                try Self.write(routine, db)
+                try Self.queue(.routine, routine.id, now, db)
+            }
+            if var schedule = records.schedule {
+                schedule.rev = (try Int.fetchOne(db, sql: "SELECT rev FROM schedule WHERE id = 1") ?? 0) + 1
+                try Self.write(schedule, db)
+                try Self.queue(.schedule, Schedule.recordID, now, db)
+            }
+        }
+    }
+
     public func save(_ session: SessionRecord, now: Date = Date()) throws {
         try db.write { db in
             try Self.write(session, db)

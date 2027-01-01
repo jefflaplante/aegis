@@ -67,6 +67,7 @@ extension AppModel {
     /// `memberAccess`: called whenever that may have changed.
     func applyPersonalAccess() {
         if !demoMode { openRecords() }
+        showWaitingProgramme()
         if !foodOffered { foodLog = nil }
         if !healthOffered {
             showHealthSync = false

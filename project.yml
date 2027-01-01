@@ -176,6 +176,21 @@ targets:
         # widgets draw from (GlanceStore in AegisCore). The same name is
         # in the widget extension's Info.plist and in both entitlements.
         AegisAppGroup: group.$(AEGIS_IOS_BUNDLE_PREFIX).ios
+        # A programme someone sent (SharedProgramme in AegisTraining). Both
+        # apps read and write it, so both declare the one type.
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: Training programme
+            CFBundleTypeRole: Editor
+            LSHandlerRank: Owner
+            LSItemContentTypes: [$(AEGIS_IOS_BUNDLE_PREFIX).programme]
+        LSSupportsOpeningDocumentsInPlace: false
+        UTExportedTypeDeclarations:
+          - UTTypeIdentifier: $(AEGIS_IOS_BUNDLE_PREFIX).programme
+            UTTypeDescription: Training programme
+            UTTypeConformsTo: [public.data, public.content]
+            UTTypeTagSpecification:
+              public.filename-extension: [aegisprogramme]
+              public.mime-type: [application/x-aegis-programme]
         # A tap on a widget opens the app at aegis://widget/<name>, an
         # invite to a Conduit server at aegis://invite?….
         CFBundleURLTypes:
@@ -354,6 +369,20 @@ targets:
             UTTypeConformsTo: [public.data]
             UTTypeTagSpecification:
               public.filename-extension: [aegishealth]
+          - UTTypeIdentifier: $(AEGIS_IOS_BUNDLE_PREFIX).programme
+            UTTypeDescription: Training programme
+            UTTypeConformsTo: [public.data, public.content]
+            UTTypeTagSpecification:
+              public.filename-extension: [aegisprogramme]
+              public.mime-type: [application/x-aegis-programme]
+        # A programme someone sent (SharedProgramme in AegisTraining). Both
+        # apps read and write it, so both declare the one type.
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: Training programme
+            CFBundleTypeRole: Editor
+            LSHandlerRank: Owner
+            LSItemContentTypes: [$(AEGIS_IOS_BUNDLE_PREFIX).programme]
+        LSSupportsOpeningDocumentsInPlace: false
         # A tap on a widget opens the app at aegishealth://widget/<name>.
         CFBundleURLTypes:
           - CFBundleURLName: $(AEGIS_IOS_BUNDLE_PREFIX).health.widget

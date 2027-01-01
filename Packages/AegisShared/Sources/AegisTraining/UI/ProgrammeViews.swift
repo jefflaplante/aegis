@@ -15,7 +15,11 @@ struct ProgrammeView: View {
             .filter { routine in !rotation.contains { $0.id == routine.id } }
             .sorted { $0.name < $1.name }
         VStack(spacing: 8) {
-            TScreenHeader(title: "Programme", onBack: model.back)
+            TScreenHeader(title: "Programme", onBack: model.back) {
+                if model.snapshot.routines.contains(where: { !$0.archived && !$0.items.isEmpty }) {
+                    TButton("Share", icon: TrainingIcon.share) { model.open(.share(routineID: nil)) }
+                }
+            }
             TScreen {
                 ForEach(model.programmeChanges) { change in
                     ProgrammeChangeCard(model: model, change: change)
@@ -275,6 +279,10 @@ struct RoutineEditorView: View {
                     }
 
                     TButton("Add exercise", wide: true, icon: "plus") { picking = true }
+                    // As it is saved, so not with changes still to save.
+                    if let original, !changed, !original.archived, !original.items.isEmpty {
+                        TButton("Share this routine", wide: true, icon: TrainingIcon.share) { model.open(.share(routineID: original.id)) }
+                    }
                     if let original { archive(original) }
                     Text("Saving makes revision \((original?.rev ?? 0) + 1) and keeps this one, so a change can be taken back. A session already running keeps the routine it started with.")
                         .font(TrainingStyle.body(11)).foregroundStyle(Palette.faint)

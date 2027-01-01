@@ -55,6 +55,8 @@ public struct TrainingPane: View {
         case .exercises: ExercisesView(model: model)
         case .exerciseEditor(let id): ExerciseEditorView(model: model, exerciseID: id)
         case .sync: SyncView(model: model)
+        case .share(let id): ShareProgrammeView(model: model, routineID: id)
+        case .received: ReceivedProgrammeView(model: model)
         }
     }
 }

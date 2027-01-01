@@ -253,6 +253,11 @@ public final class AppModel: ObservableObject {
     /// Whose training, food and health records are open (AppModel+Personal).
     /// Nil: the gateway has not said yet who this identity is.
     @Published var records: RecordsPerson? = .original
+    /// A programme that was opened before it was known who is signed in.
+    var waitingProgramme: Result<SharedProgramme, SharedProgramme.Failure>?
+    /// Goes up when a received programme is there to see: the window then
+    /// shows Training.
+    @Published var programmesShown = 0
     /// What the current connection's hello declared (contract item 4).
     let helloBox = HelloBox()
     var savedViewNoticeTimer: Task<Void, Never>?

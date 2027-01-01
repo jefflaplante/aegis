@@ -25,6 +25,9 @@ final class RecordsPersonTests: XCTestCase {
         let fixture = try XCTUnwrap(Bundle.module.url(forResource: "Fixtures/stores-0.34", withExtension: nil))
         try FileManager.default.copyItem(at: fixture, to: root)
         StoreRoot.override = root
+        // A food log left open by the test before is in a folder that is gone.
+        FoodBridge.setPerson(nil)
+        FoodBridge.setPerson(.original)
     }
 
     override func tearDown() async throws {
@@ -152,5 +155,36 @@ final class RecordsPersonTests: XCTestCase {
         }
         XCTAssertEqual(hers.principal, "m_alice")
         XCTAssertEqual(PersonalUploads.header, "X-Conduit-Principal")
+    }
+
+    /// A programme opened from Messages at a cold start waits until it is
+    /// known whose Training it would be added to.
+    func testAReceivedProgrammeWaitsForWhoIsSignedIn() throws {
+        func file() throws -> URL {
+            let exercise = Exercise(id: "x", name: "Back Squat")
+            let routine = Routine(id: "r", name: "Lower", items: [RoutineItem(exerciseID: "x", sets: [SetTarget(reps: 5)])])
+            return try SharedProgramme(
+                name: "Lower", routineIDs: ["r"], in: TrainingSnapshot(exercises: [exercise], routines: [routine])
+            ).write(in: root.appendingPathComponent("Shared"))
+        }
+        let model = app("ali")
+        model.loadIdentityState()
+        XCTAssertNil(model.records)
+        XCTAssertFalse(model.openProgramme(URL(string: "aegis://widget/training")!))
+        XCTAssertTrue(model.openProgramme(try file()))
+        XCTAssertEqual(model.programmesShown, 0)
+
+        model.adoptAccess(info(alice, plugins: ["reps"]))
+        XCTAssertEqual(model.programmesShown, 1)
+        XCTAssertEqual(model.training().route, .received)
+        XCTAssertEqual(try model.training().received?.get().name, "Lower")
+        XCTAssertTrue(model.training().snapshot.routines.isEmpty)
+
+        // Someone without Training is told, and nothing is kept for later.
+        signIn(model, "bob", bob, plugins: ["fuel"])
+        XCTAssertTrue(model.openProgramme(try file()))
+        XCTAssertEqual(model.programmesShown, 1)
+        XCTAssertNil(model.waitingProgramme)
+        XCTAssertNotNil(model.currentNotice)
     }
 }

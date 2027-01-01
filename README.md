@@ -1881,6 +1881,17 @@ have two columns: what is next or in hand, and beside it the rest.
   session can be corrected or removed.
 - **Programme** holds the rotation, the routines (sets, rep range, rest,
   supersets) and the exercise list.
+- **Sharing a programme.** Programme > Share (or Share this routine, in a
+  routine) makes an `.aegisprogramme` file of the routines you tick and
+  opens the share sheet, for Messages, AirDrop or mail. It is JSON and
+  stands on its own, so the other person can use another Conduit server, or
+  Aegis Health with none. It holds sets, reps, rest, supersets and fixed
+  days; fixed weights and notes only when switched on; never sessions or
+  records. Opening one shows all of it first. What is added uses the
+  receiver's own exercise of the same name, then a standard movement, else
+  a new one, and goes at the end of the rotation, in place of it, or
+  outside it. The records are written and synced like any made by hand.
+  (`SharedProgramme`, in AegisTraining; both apps declare the file type.)
 
 Config > Training has the units (lb or kg) for new exercises and the
 default rest. Weights stay in the unit they were entered in.

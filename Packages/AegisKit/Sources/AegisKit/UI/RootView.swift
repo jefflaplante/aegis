@@ -272,9 +272,14 @@ struct InterfaceView: View {
         .onOpenURL { url in
             if model.openInvite(url) { return }
             #if os(iOS)
+            // A programme someone sent, from Messages or Files.
+            if model.openProgramme(url) { return }
             if model.openWidget(url) { pane = .training }
             #endif
         }
+        #if os(iOS)
+        .onChange(of: model.programmesShown) { _, _ in pane = .training }
+        #endif
         .overlay {
             if let pending = model.pendingInvite {
                 InviteView(model: model, pending: pending)

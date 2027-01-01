@@ -42,6 +42,32 @@ extension AppModel {
         model.requestSync()
     }
 
+    /// A programme someone sent, opened from Messages or Files. True when
+    /// the file is one. It is shown in Training once it is known whose
+    /// Training that is, which at a cold start may take the gateway.
+    @discardableResult
+    func openProgramme(_ url: URL) -> Bool {
+        guard SharedProgramme.isProgramme(url) else { return false }
+        waitingProgramme = SharedProgramme.read(url)
+        showWaitingProgramme()
+        return true
+    }
+
+    /// Called again whenever who is signed in may have changed.
+    func showWaitingProgramme() {
+        guard let programme = waitingProgramme, demoMode || records != nil else { return }
+        waitingProgramme = nil
+        guard trainingOffered else {
+            pushNotice("Training is not on for you on this gateway, so the programme was not opened.")
+            return
+        }
+        showSettings = false
+        canvasPresented = false
+        foodLog = nil
+        training().receive(programme)
+        programmesShown += 1
+    }
+
     /// Demo only (`--demo-training=<screen>`): opens the pane on one of
     /// its screens, for screenshots. `session` starts the next routine,
     /// logs a few sets and leaves a rest running; `summary` shows the

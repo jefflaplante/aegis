@@ -1,5 +1,6 @@
 import AegisDesign
 import AegisFitness
+import AegisTraining
 import Foundation
 import SwiftUI
 
@@ -18,6 +19,25 @@ public final class HealthLaunch: ObservableObject {
     /// opened then: opening would make an empty store beside the owner's.
     @Published private(set) var problem: String?
     let folders = DataFolders.standard()
+    /// A programme that was opened before there was a store to add it to.
+    private var waiting: Result<SharedProgramme, SharedProgramme.Failure>?
+
+    /// A programme someone sent, opened from Messages or Files. True when
+    /// the file is one. It waits until the owner has begun.
+    func openProgramme(_ url: URL) -> Bool {
+        guard SharedProgramme.isProgramme(url) else { return false }
+        waiting = SharedProgramme.read(url)
+        return showWaiting()
+    }
+
+    /// True when there was one and it is in Training now.
+    @discardableResult
+    func showWaiting() -> Bool {
+        guard let waiting, let home, !home.restarting else { return false }
+        self.waiting = nil
+        home.trainingModel().receive(waiting)
+        return true
+    }
 
     public func start(defaults: UserDefaults = .standard) {
         guard settle() else { return }
@@ -76,6 +96,7 @@ public struct AegisHealthRoot: View {
             WelcomeView(
                 backup: HealthBackup(folders: launch.folders, stores: HealthHome.stores),
                 begin: { launch.begin(sample: $0) }, restored: { launch.beginRestored() })
+                .onOpenURL { url in _ = launch.openProgramme(url) }
         }
     }
 }

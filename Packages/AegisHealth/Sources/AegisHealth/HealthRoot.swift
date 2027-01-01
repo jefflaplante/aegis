@@ -54,6 +54,13 @@ struct HealthRoot: View {
             }
         }
         .onOpenURL { url in
+            // A programme someone sent, from Messages or Files.
+            if HealthLaunch.shared.openProgramme(url) {
+                section = .training
+                home.foodLog = nil
+                asking = nil
+                return
+            }
             // A Home Screen or Lock Screen widget: its own page.
             switch GlanceStore.name(in: url) {
             case "training": section = .training
@@ -77,6 +84,8 @@ struct HealthRoot: View {
             }
         }
         .task {
+            // Training is what is shown first.
+            HealthLaunch.shared.showWaiting()
             home.timers.start()
             await home.syncAll()
         }
@@ -199,6 +208,8 @@ struct TrainingTab: View {
                 LocalTilesView(surface: home.progress, top: top, refresh: { await home.syncAll() })
             }
         }
+        // A received programme is in the log.
+        .onReceive(home.trainingModel().$received) { if $0 != nil { showing = 0 } }
     }
 }
 

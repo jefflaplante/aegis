@@ -14,6 +14,10 @@ public enum TrainingRoute: Hashable, Sendable {
     case exercises
     case exerciseEditor(exerciseID: String?)
     case sync
+    /// Sending routines to someone: one, or (nil) those of the rotation.
+    case share(routineID: String?)
+    /// A programme someone sent, before it is added (`received`).
+    case received
 }
 
 /// What the Training pane shows and does. Everything is read from the
@@ -40,6 +44,8 @@ public final class TrainingModel: ObservableObject {
     @Published public private(set) var lastLogged: SetRecord?
     /// The session just finished, while its summary can still undo it.
     @Published public private(set) var finished: Finished?
+    /// A programme that was opened from outside the app and not added yet.
+    @Published public private(set) var received: Result<SharedProgramme, SharedProgramme.Failure>?
     /// Demo only: a screen of the session to open on (`--demo-training`).
     @Published public var demoScreen: String?
 
@@ -989,6 +995,36 @@ public final class TrainingModel: ObservableObject {
         guard schedule.pins != snapshot.schedule.pins else { return }
         attempt("The fixed day") { try store.save(schedule, now: now()) }
         requestSync()
+    }
+
+    /// Shows a programme someone sent. Nothing is added until its owner
+    /// says so. A running session stays as it is, under it.
+    public func receive(_ programme: Result<SharedProgramme, SharedProgramme.Failure>) {
+        received = programme
+        path.removeAll { $0 == .received }
+        path.append(.received)
+    }
+
+    /// The received programme is put away, added or not.
+    public func closeReceived() {
+        received = nil
+        path.removeAll { $0 == .received }
+    }
+
+    /// Adds the chosen routines of the received programme and the
+    /// exercises they need. False: nothing was written.
+    @discardableResult
+    public func addReceived(routineIDs: Set<String>, placement: ProgrammeArrival.Placement) -> Bool {
+        guard case .success(let programme)? = received, !routineIDs.isEmpty,
+              ProgrammeArrival.fits(routineIDs.count, placement, in: snapshot) else { return false }
+        let records = ProgrammeArrival(programme, in: snapshot)
+            .records(programme, routineIDs: routineIDs, placement: placement, in: snapshot)
+        attempt("The programme") { try store.add(records, now: now()) }
+        guard problem == nil else { return false }
+        closeReceived()
+        if route != .programme { open(.programme) }
+        requestSync()
+        return true
     }
 
     public func save(_ exercise: Exercise) {
