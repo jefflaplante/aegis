@@ -28,37 +28,49 @@ final class ExerciseDrawingTests: XCTestCase {
         try TrainingDemo.load(into: store)
         let snapshot = try store.snapshot()
         let routine = try XCTUnwrap(snapshot.routines.first { !$0.items.isEmpty })
-        XCTAssertFalse(try XCTUnwrap(RoutineBody(routine, in: snapshot)).work.main.isEmpty)
+        XCTAssertFalse(try XCTUnwrap(RoutineBody(routine, in: snapshot)).work.muscles.isEmpty)
     }
 
-    private func work(_ exercises: [Exercise]) throws -> RoutineWork? {
+    private func work(_ exercises: [(exercise: Exercise, sets: Int)], warmups: Int = 0) throws -> RoutineWork? {
         let store = try TrainingStore()
-        let routine = Routine(id: "r", name: "R", rev: 1, items: exercises.map { RoutineItem(exerciseID: $0.id, sets: [SetTarget(reps: 5)]) })
-        try store.load(exercises: exercises, routines: [routine])
+        let routine = Routine(id: "r", name: "R", rev: 1, items: exercises.map { entry in
+            RoutineItem(
+                exerciseID: entry.exercise.id,
+                sets: [SetTarget](repeating: SetTarget(kind: .warmup, reps: 5), count: warmups)
+                    + [SetTarget](repeating: SetTarget(reps: 5), count: entry.sets))
+        })
+        try store.load(exercises: exercises.map(\.exercise), routines: [routine])
         return RoutineWork(routine, in: try store.snapshot())
     }
 
-    func testARoutineListsEveryMuscleOnceAndTheMostWorkedFirst() throws {
+    func testEachMuscleHasItsSetsAndTheMostWorkedIsFirst() throws {
         let found = try XCTUnwrap(work([
-            Exercise(name: "Triceps Pushdown", equipment: .cable), Exercise(name: "Bench Press", equipment: .barbell),
-            Exercise(name: "Cable Fly", equipment: .cable),
-        ]))
-        XCTAssertEqual(found.main, ["chest", "triceps"])
-        XCTAssertTrue(found.also.contains("front_delts"))
-        XCTAssertTrue(Set(found.main).isDisjoint(with: found.also))
-        XCTAssertEqual(Set(found.also).count, found.also.count)
+            (Exercise(name: "Triceps Pushdown", equipment: .cable), 2), (Exercise(name: "Bench Press", equipment: .barbell), 4),
+            (Exercise(name: "Cable Fly", equipment: .cable), 3),
+        ], warmups: 2))
+        // The chest in 4 + 3; the triceps in 2 of their own and helping in
+        // 4; the front shoulders help in 7 and the forearms in 2.
+        XCTAssertEqual(found.focus, [.init(area: "chest", focus: 7, accessory: 0), .init(area: "triceps", focus: 2, accessory: 4)])
+        XCTAssertEqual(found.accessory, [.init(area: "front_delts", focus: 0, accessory: 7), .init(area: "forearms", focus: 0, accessory: 2)])
+        XCTAssertEqual(found.figure.main, ["chest", "triceps"])
+        XCTAssertEqual(found.figure.also, ["front_delts", "forearms"])
+        XCTAssertEqual(found.figure.heat?["chest"], 1)
+        XCTAssertEqual(found.figure.heat?["front_delts"], 0.5)
         XCTAssertEqual(found.unknown, [])
     }
 
     func testAnExerciseOfYourOwnCountsByItsMuscles() throws {
+        let sled = Exercise(name: "Rex's sled thing", equipment: .other)
         let found = try XCTUnwrap(work([
-            Exercise(name: "Rex's row", equipment: .other, muscles: ["back", "biceps"]), Exercise(name: "Rex's sled thing", equipment: .other),
+            (Exercise(name: "Rex's row", equipment: .other, muscles: ["back", "biceps"]), 3), (sled, 3),
         ]))
-        XCTAssertEqual(found.main, ["lats", "mid_back"])
-        XCTAssertEqual(found.also, ["biceps"])
+        XCTAssertEqual(found.muscles, [
+            .init(area: "lats", focus: 3, accessory: 0), .init(area: "mid_back", focus: 3, accessory: 0), .init(area: "biceps", focus: 0, accessory: 3),
+        ])
         XCTAssertEqual(found.unknown, ["Rex's sled thing"])
-        XCTAssertNil(try work([Exercise(name: "Rex's sled thing", equipment: .other)]))
+        XCTAssertNil(try work([(sled, 3)]))
         XCTAssertNil(try work([]))
+        XCTAssertNil(try work([(Exercise(name: "Bench Press", equipment: .barbell), 0)], warmups: 3))
     }
 
     func testEveryMuscleOfTheCatalogIsOnTheFigure() throws {

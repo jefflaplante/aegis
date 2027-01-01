@@ -189,19 +189,20 @@ public final class FigureSide: @unchecked Sendable {
             }
             // A hair over the middle, so the halves leave no seam.
             c.clip(to: CGRect(x: -width, y: -1, width: width * 1.5 + 0.5 / k, height: 3))
-            ink(c, jobs, pen: pen, glow: k * 14 / 560)
+            ink(c, jobs, work.heats(index), pen: pen, glow: k * 14 / 560)
             c.restoreGState()
         }
         return c.makeImage()
     }
 
-    private func ink(_ c: CGContext, _ jobs: [UInt8], pen: CGFloat, glow: CGFloat) {
+    private func ink(_ c: CGContext, _ jobs: [UInt8], _ heats: [CGFloat]?, pen: CGFloat, glow: CGFloat) {
         for job in 0..<3 {
-            let (top, bottom) = FigureColor.fill[job]
             for area in areas where jobs[area.id] == UInt8(job) {
+                let heat = job > 0 ? heats?[area.id] : nil
+                let (top, bottom) = heat.map { FigureColor.fill(heat: $0, main: job == 2) } ?? FigureColor.fill[job]
                 if job == 2 {
                     c.saveGState()
-                    c.setShadow(offset: .zero, blur: glow, color: FigureColor.glow)
+                    c.setShadow(offset: .zero, blur: glow, color: heat.map(FigureColor.glow(heat:)) ?? FigureColor.glow)
                     c.setFillColor(top)
                     c.addPath(area.path)
                     c.fillPath(using: .evenOdd)
@@ -220,13 +221,17 @@ public final class FigureSide: @unchecked Sendable {
         }
         // Faint borders first, then the outlines, then the working muscles.
         var lines: [[CGPath]] = [[], [], [], []]
+        var warm: [(heat: CGFloat, main: Bool, path: CGPath)] = []
         for border in borders {
             if border.l == Self.mirror || border.r == Self.mirror {
                 let other = border.l + border.r - Self.mirror
                 if other <= 0 || other >= 90 || index.whole.contains(other) { continue }
             }
             let job = Int(max(jobs[border.l], jobs[border.r]))
-            if job > 0 {
+            if let heats, job > 0 {
+                let side = heats[border.l] > heats[border.r] ? border.l : border.r
+                warm.append((heats[side], jobs[side] == 2, border.whole))
+            } else if job > 0 {
                 lines[job + 1].append(border.whole)
             } else if border.l == 0 || border.r == 0 {
                 lines[1].append(border.whole)
@@ -244,6 +249,13 @@ public final class FigureSide: @unchecked Sendable {
             c.strokePath()
             c.restoreGState()
         }
+        // The brightest last: a border is the more worked side's.
+        c.setLineWidth(pen)
+        for line in warm.sorted(by: { $0.heat < $1.heat }) {
+            c.setStrokeColor(FigureColor.line(heat: line.heat, main: line.main))
+            c.addPath(line.path)
+            c.strokePath()
+        }
     }
 }
 
@@ -254,8 +266,9 @@ extension ExerciseGuide {
     }
 }
 
-/// The colours of the figure: not at work, working beside, at work.
-enum FigureColor {
+/// The colours of the figure: not at work, working beside, at work. And a
+/// ramp of each from little to much, for a routine.
+public enum FigureColor {
     static func srgb(_ hex: UInt32, _ alpha: CGFloat = 1) -> CGColor {
         CGColor(srgbRed: CGFloat(hex >> 16 & 255) / 255, green: CGFloat(hex >> 8 & 255) / 255, blue: CGFloat(hex & 255) / 255, alpha: alpha)
     }
@@ -265,4 +278,29 @@ enum FigureColor {
     static let fill = fills.map { (srgb($0.0), srgb($0.1)) }
     static let line = lines.map { srgb($0) }
     static let glow = srgb(0x5BE1FF, 0.53)
+
+    /// From a muscle with hardly a set to the one with the most. Even the
+    /// first is plainly lit beside one that is not worked.
+    private static let main: [UInt32] = [0x17465A, 0x2A8BA6, 0x74E8FF]
+    private static let also: [UInt32] = [0x2A3260, 0x5563A8, 0xA3B5FF]
+
+    private static func mix(_ colors: [UInt32], _ t: CGFloat, alpha: CGFloat = 1, shade: CGFloat = 1) -> CGColor {
+        let at = min(max(t, 0), 1) * CGFloat(colors.count - 1), i = min(Int(at), colors.count - 2), part = at - CGFloat(i)
+        func channel(_ shift: UInt32) -> CGFloat {
+            let a = CGFloat(colors[i] >> shift & 255), b = CGFloat(colors[i + 1] >> shift & 255)
+            return (a + (b - a) * part) / 255 * shade
+        }
+        return CGColor(srgbRed: channel(16), green: channel(8), blue: channel(0), alpha: alpha)
+    }
+
+    /// The colour of a muscle on the ramp, for a key beside the drawing.
+    public static func heat(_ t: Double, main isMain: Bool) -> CGColor { mix(isMain ? main : also, CGFloat(t)) }
+    static func fill(heat t: CGFloat, main isMain: Bool) -> (CGColor, CGColor) {
+        let ramp = isMain ? main : also
+        return (mix(ramp, t), mix(ramp, t, shade: 0.72))
+    }
+    static func line(heat t: CGFloat, main isMain: Bool) -> CGColor {
+        mix(isMain ? [0x5C9DB5, 0x9CE6F7, 0xE6FBFF] : [0x6C7BBD, 0x9DAEF5, 0xDCE3FF], t)
+    }
+    static func glow(heat t: CGFloat) -> CGColor { srgb(0x5BE1FF, 0.7 * t * t) }
 }

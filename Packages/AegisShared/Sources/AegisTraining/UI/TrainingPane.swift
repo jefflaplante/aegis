@@ -187,7 +187,12 @@ struct TrainingHomeView: View {
                             .accessibilityLabel("Fixed to \(Schedule.dayName(Schedule.weekday(of: model.clock)))s\(upcoming.doneToday ? ", done today" : "")")
                         }
                         NextFacts(routine: routine, snapshot: model.snapshot)
-                        if let works { MuscleKey(routine: works.work) }
+                        if let works {
+                            VStack(alignment: .leading, spacing: 3) {
+                                HeatKey(main: true)
+                                if !works.work.accessory.isEmpty { HeatKey(main: false) }
+                            }
+                        }
                     }
                     .frame(maxWidth: .infinity, alignment: .topLeading)
                     if let works { works }

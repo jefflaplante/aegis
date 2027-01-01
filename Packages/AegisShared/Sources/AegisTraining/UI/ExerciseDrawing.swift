@@ -55,16 +55,9 @@ struct ExerciseTile: View {
 struct MuscleKey: View {
     let main: String
     let also: String
-    /// They are muscles' names, not "main work" and "also works".
-    let named: Bool
 
     init(_ move: ExerciseGuide.Move) {
-        (main, also, named) = (ExerciseGuide.words(move.main), ExerciseGuide.words(move.also), true)
-    }
-
-    /// For a drawing of a whole routine: what the colours mean.
-    init(routine work: FigureWork) {
-        (main, also, named) = ("main work", work.also.isEmpty ? "" : "also works", false)
+        (main, also) = (ExerciseGuide.words(move.main), ExerciseGuide.words(move.also))
     }
 
     var body: some View {
@@ -81,7 +74,7 @@ struct MuscleKey: View {
                 .fixedSize(horizontal: false, vertical: true)
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(named ? "\(label): \(text)" : text)
+        .accessibilityLabel("\(label): \(text)")
     }
 }
 
@@ -212,17 +205,12 @@ private struct MovementSlider: View {
     }
 }
 
-/// Front and back with everything an exercise or a routine works, in words
-/// beside it.
+/// Front and back with everything an exercise works, in words beside it.
 struct MusclesWorked: View {
-    let main: [String]
-    let also: [String]
-
-    init(main: [String], also: [String]) { (self.main, self.also) = (main, also) }
-    init(move: ExerciseGuide.Move) { self.init(main: move.main, also: move.also) }
+    let move: ExerciseGuide.Move
 
     var body: some View {
-        let work = FigureWork(main: main, also: also)
+        let work = FigureWork(move)
         let layout = TextSize.stacks
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10)) : AnyLayout(HStackLayout(alignment: .center, spacing: 12))
         layout {
@@ -232,8 +220,8 @@ struct MusclesWorked: View {
             }
             .background(FigureView.background)
             VStack(alignment: .leading, spacing: 10) {
-                if !main.isEmpty { part("Main", main, DrawingTint.main) }
-                if !also.isEmpty { part("Also works", also, DrawingTint.also) }
+                part("Main", move.main, DrawingTint.main)
+                if !move.also.isEmpty { part("Also works", move.also, DrawingTint.also) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -294,49 +282,68 @@ struct MovementPanel: View {
     }
 }
 
-/// What a whole routine works, the muscles most of its exercises are for
-/// first. What one exercise is for is not listed again as helping another.
+/// What a whole routine works, by the sets done for each muscle.
 struct RoutineWork: Equatable {
-    let main: [String]
-    let also: [String]
+    struct Muscle: Equatable, Identifiable {
+        var id: String { area }
+        let area: String
+        /// The sets it is the focus of, and the ones it helps in.
+        let focus: Int
+        let accessory: Int
+        var weight: Double { Double(focus) + Double(accessory) * FigureWork.helping }
+    }
+
+    /// The one with the most sets first.
+    let muscles: [Muscle]
     /// Exercises nothing is known of: the owner's own, with no muscles.
     let unknown: [String]
 
-    var figure: FigureWork { FigureWork(main: main, also: also) }
+    var focus: [Muscle] { muscles.filter { $0.focus > 0 } }
+    var accessory: [Muscle] { muscles.filter { $0.focus == 0 } }
+
+    var figure: FigureWork {
+        FigureWork(
+            focus: Dictionary(uniqueKeysWithValues: muscles.map { ($0.area, Double($0.focus)) }),
+            accessory: Dictionary(uniqueKeysWithValues: muscles.map { ($0.area, Double($0.accessory)) }))
+    }
+    var spoken: String {
+        [("Focus", focus), ("Accessory", accessory)].filter { !$0.1.isEmpty }
+            .map { "\($0.0): " + $0.1.map { "\(ExerciseGuide.word($0.area)) \($0.focus > 0 ? $0.focus : $0.accessory)" }.joined(separator: ", ") }
+            .joined(separator: ". ")
+    }
 
     /// Nil when nothing is known of any of them, or the app has no drawings.
     init?(_ routine: Routine, in snapshot: TrainingSnapshot) {
         guard ExerciseGuide.shared != nil else { return nil }
-        var main: [String] = [], also: [String] = [], unknown: [String] = []
+        var sets: [String: (focus: Int, accessory: Int)] = [:], order: [String] = [], unknown: [String] = []
         for item in routine.items {
+            // A warm-up is not work.
+            let count = item.sets.filter { $0.kind != .warmup }.count
+            guard count > 0 else { continue }
             let exercise = snapshot.exercise(item.exerciseID)
+            var main: [String] = [], also: [String] = []
             if let move = exercise?.drawing {
-                main += move.main
-                also += move.also
-            } else if let areas = exercise.map({ $0.muscles.map(Self.areas(of:)) }), areas.contains(where: { !$0.isEmpty }) {
+                (main, also) = (move.main, move.also)
+            } else if let muscles = exercise?.muscles {
                 // As in the exercise's own list: the first is what it is for.
-                main += areas.first ?? []
-                also += areas.dropFirst().flatMap { $0 }
-            } else {
+                main = muscles.first.map(Self.areas(of:)) ?? []
+                also = muscles.dropFirst().flatMap(Self.areas(of:))
+            }
+            if main.isEmpty, also.isEmpty {
                 let name = snapshot.exerciseName(item.exerciseID)
                 if !unknown.contains(name) { unknown.append(name) }
             }
+            // Once a set for each, however often it is named.
+            var counted = Set<String>()
+            for area in main + also where counted.insert(area).inserted {
+                if sets[area] == nil { order.append(area) }
+                if main.contains(area) { sets[area, default: (0, 0)].focus += count } else { sets[area, default: (0, 0)].accessory += count }
+            }
         }
-        guard !main.isEmpty || !also.isEmpty else { return nil }
-        self.main = Self.ranked(main)
-        self.also = Self.ranked(also.filter { !main.contains($0) })
+        guard !sets.isEmpty else { return nil }
+        muscles = order.map { Muscle(area: $0, focus: sets[$0]!.focus, accessory: sets[$0]!.accessory) }.enumerated()
+            .sorted { ($0.element.weight, -$0.offset) > ($1.element.weight, -$1.offset) }.map(\.element)
         self.unknown = unknown
-    }
-
-    /// The most frequent first, else as they come.
-    private static func ranked(_ areas: [String]) -> [String] {
-        var count: [String: Int] = [:], order: [String] = []
-        for area in areas {
-            if count[area] == nil { order.append(area) }
-            count[area, default: 0] += 1
-        }
-        return order.enumerated()
-            .sorted { (count[$0.element]!, -$0.offset) > (count[$1.element]!, -$1.offset) }.map(\.element)
     }
 
     /// The figure's areas for a muscle as the exercises name it.
@@ -355,40 +362,107 @@ struct RoutineWork: Equatable {
     private static let known = Set(ExerciseGuide.shared?.moves.flatMap { $0.main + $0.also } ?? [])
 }
 
-/// On a routine's own screen: everything its exercises work.
+/// What the colours of a routine's body mean: what it is, and from a few
+/// sets to many.
+struct HeatKey: View {
+    let main: Bool
+
+    var body: some View {
+        HStack(spacing: 6) {
+            LinearGradient(
+                colors: [0, 0.5, 1].map { Color(cgColor: FigureColor.heat($0, main: main)) }, startPoint: .leading, endPoint: .trailing)
+                .frame(width: 34, height: 8)
+            Text(main ? "focus" : "accessory").font(TrainingStyle.mono(10)).foregroundStyle(Palette.dim).lineLimit(1)
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+/// On a routine's own screen: everything its exercises work, the focus in
+/// one colour and what only helps in the other, brighter with more sets.
 struct RoutineMusclesPanel: View {
     let work: RoutineWork
 
     var body: some View {
-        TPanel(title: "Muscles worked", icon: TrainingIcon.body) {
-            MusclesWorked(main: work.main, also: work.also)
+        let figure = work.figure
+        let layout = TextSize.stacks
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10)) : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
+        TPanel(title: "Muscles worked", icon: TrainingIcon.body, trailing: "work sets") {
+            layout {
+                HStack(spacing: 2) {
+                    BodyView(figure, side: .front).frame(width: 88, height: 164)
+                    BodyView(figure, side: .back).frame(width: 88, height: 164)
+                }
+                .background(FigureView.background)
+                .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 10) {
+                    part("Focus", work.focus, figure, DrawingTint.main)
+                    part("Accessory", work.accessory, figure, DrawingTint.also)
+                }
+                .frame(maxWidth: .infinity)
+            }
+            Text("Brighter is more sets; a set as accessory counts half.\(mixed ? " +n: sets it also helps in." : "")")
+                .font(TrainingStyle.mono(10)).foregroundStyle(Palette.dim)
+                .fixedSize(horizontal: false, vertical: true)
             if !work.unknown.isEmpty {
                 Text("Not counted, no muscles set: \(work.unknown.joined(separator: ", ")).")
-                    .font(TrainingStyle.mono(11)).foregroundStyle(Palette.dim)
+                    .font(TrainingStyle.mono(10)).foregroundStyle(Palette.dim)
                     .fixedSize(horizontal: false, vertical: true)
             }
             DrawingCredit()
         }
     }
+
+    private var mixed: Bool { work.focus.contains { $0.accessory > 0 } }
+
+    @ViewBuilder
+    private func part(_ title: String, _ muscles: [RoutineWork.Muscle], _ figure: FigureWork, _ tint: Color) -> some View {
+        if !muscles.isEmpty {
+            VStack(alignment: .leading, spacing: 4) {
+                TLabel(title, color: tint, size: 10)
+                ForEach(muscles) { row($0, figure) }
+            }
+        }
+    }
+
+    private func row(_ muscle: RoutineWork.Muscle, _ figure: FigureWork) -> some View {
+        let isFocus = muscle.focus > 0
+        let name = ExerciseGuide.word(muscle.area), title = name.prefix(1).uppercased() + name.dropFirst()
+        return HStack(spacing: 7) {
+            Rectangle().fill(Color(cgColor: FigureColor.heat(figure.heat?[muscle.area] ?? 0, main: isFocus))).frame(width: 9, height: 9)
+            Text(title).font(TrainingStyle.body(13)).foregroundStyle(Palette.text).lineLimit(1).minimumScaleFactor(0.75)
+            Spacer(minLength: 4)
+            HStack(spacing: 3) {
+                Text("\(isFocus ? muscle.focus : muscle.accessory)").foregroundStyle(Palette.text)
+                if isFocus, muscle.accessory > 0 { Text("+\(muscle.accessory)").foregroundStyle(DrawingTint.also) }
+            }
+            .font(TrainingStyle.mono(12)).lineLimit(1).fixedSize()
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(
+            isFocus ? "\(title), focus of \(muscle.focus) sets\(muscle.accessory > 0 ? ", helps in \(muscle.accessory)" : "")"
+                : "\(title), helps in \(muscle.accessory) sets")
+    }
 }
 
 /// The same beside the next routine's name and facts.
 struct RoutineBody: View {
-    let work: FigureWork
+    let work: RoutineWork
 
     init?(_ routine: Routine, in snapshot: TrainingSnapshot) {
         guard let work = RoutineWork(routine, in: snapshot) else { return nil }
-        self.work = work.figure
+        self.work = work
     }
 
     var body: some View {
+        let figure = work.figure
         HStack(spacing: 0) {
-            BodyView(work, side: .front).frame(width: 80, height: 150)
-            BodyView(work, side: .back).frame(width: 80, height: 150)
+            BodyView(figure, side: .front).frame(width: 80, height: 150)
+            BodyView(figure, side: .back).frame(width: 80, height: 150)
         }
         .background(FigureView.background)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Works \(ExerciseGuide.words(work.main.sorted()))")
+        .accessibilityLabel("Sets by muscle. \(work.spoken)")
         .accessibilityAddTraits(.isImage)
     }
 }

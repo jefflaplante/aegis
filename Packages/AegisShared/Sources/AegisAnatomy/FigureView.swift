@@ -96,7 +96,7 @@ public struct BodyView: View {
     public var body: some View {
         GeometryReader { space in
             let size = space.size
-            let key = "\(size.width)x\(size.height)@\(scale)|\(side?.rawValue ?? "")|\(height ?? 0)|\(work.main.sorted())|\(work.also.sorted())"
+            let key = "\(size.width)x\(size.height)@\(scale)|\(side?.rawValue ?? "")|\(height ?? 0)|\(work.main.sorted())|\(work.also.sorted())|\(Self.heats(work))"
             ZStack {
                 if let image = made?.key == key ? made?.image : BodyImages.held(key) {
                     Image(decorative: image, scale: scale).resizable()
@@ -111,6 +111,10 @@ public struct BodyView: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(label)
         .accessibilityAddTraits(.isImage)
+    }
+
+    private static func heats(_ work: FigureWork) -> String {
+        (work.heat ?? [:]).sorted { $0.key < $1.key }.map { "\($0.value)" }.joined(separator: ",")
     }
 
     private var label: String {

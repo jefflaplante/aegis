@@ -142,6 +142,27 @@ final class ExerciseGuideTests: XCTestCase {
         keep(tile, "body-tile")
     }
 
+    /// More sets, brighter: the same muscle at four strengths.
+    func testAMuscleIsBrighterTheMoreIsDoneForIt() throws {
+        let guide = try guide()
+        func light(_ chest: Double, focus: Bool) throws -> Double {
+            let work = FigureWork(focus: focus ? ["chest": chest, "quads": 10] : ["quads": 10], accessory: focus ? [:] : ["chest": chest])
+            let window = FigureSide.Window(top: 0.2, height: 0.12)
+            let image = try XCTUnwrap(guide.front.image(work, window: window, pixels: CGSize(width: 90, height: 90), scale: 3))
+            let data = try XCTUnwrap(image.dataProvider?.data as Data?)
+            return data.reduce(0) { $0 + Double($1) } / Double(data.count)
+        }
+        for focus in [true, false] {
+            let lights = try [0, 1, 5, 10].map { try light($0, focus: focus) }
+            for (less, more) in zip(lights, lights.dropFirst()) { XCTAssertGreaterThan(more, less + 1, "\(lights)") }
+        }
+        let routine = FigureWork(
+            focus: ["lats": 12, "mid_back": 9, "biceps": 3], accessory: ["biceps": 12, "rear_delts": 12, "forearms": 15, "lower_back": 2])
+        for side in [guide.front, guide.back] {
+            keep(try XCTUnwrap(side.image(routine, window: .whole, pixels: CGSize(width: 528, height: 984), scale: 3)), "routine-\(side.name.rawValue)")
+        }
+    }
+
     #if canImport(Metal)
     /// The moving figure on the real graphics chip, without a window.
     @MainActor

@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 
 /// How every standard exercise is done and what it works: a figure that
@@ -149,21 +150,47 @@ public final class ExerciseGuide: @unchecked Sendable {
     public static func words(_ areas: [String]) -> String { areas.map(word).joined(separator: ", ") }
 }
 
-/// What lights up on the figure: the main muscles and the ones beside them.
+/// What lights up on the figure: the main muscles and the ones beside them,
+/// or, for a whole routine, each muscle by how much is done for it.
 public struct FigureWork: Hashable, Sendable {
     public let main: Set<String>
     public let also: Set<String>
+    /// 0 to 1 for each muscle of a routine, 1 for the one worked most. Nil
+    /// for one exercise, which has main muscles and helpers instead.
+    public let heat: [String: Double]?
 
     public init(main: some Sequence<String>, also: some Sequence<String>) {
         self.main = Set(main)
         self.also = Set(also).subtracting(self.main)
+        heat = nil
     }
 
     public init(_ move: ExerciseGuide.Move) { self.init(main: move.main, also: move.also) }
 
-    /// A routine's: what any of its exercises is for, and what any works.
-    public init(_ moves: [ExerciseGuide.Move]) {
-        self.init(main: moves.flatMap(\.main), also: moves.flatMap(\.also))
+    /// What a set counts for a muscle that only helps in it, as in reps'
+    /// recovery estimate.
+    public static let helping = 0.5
+
+    /// A routine's, by sets: the ones a muscle is the focus of, and the
+    /// ones it helps in. A muscle that is the focus of any is a main one.
+    /// The one with the most is the brightest, and the others stand in
+    /// proportion to it.
+    public init(focus: [String: Double], accessory: [String: Double]) {
+        let focus = focus.filter { $0.value > 0 }, accessory = accessory.filter { $0.value > 0 }
+        let sum = focus.merging(accessory.mapValues { $0 * Self.helping }, uniquingKeysWith: +), most = sum.values.max() ?? 1
+        main = Set(focus.keys)
+        also = Set(accessory.keys).subtracting(focus.keys)
+        heat = sum.mapValues { $0 / most }
+    }
+
+    /// `heat` by an area's number.
+    func heats(_ index: Figure.Index) -> [CGFloat]? {
+        guard let heat else { return nil }
+        var out = [CGFloat](repeating: 0, count: 256)
+        for (name, value) in heat {
+            for id in index.numbers(of: name) { out[id] = CGFloat(value) }
+        }
+        return out
     }
 
     /// 2 for a main area, 1 for one beside it, else 0, by an area's number.
