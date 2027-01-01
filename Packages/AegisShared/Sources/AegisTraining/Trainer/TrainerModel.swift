@@ -51,14 +51,19 @@ public final class TrainerModel: ObservableObject {
 
     /// The trainer's side beside the owner's training. Nil: its store
     /// could not be opened, and the owner's `problem` says so. `sample`:
-    /// with invented clients, as long as there are none.
-    public static func standard(mine: TrainingModel, person: RecordsPerson = .original, demo: Bool = false, sample: Bool = false) -> TrainerModel? {
+    /// with invented clients, as long as there are none. `first`: what is to
+    /// be done with the folder before it is opened.
+    public static func standard(
+        mine: TrainingModel, person: RecordsPerson = .original, demo: Bool = false, sample: Bool = false, first: (URL) throws -> Void = { _ in }
+    ) -> TrainerModel? {
         do {
             var root = try TrainerStore.defaultRoot(for: person)
             if demo {
                 // The demo keeps nothing.
                 root = FileManager.default.temporaryDirectory.appendingPathComponent("Trainer demo", isDirectory: true)
                 try? FileManager.default.removeItem(at: root)
+            } else {
+                try first(root)
             }
             let desk = TrainerModel(store: try TrainerStore(root: root), mine: mine, isDemo: demo)
             if demo || sample { TrainerDemo.load(into: desk) }

@@ -89,6 +89,29 @@ final class ClientBackupTests: XCTestCase {
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: pad.folder.deletingLastPathComponent().path), ["Trainer"])
     }
 
+    /// Killed between any two steps of the swap, one whole set is there.
+    func testARestoreCutShortLeavesOneSet() async throws {
+        let files = FileManager.default, mac = backup("mac", keys())
+        let beside = mac.folder.deletingLastPathComponent()
+        let (before, checking) = (beside.appendingPathComponent("Trainer.before"), beside.appendingPathComponent("Trainer.checking"))
+        func set(_ name: String, _ folder: URL) throws { try TrainerStore(root: folder).save(TrainerClient(id: name, slot: name, name: name, added: Date())) }
+        func names() throws -> [String] {
+            try ClientBackup.settle(mac.folder)
+            XCTAssertEqual(try files.contentsOfDirectory(atPath: beside.path), ["Trainer"])
+            return try TrainerStore(root: mac.folder).clients().map(\.name)
+        }
+        try set("Old", mac.folder)
+        try set("New", checking)
+        XCTAssertEqual(try names(), ["Old"], "before anything moved")
+        try set("New", checking)
+        try files.moveItem(at: mac.folder, to: before)
+        XCTAssertEqual(try names(), ["Old"], "the old set aside, the new one not in")
+        try files.moveItem(at: mac.folder, to: before)
+        try set("New", mac.folder)
+        XCTAssertEqual(try names(), ["New"], "the new set in, the old one still there")
+        XCTAssertEqual(try names(), ["New"], "and nothing to do")
+    }
+
     /// What a file says of a server was true when it was made.
     func testARestoredSetKnowsNoServer() async throws {
         let here = keys()

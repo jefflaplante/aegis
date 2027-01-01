@@ -140,4 +140,103 @@ final class TrainerGatewayTests: XCTestCase {
         let none = try await GatewayTrainer(person: .original).list(robin.id)
         XCTAssertEqual(none, [])
     }
+
+    private func lift(_ phone: TrainingModel, weight: Double) {
+        phone.start(Programme.rotation(in: phone.snapshot)[0])
+        phone.setWeight(weight)
+        phone.logSet()
+        phone.finish()
+        phone.commitFinish()
+    }
+
+    private func answer(_ phone: TrainingModel) throws -> Data {
+        try Data(contentsOf: try XCTUnwrap(phone.progressFile(phone.trainers[0].trainer)).url)
+    }
+
+    /// Two clients of one trainer, with everything that goes wrong between
+    /// phones: a file that never came, one that came twice, a program passed
+    /// on, and a new phone. Each goes to the trainer's other device by way of
+    /// the server, and the trainer's own training is what it was.
+    func testLostRepeatedPassedOnAndANewPhone() async throws {
+        guard TestGateway.current != nil else { throw XCTSkip("Needs a test gateway.") }
+        let app = AppModel()
+        app.connect()
+        defer { app.disconnect() }
+        await wait("online") { app.connection == .online }
+        let mac = try desk("mac"), pad = try desk("pad")
+        await mac.syncWithServer()
+        for client in mac.clients { mac.deleteClient(client.id) }
+        let mine = [mac, pad].map(\.mine.snapshot)
+
+        let (robin, one) = try client("Robin Example", mac, day: 0), (sam, two) = try client("Sam Sample", mac, day: 1)
+        func phone(_ program: TrainerProgram) throws -> TrainingModel {
+            let phone = TrainingModel(store: try TrainingStore())
+            phone.receive(SharedProgramme.read(try XCTUnwrap(mac.makeFile(program.id))))
+            mac.sent(program.id)
+            XCTAssertTrue(phone.addFromTrainer(theirs: [], shares: true, placement: .after))
+            return phone
+        }
+        func sessions(_ desk: TrainerModel, _ id: String) -> Int { desk.training(of: id).snapshot.finished.count }
+        func weights(_ desk: TrainerModel, _ id: String) -> Set<Double> { Set(desk.training(of: id).snapshot.sets.compactMap(\.weight)) }
+
+        let robins = try phone(one), sams = try phone(two)
+        lift(sams, weight: 62.5)
+        mac.receive(.success(try answer(sams)))
+        XCTAssertTrue(mac.assign(to: sam.id))
+
+        // The first file never comes; the second has both sessions.
+        lift(robins, weight: 101)
+        let lost = try answer(robins)
+        lift(robins, weight: 102)
+        let second = try answer(robins)
+        mac.receive(.success(second))
+        XCTAssertTrue(mac.assign(to: robin.id))
+        await sync(mac, pad)
+        XCTAssertEqual(weights(pad, robin.id), [101, 102])
+
+        // The same again, and the lost one late, on the other device.
+        let before = pad.training(of: robin.id).snapshot
+        for data in [second, lost, second] {
+            pad.receive(.success(data))
+            guard case .added(let added)? = pad.arrival else { return XCTFail("\(String(describing: pad.arrival))") }
+            XCTAssertEqual(added.clientID, robin.id)
+            XCTAssertTrue(added.difference.isNothing)
+            pad.discardArrival()
+        }
+        XCTAssertEqual(pad.training(of: robin.id).snapshot.sets, before.sets)
+        await sync(pad, mac)
+        XCTAssertEqual(sessions(mac, robin.id), 2)
+
+        // Robin's program in a friend's hands: asked about, and someone else.
+        let friends = try phone(one)
+        lift(friends, weight: 45)
+        pad.receive(.success(try answer(friends)))
+        guard case .asks? = pad.arrival else { return XCTFail("\(String(describing: pad.arrival))") }
+        XCTAssertEqual(weights(pad, robin.id), [101, 102], "nothing is taken before the trainer says whose it is")
+        XCTAssertTrue(pad.assign(to: nil, name: "Kim Invented"))
+        let kim = try XCTUnwrap(pad.clients.first { $0.name == "Kim Invented" })
+        await sync(pad, mac)
+
+        // Robin's new phone: asked about, and the same person.
+        let newer = try phone(one)
+        lift(newer, weight: 103)
+        mac.receive(.success(try answer(newer)))
+        guard case .asks? = mac.arrival else { return XCTFail("\(String(describing: mac.arrival))") }
+        XCTAssertTrue(mac.assign(to: robin.id))
+        await sync(mac, pad)
+        // From then on neither device asks.
+        lift(newer, weight: 104)
+        pad.receive(.success(try answer(newer)))
+        guard case .added? = pad.arrival else { return XCTFail("\(String(describing: pad.arrival))") }
+        await sync(pad, mac)
+
+        for desk in [mac, pad] {
+            XCTAssertEqual(Set(desk.clients.map(\.name)), ["Robin Example", "Sam Sample", "Kim Invented"])
+            XCTAssertEqual(weights(desk, robin.id), [101, 102, 103, 104])
+            XCTAssertEqual(weights(desk, sam.id), [62.5])
+            XCTAssertEqual(weights(desk, kim.id), [45])
+            XCTAssertEqual(try desk.store.toSend(), [])
+        }
+        for (desk, was) in zip([mac, pad], mine) { XCTAssertEqual(desk.mine.snapshot, was) }
+    }
 }

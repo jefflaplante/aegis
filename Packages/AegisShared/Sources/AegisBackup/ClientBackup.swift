@@ -85,6 +85,19 @@ public struct ClientBackup {
         return (counts["clients"] ?? 0, counts["sessions"] ?? 0)
     }
 
+    /// Before the clients are opened: a restore that was cut short is put
+    /// right. Where the new set had not come in yet, the old one goes back.
+    public static func settle(_ folder: URL) throws {
+        let files = FileManager.default, backup = ClientBackup(folder: folder)
+        backup.forget()
+        guard files.fileExists(atPath: backup.before.path) else { return }
+        if files.fileExists(atPath: folder.path) {
+            try files.removeItem(at: backup.before)
+        } else {
+            try files.moveItem(at: backup.before, to: folder)
+        }
+    }
+
     /// Throws away what `examine` unpacked.
     public func forget() { try? FileManager.default.removeItem(at: checking) }
 

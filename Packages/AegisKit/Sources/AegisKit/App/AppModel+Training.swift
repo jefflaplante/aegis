@@ -74,7 +74,7 @@ extension AppModel {
     func trainer() -> TrainerModel? {
         if let desk = trainerModels[demoMode] { return desk }
         guard demoMode || records != nil else { return nil }
-        let desk = TrainerModel.standard(mine: training(), person: records ?? .original, demo: demoMode)
+        let desk = TrainerModel.standard(mine: training(), person: records ?? .original, demo: demoMode, first: ClientBackup.settle)
         trainerModels[demoMode] = desk
         if !demoMode { desk?.attachServer(GatewayTrainer(person: records ?? .original)) }
         return desk
