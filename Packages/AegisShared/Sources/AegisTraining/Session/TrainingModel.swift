@@ -417,9 +417,13 @@ public final class TrainingModel: ObservableObject {
     /// The effort of the set just logged, from the toast. Tapping the
     /// chip that is lit clears it.
     public func rateLast(_ rpe: Double) {
-        guard var last = lastLogged else { return }
+        // As it is stored now: it may have been corrected since.
+        guard let id = lastLogged?.id else { return }
+        guard var last = (try? store.set(id: id)) ?? nil, !last.deleted else {
+            lastLogged = nil
+            return
+        }
         last.rpe = last.rpe == rpe ? nil : rpe
-        lastLogged = last
         update(last)
     }
 
@@ -819,6 +823,7 @@ public final class TrainingModel: ObservableObject {
     /// Corrects a set, in the running session or any other.
     public func update(_ set: SetRecord) {
         attempt("The set") { try store.save(set, now: now()) }
+        if lastLogged?.id == set.id { lastLogged = set }
         if var plan, plan.sessionID == set.sessionID {
             plan.reflect(set)
             keep(plan)
@@ -828,6 +833,7 @@ public final class TrainingModel: ObservableObject {
     /// Removes a set: a tombstone, so the removal can be sent on.
     public func remove(_ set: SetRecord) {
         attempt("The removal") { try store.removeSet(id: set.id, now: now()) }
+        if lastLogged?.id == set.id { lastLogged = nil }
         if var plan, plan.sessionID == set.sessionID {
             plan.forget(setID: set.id)
             keep(plan)

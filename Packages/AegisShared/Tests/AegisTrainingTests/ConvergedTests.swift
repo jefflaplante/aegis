@@ -325,6 +325,31 @@ final class SessionChangeTests: XCTestCase {
         XCTAssertEqual(try model.store.set(id: logged.id)?.deleted, true, "a removal on its way to the server")
     }
 
+    /// The effort tapped after a correction used to write the set back as
+    /// it was first logged, and to bring a removed one back.
+    func testRatingTheLastSetKeepsItsCorrection() throws {
+        let model = try model()
+        model.start(model.nextRoutine)
+        model.logSet()
+        var set = try XCTUnwrap(model.lastLogged)
+        set.weight = 47.5
+        set.reps = 3
+        model.update(set)
+        XCTAssertEqual(model.lastLogged?.weight, 47.5, "the toast shows the correction")
+        model.rateLast(8)
+        var stored = try XCTUnwrap(model.store.set(id: set.id))
+        XCTAssertEqual([stored.weight, Double(stored.reps ?? 0), stored.rpe], [47.5, 3, 8])
+        XCTAssertEqual(model.lastLogged?.rpe, 8)
+        model.rateLast(8)
+        stored = try XCTUnwrap(model.store.set(id: set.id))
+        XCTAssertNil(stored.rpe, "the lit one clears it")
+
+        model.remove(stored)
+        XCTAssertNil(model.lastLogged)
+        model.rateLast(9)
+        XCTAssertEqual(try model.store.set(id: set.id)?.deleted, true)
+    }
+
     func testTypedExercisesGoInTheirPlace() throws {
         let model = try model()
         model.start(model.nextRoutine)
