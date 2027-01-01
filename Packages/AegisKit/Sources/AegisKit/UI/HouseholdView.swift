@@ -67,6 +67,7 @@ struct HouseholdSheetView: View {
                 .contentShape(Rectangle())
                 .onTapGesture { model.closeHousehold() }
             }
+            .swipeBack(isEnabled: model.household.open != nil, closeItem)
             // Escape goes back from an item, then closes.
             .background(
                 Button("Close") {
@@ -151,6 +152,11 @@ struct HouseholdSheetView: View {
 
     // MARK: One item
 
+    private func closeItem() {
+        confirmingDelete = nil
+        model.closeSharedItem()
+    }
+
     private func detail(_ item: SharedItem) -> some View {
         let title = HouseholdState.displayTitle(item)
         let audience = item.audienceNames.map { HouseholdText.line($0, limit: 40) }.filter { !$0.isEmpty }
@@ -185,10 +191,7 @@ struct HouseholdSheetView: View {
                     }
                 }
                 HStack(spacing: 10) {
-                    HUDButton(title: "Back", tint: Theme.dim) {
-                        confirmingDelete = nil
-                        model.closeSharedItem()
-                    }
+                    HUDButton(title: "Back", tint: Theme.dim, action: closeItem)
                     .fixedSize()
                     Spacer(minLength: 0)
                     if model.household.canDelete(item.id) {

@@ -1891,12 +1891,12 @@ have two columns: what is next or in hand, and beside it the rest.
   its numbers change only together with reps, whose `docs/recovery.md`
   gives their sources.
 - **Going back.** On iPhone and iPad a swipe to the right, from anywhere
-  on a screen, does what its back button does; the food log's screens and
-  Aegis's transcripts and memos do the same. What moves sideways itself (a
-  slider, the turning figure, a strip) keeps its drags. A form with unsaved
-  changes, and a screen with a question over it, are left with the buttons
-  only. A new screen with a back button takes `swipeBack`, and a form
-  `holdsSwipeBack`.
+  on a screen, does what its back button does; the food log's screens
+  and Aegis's transcripts, memos and Household notes do the same. What
+  moves sideways itself (a slider, the turning figure, a strip) keeps
+  its drags. A form with unsaved changes, and a screen with a question
+  over it, are left with the buttons only. A new screen with a back
+  button takes `swipeBack`, and a form `holdsSwipeBack`.
 - **Rest timer.** Logging a set starts it and the next log cancels it;
   +30 s and Skip rest change it. It is kept as an end time, so it is right
   after the app has been in the background. It also shows as a Live
