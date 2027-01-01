@@ -50,6 +50,8 @@ struct Conversation: Identifiable {
     /// What was typed but not sent.
     var draft = ""
     var subagents: [SessionSubAgent] = []
+    /// The work of the turn that runs in the thread, while it runs.
+    var run: RunState?
     var outbox: [Outgoing] = []
     /// A session has been asked for and not yet answered.
     var awaitingSession = false

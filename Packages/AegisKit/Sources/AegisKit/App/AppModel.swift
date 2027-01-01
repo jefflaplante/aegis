@@ -1087,8 +1087,14 @@ public final class AppModel: ObservableObject {
 
         case .sessionInfo(let info):
             // Routed here by its session key, so it is this thread's.
-            session.apply(info)
-            if let subagents = info.subagents {
+            // While a turn works this comes about once a second, mostly
+            // with nothing new: what did not change is not set again, so
+            // it does not redraw what shows it.
+            var status = session
+            status.apply(info)
+            if status != session { session = status }
+            if threads[scopeIndex].run != info.run { threads[scopeIndex].run = info.run }
+            if let subagents = info.subagents, subagents != threads[scopeIndex].subagents {
                 let wereRunning = threads[scopeIndex].subagents.filter(\.isRunning).count
                 threads[scopeIndex].subagents = subagents
                 subAgentsChanged(subagents)

@@ -315,6 +315,22 @@ extension AppModel {
         send("/stop \(agent.sessionKey)")
     }
 
+    /// Sends a running sub-agent a message. It reads it before its next
+    /// step; the thread's own turn is not touched.
+    public func tellSubAgent(_ agent: SessionSubAgent, _ text: String) -> Bool {
+        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard agent.isRunning, !text.isEmpty, send("/tell \(agent.sessionKey) \(text)") else { return false }
+        if openSubAgent?.agent.id == agent.id { openSubAgent?.items.append(ChatItem(role: .user, text: text)) }
+        return true
+    }
+
+    /// The work of the turn running in the thread on screen, once there is
+    /// enough of it to follow.
+    public var activeRun: RunState? {
+        guard threads[scopeIndex].busy || demoMode, let run = threads[scopeIndex].run, run.worthShowing else { return nil }
+        return run
+    }
+
     /// Closes a sub-agent: it is taken off the list, and stopped first if
     /// it is still running. The gateway keeps its session.
     public func closeSubAgent(_ agent: SessionSubAgent) {
@@ -509,9 +525,10 @@ extension AppModel {
         notes.items = [ChatItem(role: .assistant, text: "The draft is ready: three changes, one known issue.")]
         threads = [threads[0], survey, notes]
         threads[0].subagents = [
-            SessionSubAgent(sessionKey: "sub-1", label: "rollout-history", task: "Collect the rollout history", status: "running"),
+            SessionSubAgent(sessionKey: "sub-1", label: "rollout-history", task: "Collect the rollout history", status: "running", run: .demoSubAgent),
             SessionSubAgent(sessionKey: "sub-2", label: "error-rates", task: "Compare error rates", status: "completed"),
         ]
+        if ProcessInfo.processInfo.arguments.contains("--demo-run") { threads[0].run = .demo }
         // The list is shown as the gateway keeps it, with an archive.
         loadDemoThreadSync()
     }

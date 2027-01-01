@@ -194,6 +194,7 @@ struct ChatView: View {
                 SubAgentPanel(
                     transcript: open,
                     onStop: { model.stopSubAgent(open.agent) },
+                    onTell: readOnly ? nil : { model.tellSubAgent(open.agent, $0) },
                     onRefresh: { model.refreshSubAgent() },
                     onClose: { model.closeSubAgent() }
                 ) {
@@ -223,7 +224,13 @@ struct ChatView: View {
                         onSettle: { model.swipeThread(forward: $0) },
                         onEntered: { model.threadSwipeEntry = nil }))
             }
-            if !model.activity.isEmpty, model.openSubAgent == nil { activityStrip }
+            if model.openSubAgent == nil {
+                if let run = model.activeRun {
+                    RunStrip(run: run)
+                } else if !model.activity.isEmpty {
+                    activityStrip
+                }
+            }
             if voice.isListening { listeningReadout }
             if !readOnly, !model.pendingAttachments.isEmpty { attachmentStrip }
             if !readOnly, let open = menuView { open }
