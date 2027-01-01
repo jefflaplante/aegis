@@ -5,12 +5,28 @@ import SwiftUI
 /// it is drawn at once, with or without a gateway.
 public struct TrainingPane: View {
     @ObservedObject private var model: TrainingModel
+    private let bleed: CGFloat
 
-    public init(model: TrainingModel) {
+    /// `bleed`: how far the session's header and bottom bar run past the
+    /// pane's sides. Nil where the pane fills the window, 0 beside
+    /// something else.
+    public init(model: TrainingModel, bleed: CGFloat? = nil) {
         self.model = model
+        self.bleed = bleed ?? SessionView.barBleed
     }
 
     public var body: some View {
+        if TrainingColumns.possible {
+            GeometryReader { room in
+                pane.environment(\.trainingColumns, TrainingColumns.fit(width: room.size.width))
+            }
+            .environment(\.trainingBleed, bleed)
+        } else {
+            pane.environment(\.trainingBleed, bleed)
+        }
+    }
+
+    private var pane: some View {
         VStack(alignment: .leading, spacing: 8) {
             if let problem = model.problem {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -43,6 +59,52 @@ public struct TrainingPane: View {
     }
 }
 
+/// Two columns where the pane is wide enough for them: an iPad.
+enum TrainingColumns {
+    /// A phone keeps its one column, on its side too.
+    @MainActor static var possible: Bool {
+        #if os(iOS)
+        UIDevice.current.userInterfaceIdiom == .pad
+        #else
+        false
+        #endif
+    }
+
+    /// Each column is then about as wide as a phone's screen. Larger text
+    /// needs more room.
+    static func fit(width: CGFloat) -> Bool { width >= TrainingStyle.scaled(680) }
+}
+
+extension EnvironmentValues {
+    @Entry var trainingColumns = false
+    @Entry var trainingBleed: CGFloat = SessionView.barBleed
+}
+
+/// Two parts of a screen: side by side where there is room, else one
+/// under the other, in the stack this is put in.
+struct TColumns<Leading: View, Trailing: View>: View {
+    @Environment(\.trainingColumns) private var sideBySide
+    @ViewBuilder var leading: () -> Leading
+    @ViewBuilder var trailing: () -> Trailing
+
+    var body: some View {
+        if sideBySide {
+            HStack(alignment: .top, spacing: 12) {
+                column(leading)
+                column(trailing)
+            }
+        } else {
+            leading()
+            trailing()
+        }
+    }
+
+    private func column(_ content: () -> some View) -> some View {
+        VStack(alignment: .leading, spacing: 12, content: content)
+            .frame(maxWidth: .infinity, alignment: .topLeading)
+    }
+}
+
 /// A screen's content, scrolling under its header.
 struct TScreen<Content: View>: View {
     @ViewBuilder var content: () -> Content
@@ -64,34 +126,37 @@ struct TrainingHomeView: View {
 
     var body: some View {
         TScreen {
-            if let plan = model.plan {
-                running(plan)
-            } else {
-                if let session = model.continuable { justFinished(session) }
-                next
-            }
-            // The newest change the assistant or the server made to a
-            // routine. The others are on the Programme screen.
-            let changes = model.programmeChanges
-            if let change = changes.first {
-                ProgrammeChangeCard(model: model, change: change, more: changes.count - 1)
-            }
-            week
-            records
-            TPanel {
-                TRow(
-                    title: "History", detail: "\(model.snapshot.finished.count) sessions", icon: TrainingIcon.history
-                ) { model.open(.history) }
-                TRule()
-                TRow(
-                    title: "Programme", detail: "\(Programme.rotation(in: model.snapshot).count) routines in rotation",
-                    icon: TrainingIcon.programme
-                ) { model.open(.programme) }
-                TRule()
-                TRow(
-                    title: "Exercises", detail: "\(model.snapshot.exercises.filter { !$0.archived }.count) of your own",
-                    icon: TrainingIcon.exercise
-                ) { model.open(.exercises) }
+            TColumns {
+                if let plan = model.plan {
+                    running(plan)
+                } else {
+                    if let session = model.continuable { justFinished(session) }
+                    next
+                }
+                // The newest change the assistant or the server made to a
+                // routine. The others are on the Programme screen.
+                let changes = model.programmeChanges
+                if let change = changes.first {
+                    ProgrammeChangeCard(model: model, change: change, more: changes.count - 1)
+                }
+            } trailing: {
+                week
+                records
+                TPanel {
+                    TRow(
+                        title: "History", detail: "\(model.snapshot.finished.count) sessions", icon: TrainingIcon.history
+                    ) { model.open(.history) }
+                    TRule()
+                    TRow(
+                        title: "Programme", detail: "\(Programme.rotation(in: model.snapshot).count) routines in rotation",
+                        icon: TrainingIcon.programme
+                    ) { model.open(.programme) }
+                    TRule()
+                    TRow(
+                        title: "Exercises", detail: "\(model.snapshot.exercises.filter { !$0.archived }.count) of your own",
+                        icon: TrainingIcon.exercise
+                    ) { model.open(.exercises) }
+                }
             }
             if !model.syncInApp { syncLine }
         }

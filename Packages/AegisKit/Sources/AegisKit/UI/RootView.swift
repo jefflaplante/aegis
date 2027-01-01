@@ -24,8 +24,9 @@ struct InterfaceView: View {
 
     private enum Pane: Hashable { case home, chat, activity, training }
 
-    /// The tabs of the narrow layout. Training is the iPhone's: the gym
-    /// logger, which reads its own store and never waits for the gateway.
+    /// The tabs of the narrow layout. Training is the iPhone's and the
+    /// iPad's: the gym logger, which reads its own store and never waits
+    /// for the gateway.
     /// Activity is not a tab: the bolt in the corner opens it, as on a
     /// wide layout, and no tab is lit while it is open.
     private var paneOptions: [(value: Pane, label: String)] {
@@ -47,6 +48,48 @@ struct InterfaceView: View {
         } else {
             paneBehindActivity = pane
             pane = .activity
+        }
+    }
+
+    // MARK: Training on a wide layout
+
+    /// Training takes the home screen's place beside the conversation. It
+    /// is the same pane as the narrow layout's tab, so it stays open when
+    /// the window is resized or the iPad is turned. Not on the Mac, and
+    /// not on a wall display.
+    private var wideTraining: Bool {
+        #if os(iOS)
+        pane == .training && model.trainingOffered && !model.kiosk
+        #else
+        false
+        #endif
+    }
+
+    /// The dumbbell in the corner: Training, or back to the home screen.
+    /// Under a canvas, Training comes out from under it.
+    private func toggleWideTraining() {
+        if showsCanvas {
+            model.canvasPresented = false
+            pane = .training
+        } else {
+            toggleTraining()
+        }
+    }
+
+    /// The home screen and the canvas, or Training. A canvas covers
+    /// Training as it covers the home screen; Training keeps its place
+    /// under it.
+    private var wideStage: some View {
+        ZStack {
+            if !wideTraining || showsCanvas {
+                Stage(model: model, showsCanvas: showsCanvas)
+            }
+            if wideTraining {
+                TrainingPane(model: model.training(), bleed: 0)
+                    .opacity(showsCanvas ? 0 : 1)
+                    .allowsHitTesting(!showsCanvas)
+                    .accessibilityHidden(showsCanvas)
+            }
         }
     }
 
@@ -405,6 +448,14 @@ struct InterfaceView: View {
                                 .transition(.opacity)
                         }
                         #endif
+                        #if os(iOS)
+                        if model.trainingOffered {
+                            let lit = wideTraining && !showsCanvas
+                            HUDIconButton(
+                                symbol: "dumbbell.fill", label: lit ? "Hide Training" : "Show Training",
+                                tint: lit ? Theme.accent : Theme.dim, lit: lit, action: toggleWideTraining)
+                        }
+                        #endif
                         cornerControls(activityShown: model.showActivity) { model.showActivity.toggle() }
                     }
                     #if os(macOS)
@@ -415,7 +466,7 @@ struct InterfaceView: View {
                     // The canvas covers the home screen, not the conversation, so
                     // the user can keep talking about what is on it. Both follow the
                     // divider: the canvas re-lays itself out for the width it gets.
-                    Stage(model: model, showsCanvas: showsCanvas)
+                    wideStage
 
                     if activityShown {
                         // A column of its own: the home screen and canvas give up

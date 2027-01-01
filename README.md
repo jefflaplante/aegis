@@ -1851,12 +1851,18 @@ live view plays through a small proxy inside the app
 system picks, answers only under a random path, and exists for as long as
 one live view is open.
 
-## Training (iPhone)
+## Training (iPhone and iPad)
 
-The fourth pane on the iPhone is a gym logger. It keeps its own store on
+The fourth pane on the iPhone is a gym logger, and the iPad has the same. It keeps its own store on
 the phone (SQLite, in Application Support) and never waits for the
 gateway: starting a session, logging a set and the rest timer all work
 with no connection, and nothing in it asks the assistant anything.
+
+On an iPad the dumbbell in the window's upper right corner opens it in the
+home screen's place, beside the conversation, and a second tap brings the
+home screen back. In a narrow window (an 11-inch iPad upright, or a split) it is a
+tab. Where the pane is wide enough its home screen and a running session
+have two columns: what is next or in hand, and beside it the rest.
 
 - **Training** shows the next routine in the rotation with its targets,
   the week, and the records of the last 30 days.
