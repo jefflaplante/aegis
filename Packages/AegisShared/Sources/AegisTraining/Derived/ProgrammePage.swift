@@ -35,7 +35,7 @@ public enum ProgrammePage {
             .replacingOccurrences(of: "'", with: "&#39;")
     }
 
-    private static func page(title: String, body: String) -> String {
+    static func page(title: String, body: String) -> String {
         """
         <!DOCTYPE html><html><head><meta charset="utf-8">
         <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">

@@ -7,7 +7,7 @@ import XCTest
 final class ImportsTests: XCTestCase {
     /// Apple's frameworks the target may use, and the four modules.
     private static let allowed: Set<String> = [
-        "Foundation", "SwiftUI", "Combine", "Charts", "ActivityKit", "WidgetKit", "UserNotifications", "UIKit", "AppKit",
+        "Foundation", "SwiftUI", "Combine", "CryptoKit", "Charts", "ActivityKit", "WidgetKit", "UserNotifications", "UIKit", "AppKit",
         "WatchKit", "os", "OSLog", "UniformTypeIdentifiers",
         "AegisAnatomy", "AegisCore", "AegisDesign", "GRDB",
     ]

@@ -191,6 +191,10 @@ targets:
             CFBundleTypeRole: Editor
             LSHandlerRank: Owner
             LSItemContentTypes: [$(AEGIS_IOS_BUNDLE_PREFIX).programme]
+          - CFBundleTypeName: Training progress
+            CFBundleTypeRole: Editor
+            LSHandlerRank: Owner
+            LSItemContentTypes: [$(AEGIS_IOS_BUNDLE_PREFIX).progress]
         LSSupportsOpeningDocumentsInPlace: false
         UTExportedTypeDeclarations:
           - UTTypeIdentifier: $(AEGIS_IOS_BUNDLE_PREFIX).programme
@@ -199,6 +203,13 @@ targets:
             UTTypeTagSpecification:
               public.filename-extension: [aegisprogramme]
               public.mime-type: [application/x-aegis-programme]
+          # What a client sends their trainer (ProgressFile), sealed.
+          - UTTypeIdentifier: $(AEGIS_IOS_BUNDLE_PREFIX).progress
+            UTTypeDescription: Training progress
+            UTTypeConformsTo: [public.data, public.content]
+            UTTypeTagSpecification:
+              public.filename-extension: [aegisprogress]
+              public.mime-type: [application/x-aegis-progress]
         # A tap on a widget opens the app at aegis://widget/<name>, an
         # invite to a Conduit server at aegis://invite?….
         CFBundleURLTypes:
@@ -287,6 +298,7 @@ targets:
       # These files and not the package, which would make it 20 MB.
       - Packages/AegisShared/Sources/AegisTraining/Derived/SharedProgramme.swift
       - Packages/AegisShared/Sources/AegisTraining/Derived/ProgrammePage.swift
+      - Packages/AegisShared/Sources/AegisTraining/Trainer/ProgressMark.swift
       - Packages/AegisShared/Sources/AegisTraining/Derived/Snapshot.swift
       - Packages/AegisShared/Sources/AegisTraining/Derived/SnapshotIndex.swift
       - Packages/AegisShared/Sources/AegisTraining/Derived/PersonalRecords.swift
@@ -306,7 +318,7 @@ targets:
           NSExtensionAttributes:
             QLIsDataBasedPreview: true
             QLSupportsSearchableItems: false
-            QLSupportedContentTypes: [$(AEGIS_IOS_BUNDLE_PREFIX).programme]
+            QLSupportedContentTypes: [$(AEGIS_IOS_BUNDLE_PREFIX).programme, $(AEGIS_IOS_BUNDLE_PREFIX).progress]
     settings:
       base:
         # Must be prefixed by the iPhone app's bundle identifier.
@@ -434,6 +446,13 @@ targets:
             UTTypeTagSpecification:
               public.filename-extension: [aegisprogramme]
               public.mime-type: [application/x-aegis-programme]
+          # What a client sends their trainer (ProgressFile), sealed.
+          - UTTypeIdentifier: $(AEGIS_IOS_BUNDLE_PREFIX).progress
+            UTTypeDescription: Training progress
+            UTTypeConformsTo: [public.data, public.content]
+            UTTypeTagSpecification:
+              public.filename-extension: [aegisprogress]
+              public.mime-type: [application/x-aegis-progress]
         # A programme someone sent (SharedProgramme in AegisTraining). Both
         # apps read and write it, so both declare the one type.
         CFBundleDocumentTypes:
@@ -441,6 +460,10 @@ targets:
             CFBundleTypeRole: Editor
             LSHandlerRank: Owner
             LSItemContentTypes: [$(AEGIS_IOS_BUNDLE_PREFIX).programme]
+          - CFBundleTypeName: Training progress
+            CFBundleTypeRole: Editor
+            LSHandlerRank: Owner
+            LSItemContentTypes: [$(AEGIS_IOS_BUNDLE_PREFIX).progress]
         LSSupportsOpeningDocumentsInPlace: false
         # A tap on a widget opens the app at aegishealth://widget/<name>.
         CFBundleURLTypes:
@@ -510,6 +533,7 @@ targets:
       # These files and not the package, which would make it 20 MB.
       - Packages/AegisShared/Sources/AegisTraining/Derived/SharedProgramme.swift
       - Packages/AegisShared/Sources/AegisTraining/Derived/ProgrammePage.swift
+      - Packages/AegisShared/Sources/AegisTraining/Trainer/ProgressMark.swift
       - Packages/AegisShared/Sources/AegisTraining/Derived/Snapshot.swift
       - Packages/AegisShared/Sources/AegisTraining/Derived/SnapshotIndex.swift
       - Packages/AegisShared/Sources/AegisTraining/Derived/PersonalRecords.swift
@@ -529,7 +553,7 @@ targets:
           NSExtensionAttributes:
             QLIsDataBasedPreview: true
             QLSupportsSearchableItems: false
-            QLSupportedContentTypes: [$(AEGIS_IOS_BUNDLE_PREFIX).programme]
+            QLSupportedContentTypes: [$(AEGIS_IOS_BUNDLE_PREFIX).programme, $(AEGIS_IOS_BUNDLE_PREFIX).progress]
     settings:
       base:
         # Must be prefixed by the iPhone app's bundle identifier.

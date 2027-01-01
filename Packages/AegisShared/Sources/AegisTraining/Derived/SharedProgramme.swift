@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 /// Routines one person sends to another, as a file: in Messages, by
@@ -24,6 +25,31 @@ public struct SharedProgramme: Equatable, Sendable {
     public var routines: [Routine]
     /// Weekdays that have a routine of their own ("mon" to "sun").
     public var days: [String: String]
+    /// Set when it comes from a trainer. An app from before this reads the
+    /// rest and adds it as any programme.
+    public var trainer: Trainer?
+
+    /// What a trainer's app puts with a programme, so that whoever follows
+    /// it can send back how it goes. It names nobody.
+    public struct Trainer: Equatable, Sendable {
+        /// The programme, the same in each of its versions.
+        public var programmeID: String
+        /// From 1, one more each time it is sent changed.
+        public var version: Int
+        /// The trainer's public key (P-256, X9.63): progress is sealed to it.
+        public var key: Data
+        /// Made for the one client this file was prepared for. The first
+        /// progress file that carries it is theirs.
+        public var slot: String
+        /// Sessions a week, and for how many weeks, when the trainer said.
+        public var perWeek: Int?
+        public var weeks: Int?
+
+        public init(programmeID: String, version: Int, key: Data, slot: String, perWeek: Int? = nil, weeks: Int? = nil) {
+            (self.programmeID, self.version, self.key, self.slot) = (programmeID, version, key, slot)
+            (self.perWeek, self.weeks) = (perWeek, weeks)
+        }
+    }
 
     public enum Failure: Error, Equatable, Sendable {
         case unreadable, newer, empty
@@ -98,7 +124,12 @@ public struct SharedProgramme: Equatable, Sendable {
             routines: routines.map {
                 File.Day(id: $0.id, name: $0.name, note: $0.note.isEmpty ? nil : $0.note, items: $0.items)
             },
-            days: days.isEmpty ? nil : days))
+            days: days.isEmpty ? nil : days,
+            trainer: trainer.map {
+                File.From(
+                    programme: $0.programmeID, version: $0.version, key: $0.key.base64EncodedString(), slot: $0.slot,
+                    perWeek: $0.perWeek, weeks: $0.weeks)
+            }))
     }
 
     /// "Upper Lower.aegisprogramme": the name, without what a file name
@@ -165,6 +196,27 @@ public struct SharedProgramme: Equatable, Sendable {
         let here = Set(routines.map(\.id))
         days = (file.days ?? [:]).filter { Schedule.weekdays.contains($0.key) && here.contains($0.value) }
         name = Self.line(file.name ?? "", 120) ?? routines[0].name
+        trainer = file.trainer.flatMap(Self.checked)
+    }
+
+    /// One that is not whole is left out: the programme is then an ordinary
+    /// one, and nothing can be sent to whoever made it.
+    private static func checked(_ from: File.From) -> Trainer? {
+        guard isID(from.programme), isID(from.slot), (1...100_000).contains(from.version),
+              let key = Data(base64Encoded: from.key), (try? P256.KeyAgreement.PublicKey(x963Representation: key)) != nil
+        else { return nil }
+        return Trainer(
+            programmeID: from.programme, version: from.version, key: key, slot: from.slot,
+            perWeek: from.perWeek.flatMap { (1...14).contains($0) ? $0 : nil },
+            weeks: from.weeks.flatMap { (1...104).contains($0) ? $0 : nil })
+    }
+
+    /// An id as the apps make them: nothing in it that a path, a query or
+    /// a page could take for something else.
+    static func isID(_ text: String) -> Bool {
+        (1...64).contains(text.utf8.count) && text.utf8.allSatisfy {
+            (48...57).contains($0) || (65...90).contains($0) || (97...122).contains($0) || $0 == 45
+        }
     }
 
     private static func rest(_ seconds: Int) -> Int { min(max(seconds, 0), 3600) }
@@ -194,7 +246,7 @@ public struct SharedProgramme: Equatable, Sendable {
     /// One line of someone else's text: no control or direction marks, no
     /// breaks, at most `limit` bytes (the server counts bytes). Nil when
     /// nothing is left.
-    private static func line(_ text: String, _ limit: Int) -> String? {
+    static func line(_ text: String, _ limit: Int) -> String? {
         let words = clean(text).split(whereSeparator: \.isWhitespace).joined(separator: " ")
         let out = clip(words, limit)
         return out.isEmpty ? nil : out
@@ -255,11 +307,46 @@ public struct SharedProgramme: Equatable, Sendable {
             var items: [RoutineItem]
         }
 
+        struct From: Codable {
+            var programme: String
+            var version: Int
+            var key: String
+            var slot: String
+            var perWeek: Int?
+            var weeks: Int?
+
+            enum CodingKeys: String, CodingKey {
+                case programme, version, key, slot, weeks
+                case perWeek = "per_week"
+            }
+        }
+
         var format: String
         var version: Int
         var name: String?
         var exercises: [Movement]
         var routines: [Day]
         var days: [String: String]?
+        var trainer: From?
+
+        init(
+            format: String, version: Int, name: String?, exercises: [Movement], routines: [Day], days: [String: String]?,
+            trainer: From?
+        ) {
+            (self.format, self.version, self.name) = (format, version, name)
+            (self.exercises, self.routines, self.days, self.trainer) = (exercises, routines, days, trainer)
+        }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            format = try c.decode(String.self, forKey: .format)
+            version = try c.decode(Int.self, forKey: .version)
+            name = try c.decodeIfPresent(String.self, forKey: .name)
+            exercises = try c.decode([Movement].self, forKey: .exercises)
+            routines = try c.decode([Day].self, forKey: .routines)
+            days = try c.decodeIfPresent([String: String].self, forKey: .days)
+            // A strange one does not spoil the programme.
+            trainer = try? c.decodeIfPresent(From.self, forKey: .trainer)
+        }
     }
 }
