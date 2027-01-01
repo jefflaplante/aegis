@@ -108,7 +108,10 @@ extension AppModel {
         FoodBridge.shared.activeObserver = NotificationCenter.default.addObserver(
             forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main
         ) { _ in
-            Task { @MainActor in FoodBridge.shared.app?.refreshFood() }
+            Task { @MainActor in
+                FoodBridge.shared.app?.refreshFood()
+                (FoodBridge.shared.app as? AppModel)?.syncTraining()
+            }
         }
         #endif
     }

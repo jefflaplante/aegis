@@ -141,7 +141,7 @@ extension Programme {
             } else if routine.rev <= 1 {
                 lines = ["A new routine with \(routine.items.count) \(routine.items.count == 1 ? "exercise" : "exercises")."]
             } else {
-                lines = ["Changed to revision \(routine.rev). No earlier version is kept on this iPhone, so what changed cannot be shown."]
+                lines = ["Changed to revision \(routine.rev). No earlier version is kept on this \(HostApp.device), so what changed cannot be shown."]
             }
             return ProgrammeChange(
                 routineID: routine.id, routineName: routine.name, rev: routine.rev, by: routine.updatedBy, at: at,

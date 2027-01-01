@@ -236,7 +236,7 @@ struct ChamferEdge: Shape {
 /// another: a tap that changes one figure leaves the rest of the screen
 /// alone. Everything `content` shows must come from `value` (or from the
 /// environment); what it does when tapped may ask `owner`.
-struct TPart<Value: Equatable, Content: View>: View, Equatable {
+struct TPart<Value: Equatable & Sendable, Content: View>: View, Equatable {
     let value: Value
     let owner: ObjectIdentifier
     let content: (Value) -> Content
@@ -679,6 +679,7 @@ struct TScreenHeader<Trailing: View>: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .macShortcut("[")
             Spacer(minLength: 8)
             TLabel(title, color: Palette.text, size: 12)
             Spacer(minLength: 8)
@@ -698,6 +699,26 @@ extension TScreenHeader where Trailing == THeaderSpacer {
     }
 }
 
+extension View {
+    /// Command and a key, on a Mac.
+    @ViewBuilder func macShortcut(_ key: KeyEquivalent) -> some View {
+        #if os(macOS)
+        keyboardShortcut(key, modifiers: .command)
+        #else
+        self
+        #endif
+    }
+
+    /// Escape presses it, on a Mac.
+    @ViewBuilder func closesOnEscape() -> some View {
+        #if os(macOS)
+        keyboardShortcut(.cancelAction)
+        #else
+        self
+        #endif
+    }
+}
+
 /// A panel floated over the screen for a short task (pick an exercise,
 /// correct a set), dimming what is behind it.
 struct TOverlay<Content: View>: View {
@@ -712,7 +733,7 @@ struct TOverlay<Content: View>: View {
                 HStack {
                     TLabel(title, color: Palette.accent, size: 12)
                     Spacer()
-                    TButton("Close", tint: Palette.dim, action: onClose)
+                    TButton("Close", tint: Palette.dim, action: onClose).closesOnEscape()
                 }
                 content()
             }

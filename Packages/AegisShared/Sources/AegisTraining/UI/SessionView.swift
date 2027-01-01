@@ -134,7 +134,7 @@ struct SessionView: View {
     }
 
     /// Made again only when `value` is another (`TPart`).
-    private func part<Value: Equatable>(_ value: Value, @ViewBuilder _ content: @escaping (Value) -> some View) -> some View {
+    private func part<Value: Equatable & Sendable>(_ value: Value, @ViewBuilder _ content: @escaping (Value) -> some View) -> some View {
         TPart(value, of: model, content: content).equatable()
     }
 

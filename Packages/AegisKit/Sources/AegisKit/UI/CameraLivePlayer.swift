@@ -237,7 +237,7 @@ enum CameraAudio {
 
 /// What a video surface shows.
 @MainActor
-protocol CameraVideoSource: AnyObject {
+protocol CameraVideoSource: AnyObject, Sendable {
     var player: AVPlayer { get }
     var layer: AVPlayerLayer? { get set }
     var picture: Bool { get set }

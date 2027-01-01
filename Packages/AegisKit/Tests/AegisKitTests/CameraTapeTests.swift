@@ -208,6 +208,38 @@ final class CameraTapeTests: XCTestCase {
         return Double(number) / 15
     }
 
+    /// Ten seconds of made-up video, cut to three, with no camera system.
+    @MainActor
+    func testAClipIsCutToItsRange() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appendingPathComponent("Clip.mp4")
+        let writer = try AVAssetWriter(outputURL: file, fileType: .mp4)
+        let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
+            AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: 64, AVVideoHeightKey: 64])
+        let frames = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: nil)
+        writer.add(input)
+        XCTAssertTrue(writer.startWriting())
+        writer.startSession(atSourceTime: .zero)
+        var buffer: CVPixelBuffer?
+        CVPixelBufferCreate(nil, 64, 64, kCVPixelFormatType_32BGRA, nil, &buffer)
+        let picture = try XCTUnwrap(buffer)
+        for frame in 0..<100 {
+            while !input.isReadyForMoreMediaData { try await Task.sleep(nanoseconds: 2_000_000) }
+            XCTAssertTrue(frames.append(picture, withPresentationTime: CMTime(value: CMTimeValue(frame), timescale: 10)))
+        }
+        input.markAsFinished()
+        writer.endSession(atSourceTime: CMTime(value: 100, timescale: 10))
+        await writer.finishWriting()
+        let start = Date(timeIntervalSince1970: 1_000_000)
+        let url = await CameraClipSaver.trimmed(file, start: start, to: DateInterval(start: start.addingTimeInterval(4), duration: 3))
+        XCTAssertEqual(url, file)
+        let length = try await AVURLAsset(url: url).load(.duration).seconds
+        XCTAssertEqual(length, 3, accuracy: 0.15)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path), ["Clip.mp4"])
+    }
+
     /// A saved clip begins and ends where it was chosen, and the chosen part
     /// plays over and over.
     @MainActor

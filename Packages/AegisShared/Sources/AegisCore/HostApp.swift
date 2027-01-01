@@ -24,6 +24,15 @@ public enum HostApp {
     /// phone, so each has its own.
     public static let urlScheme = Bundle.main.object(forInfoDictionaryKey: "AegisURLScheme") as? String ?? "aegis"
 
+    /// What its owner calls the machine this runs on.
+    public static var device: String {
+        #if os(macOS)
+        "Mac"
+        #else
+        "iPhone"
+        #endif
+    }
+
     /// What to say, depending on where the records are.
     public static func words(_ gateway: @autoclosure () -> String, local: @autoclosure () -> String) -> String {
         isLocal ? local() : gateway()

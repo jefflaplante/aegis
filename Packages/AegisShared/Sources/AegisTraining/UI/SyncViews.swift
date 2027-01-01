@@ -71,6 +71,37 @@ struct SyncLine {
     }
 }
 
+/// Where the sync stands, in a line. It says only what is so: what is
+/// waiting, what was refused, when the server last answered.
+struct SyncLineButton: View {
+    @ObservedObject var model: TrainingModel
+
+    var body: some View {
+        let line = SyncLine(model: model)
+        Button {
+            if model.canSync { model.open(.sync) }
+        } label: {
+            HStack(spacing: 8) {
+                Circle().fill(line.tint).frame(width: 6, height: 6)
+                Text(line.text).font(TrainingStyle.mono(11)).foregroundStyle(line.tint == Palette.dim ? Palette.faint : line.tint)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                if model.canSync {
+                    Spacer(minLength: 4)
+                    Image(systemName: "chevron.right").font(.system(size: TrainingStyle.scaled(10), weight: .semibold)).foregroundStyle(Palette.faint)
+                        .accessibilityHidden(true)
+                }
+            }
+            .padding(.horizontal, 4)
+            .frame(minHeight: model.canSync ? TrainingStyle.minTarget : nil)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+        .accessibilityHint(model.canSync ? "Opens sync" : "")
+    }
+}
+
 /// Sync: what is waiting, what the server refused and why, and any change
 /// that crossed with one made on the server.
 struct SyncView: View {
@@ -99,8 +130,8 @@ struct SyncView: View {
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     Text(status.enabled
-                        ? "Sessions and sets go to the reps plugin on your gateway. Everything is kept on this iPhone first, so logging never waits for it."
-                        : "Sync is off: nothing leaves this iPhone. Turn it on in Config > Training.")
+                        ? "Sessions and sets go to the reps plugin on your gateway. Everything is kept on this \(HostApp.device) first, so logging never waits for it."
+                        : "Sync is off: nothing leaves this \(HostApp.device). Turn it on in Config > Training.")
                         .font(TrainingStyle.body(12)).foregroundStyle(Palette.dim)
                         .fixedSize(horizontal: false, vertical: true)
                     if status.enabled {
@@ -118,7 +149,7 @@ struct SyncView: View {
                         title: "Refused by the server", icon: TrainingIcon.caution, trailing: "\(status.refused.count)",
                         tint: TrainingTint.caution
                     ) {
-                        Text("These stay on this iPhone. Sync now sends them again; changing one sends the new copy.")
+                        Text("These stay on this \(HostApp.device). Sync now sends them again; changing one sends the new copy.")
                             .font(TrainingStyle.body(12)).foregroundStyle(Palette.dim)
                             .fixedSize(horizontal: false, vertical: true)
                         VStack(alignment: .leading, spacing: 0) {
@@ -169,6 +200,6 @@ struct ConflictCard: View {
         case nil: who = "the server"
         }
         let what = conflict.type == .schedule ? "The rotation" : conflict.name
-        return "\(what) was changed here and by \(who) before this iPhone had synced. The server kept its version (revision \(conflict.serverRev))."
+        return "\(what) was changed here and by \(who) before this \(HostApp.device) had synced. The server kept its version (revision \(conflict.serverRev))."
     }
 }

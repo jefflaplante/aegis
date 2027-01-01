@@ -378,7 +378,7 @@ public final class FocusSync {
         #if os(iOS)
         guard !delivering, bring != nil, UIApplication.shared.applicationState != .active else { return }
         delivering = true
-        Task {
+        Task { [self] in
             _ = await reach { [weak self] in
                 self.map { $0.live && $0.flight == nil && $0.memory.acts.isEmpty && $0.tokens.allSatisfy { $0.value == self?.tokensSent[$0.key] } } ?? true
             }

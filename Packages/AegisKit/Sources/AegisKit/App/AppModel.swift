@@ -258,6 +258,10 @@ public final class AppModel: ObservableObject {
     /// Goes up when a received programme is there to see: the window then
     /// shows Training.
     @Published var programmesShown = 0
+    /// Counts the menu's asks to show Training or put it away (RootView).
+    @Published var trainingToggles = 0
+    /// Training is in view, for the menu's words.
+    @Published public internal(set) var trainingShown = false
     /// What the current connection's hello declared (contract item 4).
     let helloBox = HelloBox()
     var savedViewNoticeTimer: Task<Void, Never>?
