@@ -3,7 +3,7 @@ import SwiftUI
 
 /// Where the log sheet can open: the old tabs' names, kept so a link or
 /// a flag that names one still lands where it meant. Search is the box,
-/// Scan its barcode button, Meals a set of tiles; Copy and Quick are
+/// Scan its barcode button, Meals a set of the list; Copy and Quick are
 /// screens the sheet reaches.
 public enum FoodLogTab: String, CaseIterable, Sendable {
     case copy, meals, search, scan, quick
@@ -22,6 +22,8 @@ enum FoodRoute: Hashable {
     case day(String)
     /// The earlier days, to open one and amend it.
     case days
+    /// Water, supplements due, the check-in and the other screens.
+    case more
     /// Copy yesterday, last week or another day.
     case copyDays
     case copyDay(String)
@@ -51,9 +53,9 @@ enum FoodRoute: Hashable {
     case scanFood
 }
 
-/// The log sheet: where the day stands, one box to search, scan, say or
-/// write the plate in, the usual foods as tiles, and the plate pinned
-/// under them. The rest it reaches is under More.
+/// The log sheet: one box to search, scan, say or write the plate in,
+/// where the day stands, a list to tick any number of foods in, and the
+/// button that logs them pinned under it. The rest is under More.
 public struct FoodLogSheet: View {
     @ObservedObject var model: FoodModel
     @Environment(\.dismiss) private var dismiss
@@ -65,6 +67,8 @@ public struct FoodLogSheet: View {
     @FocusState private var searchFocused: Bool
     /// The box takes the keyboard when the sheet opens.
     private let focusOnOpen: Bool
+    /// The plate starts open (a screenshot's state).
+    private let plateOpened: Bool
     /// What closes the sheet, from whoever presented it (the Mac needs it:
     /// see `foodClose`); nil uses the sheet's own dismiss.
     private let onClose: (@MainActor () -> Void)?
@@ -107,6 +111,7 @@ public struct FoodLogSheet: View {
         case .quick: first.insert(.quick, at: 0)
         default: break
         }
+        if demo == .more { first = [.more] }
         var query = ""
         var set = start == .meals ? FoodPickSet.meals : .recent
         if let demo, model.isDemo { Self.prepare(demo, model: model, query: &query, set: &set) }
@@ -114,6 +119,7 @@ public struct FoodLogSheet: View {
         _query = State(initialValue: query)
         _scanning = State(initialValue: start == .scan || demo == .scan)
         _set = State(initialValue: set)
+        plateOpened = demo == .units
         focusOnOpen = route == nil && demo == nil && (start == nil || start == .search)
     }
 
@@ -122,7 +128,7 @@ public struct FoodLogSheet: View {
             FoodLogMain(
                 model: model, path: $path, query: $query, scanning: $scanning, set: $set, quickText: $quickText, focus: $searchFocused
             )
-            .safeAreaInset(edge: .bottom, spacing: 0) { FoodPlateView(model: model) }
+            .safeAreaInset(edge: .bottom, spacing: 0) { FoodPlateView(model: model, opened: plateOpened) }
             .navigationDestination(for: FoodRoute.self) { route in
                 switch route {
                 case .goal: FoodGoalView(model: model)
@@ -134,6 +140,7 @@ public struct FoodLogSheet: View {
                         path = []
                     }
                 case .days: FoodDaysView(model: model)
+                case .more: FoodMoreView(model: model)
                 case .copyDays:
                     FScreen(model: model, title: "Copy a day") { FoodCopyTab(model: model) }
                         .safeAreaInset(edge: .bottom, spacing: 0) { FoodPlateView(model: model) }
@@ -178,6 +185,7 @@ public struct FoodLogSheet: View {
         .onDisappear {
             model.forgetRemoved()
             model.forgetLogged()
+            model.forgetSearches()
             model.addTo(nil)
         }
     }
@@ -193,7 +201,6 @@ public struct FoodLogSheet: View {
         switch demo {
         case .typing: query = "yog"
         case .line: query = "2 eggs, 1 slice bread, half a banana, latte"
-        case .more: set = .meals
         default: break
         }
         guard prepared.insert(ObjectIdentifier(model)).inserted else { return }

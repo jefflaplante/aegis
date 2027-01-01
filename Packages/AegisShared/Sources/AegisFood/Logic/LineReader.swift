@@ -46,9 +46,11 @@ public enum LineReader {
     /// The parts of a line, each read against the snapshot's foods and
     /// meals.
     public static func read(_ line: String, in snapshot: FoodSnapshot, hour: Int) -> [Part] {
-        let parts = split(line)
-        let usage = FoodPicks.usage(snapshot, hour: hour)
-        return parts.enumerated().map { index, text in read(text, id: index, snapshot: snapshot, usage: usage) }
+        read(line, in: snapshot, usage: FoodPicks.usage(snapshot, hour: hour))
+    }
+
+    static func read(_ line: String, in snapshot: FoodSnapshot, usage: [String: FoodPicks.Usage]) -> [Part] {
+        split(line).enumerated().map { index, text in read(text, id: index, snapshot: snapshot, usage: usage) }
     }
 
     static func split(_ line: String) -> [String] {

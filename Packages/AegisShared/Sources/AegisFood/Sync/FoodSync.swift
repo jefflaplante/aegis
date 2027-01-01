@@ -287,4 +287,16 @@ public enum LocalSearch {
         let have = Set(local.map(\.id))
         return local + remote.filter { !have.contains($0.id) }
     }
+
+    /// The ones of an earlier, shorter search that also answer `q`: every
+    /// word of it starts a word of the name or brand. They stand in until
+    /// the answer to `q` itself comes.
+    static func narrowed(_ hits: [Hit], to q: String) -> [Hit] {
+        func words(_ text: String) -> [Substring] { text.lowercased().split { !$0.isLetter && !$0.isNumber } }
+        let asked = words(q)
+        return hits.filter { hit in
+            let have = words(hit.name + " " + (hit.food?.brand ?? ""))
+            return asked.allSatisfy { a in have.contains { $0.hasPrefix(a) } }
+        }
+    }
 }
