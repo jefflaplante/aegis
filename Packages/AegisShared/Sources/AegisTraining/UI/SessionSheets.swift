@@ -334,7 +334,7 @@ struct ChangePlanSheet: View {
                         ForEach(Array(alternatives.enumerated()), id: \.element.id) { index, alternative in
                             if index > 0 { TRule() }
                             HStack(spacing: 10) {
-                                TIconTile(symbol: TrainingIcon.equipment(alternative.exercise.equipment), tint: TrainingTint.load)
+                                ExerciseTile(exercise: alternative.exercise)
                                 VStack(alignment: .leading, spacing: 3) {
                                     Text(alternative.exercise.name).font(TrainingStyle.body(14)).foregroundStyle(Palette.text).lineLimit(TextSize.lines)
                                     Text("\(alternative.exercise.equipment.label) · \(alternative.weightLine)")
@@ -420,7 +420,7 @@ struct ChangePlanSheet: View {
 
     private func matchRow(_ exercise: Exercise, detail: String, badge: Bool, take: @escaping () -> Exercise?) -> some View {
         HStack(spacing: 8) {
-            TIconTile(symbol: TrainingIcon.equipment(exercise.equipment), tint: badge ? TrainingTint.yours : Palette.dim)
+            ExerciseTile(exercise: exercise, tint: badge ? TrainingTint.yours : Palette.dim)
             VStack(alignment: .leading, spacing: 3) {
                 Text(exercise.name).font(TrainingStyle.body(14)).foregroundStyle(Palette.text).lineLimit(TextSize.lines)
                 Text(detail).font(TrainingStyle.mono(10)).foregroundStyle(Palette.dim).lineLimit(TextSize.lines)
@@ -454,7 +454,7 @@ struct ChangePlanSheet: View {
                     if index > 0 { TRule() }
                     let found = PlanChange.resolve(row.name, in: model.snapshot, now: model.clock)
                     HStack(spacing: 10) {
-                        TIconTile(symbol: TrainingIcon.equipment(found?.exercise.equipment ?? .other), tint: found == nil ? Palette.dim : TrainingTint.load)
+                        ExerciseTile(exercise: found?.exercise, tint: found == nil ? Palette.dim : TrainingTint.load)
                         VStack(alignment: .leading, spacing: 3) {
                             Text(found?.exercise.name ?? row.name.capitalized).font(TrainingStyle.body(14)).foregroundStyle(Palette.text)
                             Text(found == nil ? "new exercise" : (found?.fromCatalog == true ? "standard movement" : "yours"))

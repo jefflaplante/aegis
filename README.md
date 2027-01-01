@@ -1871,6 +1871,14 @@ have two columns: what is next or in hand, and beside it the rest.
   the exercise's own step, effort (RPE 6 to 10) is optional, and a barbell
   exercise shows the plates for each side. You can jump to another
   exercise, skip one, swap one for today, add a set or add an exercise.
+- **How an exercise is done.** Each of the 148 standard exercises has a
+  figure that does it and the front and back of a body with the muscles it
+  works lit. In a session the drawing is open until the first set of the
+  exercise is logged and then folds to one row; a tap opens it large, to
+  turn with a finger, stop or slow down. The same muscles stand before an
+  exercise in the lists, and the next routine shows all it works. An
+  exercise of your own that is like no standard one keeps the symbol of its
+  equipment. With Reduce Motion the figure stands still.
 - **Rest timer.** Logging a set starts it and the next log cancels it;
   +30 s and Skip rest change it. It is kept as an end time, so it is right
   after the app has been in the background. It also shows as a Live
@@ -2304,6 +2312,8 @@ Packages/AegisShared/        what Aegis and Aegis Health share
                          path parser, watch link, and every demo's data
   Sources/AegisDesign/   palette and the avatar
   Sources/AegisStacks/, AegisScene/   layouts, controls and the scene renderer
+  Sources/AegisAnatomy/  how each exercise is done and what it works: the moving figure and the lit body
+                         (Data/exercises.guide, a resource of the two iPhone apps; scripts/exercise-guide makes it)
   Sources/AegisTraining/, AegisFood/  the training and food logs: stores, logic, screens, sync
   Sources/AegisFitness/  what the logs need from the iPhone: Apple Health, scanner, widgets, reminders
   Sources/AegisSettings/ the settings panels both apps show

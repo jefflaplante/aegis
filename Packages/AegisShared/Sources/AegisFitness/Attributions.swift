@@ -30,5 +30,14 @@ public enum Attributions {
             + "Office of Dietary Supplements.",
         link: URL(string: "https://dsld.od.nih.gov")!)
 
-    public static let all = [usda, openFoodFacts, dsld]
+    /// The figure of the exercise drawings (exercises.guide; its NOTICE is
+    /// in the app too). Aegis itself says it under the drawings.
+    public static let muscles = Credit(
+        name: "human-muscle-rig",
+        text: "The figure of the exercise drawings is rebuilt and redrawn from human-muscle-rig © 2026 Robin Neubauer, licensed under "
+            + "CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Adapted from BodyParts3D, © The Database Center for Life "
+            + "Science licensed under CC Attribution 4.0 International (https://dbarchive.biosciencedbc.jp/en/bodyparts3d/).",
+        link: URL(string: "https://github.com/robin38n/human-muscle-rig")!)
+
+    public static let all = [usda, openFoodFacts, dsld, muscles]
 }

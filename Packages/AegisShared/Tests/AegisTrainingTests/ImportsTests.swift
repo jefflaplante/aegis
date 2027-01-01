@@ -1,15 +1,15 @@
 import XCTest
 
-/// AegisTraining stands on AegisCore, AegisDesign and GRDB and nothing
+/// AegisTraining stands on AegisAnatomy, AegisCore, AegisDesign and GRDB and nothing
 /// else of ours: it must build for the watch, and it must never reach the
 /// gateway. This reads every source file of the target and fails on any
 /// other import.
 final class ImportsTests: XCTestCase {
-    /// Apple's frameworks the target may use, and the three modules.
+    /// Apple's frameworks the target may use, and the four modules.
     private static let allowed: Set<String> = [
         "Foundation", "SwiftUI", "Combine", "Charts", "ActivityKit", "WidgetKit", "UserNotifications", "UIKit", "AppKit",
         "WatchKit", "os", "OSLog", "UniformTypeIdentifiers",
-        "AegisCore", "AegisDesign", "GRDB",
+        "AegisAnatomy", "AegisCore", "AegisDesign", "GRDB",
     ]
 
     private var sources: URL {
@@ -55,7 +55,7 @@ final class ImportsTests: XCTestCase {
                 seen.insert(name)
                 XCTAssertTrue(
                     Self.allowed.contains(name),
-                    "\(file.lastPathComponent) imports \(name). AegisTraining may import AegisCore, AegisDesign, GRDB and Apple's frameworks only.")
+                    "\(file.lastPathComponent) imports \(name). AegisTraining may import AegisAnatomy, AegisCore, AegisDesign, GRDB and Apple's frameworks only.")
                 XCTAssertNotEqual(name, "AegisKit", "\(file.lastPathComponent) imports AegisKit")
             }
         }
