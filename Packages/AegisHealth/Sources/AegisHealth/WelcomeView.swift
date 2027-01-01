@@ -20,7 +20,7 @@ struct WelcomeView: View {
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 16) {
                     HUDLabel(text: HostApp.name, color: Theme.text, size: 20)
-                    line("dumbbell.fill", "Training", "Routines, sets and rests, with your heart rate from Apple Watch.")
+                    line("dumbbell.fill", "Training", HostApp.device == "iPad" ? "Routines, sets and rests, with your heart rate from AirPods." : "Routines, sets and rests, with your heart rate from Apple Watch.")
                     line("fork.knife", "Nutrition", "Food, water, caffeine and supplements, and a target that follows your weight.")
                     line("heart.fill", "Health", "Sleep, heart, activity and lab results, drawn from Apple Health.")
                     HUDPanel(title: "On this \(HostApp.device) only") {
