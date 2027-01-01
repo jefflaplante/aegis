@@ -109,12 +109,17 @@ final class ExerciseGuideTests: XCTestCase {
             XCTAssertLessThan(middle, window.top + window.height, area)
             let image = try XCTUnwrap(side.image(work, window: window, pixels: CGSize(width: 204, height: 204), scale: 3), area)
             keep(image, "close-\(area)")
-            // All of it is in the square: as much as in the whole drawing,
-            // whose pixels are smaller.
-            let whole = FigureSide.Window.whole
-            let all = try XCTUnwrap(side.image(work, window: whole, pixels: CGSize(width: 1000, height: 1000), scale: 3))
-            let close = try lit(image) * window.height * window.height, full = try lit(all) * whole.height * whole.height
-            XCTAssertEqual(close / full, 1, accuracy: 0.3, area)
+            // All of it is in the square: as much as in the whole drawing.
+            // The lines of the rest of the body are bright too, so what the
+            // same drawing has with nothing lit is taken off.
+            func muscle(_ window: FigureSide.Window, _ pixels: CGFloat) throws -> Double {
+                let size = CGSize(width: pixels, height: pixels), none = FigureWork(main: [String](), also: [String]())
+                let on = try XCTUnwrap(side.image(work, window: window, pixels: size, scale: 3))
+                let off = try XCTUnwrap(side.image(none, window: window, pixels: size, scale: 3))
+                return (try lit(on) - lit(off)) * window.height * window.height
+            }
+            let share = try muscle(window, 408) / muscle(.whole, 1200)
+            XCTAssertEqual(share, 1, accuracy: 0.1, area)
             XCTAssertGreaterThan(try lit(image), 0.03, area)
         }
     }

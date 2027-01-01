@@ -1884,8 +1884,8 @@ have two columns: what is next or in hand, and beside it the rest.
 - **Recovery** (Aegis only). Training's first page says whether the next
   routine's main muscles are ready, and a routine's own screen gives each
   muscle still recovering its time. The Recovery screen has every muscle
-  group, each with a close-up of it on the body: the time left, when it is ready, the week's sets beside the usual,
-  and the exercises they came from. It is an estimate from the sets, effort
+  group, each with a close-up of it on the body: the time left, when it is
+  ready, the week's sets beside the usual, and the exercises they came from. It is an estimate from the sets, effort
   and times logged on this device, not a measurement, and works with no
   connection. It is the same estimate as the reps plugin's Recovery tile:
   its numbers change only together with reps, whose `docs/recovery.md`

@@ -127,7 +127,7 @@ struct MuscleTile: View {
 
     var body: some View {
         BodyView(closeUp: work, side: side)
-            .frame(width: 68, height: 68)
+            .frame(width: 60, height: 60)
             .background(FigureView.background)
             .clipShape(Chamfer(cut: 6))
             .overlay(Chamfer(cut: 6).strokeBorder(Palette.line, lineWidth: 1))
@@ -141,24 +141,22 @@ struct RecoveryRow: View {
 
     var body: some View {
         let tint = muscle.isReady ? TrainingTint.done : muscle.isNearly ? Palette.dim : TrainingTint.recovering
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .top, spacing: 12) {
-                MuscleTile(group: muscle.group)
-                VStack(alignment: .leading, spacing: 5) {
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Text(muscle.group.prefix(1).uppercased() + muscle.group.dropFirst()).font(TrainingStyle.body(15)).foregroundStyle(Palette.text)
-                        Spacer(minLength: 8)
-                        Text(muscle.isReady ? "ready" : muscle.hours).font(TrainingStyle.mono(13)).foregroundStyle(tint)
-                    }
-                    if let at = muscle.readyAt {
-                        TBar(fraction: Double(muscle.percent) / 100, tint: tint)
-                        line("\(muscle.percent)% recovered, ready \(Self.when(at))")
-                    }
-                    line(week)
+        HStack(alignment: .top, spacing: 12) {
+            MuscleTile(group: muscle.group)
+            VStack(alignment: .leading, spacing: 5) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(muscle.group.prefix(1).uppercased() + muscle.group.dropFirst()).font(TrainingStyle.body(15)).foregroundStyle(Palette.text)
+                    Spacer(minLength: 8)
+                    Text(muscle.isReady ? "ready" : muscle.hours).font(TrainingStyle.mono(13)).foregroundStyle(tint)
                 }
-            }
-            if !muscle.from.isEmpty {
-                line(muscle.from.map { "\(snapshot.exerciseName($0.exerciseID)) \(Fmt.number($0.sets))" }.joined(separator: ", "))
+                if let at = muscle.readyAt {
+                    TBar(fraction: Double(muscle.percent) / 100, tint: tint)
+                    line("\(muscle.percent)% recovered, ready \(Self.when(at))")
+                }
+                line(week)
+                if !muscle.from.isEmpty {
+                    line(muscle.from.map { "\(snapshot.exerciseName($0.exerciseID)) \(Fmt.number($0.sets))" }.joined(separator: ", "))
+                }
             }
         }
         .accessibilityElement(children: .combine)
