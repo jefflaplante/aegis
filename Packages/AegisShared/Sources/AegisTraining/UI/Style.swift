@@ -236,7 +236,7 @@ struct ChamferEdge: Shape {
 /// another: a tap that changes one figure leaves the rest of the screen
 /// alone. Everything `content` shows must come from `value` (or from the
 /// environment); what it does when tapped may ask `owner`.
-struct TPart<Value: Equatable, Content: View>: View, Equatable {
+struct TPart<Value: Equatable & Sendable, Content: View>: View, Equatable {
     let value: Value
     let owner: ObjectIdentifier
     let content: (Value) -> Content

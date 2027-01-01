@@ -356,7 +356,8 @@ struct HouseScreen: View {
         if let camera = d.cameraID {
             // One stream at a time: the question about a door comes first.
             HouseCameraPanel(
-                name: d.name, online: d.available, camera: camera, model: model, hub: cameras, running: seen && askCamera == nil) { watched = nil }
+                name: d.name, online: d.available, camera: camera, model: model, hub: cameras, running: seen && askCamera == nil,
+                close: { watched = nil })
                 .id(camera)
                 .transition(.opacity)
         }
