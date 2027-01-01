@@ -117,6 +117,7 @@ struct InterfaceView: View {
         // The size set on the iPhone or iPad, before anything is built.
         let _ = TextSize.follow(systemTextSize)
         let _ = Perf.count(.viewBodies, label: .interface)
+        let _ = Perf.sheets.redrawn()
         ZStack {
             // Fonts are sized when a view is built, so a new text size
             // rebuilds the interface (the identity changes with the scale).

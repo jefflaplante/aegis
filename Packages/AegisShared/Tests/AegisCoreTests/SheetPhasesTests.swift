@@ -27,15 +27,40 @@ final class SheetPhasesTests: XCTestCase {
         let record = try XCTUnwrap(phases.recent.first)
         XCTAssertEqual(record, SheetPhases.Record(
             at: at, uptimeS: 61.9, outcome: .opened, tapWaitMS: 7, queueMS: 3, roundTripMS: 77, mainWaitMS: 50,
-            buildMS: 11, drawMS: 30, totalMS: 160, bytes: 4321))
+            buildMS: 11, drawMS: 30, wait: SheetPhases.Wait(), totalMS: 160, bytes: 4321))
         XCTAssertEqual(
             record.line,
-            "at=2026-12-23T04:26:40.250Z up_s=61 outcome=opened tap_wait_ms=7.0 queue_ms=3.0 round_trip_ms=77.0 main_wait_ms=50.0 build_ms=11.0 draw_ms=30.0 total_ms=160.0 bytes=4321")
+            "at=2026-12-23T04:26:40.250Z up_s=61 outcome=opened tap_wait_ms=7.0 queue_ms=3.0 round_trip_ms=77.0 main_wait_ms=50.0 build_ms=11.0 draw_ms=30.0 total_ms=160.0 bytes=4321 changes=0 redraws=0 stale=0 missing=0")
         for metric in [
             Metric.sheetOpen, .sheetOpenTapWait, .sheetOpenQueue, .sheetOpenRoundTrip, .sheetOpenMainWait,
             .sheetOpenBuild, .sheetOpenDraw, .sheetOpenBytes,
         ] { XCTAssertEqual(count(metric), 1, metric.name) }
         XCTAssertEqual(count(.sheetOpens, .opened), 1)
+    }
+
+    /// What went on until the contents were built: from the answer taken up
+    /// to then, and not before or after.
+    func testWhatWentOnBeforeTheContentsWereBuiltIsCounted() throws {
+        ask("a", at: 0)
+        phases.changed(now: ms(1))
+        phases.redrawn()
+        phases.builtEmpty(knowsSheet: false)
+        phases.received("a", now: ms(20), bytes: 1)
+        phases.handled("a", now: ms(30))
+        phases.changed(now: ms(31))
+        phases.changed(now: ms(32))
+        phases.redrawn()
+        phases.builtEmpty(knowsSheet: false)
+        phases.builtEmpty(knowsSheet: true)
+        phases.changed(now: ms(7000))
+        phases.redrawn()
+        phases.built("a", now: ms(7002))
+        phases.changed(now: ms(7003))
+        phases.redrawn()
+        phases.end("a", .opened, now: ms(7010))
+        let record = try XCTUnwrap(phases.recent.first)
+        XCTAssertEqual(record.wait, SheetPhases.Wait(changes: 3, redraws: 2, stale: 1, missing: 1, lastChangeMS: 2))
+        XCTAssertTrue(record.line.hasSuffix("changes=3 redraws=2 stale=1 missing=1 last_change_ms=2.0"))
     }
 
     /// The socket says it took the frame after the answer was read.
