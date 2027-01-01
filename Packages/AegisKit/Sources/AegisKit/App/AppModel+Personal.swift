@@ -49,6 +49,7 @@ extension AppModel {
             foodLog = nil
             showHealthSync = false
             showLabEntry = false
+            trainerModels[false] = nil
             if let training = trainingModels.removeValue(forKey: false) {
                 training.retire()
             } else {

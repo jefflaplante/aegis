@@ -200,6 +200,8 @@ struct FinishedPlanPanels: View {
 struct SessionMetrics: View {
     let figures: SessionFigures
     let units: WeightUnit
+    /// A client's: without a heart rate there is nothing to say about it.
+    var client = false
 
     var body: some View {
         let session = figures.session
@@ -224,7 +226,7 @@ struct SessionMetrics: View {
                     TMetric(label: "Energy", icon: "flame.fill") { Text("\(Int(energy.rounded())) kcal") }
                 }
             }
-        } else {
+        } else if !client {
             TFigure(symbol: "heart.slash", text: "No heart rate was measured.", tint: Palette.dim, size: 11)
         }
     }
@@ -495,20 +497,20 @@ struct SessionDetailView: View {
                             title: model.snapshot.routine(figures.session.routineID)?.name ?? "Open session",
                             icon: TrainingIcon.session, trailing: Fmt.day(figures.session.started)
                         ) {
-                            SessionMetrics(figures: figures, units: model.settings.units)
+                            SessionMetrics(figures: figures, units: model.settings.units, client: model.isClient)
                             if figures.session.device == .imported {
                                 TBadge("Imported", tint: Palette.dim, icon: "square.and.arrow.down")
                             }
                         }
-                        ContinueButton(model: model, sessionID: sessionID)
-                        if !isRunning, figures.session.isFinished {
+                        if !model.isClient { ContinueButton(model: model, sessionID: sessionID) }
+                        if !isRunning, !model.isClient, figures.session.isFinished {
                             SessionWhenPanel(model: model, session: figures.session)
                         }
                         ForEach(Array(figures.groups.enumerated()), id: \.offset) { _, group in
                             TPanel(
                                 title: model.snapshot.exerciseName(group.exerciseID),
                                 icon: TrainingIcon.equipment(model.snapshot.exercise(group.exerciseID)?.equipment ?? .other),
-                                trailing: "tap a set to edit"
+                                trailing: model.isClient ? nil : "tap a set to edit"
                             ) {
                                 VStack(spacing: 0) {
                                     ForEach(Array(group.sets.enumerated()), id: \.element.id) { index, set in
@@ -516,10 +518,11 @@ struct SessionDetailView: View {
                                         LoggedSetRow(set: set, number: group.sets[...index].filter { $0.kind != .warmup }.count) {
                                             editing = set.id
                                         }
+                                        .disabled(model.isClient)
                                     }
                                 }
                                 HStack(spacing: 6) {
-                                    if !isRunning {
+                                    if !isRunning, !model.isClient {
                                         TButton("Add set", tint: Palette.dim, wide: true, icon: "plus") {
                                             editing = model.addSet(toSession: sessionID, exerciseID: group.exerciseID)?.id
                                         }
@@ -533,7 +536,7 @@ struct SessionDetailView: View {
                         if figures.groups.isEmpty {
                             Text("Every set of this session was removed.").font(TrainingStyle.body(12)).foregroundStyle(Palette.dim)
                         }
-                        if !isRunning {
+                        if !isRunning, !model.isClient {
                             TButton("Add exercise", tint: Palette.dim, wide: true, icon: "plus") { picking = true }
                             TPanel(title: "Note", icon: TrainingIcon.note) {
                                 TField(label: "", placeholder: "How it went", text: $note, multiline: true)
@@ -782,7 +785,9 @@ struct ExerciseDetailView: View {
         let records = Records.records(exerciseID: exerciseID, in: model.snapshot)
         VStack(spacing: 8) {
             TScreenHeader(title: exercise?.name ?? "Exercise", onBack: model.back) {
-                TButton("Edit", tint: Palette.dim, icon: "pencil") { model.open(.exerciseEditor(exerciseID: exerciseID)) }
+                if !model.isClient {
+                    TButton("Edit", tint: Palette.dim, icon: "pencil") { model.open(.exerciseEditor(exerciseID: exerciseID)) }
+                }
             }
             TScreen {
                 if let exercise {

@@ -53,6 +53,32 @@ extension AppModel {
         return true
     }
 
+    /// The trainer's clients and programs, beside this person's training.
+    /// Asked for only while the trainer tools are on. Nil: it is not known
+    /// yet who is signed in.
+    func trainer() -> TrainerModel? {
+        if let desk = trainerModels[demoMode] { return desk }
+        guard demoMode || records != nil else { return nil }
+        let desk = TrainerModel.standard(mine: training(), person: records ?? .original, demo: demoMode)
+        trainerModels[demoMode] = desk
+        return desk
+    }
+
+    /// A progress file someone sent. It waits for Training, which shows
+    /// it or offers to turn the trainer tools on.
+    func openProgress(_ url: URL) -> Bool {
+        guard ProgressInbox.shared.open(url) else { return false }
+        guard trainingOffered else {
+            pushNotice("Training is not on for you on this gateway, so the progress file was not opened.")
+            return true
+        }
+        showSettings = false
+        canvasPresented = false
+        foodLog = nil
+        programmesShown += 1
+        return true
+    }
+
     /// Called again whenever who is signed in may have changed.
     func showWaitingProgramme() {
         guard let programme = waitingProgramme, demoMode || records != nil else { return }

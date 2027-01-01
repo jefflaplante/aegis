@@ -27,9 +27,12 @@ struct RecordCounts: Equatable {
         [("Training sessions", "training", "sessions"), ("Routines", "training", "routines"),
          ("Food entries", "fuel", "entries"), ("Supplements", "fuel", "supplements"), ("Weigh-ins", "fuel", "weights"),
          ("Nights of sleep", "vitals", "nights"), ("Health readings by day", "vitals", "daily"),
-         ("Lab results", "vitals", "lab_results")]
+         ("Lab results", "vitals", "lab_results"), ("Clients", "trainer", "clients"), ("Clients' sessions", "trainer", "sessions")]
             .map { ($0.0, tables[$0.1]?[$0.2] ?? 0) }
     }
+
+    /// Whether a line is worth a row: a trainer's, only where there are clients.
+    func says(_ line: Int) -> Bool { lines[line].count > 0 || !lines[line].label.hasPrefix("Clients") }
 }
 
 /// Making a backup file, and trying one before it replaces anything.
@@ -41,6 +44,12 @@ struct HealthBackup {
     /// how far Apple Health was read (`HealthStateFile`), which means
     /// nothing on another phone. A restored phone reads it again.
     static let paths = [training, food] + ["fuel", "reps", "vitals"].map { "\(plugins)/\($0)/\($0).db" }
+
+    /// And a trainer's clients, whoever has any.
+    static let trainer = TrainerStore.folder
+    static func isClients(_ path: String) -> Bool {
+        path.hasPrefix(trainer + "/") && TrainerStore.isPath(String(path.dropFirst(trainer.count + 1)))
+    }
 
     let folders: DataFolders
     let stores: any PluginStores
@@ -57,13 +66,15 @@ struct HealthBackup {
         // The app's own stores first. What they hand to the plugins
         // meanwhile is then in both copies, which a sync takes as nothing
         // new; the other way round it would be in neither.
-        try await Self.offMain {
+        let clients = folders.live.appendingPathComponent(Self.trainer, isDirectory: true)
+        let more = try await Self.offMain {
             try training.snapshot(to: work.appendingPathComponent(Self.training))
             try food.snapshot(to: work.appendingPathComponent(Self.food))
+            return try TrainerStore.snapshot(clients, to: work.appendingPathComponent(Self.trainer, isDirectory: true)).map { "\(Self.trainer)/\($0)" }
         }
         _ = try await stores.snapshot(to: work.appendingPathComponent(Self.plugins, isDirectory: true))
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(Self.name(now))
-        try await Self.offMain { try BackupFile.write(Self.paths, from: work, to: url, made: now, app: app, device: device, recovery: recovery) }
+        try await Self.offMain { try BackupFile.write(Self.paths + more, from: work, to: url, made: now, app: app, device: device, recovery: recovery) }
         return url
     }
 
@@ -91,11 +102,12 @@ struct HealthBackup {
                 try? FileManager.default.removeItem(at: checking)
                 try FileManager.default.createDirectory(at: checking, withIntermediateDirectories: true)
                 GlanceStore.leaveOutOfBackups(checking)
-                return try BackupFile.unpack(file, paths: Self.paths, into: checking, device: (try? keys.deviceKey()) ?? nil, passphrase: passphrase)
+                return try BackupFile.unpack(file, paths: Self.paths, also: Self.isClients, into: checking, device: (try? keys.deviceKey()) ?? nil, passphrase: passphrase)
             }
             var tables = try await Self.offMain {
                 ["training": try TrainingStore.examine(checking.appendingPathComponent(Self.training)),
-                 "food": try FoodStore.examine(checking.appendingPathComponent(Self.food))]
+                 "food": try FoodStore.examine(checking.appendingPathComponent(Self.food)),
+                 "trainer": try TrainerStore.examine(checking.appendingPathComponent(Self.trainer, isDirectory: true))]
             }
             tables.merge(try await stores.check(checking.appendingPathComponent(Self.plugins), foodsDB: foodsDB)) { mine, _ in mine }
             return Tried(made: manifest.made, app: manifest.app, counts: RecordCounts(tables: tables))
@@ -107,7 +119,10 @@ struct HealthBackup {
 
     /// What the open stores hold now.
     func counts(training: TrainingStore, food: FoodStore) async throws -> RecordCounts {
-        var tables = try await Self.offMain { ["training": try training.counts(), "food": try food.counts()] }
+        let clients = folders.live.appendingPathComponent(Self.trainer, isDirectory: true)
+        var tables = try await Self.offMain {
+            ["training": try training.counts(), "food": try food.counts(), "trainer": try TrainerStore.counts(clients)]
+        }
         tables.merge(try await stores.counts()) { mine, _ in mine }
         return RecordCounts(tables: tables)
     }

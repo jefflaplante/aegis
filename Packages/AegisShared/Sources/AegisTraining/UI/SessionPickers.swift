@@ -116,10 +116,10 @@ struct ExercisePicker: View {
                         if index > 0 { TRule() }
                         TRow(
                             title: exercise.name, detail: ExercisesView.detail(exercise),
-                            exercise: exercise, badge: "Yours", badgeTint: TrainingTint.yours, badgeIcon: TrainingIcon.yours,
+                            exercise: exercise, badge: model.isClient ? nil : "Yours", badgeTint: TrainingTint.yours, badgeIcon: TrainingIcon.yours,
                             chevron: false
                         ) { onPick(exercise) }
-                        .accessibilityLabel("\(exercise.name), yours, \(ExercisesView.detail(exercise))")
+                        .accessibilityLabel("\(exercise.name)\(model.isClient ? "" : ", yours"), \(ExercisesView.detail(exercise))")
                     }
                     StandardMovements(model: model, entries: standard, chevron: false, onPick: onPick)
                         .padding(.top, found.isEmpty ? 0 : 10)

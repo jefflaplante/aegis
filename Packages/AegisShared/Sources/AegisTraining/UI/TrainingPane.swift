@@ -43,8 +43,18 @@ public struct TrainingPane: View {
 
     @ViewBuilder
     private var screen: some View {
-        switch model.route {
-        case nil: TrainingHomeView(model: model)
+        if let route = model.route { TrainingRouteView(model: model, route: route) } else { TrainingHomeView(model: model) }
+    }
+}
+
+/// One screen of a model's training: the owner's in the pane, a client's
+/// on their page.
+struct TrainingRouteView: View {
+    @ObservedObject var model: TrainingModel
+    let route: TrainingRoute
+
+    var body: some View {
+        switch route {
         case .session: SessionView(model: model)
         case .summary(let id): SummaryView(model: model, sessionID: id)
         case .history: HistoryView(model: model)

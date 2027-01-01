@@ -254,6 +254,7 @@ struct ShareProgressView: View {
                 link.heart = on
                 model.save(link)
             }))
+            if link.programmes.contains(where: { $0.asksHeart == true }) { words("Your trainer asked for it. It is up to you.") }
             if model.reminder != nil {
                 TRule()
                 TSwitch(title: "Remind me on Sundays", isOn: Binding(get: { link.reminds }, set: remind))

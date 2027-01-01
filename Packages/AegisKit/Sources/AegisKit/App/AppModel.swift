@@ -517,6 +517,7 @@ public final class AppModel: ObservableObject {
     /// The Training pane's model, made when the pane is first opened
     /// (AppModel+Training). The demo has one of its own, in memory.
     var trainingModels: [Bool: TrainingModel] = [:]
+    var trainerModels: [Bool: TrainerModel] = [:]
     /// The food log sheet, while it is asked for (AppModel+Food), and the
     /// demo's food model. The real one is `FoodBridge.shared.model`.
     @Published var foodLog: FoodLogRequest?

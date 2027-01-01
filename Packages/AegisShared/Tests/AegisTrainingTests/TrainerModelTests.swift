@@ -295,6 +295,37 @@ final class TrainerModelTests: XCTestCase {
         XCTAssertTrue(desk.training(of: program.clientID).snapshot.routine(copy.days[0]) == nil)
     }
 
+    // MARK: Figures
+
+    func testTheInventedClientsAndTheirFigures() throws {
+        let desk = try desk()
+        TrainerDemo.load(into: desk)
+        XCTAssertEqual(desk.clients.map(\.name), ["Maya Torres", "Theo Lindqvist", ""])
+        XCTAssertEqual(desk.programs(of: nil).count, 1)
+        XCTAssertNil(desk.route)
+        func figures(_ at: Int) -> ClientFigures {
+            let client = desk.clients[at]
+            return ClientFigures(
+                desk.training(of: client.id).snapshot, program: desk.current(of: client.id),
+                lastFile: client.lastFile.flatMap(TrainerDates.date), now: clock.now)
+        }
+        let maya = figures(0)
+        XCTAssertEqual(maya.week, 6)
+        XCTAssertEqual(maya.expected, 18)
+        XCTAssertGreaterThan(maya.sessions, 13)
+        XCTAssertEqual(maya.lifts.count, 4)
+        XCTAssertGreaterThan(try XCTUnwrap(maya.change), 0.03)
+        XCTAssertEqual(maya.recent.map(\.done).reduce(0, +), maya.sessions)
+        XCTAssertEqual(maya.recent.count, 12)
+        XCTAssertTrue(figures(1).notes.contains { $0.hasSuffix("RPE 9.5 or more, the last two times.") })
+        XCTAssertEqual(figures(2), figures(2))
+        XCTAssertNil(figures(2).week)
+        XCTAssertEqual(figures(2).sessions, 0)
+        // Loaded once.
+        TrainerDemo.load(into: desk)
+        XCTAssertEqual(desk.clients.count, 3)
+    }
+
     // MARK: On disk
 
     func testItIsAllThereAfterARestartAndInABackup() throws {

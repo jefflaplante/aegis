@@ -74,6 +74,13 @@ struct HealthRoot: View {
                 asking = nil
                 return
             }
+            // Progress someone sent to their trainer: Training shows it.
+            if ProgressInbox.shared.open(url) {
+                section = .training
+                home.foodLog = nil
+                asking = nil
+                return
+            }
             // A Home Screen or Lock Screen widget: its own page.
             switch GlanceStore.name(in: url) {
             case "training": section = .training
@@ -154,7 +161,7 @@ struct HealthRoot: View {
             }
             Group {
                 switch section {
-                case .training: TrainingTab(home: home, top: weekCard(layout), bleed: layout.list ? 0 : nil)
+                case .training: TrainingTab(home: home, top: weekCard(layout), bleed: layout.list ? 0 : nil, onBackup: { section = .settings })
                 case .nutrition: NutritionTab(home: home, top: weekCard(layout))
                 case .health: HealthTab(home: home)
                 case .settings: HealthSettings(home: home).frame(maxWidth: layout.list ? 680 : .infinity)
@@ -334,10 +341,11 @@ struct TrainingTab: View {
     var top: AnyView?
     /// As `TrainingPane`'s: 0 beside something else.
     var bleed: CGFloat?
+    let onBackup: () -> Void
     @State private var showing = 0
 
     var body: some View {
-        TrainerDesk(model: home.trainingModel()) {
+        TrainerDesk(model: home.trainingModel(), trainer: home.trainer, notice: home.clientsNotBackedUp(onBackup)) {
             HUDSegments(options: [(0, "Log"), (1, "Progress")], selection: $showing)
                 .padding(.bottom, 10)
             if showing == 0 {

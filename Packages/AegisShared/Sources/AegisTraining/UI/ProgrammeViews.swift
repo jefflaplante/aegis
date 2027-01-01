@@ -264,7 +264,7 @@ struct RoutineEditorView: View {
                                     tint: Palette.text, size: 11)
                             }
                         }
-                        if original != nil {
+                        if original != nil, !model.isClient {
                             TSwitch(title: "In the rotation", isOn: Binding(
                                 get: { inRotation },
                                 set: { value in
@@ -281,7 +281,7 @@ struct RoutineEditorView: View {
                             RoutineMusclesPanel(
                                 work: work, recovery: model.recovery,
                                 // Leaving drops what is not saved.
-                                onRecovery: changed ? nil : { model.open(.recovery) })
+                                onRecovery: changed || model.isClient ? nil : { model.open(.recovery) })
                         }
                     }
 
@@ -307,10 +307,10 @@ struct RoutineEditorView: View {
 
                     TButton("Add exercise", wide: true, icon: "plus") { picking = true }
                     // As it is saved, so not with changes still to save.
-                    if let original, !changed, !original.archived, !original.items.isEmpty {
+                    if let original, !model.isClient, !changed, !original.archived, !original.items.isEmpty {
                         TButton("Share this routine", wide: true, icon: TrainingIcon.share) { model.open(.share(routineID: original.id)) }
                     }
-                    if let original { archive(original) }
+                    if let original, !model.isClient { archive(original) }
                     Text("Saving makes revision \((original?.rev ?? 0) + 1) and keeps this one, so a change can be taken back. A session already running keeps the routine it started with.")
                         .font(TrainingStyle.body(11)).foregroundStyle(Palette.faint)
                         .fixedSize(horizontal: false, vertical: true)

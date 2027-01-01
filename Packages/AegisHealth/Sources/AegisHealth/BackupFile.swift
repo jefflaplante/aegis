@@ -213,17 +213,22 @@ enum BackupFile {
         }
     }
 
-    /// Unpacks the file into `folder`. It must hold exactly `paths`, each
+    /// Unpacks the file into `folder`. It must hold exactly `paths`, and
+    /// after them only ones that `also` knows, no name twice, each
     /// as long as and with the sum its manifest says, and nothing after
     /// them. On a failure what was unpacked is to be thrown away.
     @discardableResult
-    static func unpack(_ url: URL, paths: [String], into folder: URL, device: DeviceKey?, passphrase: String?) throws -> Manifest {
+    static func unpack(
+        _ url: URL, paths: [String], also: (String) -> Bool = { _ in false }, into folder: URL, device: DeviceKey?, passphrase: String?
+    ) throws -> Manifest {
         let file = try FileHandle(forReadingFrom: url)
         defer { try? file.close() }
         var reader = try Reader(file, device: device, passphrase: passphrase)
         let manifest = reader.manifest
         // Only these names are ever written, whatever the file asks for.
-        guard manifest.files.map(\.path) == paths, manifest.files.allSatisfy({ $0.size >= 0 }) else { throw Failure.damaged }
+        let names = manifest.files.map(\.path)
+        guard names.prefix(paths.count) == paths[...], names.dropFirst(paths.count).allSatisfy(also), Set(names).count == names.count,
+              manifest.files.allSatisfy({ $0.size >= 0 }) else { throw Failure.damaged }
         let needed = manifest.files.reduce(0.0) { $0 + Double($1.size) }
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         if let free = try? folder.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])

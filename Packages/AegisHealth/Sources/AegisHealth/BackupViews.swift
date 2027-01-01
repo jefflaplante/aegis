@@ -256,7 +256,7 @@ struct RestoreSheet: View {
                         HUDLabel(text: "In the file", color: Theme.accent, size: 9)
                     }
                 }
-                ForEach(Array(tried.counts.lines.enumerated()), id: \.offset) { n, line in
+                ForEach(Array(tried.counts.lines.enumerated()).filter { tried.counts.says($0.offset) || current?.says($0.offset) == true }, id: \.offset) { n, line in
                     GridRow {
                         Text(line.label).font(Theme.body(13)).foregroundStyle(Theme.dim).gridColumnAlignment(.leading)
                         if let current { Text("\(current.lines[n].count)").font(Theme.mono(13)).foregroundStyle(Theme.dim) }

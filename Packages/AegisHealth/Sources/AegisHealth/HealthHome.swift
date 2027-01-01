@@ -279,6 +279,27 @@ public final class HealthHome: ObservableObject {
 
     private var training: TrainingModel?
 
+    /// The trainer's clients and programs, asked for only while the
+    /// trainer tools are on. Nothing of them goes to the plugins.
+    func trainer() -> TrainerModel? {
+        if let trainerModel { return trainerModel }
+        trainerModel = TrainerModel.standard(mine: trainingModel(), sample: sample)
+        return trainerModel
+    }
+
+    private var trainerModel: TrainerModel?
+
+    /// Clients are on this device and nowhere else: a week without a
+    /// backup is long.
+    func clientsNotBackedUp(_ open: @escaping () -> Void) -> TrainerNotice? {
+        guard !sample else { return nil }
+        let days = BackupReminder().made.map { Int(Date().timeIntervalSince($0) / 86_400) }
+        guard days ?? .max > 7 else { return nil }
+        return TrainerNotice(
+            text: "\(days.map { "Last backup \($0) days ago." } ?? "There is no backup yet.") Without one, a lost \(HostApp.device) loses your clients.",
+            button: "Back up", action: open)
+    }
+
     /// The food log's waiting changes, to fuel; then fuel's tiles again.
     public func syncFood() async {
         await FoodBridge.shared.model.syncAfresh()

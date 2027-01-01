@@ -1,3 +1,4 @@
+import AegisCore
 import CryptoKit
 import Foundation
 
@@ -35,6 +36,26 @@ public final class TrainerModel: ObservableObject {
     public init(store: TrainerStore, mine: TrainingModel, isDemo: Bool = false, now: @escaping @Sendable () -> Date = { Date() }) {
         (self.store, self.mine, self.isDemo, self.now) = (store, mine, isDemo, now)
         reload()
+    }
+
+    /// The trainer's side beside the owner's training. Nil: its store
+    /// could not be opened, and the owner's `problem` says so. `sample`:
+    /// with invented clients, as long as there are none.
+    public static func standard(mine: TrainingModel, person: RecordsPerson = .original, demo: Bool = false, sample: Bool = false) -> TrainerModel? {
+        do {
+            var root = try TrainerStore.defaultRoot(for: person)
+            if demo {
+                // The demo keeps nothing.
+                root = FileManager.default.temporaryDirectory.appendingPathComponent("Trainer demo", isDirectory: true)
+                try? FileManager.default.removeItem(at: root)
+            }
+            let desk = TrainerModel(store: try TrainerStore(root: root), mine: mine, isDemo: demo)
+            if demo || sample { TrainerDemo.load(into: desk) }
+            return desk
+        } catch {
+            mine.problem = "The clients could not be opened."
+            return nil
+        }
     }
 
     public var route: Route? { path.last }
@@ -428,7 +449,6 @@ public final class TrainerModel: ObservableObject {
         save(program)
     }
 
-    public var hasLibraryDays: Bool { !programs(of: nil).isEmpty }
 }
 
 /// What came of opening a progress file.

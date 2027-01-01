@@ -197,6 +197,50 @@ final class BackupTests: XCTestCase {
         return out
     }
 
+    /// A trainer's clients come along, each in their own store. Without
+    /// any, the file is as it always was.
+    func testClientsAreInTheBackup() async throws {
+        let first = try await open()
+        let clients = folders.live.appendingPathComponent(HealthBackup.trainer)
+        func desk(_ training: TrainingStore) throws -> TrainerModel {
+            TrainerModel(store: try TrainerStore(root: clients), mine: TrainingModel(store: training))
+        }
+        let plain = try await backup.make(training: first.training, food: first.food, app: "1.0")
+        defer { try? FileManager.default.removeItem(at: plain) }
+        XCTAssertEqual(try BackupFile.manifest(of: plain, device: try mine.deviceKey(), passphrase: nil).files.map(\.path), HealthBackup.paths)
+        let none = try await backup.examine(plain)
+        XCTAssertFalse(none.counts.says(none.counts.lines.count - 1))
+
+        let before = try desk(first.training)
+        let robin = try XCTUnwrap(before.addClient(name: "Robin Example"))
+        XCTAssertNotNil(before.addProgram(name: "Base", for: robin.id))
+        XCTAssertNotNil(before.addClient(name: "Sam Example"))
+        let file = try await backup.make(training: first.training, food: first.food, app: "1.0")
+        defer { try? FileManager.default.removeItem(at: file) }
+        XCTAssertNil(try Data(contentsOf: file).range(of: Data("Robin".utf8)))
+
+        await host.close()
+        try FileManager.default.removeItem(at: folders.live)
+        try folders.settle()
+        let tried = try await elsewhere.examine(file, passphrase: passphrase)
+        XCTAssertEqual(tried.counts.tables["trainer"], ["clients": 2, "sessions": 0])
+        try folders.commit()
+        try folders.settle()
+        let again = try await open()
+        let after = try desk(again.training)
+        XCTAssertEqual(after.clients, before.clients)
+        XCTAssertEqual(after.programs, before.programs)
+        XCTAssertEqual(after.training(of: robin.id).snapshot.routines.map(\.name), ["Day 1"])
+    }
+
+    func testOnlyClientsMayBeAddedToTheList() {
+        XCTAssertTrue(HealthBackup.isClients("Trainer/trainer.db"))
+        XCTAssertTrue(HealthBackup.isClients("Trainer/Clients/ab-1/training.sqlite"))
+        for path in ["Trainer/Clients/../training.sqlite", "Trainer/../x", "trainer.db", "Trainer/Clients/a/b/training.sqlite", "Other/trainer.db"] {
+            XCTAssertFalse(HealthBackup.isClients(path), path)
+        }
+    }
+
     func testSaveWipeRestoreGivesTheSameRecords() async throws {
         let first = try await open()
         try await fill(first)

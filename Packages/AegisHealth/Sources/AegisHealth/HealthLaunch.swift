@@ -97,7 +97,7 @@ public struct AegisHealthRoot: View {
             WelcomeView(
                 backup: HealthBackup(folders: launch.folders, stores: HealthHome.stores),
                 begin: { launch.begin(sample: $0) }, restored: { launch.beginRestored() })
-                .onOpenURL { url in _ = launch.openProgramme(url) }
+                .onOpenURL { url in _ = launch.openProgramme(url) || ProgressInbox.shared.open(url) }
         }
     }
 }
