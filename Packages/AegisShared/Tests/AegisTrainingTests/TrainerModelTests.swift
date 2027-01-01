@@ -378,4 +378,21 @@ final class TrainerModelTests: XCTestCase {
         moved.phone = "q"
         XCTAssertEqual(ClientHistory.sessions([files[0], moved]).map(\.day), ["2026-03-10", "2026-03-11", "2026-03-12", "2026-03-15"])
     }
+
+    /// Nothing in the files tells the hour, and the figures go by the order.
+    func testOnTheDayOfTheMoveTheOldPhonesSessionsComeFirst() {
+        func file(_ phone: String, _ weights: [Double]) -> ClientHistory.File {
+            .init(phone: phone, report: ProgressReport(
+                slot: "s", made: "2026-03-20", number: 1, from: nil, programmes: [.init(id: "x", version: 1)],
+                exercises: [.init(id: "e", kind: .weightReps)],
+                sessions: weights.map {
+                    .init(id: "w\($0)", programme: 0, version: 1, routine: "r", day: "2026-03-20", minutes: 30,
+                          sets: [.init(exercise: 0, kind: .work, weight: $0, unit: .kg, reps: 5)])
+                }))
+        }
+        for (old, new) in [("p", "q"), ("q", "p")] {
+            let sessions = ClientHistory.sessions([file(old, [50, 55]), file(new, [60, 65])])
+            XCTAssertEqual(sessions.map { $0.sets[0].weight }, [50, 55, 60, 65])
+        }
+    }
 }

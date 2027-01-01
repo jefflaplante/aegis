@@ -47,7 +47,8 @@ enum ClientHistory {
     }
 
     /// Oldest first. A session that two phones tell of is there once: a
-    /// client who moved to a new phone may have sent it from both.
+    /// client who moved to a new phone may have sent it from both. A file does
+    /// not tell the hour, so on the day they moved, the old phone's come first.
     static func sessions(_ files: [File]) -> [Session] {
         var out: [Session] = [], seen: [Content: String] = [:]
         var phones: [String] = []
@@ -64,7 +65,8 @@ enum ClientHistory {
                 out.append(session)
             }
         }
-        return out.sorted { ($0.day, $0.place, $0.id) < ($1.day, $1.place, $1.id) }
+        let met = Dictionary(uniqueKeysWithValues: phones.enumerated().map { ($1, $0) })
+        return out.sorted { ($0.day, met[$0.phone] ?? 0, $0.place, $0.id) < ($1.day, met[$1.phone] ?? 0, $1.place, $1.id) }
     }
 
     /// The files that still say something: those no later file of the same
