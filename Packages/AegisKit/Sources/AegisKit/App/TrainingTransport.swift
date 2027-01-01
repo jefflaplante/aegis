@@ -20,14 +20,20 @@ struct GatewayTrainingTransport: SyncTransport {
         } catch is GatewayIngest.TooLarge {
             throw SyncTransportError.tooLarge
         } catch let error as HealthUploadError {
-            switch error {
-            case .notConfigured: throw SyncTransportError.notConfigured
-            case .refused(let reason): throw SyncTransportError.refused(reason)
-            case .notAllowed: throw SyncTransportError.notAllowed
-            case .noPlugin: throw SyncTransportError.noPlugin
-            case .busy(let retryAfter): throw SyncTransportError.busy(retryAfter: retryAfter)
-            case .unreachable(let reason): throw SyncTransportError.unreachable(reason)
-            }
+            throw SyncTransportError(error)
+        }
+    }
+}
+
+extension SyncTransportError {
+    init(_ error: HealthUploadError) {
+        switch error {
+        case .notConfigured: self = .notConfigured
+        case .refused(let reason): self = .refused(reason)
+        case .notAllowed: self = .notAllowed
+        case .noPlugin: self = .noPlugin
+        case .busy(let retryAfter): self = .busy(retryAfter: retryAfter)
+        case .unreachable(let reason): self = .unreachable(reason)
         }
     }
 }

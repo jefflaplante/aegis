@@ -53,6 +53,7 @@ extension AppModel {
     func syncTraining() {
         guard !demoMode, trainingOffered, let model = trainingModels[false] else { return }
         model.requestSync()
+        trainerModels[false]?.requestServerSync()
     }
 
     /// A programme someone sent, opened from Messages or Files. True when
@@ -74,6 +75,7 @@ extension AppModel {
         guard demoMode || records != nil else { return nil }
         let desk = TrainerModel.standard(mine: training(), person: records ?? .original, demo: demoMode)
         trainerModels[demoMode] = desk
+        if !demoMode { desk?.attachServer(GatewayTrainer(person: records ?? .original)) }
         return desk
     }
 

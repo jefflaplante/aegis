@@ -257,7 +257,7 @@ struct SettingsView: View {
 
                     if model.trainingOffered {
                         TrainingSettingsPanel(training: model.training())
-                        TrainerSettingsPanel()
+                        TrainerSettingsPanel() { TrainerServerSettings(desk: model.trainer) }
                     }
 
                     #if canImport(Metal) && !os(watchOS)

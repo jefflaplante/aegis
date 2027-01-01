@@ -57,6 +57,23 @@ extension TrainerModel {
         ])
     }
 
+    /// Where the client's program stands, for a conversation about them
+    /// that reads their training elsewhere.
+    public func standing(of clientID: String) -> String? { client(clientID).map { about($0, current(of: clientID)) } }
+
+    /// What taking a suggested day would change in the program as it is
+    /// now, in the words of a change that was sent. Nil: it says nothing.
+    public func suggested(_ answer: Data, for clientID: String) -> [String]? {
+        guard client(clientID) != nil, let given = SyncAnswer.decode(answer)?.programme, !given.routines.isEmpty else { return nil }
+        let held = training(of: clientID).snapshot
+        var with = TrainingSnapshot(exercises: held.exercises)
+        with.exercises += given.exercises.filter { held.exercise($0.id) == nil }
+        return given.routines.flatMap { day -> [String] in
+            guard let old = held.routine(day.id) else { return ["New day: \(day.name)."] + Programme.diff(from: [], to: day.items, in: with) }
+            return (old.name == day.name ? [] : ["Was called \(old.name)."]) + Programme.diff(from: old.items, to: day.items, in: with)
+        }
+    }
+
     /// Where the client's program stands, in a few sentences.
     private func about(_ client: TrainerClient, _ program: TrainerProgram?) -> String {
         var parts: [String] = []

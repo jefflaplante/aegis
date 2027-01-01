@@ -41,8 +41,24 @@ enum GatewayIngest {
     static func post(
         _ body: Data, for plugin: DataPlugin, of person: RecordsPerson, path: String, log: Logger, tooLargeApart: Bool = false
     ) async throws -> Answer {
+        try await send(Call(body: body, path: path), for: plugin, of: person, log: log, tooLargeApart: tooLargeApart)
+    }
+
+    /// A request that is not an upload: what the gateway has, or something
+    /// to take away.
+    struct Call {
+        var method = "POST"
+        var body: Data?
+        var path: String
+        var query: [URLQueryItem] = []
+        var timeout: TimeInterval = 15
+    }
+
+    static func send(
+        _ call: Call, for plugin: DataPlugin, of person: RecordsPerson, log: Logger, tooLargeApart: Bool = false
+    ) async throws -> Answer {
         let settings = SettingsStore.shared.load()
-        guard let url = settings.endpoint.apiURL(path),
+        guard let url = settings.endpoint.apiURL(call.path).map({ call.query.isEmpty ? $0 : $0.appending(queryItems: call.query) }),
               let token = Keychain.read(.gatewayToken), !token.isEmpty,
               !settings.endpoint.isCleartextOffDevice else { throw HealthUploadError.notConfigured }
         switch PersonalUploads.state(plugin, of: person, settings: settings, token: token) {
@@ -57,8 +73,10 @@ enum GatewayIngest {
         var sent = Date()
         var result: (Data, URLResponse)
         do {
-            result = try await Self.post(body, to: url, token: token, person: person, session: session)
+            result = try await Self.ask(call, url, token: token, person: person, session: session)
         } catch {
+            // The caller left: a second try would outlive it.
+            if Task.isCancelled { throw HealthUploadError.unreachable("cancelled") }
             // A node that was suspended still looks up, but its loopback
             // proxy refuses every connection (see AppModel+Revive). One
             // fresh node, then one more try.
@@ -70,7 +88,7 @@ enum GatewayIngest {
             connect += Date().timeIntervalSince(again)
             sent = Date()
             do {
-                result = try await Self.post(body, to: url, token: token, person: person, session: session)
+                result = try await Self.ask(call, url, token: token, person: person, session: session)
             } catch {
                 throw HealthUploadError.unreachable(error.localizedDescription)
             }
@@ -78,7 +96,7 @@ enum GatewayIngest {
         let upload = Date().timeIntervalSince(sent)
         guard let http = result.1 as? HTTPURLResponse else { throw HealthUploadError.unreachable("no answer") }
         // Seconds and sizes only: never what was sent.
-        log.info("upload status \(http.statusCode) bytes \(body.count) node \(connect, format: .fixed(precision: 2))s post \(upload, format: .fixed(precision: 2))s")
+        log.info("upload status \(http.statusCode) bytes \(call.body?.count ?? 0) node \(connect, format: .fixed(precision: 2))s post \(upload, format: .fixed(precision: 2))s")
         switch http.statusCode {
         case 200:
             return Answer(data: result.0, connectSeconds: connect, uploadSeconds: upload)
@@ -102,13 +120,14 @@ enum GatewayIngest {
     /// caller that can send less at a time.
     struct TooLarge: Error {}
 
-    private static func post(_ body: Data, to url: URL, token: String, person: RecordsPerson, session: URLSession) async throws -> (Data, URLResponse) {
+    private static func ask(_ call: Call, _ url: URL, token: String, person: RecordsPerson, session: URLSession) async throws -> (Data, URLResponse) {
         var request = URLRequest(url: url)
-        request.httpMethod = "POST"
-        request.timeoutInterval = 15
+        request.httpMethod = call.method
+        request.timeoutInterval = call.timeout
         request.cachePolicy = .reloadIgnoringLocalCacheData
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         request.setValue(person.principal, forHTTPHeaderField: PersonalUploads.header)
+        guard let body = call.body else { return try await session.data(for: request) }
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         return try await session.upload(for: request, from: body)
     }
