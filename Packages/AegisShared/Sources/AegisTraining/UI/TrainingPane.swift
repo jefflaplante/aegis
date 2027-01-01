@@ -151,11 +151,15 @@ struct TScreen<Content: View>: View {
 struct TrainingHomeView: View {
     @ObservedObject var model: TrainingModel
     @State private var pickRoutine = false
+    /// A session was already running while this was in view.
+    @State private var wasRunning = false
 
     var body: some View {
         TScreen(lazy: true) {
             TColumns {
-                if let plan = model.plan {
+                // A session started from here opens over this, which only
+                // fades out: it is not laid out again for that.
+                if let plan = model.plan, wasRunning || model.route == nil {
                     running(plan)
                 } else {
                     if let session = model.continuable { justFinished(session) }
@@ -195,6 +199,8 @@ struct TrainingHomeView: View {
             }
             if !model.syncInApp { syncLine }
         }
+        .onAppear { wasRunning = model.plan != nil }
+        .onChange(of: model.plan == nil) { _, none in if model.route == nil { wasRunning = !none } }
     }
 
     // MARK: Next session
