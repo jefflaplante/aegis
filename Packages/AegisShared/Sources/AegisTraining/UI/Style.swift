@@ -668,23 +668,26 @@ struct TBar: View {
 struct TScreenHeader<Trailing: View>: View {
     let title: String
     var backLabel = "Back"
-    let onBack: () -> Void
+    /// Nil: there is nothing to go back to.
+    let onBack: (() -> Void)?
     @ViewBuilder var trailing: () -> Trailing
 
     var body: some View {
         HStack(spacing: 10) {
-            Button(action: onBack) {
-                HStack(spacing: 6) {
-                    Image(systemName: "chevron.left").font(.system(size: TrainingStyle.scaled(12), weight: .semibold))
-                    TLabel(backLabel, color: Palette.accent, size: 11)
+            if let onBack {
+                Button(action: onBack) {
+                    HStack(spacing: 6) {
+                        Image(systemName: "chevron.left").font(.system(size: TrainingStyle.scaled(12), weight: .semibold))
+                        TLabel(backLabel, color: Palette.accent, size: 11)
+                    }
+                    .foregroundStyle(Palette.accent)
+                    .padding(.vertical, TextSize.rowPadding).frame(minHeight: TrainingStyle.minTarget)
+                    .contentShape(Rectangle())
                 }
-                .foregroundStyle(Palette.accent)
-                .padding(.vertical, TextSize.rowPadding).frame(minHeight: TrainingStyle.minTarget)
-                .contentShape(Rectangle())
+                .buttonStyle(.plain)
+                .macShortcut("[")
+                Spacer(minLength: 8)
             }
-            .buttonStyle(.plain)
-            .macShortcut("[")
-            Spacer(minLength: 8)
             TLabel(title, color: Palette.text, size: 12)
             Spacer(minLength: 8)
             trailing()

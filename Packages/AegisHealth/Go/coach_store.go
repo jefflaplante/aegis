@@ -150,8 +150,12 @@ func (f *talkFile) save(dir string) error {
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return err
+	// A client's folder is there before a conversation opens, and when it
+	// is gone the client was deleted: nothing of them is made again.
+	if !f.Client {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			return err
+		}
 	}
 	tmp := path + ".new"
 	if err := os.WriteFile(tmp, b, 0o600); err != nil {

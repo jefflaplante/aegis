@@ -1,6 +1,7 @@
 import AegisCore
 import AegisDesign
 import AegisScene
+import AegisTraining
 import SwiftUI
 
 /// Settings, Coach: off with what it is, or on with the key, the model,
@@ -94,6 +95,30 @@ struct CoachPanel: View {
     }
 }
 
+/// Under Trainer tools: a conversation for each client. Its own switch,
+/// for what it sends is somebody else's.
+struct ClientCoachSwitch: View {
+    @ObservedObject var coach: Coach
+    @AppStorage(TrainerTools.coachKey) private var on = false
+    @State private var settingUp = false
+
+    var body: some View {
+        HUDSwitch(title: "Coach for clients", isOn: Binding(get: { on && coach.isOn }, set: { now in
+            on = now
+            settingUp = now && !coach.isOn
+        }))
+        note("Each client gets a conversation of their own. It reads that client's training and program, and nothing of yours or of another client; your own coach reads nothing of theirs.")
+        note("What it reads goes to Anthropic, on your account: ask your client first. The coach is told \u{201C}the client\u{201D}, never the name. Off, nothing of a client goes to Anthropic.")
+            .sheet(isPresented: $settingUp, onDismiss: { if !coach.isOn { on = false } }) {
+                CoachSetup(coach: coach, why: "It uses the same key as your own coach, so that has to be set up first.") { settingUp = false }
+            }
+    }
+
+    private func note(_ text: String) -> some View {
+        Text(text).font(Theme.body(11)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
+    }
+}
+
 /// Turning it on: first what is sent and to whom, then the key. Nothing
 /// has gone to Anthropic before the owner agrees.
 struct CoachSetup: View {
@@ -113,6 +138,7 @@ struct CoachSetup: View {
     static let sent = [
         "What you write to the coach, and a photo of a label if you send one. The place and time it was taken are left out.",
         "What it reads to answer you: your training log and routines, your food, drink, water and supplement log, your targets, and your weight trend.",
+        "If you train others and turn on Coach for clients: what you ask about a client and that client's training, without the name.",
         "Health figures and lab results only from the categories you open to it. All of them start closed.",
     ]
 

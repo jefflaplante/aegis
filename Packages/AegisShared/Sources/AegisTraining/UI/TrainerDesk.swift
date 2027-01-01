@@ -25,33 +25,44 @@ public struct TrainerDesk<Mine: View>: View {
     private let mine: Mine
     @ObservedObject private var inbox = ProgressInbox.shared
     @AppStorage(TrainerTools.key) private var on = false
-    @State private var part = TrainerPart.mine
+    @State private var own = TrainerPart.mine
+    private let chosen: Binding<TrainerPart>?
+    private let listed: Bool
 
     /// `trainer`: asked for only while the tools are on. Nil: it is not
-    /// known yet whose clients they would be.
+    /// known yet whose clients they would be. `part`: for an app that
+    /// chooses the part itself; `listed`: in its sidebar, where the clients
+    /// are too (`ClientsSidebar`), so that the page has no switch and no list.
     public init(
-        model: TrainingModel, trainer: @escaping () -> TrainerModel?, notice: TrainerNotice? = nil, @ViewBuilder mine: () -> Mine
+        model: TrainingModel, trainer: @escaping () -> TrainerModel?, notice: TrainerNotice? = nil, part: Binding<TrainerPart>? = nil,
+        listed: Bool = false, @ViewBuilder mine: () -> Mine
     ) {
+        (chosen, self.listed) = (part, listed)
         self.model = model
         self.trainer = trainer
         self.notice = notice
         self.mine = mine()
     }
 
+    private var selection: Binding<TrainerPart> { chosen ?? $own }
+    private var part: TrainerPart {
+        get { selection.wrappedValue }
+        nonmutating set { selection.wrappedValue = newValue }
+    }
     private var shown: TrainerPart { on ? part : .mine }
 
     public var body: some View {
         ZStack {
             VStack(spacing: 0) {
                 // A session or an editor has the screen to itself.
-                if on, shown != .mine || model.route == nil {
-                    TSegments(options: TrainerPart.allCases.map { (value: $0, label: $0.title) }, selection: $part)
+                if on, !listed, shown != .mine || model.route == nil {
+                    TSegments(options: TrainerPart.allCases.map { (value: $0, label: $0.title) }, selection: selection)
                         .padding(.bottom, 10)
                 }
                 if shown == .mine {
                     mine
                 } else if let desk = trainer() {
-                    TrainerPages(desk: desk, part: $part, notice: notice)
+                    TrainerPages(desk: desk, part: selection, notice: notice, listed: listed)
                 }
             }
             if let file = inbox.file, !on { offer(file) }
@@ -109,9 +120,15 @@ struct TrainerPages: View {
     @ObservedObject var desk: TrainerModel
     @Binding var part: TrainerPart
     let notice: TrainerNotice?
+    var listed = false
 
     var body: some View {
-        if TrainingColumns.possible {
+        if listed {
+            GeometryReader { room in
+                page(wide: false).environment(\.trainingColumns, TrainingColumns.fit(width: room.size.width))
+            }
+            .environment(\.clientsListed, true)
+        } else if TrainingColumns.possible {
             GeometryReader { room in
                 if TrainingColumns.fit(width: room.size.width) {
                     HStack(alignment: .top, spacing: 14) {
@@ -143,7 +160,9 @@ struct TrainerPages: View {
             case .newProgram(let client): NewProgramView(desk: desk, clientID: client)
             case .send(let id): SendProgramView(desk: desk, programID: id)
             case nil:
-                if wide {
+                if listed, part == .clients {
+                    NoClientChosen(desk: desk, notice: notice)
+                } else if wide {
                     TScreen {
                         ClientDataStrip()
                         TPanel(tint: TrainingTint.client) {
@@ -159,7 +178,7 @@ struct TrainerPages: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .animation(.easeInOut(duration: 0.18), value: desk.route)
-        .onChange(of: part) { _, _ in if desk.route != .arrival { desk.path = [] } }
+        .onChange(of: part) { _, _ in if !listed, desk.route != .arrival { desk.path = [] } }
     }
 }
 
@@ -183,6 +202,202 @@ struct ClientRoute<Content: View>: View {
 
 // MARK: Lists
 
+/// The page beside an app's own list of clients while none is open.
+private struct NoClientChosen: View {
+    @ObservedObject var desk: TrainerModel
+    let notice: TrainerNotice?
+    @State private var picking = false
+
+    var body: some View {
+        TScreen {
+            ClientDataStrip()
+            TPanel(title: "Clients", icon: TrainingIcon.trainer, tint: TrainingTint.client) {
+                words(desk.clients.isEmpty
+                    ? "Add a client, write a program for them and send it. Their progress comes back as a file."
+                    : "Choose a client at the left to see how they do.")
+                TButton("Open a progress file", tint: Palette.dim, icon: "doc") { picking = true }
+            }
+            if let notice, !desk.clients.isEmpty { NoticePanel(notice: notice) }
+        }
+        .opensProgress($picking, desk)
+    }
+}
+
+private struct NoticePanel: View {
+    let notice: TrainerNotice
+
+    var body: some View {
+        TPanel(tint: TrainingTint.caution) {
+            words(notice.text, tint: TrainingTint.caution)
+            TButton(notice.button, tint: TrainingTint.caution, icon: TrainingIcon.saved, action: notice.action)
+        }
+    }
+}
+
+private extension View {
+    func opensProgress(_ picking: Binding<Bool>, _ desk: TrainerModel) -> some View {
+        fileImporter(isPresented: picking, allowedContentTypes: [UTType(filenameExtension: ProgressMark.pathExtension) ?? .data]) { picked in
+            if case .success(let url) = picked { desk.receive(ProgressFile.read(url)) }
+        }
+    }
+}
+
+extension TrainerModel {
+    /// Whose file came last is first.
+    var clientsByFile: [TrainerClient] { clients.sorted { ($0.lastFile ?? "", $0.added) > ($1.lastFile ?? "", $1.added) } }
+
+    /// For an app that opens on its clients: the one at the top, unless
+    /// something is open already.
+    public func openFirstClient() {
+        if path.isEmpty, let first = clientsByFile.first { path = [.client(first.id)] }
+    }
+}
+
+/// The clients as a part of an app's own sidebar, with New client and the
+/// programs under them. The app keeps which part is shown.
+public struct ClientsSidebar: View {
+    @ObservedObject private var desk: TrainerModel
+    private let part: TrainerPart?
+    private let onPart: (TrainerPart) -> Void
+    @State private var naming = false
+    @State private var name = ""
+    @State private var picking = false
+    @FocusState private var typing: Bool
+
+    /// `part`: what is shown now; nil when it is something else of the app.
+    public init(desk: TrainerModel, part: TrainerPart?, onPart: @escaping (TrainerPart) -> Void) {
+        (self.desk, self.part, self.onPart) = (desk, part, onPart)
+    }
+
+    public var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                TLabel("Clients", color: TrainingTint.client, size: 10)
+                Spacer(minLength: 0)
+                TIconButton(symbol: "doc", label: "Open a progress file") { picking = true }
+            }
+            .padding(.leading, 14)
+            .padding(.trailing, 4)
+            ScrollView(.vertical, showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(desk.clientsByFile) { client in row(client) }
+                    add
+                }
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            SidebarLine(symbol: TrainingIcon.programme, title: "Programs", lit: part == .programs) {
+                desk.path = []
+                onPart(.programs)
+            }
+        }
+        .opensProgress($picking, desk)
+    }
+
+    @ViewBuilder private var add: some View {
+        if naming {
+            VStack(alignment: .leading, spacing: 8) {
+                TField(label: "New client", placeholder: "First and last name", text: $name, onSubmit: save)
+                words("Only you see the name.")
+                HStack(spacing: 8) {
+                    TButton("Cancel", tint: Palette.dim, wide: true) { naming = false }
+                    TButton("Add", prominent: true, wide: true, action: save)
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+        } else {
+            TButton("New client", tint: TrainingTint.client, wide: true, icon: "plus") {
+                name = ""
+                naming = true
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+        }
+    }
+
+    private func save() {
+        guard let client = desk.addClient(name: name) else { return }
+        naming = false
+        open(client)
+    }
+
+    private func open(_ client: TrainerClient) {
+        desk.path = [.client(client.id)]
+        onPart(.clients)
+    }
+
+    private func row(_ client: TrainerClient) -> some View {
+        let lit = part == .clients && desk.clientInView?.id == client.id
+        let figures = ClientFigures(
+            desk.training(of: client.id).snapshot, program: desk.current(of: client.id), lastFile: client.lastFile.flatMap(TrainerDates.date),
+            now: desk.now())
+        let worth = !figures.notes.isEmpty
+        return Button { open(client) } label: {
+            HStack(spacing: 8) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(verbatim: client.title).font(TrainingStyle.body(14)).foregroundStyle(lit ? Palette.text : Palette.text.opacity(0.85))
+                        .lineLimit(TextSize.lines)
+                    Text(detail(client, figures)).font(TrainingStyle.body(11)).foregroundStyle(worth ? TrainingTint.caution : Palette.dim)
+                        .lineLimit(TextSize.lines)
+                }
+                Spacer(minLength: 0)
+                if let change = figures.change {
+                    Text(ClientFigures.percent(change)).font(TrainingStyle.mono(11)).foregroundStyle(change < 0 ? TrainingTint.caution : TrainingTint.done)
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+            .frame(minHeight: TrainingStyle.minTarget)
+            .background(lit ? TrainingTint.client.opacity(0.12) : .clear)
+            .overlay(alignment: .leading) { Rectangle().fill(lit ? TrainingTint.client : .clear).frame(width: 3) }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        #if os(iOS)
+        .hoverEffect()
+        #endif
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(lit ? [.isButton, .isSelected] : .isButton)
+    }
+
+    /// "today, 16 of 18": how new the file is, and what is done.
+    private func detail(_ client: TrainerClient, _ figures: ClientFigures) -> String {
+        guard let file = client.lastFile.flatMap(TrainerDates.date) else {
+            return desk.current(of: client.id)?.lastSent == nil ? "nothing sent yet" : "nothing yet"
+        }
+        let day = TrainerDates.near(file, desk.now())
+        return figures.expected.map { "\(day), \(figures.sessions) of \($0)" } ?? day
+    }
+}
+
+private struct SidebarLine: View {
+    let symbol: String
+    let title: String
+    let lit: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 11) {
+                Image(systemName: symbol).font(.system(size: TrainingStyle.scaled(14)))
+                    .foregroundStyle(lit ? TrainingTint.client : Palette.dim).frame(width: 22).accessibilityHidden(true)
+                Text(title).font(TrainingStyle.body(14)).foregroundStyle(lit ? Palette.text : Palette.dim)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 14)
+            .frame(minHeight: TrainingStyle.minTarget)
+            .background(lit ? TrainingTint.client.opacity(0.12) : .clear)
+            .overlay(alignment: .leading) { Rectangle().fill(lit ? TrainingTint.client : .clear).frame(width: 3) }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        #if os(iOS)
+        .hoverEffect()
+        #endif
+        .accessibilityAddTraits(lit ? .isSelected : [])
+    }
+}
+
 struct ClientsList: View {
     @ObservedObject var desk: TrainerModel
     let notice: TrainerNotice?
@@ -193,8 +408,7 @@ struct ClientsList: View {
     @State private var picking = false
 
     var body: some View {
-        // Whose file came last is first.
-        let clients = desk.clients.sorted { ($0.lastFile ?? "", $0.added) > ($1.lastFile ?? "", $1.added) }
+        let clients = desk.clientsByFile
         TScreen {
             if !beside { ClientDataStrip() }
             TPanel(
@@ -209,12 +423,7 @@ struct ClientsList: View {
                     }
                 }
             }
-            if let notice, !clients.isEmpty {
-                TPanel(tint: TrainingTint.caution) {
-                    words(notice.text, tint: TrainingTint.caution)
-                    TButton(notice.button, tint: TrainingTint.caution, icon: TrainingIcon.saved, action: notice.action)
-                }
-            }
+            if let notice, !clients.isEmpty { NoticePanel(notice: notice) }
             if naming {
                 TPanel(title: "New client", icon: TrainingIcon.trainer, tint: TrainingTint.client) {
                     TField(label: "Name", placeholder: "First and last name", text: $name, onSubmit: add)
@@ -234,9 +443,7 @@ struct ClientsList: View {
                 }
             }
         }
-        .fileImporter(isPresented: $picking, allowedContentTypes: [UTType(filenameExtension: ProgressMark.pathExtension) ?? .data]) { picked in
-            if case .success(let url) = picked { desk.receive(ProgressFile.read(url)) }
-        }
+        .opensProgress($picking, desk)
     }
 
     private func add() {

@@ -31,7 +31,7 @@ struct HealthSettings: View {
                     }
                 }
                 TrainingSettingsPanel(training: home.trainingModel())
-                TrainerSettingsPanel()
+                TrainerSettingsPanel() { ClientCoachSwitch(coach: home.coach) }
                 healthPanel
                 if health.status.state.enabled {
                     HealthHistoryPanel(health: health)
@@ -72,7 +72,7 @@ struct HealthSettings: View {
                     self.note("Invented, and kept apart from your own.")
                 }
                 HUDPanel(title: "Privacy") {
-                    self.note("Everything you log is kept on this \(HostApp.device). There is no account and no server. Looking up a barcode asks Open Food Facts, and a supplement's also the NIH label database: they get the barcode, nothing else about you. The coach, if you turn it on, sends Anthropic your questions, the label photos you send with them and the records it reads to answer, under your own account. Speech in the food log is turned to text on this \(HostApp.device), and the sound is not kept.")
+                    self.note("Everything you log is kept on this \(HostApp.device). There is no account and no server. Looking up a barcode asks Open Food Facts, and a supplement's also the NIH label database: they get the barcode, nothing else about you. The coach, if you turn it on, sends Anthropic your questions, the label photos you send with them and the records it reads to answer, under your own account. With Coach for clients on, that is also a client's training when you ask about them, without their name. Speech in the food log is turned to text on this \(HostApp.device), and the sound is not kept.")
                     HUDButton(title: "Privacy policy", symbol: "arrow.up.right", tint: Theme.dim) { openURL(Self.policy) }
                 }
                 if let note {

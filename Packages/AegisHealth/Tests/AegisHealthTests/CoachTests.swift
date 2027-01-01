@@ -6,7 +6,7 @@ import XCTest
 import AegisPlugins
 #endif
 
-private final class FakeKeys: CoachKeyStore, @unchecked Sendable {
+final class FakeKeys: CoachKeyStore, @unchecked Sendable {
     var key: String?
     init(_ key: String? = nil) { self.key = key }
     func read() -> String? { key }
@@ -14,7 +14,7 @@ private final class FakeKeys: CoachKeyStore, @unchecked Sendable {
 }
 
 /// Answers from a script and remembers what it was asked.
-private final class FakeCoach: CoachEngine, @unchecked Sendable {
+final class FakeCoach: CoachEngine, @unchecked Sendable {
     private let lock = NSLock()
     private var waiting: [String] = []
     private var said: [String] = []
@@ -27,6 +27,7 @@ private final class FakeCoach: CoachEngine, @unchecked Sendable {
         return Data(answer.utf8)
     }
 
+    func tell(_ handle: Int64, client: Data) async -> Data { note("tell " + String(decoding: client, as: UTF8.self)) }
     func open(_ request: Data) async -> Data { note("open " + String(decoding: request, as: UTF8.self), openAnswer) }
     func send(_ handle: Int64, text: String, photo: Data?, now: String) async -> Data {
         note("send \(handle) \(text)" + (photo.map { " +\($0.count)" } ?? ""), sendAnswer)
@@ -274,13 +275,13 @@ final class CoachTests: XCTestCase {
 
     func testTheKeptConversations() async throws {
         let coach = coach()
-        await coach.loadTalks()
-        let talk = try XCTUnwrap(coach.talks.first)
+        let talks = await coach.loadTalks()
+        let talk = try XCTUnwrap(talks.first)
         XCTAssertEqual(talk.when, ISO8601DateFormatter().date(from: "2026-12-25T10:11:12Z"))
         XCTAssertEqual(talk.used.cost, "about $0.12")
         XCTAssertEqual(CoachUse(usd: 0.004).cost, "under $0.01")
         await coach.delete("a")
-        XCTAssertEqual(engine.calls, ["list", "delete a", "list"])
+        XCTAssertEqual(engine.calls, ["list", "delete a"])
     }
 
     func testTheDateNamesItsZone() throws {

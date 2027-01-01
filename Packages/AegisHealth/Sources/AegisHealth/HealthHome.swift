@@ -116,6 +116,7 @@ public final class HealthHome: ObservableObject {
         coach.prepare = { [weak self] in await self?.syncRecords() }
         coach.onChanged = { [weak self] plugin, views in await self?.coachChanged(plugin, views: views) }
         coach.onSwitched = { [weak self] _ in self?.offerCoachOnGoal() }
+        coach.clientFolders = { [folders.live, folders.sample].flatMap { TrainerStore.coachFolders(in: $0.appendingPathComponent(TrainerStore.folder)) } }
         offerCoachOnGoal()
         // A label's photo, to the coach: offered without a key too, and then
         // the screen that sets the coach up comes first. Sent only from there.
@@ -357,6 +358,7 @@ extension HealthHome: FoodLogPresenter {
 private struct NoCoach: CoachEngine {
     private let no = Data(#"{"ok":false,"error":"this build has no plugins"}"#.utf8)
     func open(_ request: Data) async -> Data { no }
+    func tell(_ handle: Int64, client: Data) async -> Data { no }
     func send(_ handle: Int64, text: String, photo: Data?, now: String) async -> Data { no }
     func next(_ handle: Int64, wait: TimeInterval) async -> Data { no }
     func decide(_ handle: Int64, item: String, accept: Bool) async -> Data { no }

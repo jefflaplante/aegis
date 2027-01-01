@@ -48,8 +48,14 @@ char *plugins_check(const char *data_root, const char *foods_db);
 /// Anthropic. Each answer is JSON, {"ok": false, "error": ...} for a failure.
 
 /// Opens a conversation, or begins one when id is "": {dir, id, model, key,
-/// base_url}. The answer has its handle, items, used and state.
+/// base_url, client}. client is the folder of the one client a trainer's
+/// conversation is about, or "". The answer has its handle, items, used and
+/// state.
 char *coach_open(const char *request);
+
+/// Gives a client's conversation what the app has of them: {name, about,
+/// tz, records}. Comes before each message.
+char *coach_client(long long handle, const char *data);
 
 /// Sends a message; "" goes on with a turn that broke off. photo is a JPEG
 /// in base64 to go with it, or "". now is the date and time as the phone

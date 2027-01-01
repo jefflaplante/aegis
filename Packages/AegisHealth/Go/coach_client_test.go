@@ -16,6 +16,9 @@ import (
 // folder, which another rig may share.
 func clientRig(t *testing.T, folder string, replies ...func(w httpWriter)) *rig {
 	r := &rig{t: t, dir: folder + "/talks", api: newFakeAPI(t, replies...), items: map[string]*item{}}
+	if err := os.MkdirAll(r.dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
 	tk, err := openClientTalk(r.dir, "", "claude-opus-5-6", testKeyText, r.api.server.URL, folder)
 	if err != nil {
 		t.Fatal(err)
@@ -325,5 +328,67 @@ func TestClientProposal(t *testing.T) {
 	}
 	if _, err := os.Stat(folder + "/reps"); err != nil {
 		t.Error(err)
+	}
+}
+
+// A phone that turns out to be somebody else's takes its sessions along,
+// and may come back with them.
+func TestClientSessionsGoAndComeBack(t *testing.T) {
+	r := clientRig(t, t.TempDir())
+	var in map[string]any
+	_ = json.Unmarshal(training("Maya", "MM"), &in)
+	all := in["records"].([]any)
+	without := func() []byte {
+		in["records"] = all[:4]
+		b, _ := json.Marshal(in)
+		in["records"] = all
+		return b
+	}()
+	for n, step := range []struct {
+		data []byte
+		sets bool
+	}{{training("Maya", "MM"), true}, {without, false}, {training("Maya", "MM"), true}} {
+		r.load(step.data)
+		res, err := r.talk.client.host.Call("reps", "history", json.RawMessage(`{}`), agentCall)
+		if err != nil || strings.Contains(res.Content, "Set MM") != step.sets && strings.Contains(res.Content, "100 kg") != step.sets {
+			t.Errorf("step %d: %+v %v", n, res, err)
+		}
+	}
+}
+
+// Once the client's folder is gone, a conversation that was open leaves
+// nothing behind.
+func TestClientDeletedWhileOpen(t *testing.T) {
+	folder := t.TempDir() + "/client"
+	r := clientRig(t, folder, says("Hello."))
+	r.load(training("Maya", "MM"))
+	r.say("Hello")
+	if err := os.RemoveAll(folder); err != nil {
+		t.Fatal(err)
+	}
+	r.talk.mu.Lock()
+	r.talk.save()
+	r.talk.mu.Unlock()
+	r.talk.close()
+	if _, err := os.Stat(folder); !os.IsNotExist(err) {
+		t.Error("the folder came back")
+	}
+}
+
+// Nothing is sent before the app has said whose name is kept back.
+func TestClientNothingSentBeforeTheNameIsKnown(t *testing.T) {
+	r := clientRig(t, t.TempDir(), says("Hello."))
+	for _, data := range []string{"", "not json"} {
+		if data != "" {
+			if err := r.talk.loadClient([]byte(data)); err == nil {
+				t.Error("nonsense was taken")
+			}
+		}
+		if err := r.talk.send("How is Maya?", "", "today"); err == nil {
+			t.Error("sent")
+		}
+	}
+	if n := len(r.api.seen()); n != 0 {
+		t.Errorf("%d requests", n)
 	}
 }

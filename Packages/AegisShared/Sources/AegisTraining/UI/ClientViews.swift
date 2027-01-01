@@ -22,6 +22,8 @@ private struct ClientHome: View {
     @ObservedObject var desk: TrainerModel
     @ObservedObject var training: TrainingModel
     let client: TrainerClient
+    @Environment(\.clientCoach) private var coach
+    @Environment(\.clientsListed) private var listed
 
     @State private var renaming = false
     @State private var name = ""
@@ -33,7 +35,7 @@ private struct ClientHome: View {
         let program = desk.current(of: client.id)
         let figures = ClientFigures(training.snapshot, program: program, lastFile: client.lastFile.flatMap(TrainerDates.date), now: desk.now())
         VStack(spacing: 8) {
-            TScreenHeader(title: client.title, onBack: desk.back) {
+            TScreenHeader(title: client.title, onBack: back) {
                 TIconButton(symbol: "pencil", label: "Rename") {
                     name = client.name
                     renaming.toggle()
@@ -54,6 +56,7 @@ private struct ClientHome: View {
                             TButton("Write a program", prominent: true, wide: true, icon: "plus") { desk.open(.newProgram(client: client.id)) }
                         }
                     }
+                    if let coach { TButton(coach.title, tint: TrainingTint.client, wide: true, icon: "text.bubble") { coach.action(client.id) } }
                 }
                 if training.snapshot.finished.isEmpty {
                     if program?.lastSent != nil {
@@ -75,6 +78,11 @@ private struct ClientHome: View {
                 more(program)
             }
         }
+    }
+
+    private var back: (() -> Void)? {
+        if listed, desk.path.count == 1 { return nil }
+        return { desk.back() }
     }
 
     private func line(_ program: TrainerProgram?, _ figures: ClientFigures) -> String {

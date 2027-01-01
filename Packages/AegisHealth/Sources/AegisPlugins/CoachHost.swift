@@ -14,6 +14,12 @@ public enum CoachHost {
         return await run { coach_open(text) }
     }
 
+    /// What the app has of the client a conversation is about.
+    public static func tell(_ handle: Int64, client: Data) async -> Data {
+        let text = String(decoding: client, as: UTF8.self)
+        return await run { coach_client(handle, text) }
+    }
+
     /// `photo` is a JPEG that goes with the message.
     public static func send(_ handle: Int64, text: String, photo: Data?, now: String) async -> Data {
         let encoded = photo?.base64EncodedString() ?? ""

@@ -12,6 +12,7 @@ struct CoachStart: Identifiable {
     var photo: Data?
 
     static let week = "Look at my last seven days: training, food against my target, weight trend, and the health figures you may read. What stands out, and what would you change next week?"
+    static let client = "Look at the client's training since the program began: sessions done against the plan, lifts that move and lifts that are stuck, and effort. What stands out, and what would you change?"
     static let target = "Why did my target change? Say what it was, what it is now, and which figures moved it."
 }
 
@@ -46,13 +47,16 @@ struct CoachSheet: View {
     @State private var access = false
     @FocusState private var typing: Bool
 
-    init(coach: Coach, start: CoachStart, beside: Bool = false, onClose: @escaping () -> Void) {
+    /// `client`: a trainer's conversation about them, and not the owner's.
+    init(coach: Coach, client: CoachClient? = nil, start: CoachStart, beside: Bool = false, onClose: @escaping () -> Void) {
         self.coach = coach
         self.start = start
         self.beside = beside
         self.onClose = onClose
-        _chat = StateObject(wrappedValue: CoachChat(coach: coach))
+        _chat = StateObject(wrappedValue: CoachChat(coach: coach, client: client))
     }
+
+    private var client: CoachClient? { chat.client }
 
     var body: some View {
         ZStack {
@@ -61,7 +65,7 @@ struct CoachSheet: View {
                 header
                 if listing {
                     CoachTalksView(
-                        coach: coach,
+                        chat: chat,
                         onOpen: { id in
                             listing = false
                             Task { await chat.open(id) }
@@ -100,7 +104,11 @@ struct CoachSheet: View {
     private var header: some View {
         HStack(spacing: 8) {
             VStack(alignment: .leading, spacing: 4) {
-                HUDLabel(text: "Coach", color: Theme.text, size: 13)
+                if let client {
+                    HUDLabel(text: "About \(client.name ?? "the client")", color: Palette.info, size: 13)
+                } else {
+                    HUDLabel(text: "Coach", color: Theme.text, size: 13)
+                }
                 if !listing, chat.used.tokens > 0 {
                     Text(chat.used.words).font(Theme.mono(10)).foregroundStyle(Theme.dim)
                         .accessibilityLabel("This conversation: \(chat.used.words)")
@@ -149,15 +157,25 @@ struct CoachSheet: View {
 
     private var opening: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Ask about your training, food or weight, or have a routine changed or a meal logged. What you ask and what the coach reads for it go to Anthropic, on your account.")
-                .font(Theme.body(13)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
-            HUDButton(title: "This week", symbol: "calendar") { Task { await chat.send(CoachStart.week) } }
+            if let client {
+                Text("Ask how \(client.firstName) is doing, or have a day of the program changed. What you ask and what the coach reads for it go to Anthropic, on your account. It is told \u{201C}the client\u{201D}, never the name.")
+                    .font(Theme.body(13)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
+                HUDButton(title: "How is it going?", symbol: "calendar", tint: Palette.info) { Task { await chat.send(CoachStart.client) } }
+            } else {
+                Text("Ask about your training, food or weight, or have a routine changed or a meal logged. What you ask and what the coach reads for it go to Anthropic, on your account.")
+                    .font(Theme.body(13)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
+                HUDButton(title: "This week", symbol: "calendar") { Task { await chat.send(CoachStart.week) } }
+            }
         }
     }
 
     private var compose: some View {
         VStack(alignment: .leading, spacing: 8) {
             if let photo { attached(photo) }
+            if let client {
+                Text("\(client.firstName)'s training only. Not your data, not other clients.")
+                    .font(Theme.body(11)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
+            }
             composeLine
         }
         .padding(14)
@@ -183,7 +201,7 @@ struct CoachSheet: View {
 
     private var composeLine: some View {
         HStack(alignment: .bottom, spacing: 8) {
-            TextField("Ask the coach", text: $draft, axis: .vertical)
+            TextField(client.map { "Ask about \($0.firstName)" } ?? "Ask the coach", text: $draft, axis: .vertical)
                 .textFieldStyle(.plain)
                 .font(Theme.body(14))
                 .foregroundStyle(Theme.text)
@@ -294,15 +312,15 @@ private struct CoachCardView: View {
     let chat: CoachChat
 
     var body: some View {
-        HUDPanel(title: "The coach proposes", trailing: said, tint: item.state == "waiting" ? Theme.accent : Theme.dim) {
+        HUDPanel(title: chat.client == nil ? "The coach proposes" : "Suggested change", trailing: said, tint: item.state == "waiting" ? Theme.accent : Theme.dim) {
             Text(item.text).font(Theme.body(14)).foregroundStyle(Theme.text)
             ForEach(Array((item.lines ?? []).enumerated()), id: \.offset) { _, line in
                 Text(line).font(Theme.body(13)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
             }
             if item.state == "waiting" {
                 HStack(spacing: 8) {
-                    HUDButton(title: "Accept", symbol: "checkmark", prominent: true) { Task { await chat.decide(item, accept: true) } }
-                    HUDButton(title: "Decline", tint: Theme.dim) { Task { await chat.decide(item, accept: false) } }
+                    HUDButton(title: chat.client == nil ? "Accept" : "Use it", symbol: "checkmark", prominent: true) { Task { await chat.decide(item, accept: true) } }
+                    HUDButton(title: chat.client == nil ? "Decline" : "No", tint: Theme.dim) { Task { await chat.decide(item, accept: false) } }
                 }
             }
         }
@@ -320,7 +338,7 @@ private struct CoachCardView: View {
 
 /// The kept conversations: open one, or delete it.
 struct CoachTalksView: View {
-    @ObservedObject var coach: Coach
+    @ObservedObject var chat: CoachChat
     let onOpen: (String) -> Void
     let onDelete: (String) -> Void
     @State private var deleting: String?
@@ -328,10 +346,10 @@ struct CoachTalksView: View {
     var body: some View {
         ScrollView(.vertical, showsIndicators: false) {
             VStack(alignment: .leading, spacing: 10) {
-                if coach.talks.isEmpty {
+                if chat.talks.isEmpty {
                     Text("No conversations yet.").font(Theme.body(13)).foregroundStyle(Theme.dim)
                 }
-                ForEach(coach.talks) { talk in
+                ForEach(chat.talks) { talk in
                     HUDPanel(title: talk.when?.formatted(date: .abbreviated, time: .shortened) ?? "Conversation", trailing: talk.used.cost) {
                         Text(talk.title).font(Theme.body(13)).foregroundStyle(Theme.text).lineLimit(2)
                         HStack(spacing: 8) {
@@ -353,6 +371,6 @@ struct CoachTalksView: View {
             }
             .padding(14)
         }
-        .task { await coach.loadTalks() }
+        .task { await chat.loadTalks() }
     }
 }

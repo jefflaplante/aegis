@@ -25,6 +25,14 @@ struct HealthRoot: View {
     /// The coach's column, where there is room for one.
     @State private var beside = CoachStart()
     @AppStorage("aegis.health.coach.beside") private var besideShown = true
+    @AppStorage("aegis.health.coach.client.beside") private var clientBesideShown = true
+    @AppStorage(TrainerTools.key) private var trains = false
+    @AppStorage(TrainerTools.coachKey) private var coachesClients = false
+    /// Which part of Training, while the trainer tools are on.
+    @State private var part = TrainerPart.mine
+    @State private var opened = false
+    /// The client the coach was asked about, over the page.
+    @State private var askingAbout: AskedClient?
 
     init(home: HealthHome) {
         self.home = home
@@ -57,6 +65,11 @@ struct HealthRoot: View {
             FoodLogSheet(
                 model: FoodBridge.shared.model, start: request.start.flatMap(FoodLogTab.init(rawValue:)),
                 route: request.route.flatMap(FoodDemoRoute.init(rawValue:)), onClose: { home.foodLog = nil })
+        }
+        .sheet(item: $askingAbout) { asked in
+            if let desk = home.trainer() {
+                CoachSheet(coach: coach, client: CoachClient(asked.id, desk: desk), start: CoachStart(), onClose: { askingAbout = nil })
+            }
         }
         .sheet(item: $asking) { start in
             if coach.isOn {
@@ -116,19 +129,39 @@ struct HealthRoot: View {
     private func content(_ layout: HealthLayout) -> some View {
         HStack(spacing: 0) {
             if layout.list {
-                HealthSidebar(home: home, coach: coach, section: $section, coachOpen: layout.coach && besideShown) {
-                    if layout.coach { besideShown.toggle() } else { asking = CoachStart() }
+                HealthSidebar(
+                    home: home, coach: coach, section: $section, part: $part, desk: trains ? home.trainer() : nil,
+                    coachOpen: layout.coach && besideShown && !onClients
+                ) {
+                    guard layout.coach else { return asking = CoachStart() }
+                    // Never beside a client: theirs is another conversation.
+                    if onClients { (part, besideShown) = (.mine, true) } else { besideShown.toggle() }
                 }
                 .frame(width: HealthLayout.listWidth)
                 divider
             }
             page(layout)
-            if layout.coach, coach.isOn, besideShown {
+            if layout.coach, onClients {
+                if let desk = home.trainer(), coach.isOn, coachesClients, clientBesideShown {
+                    ClientCoachColumn(desk: desk, coach: coach) { clientBesideShown = false }
+                }
+            } else if layout.coach, coach.isOn, besideShown {
                 divider
                 CoachSheet(coach: coach, start: beside, beside: true, onClose: { besideShown = false })
                     .id(beside.id)
                     .frame(width: HealthLayout.coachWidth)
             }
+        }
+    }
+
+    /// The page is about clients, not about the owner.
+    private var onClients: Bool { trains && section == .training && part != .mine }
+
+    /// The button on a client's page, while there is a conversation to open.
+    private func clientCoach(_ layout: HealthLayout) -> ClientCoachAction? {
+        guard coach.isOn, coachesClients, !(layout.coach && clientBesideShown) else { return nil }
+        return ClientCoachAction(title: "Ask the coach") { id in
+            if layout.coach { clientBesideShown = true } else { askingAbout = AskedClient(id: id) }
         }
     }
 
@@ -161,7 +194,11 @@ struct HealthRoot: View {
             }
             Group {
                 switch section {
-                case .training: TrainingTab(home: home, top: weekCard(layout), bleed: layout.list ? 0 : nil, onBackup: { section = .settings })
+                case .training:
+                    TrainingTab(
+                        home: home, top: weekCard(layout), bleed: layout.list ? 0 : nil, part: $part, listed: layout.list,
+                        onBackup: { section = .settings })
+                        .environment(\.clientCoach, clientCoach(layout))
                 case .nutrition: NutritionTab(home: home, top: weekCard(layout))
                 case .health: HealthTab(home: home)
                 case .settings: HealthSettings(home: home).frame(maxWidth: layout.list ? 680 : .infinity)
@@ -171,6 +208,13 @@ struct HealthRoot: View {
         }
         .padding(.horizontal, 14)
         .padding(.top, layout.list ? 14 : 4)
+        .onAppear {
+            // With the trainer tools on, an iPad opens on the clients.
+            guard !opened, layout.list, trains, section == .training, let desk = home.trainer() else { return opened = true }
+            opened = true
+            part = .clients
+            desk.openFirstClient()
+        }
     }
 
     private func weekCard(_ layout: HealthLayout) -> AnyView? {
@@ -214,6 +258,27 @@ struct HealthRoot: View {
     private var date: some View { HealthDate() }
 }
 
+struct AskedClient: Identifiable {
+    let id: String
+}
+
+/// The conversation about the client whose page is open, and no other: for
+/// another client it is another column, and without one there is none.
+private struct ClientCoachColumn: View {
+    @ObservedObject var desk: TrainerModel
+    let coach: Coach
+    let onClose: () -> Void
+
+    var body: some View {
+        if let client = desk.clientInView {
+            Rectangle().fill(Theme.line.opacity(0.5)).frame(width: 1).ignoresSafeArea()
+            CoachSheet(coach: coach, client: CoachClient(client.id, desk: desk), start: CoachStart(), beside: true, onClose: onClose)
+                .id(client.id)
+                .frame(width: HealthLayout.coachWidth)
+        }
+    }
+}
+
 struct HealthDate: View {
     var body: some View {
         Ticking(every: 60) { now in
@@ -246,11 +311,15 @@ struct HealthLayout: Equatable {
     }
 }
 
-/// The iPad's list: the same four pages as the header's icons, and the coach.
+/// The iPad's list: the same four pages as the header's icons, and the
+/// coach. For a trainer the clients come first, and these are theirs below.
 struct HealthSidebar: View {
     @ObservedObject var home: HealthHome
     @ObservedObject var coach: Coach
     @Binding var section: HealthSection
+    @Binding var part: TrainerPart
+    /// Nil: the trainer tools are off.
+    let desk: TrainerModel?
     let coachOpen: Bool
     let onCoach: () -> Void
 
@@ -263,13 +332,19 @@ struct HealthSidebar: View {
             .padding(.horizontal, 14)
             .besideWindowControls()
             .padding(.bottom, 12)
+            if let desk {
+                ClientsSidebar(desk: desk, part: section == .training ? part : nil) { chosen in (section, part) = (.training, chosen) }
+                    .frame(maxHeight: .infinity, alignment: .top)
+                HUDLabel(text: "Mine", color: Theme.accent, size: 10)
+                    .padding(.horizontal, 14).padding(.top, 14).padding(.bottom, 4)
+            }
             ForEach(HealthSection.allCases, id: \.self) { item in
                 if item != .settings { row(item) }
             }
             if coach.isOn {
                 SidebarRow(symbol: "text.bubble", title: "Coach", lit: false, open: coachOpen, action: onCoach)
             }
-            Spacer(minLength: 0)
+            if desk == nil { Spacer(minLength: 0) }
             row(.settings)
         }
         .padding(.top, 14)
@@ -278,7 +353,11 @@ struct HealthSidebar: View {
     }
 
     private func row(_ item: HealthSection) -> some View {
-        SidebarRow(symbol: item.symbol, title: item.title, lit: section == item) { section = item }
+        let lit = section == item && (item != .training || desk == nil || part == .mine)
+        return SidebarRow(symbol: item.symbol, title: item.title, lit: lit) {
+            section = item
+            if item == .training { part = .mine }
+        }
     }
 }
 
@@ -341,11 +420,14 @@ struct TrainingTab: View {
     var top: AnyView?
     /// As `TrainingPane`'s: 0 beside something else.
     var bleed: CGFloat?
+    @Binding var part: TrainerPart
+    /// The app's sidebar has the clients.
+    let listed: Bool
     let onBackup: () -> Void
     @State private var showing = 0
 
     var body: some View {
-        TrainerDesk(model: home.trainingModel(), trainer: home.trainer, notice: home.clientsNotBackedUp(onBackup)) {
+        TrainerDesk(model: home.trainingModel(), trainer: home.trainer, notice: home.clientsNotBackedUp(onBackup), part: $part, listed: listed) {
             HUDSegments(options: [(0, "Log"), (1, "Progress")], selection: $showing)
                 .padding(.bottom, 10)
             if showing == 0 {

@@ -8,6 +8,8 @@ import AegisPlugins
 /// library, or a test's own.
 protocol CoachEngine: Sendable {
     func open(_ request: Data) async -> Data
+    /// What the app has of the client a conversation is about.
+    func tell(_ handle: Int64, client: Data) async -> Data
     func send(_ handle: Int64, text: String, photo: Data?, now: String) async -> Data
     func next(_ handle: Int64, wait: TimeInterval) async -> Data
     func decide(_ handle: Int64, item: String, accept: Bool) async -> Data
@@ -22,6 +24,7 @@ protocol CoachEngine: Sendable {
 #if canImport(AegisPlugins)
 struct GoCoach: CoachEngine {
     func open(_ request: Data) async -> Data { await CoachHost.open(request) }
+    func tell(_ handle: Int64, client: Data) async -> Data { await CoachHost.tell(handle, client: client) }
     func send(_ handle: Int64, text: String, photo: Data?, now: String) async -> Data {
         await CoachHost.send(handle, text: text, photo: photo, now: now)
     }
@@ -44,7 +47,7 @@ protocol CoachKeyStore: Sendable {
 }
 
 /// The Keychain: this device only, never synced, and readable only while
-/// the iPhone is unlocked.
+/// the device is unlocked.
 struct KeychainCoachKey: CoachKeyStore {
     private var item: [String: Any] {
         [kSecClass as String: kSecClassGenericPassword,
@@ -135,6 +138,8 @@ struct CoachEvent: Decodable, Sendable {
     var state: String?
     var plugin: String?
     var changed: [String]?
+    /// A day of a client's program the trainer accepted.
+    var program: String?
     var used: CoachUse?
 }
 

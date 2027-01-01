@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -24,6 +25,8 @@ import (
 
 // clientData is what a client's conversation works on.
 type clientData struct {
+	dir   string // the store's
+	told  bool   // the app said who it is, and what they did
 	host  *inproc.Host
 	name  string // as the trainer knows them; it is taken out of all that is sent
 	about string // where the client's program stands, told with each message
@@ -82,13 +85,18 @@ func openClient(dir string) (*clientData, error) {
 	if dir == "" {
 		return nil, errors.New("no folder of a client")
 	}
-	dir = filepath.Join(dir, "reps")
+	c := &clientData{dir: filepath.Join(dir, "reps")}
+	return c, c.open()
+}
+
+func (c *clientData) open() error {
 	h := inproc.New()
-	if err := h.Register(reps.New(dir, reps.Options{Version: version("reps")}), dir); err != nil {
+	if err := h.Register(reps.New(c.dir, reps.Options{Version: version("reps")}), c.dir); err != nil {
 		h.Close()
-		return nil, err
+		return err
 	}
-	return &clientData{host: h}, nil
+	c.host = h
+	return nil
 }
 
 // clientBrief is the instructions and the tools of a new conversation
@@ -122,21 +130,55 @@ var deviceCall = protocol.CallContext{Origin: protocol.OriginDevice, Principal: 
 // maxClientBatch is how many records go to the store at once.
 const maxClientBatch = 2000
 
-// load brings the store up to what the app has of the client: {name,
-// about, tz, records}, the records as reps' sync takes them.
+// clientRecords is what the app has of the client: the records as reps'
+// sync takes them, all there are and none that was removed.
+type clientRecords struct {
+	Name    string                       `json:"name"`
+	About   string                       `json:"about"`
+	TZ      string                       `json:"tz"`
+	Records []map[string]json.RawMessage `json:"records"`
+}
+
+// load brings the store up to what the app has of the client.
 func (c *clientData) load(raw []byte) error {
-	var in struct {
-		Name    string                       `json:"name"`
-		About   string                       `json:"about"`
-		TZ      string                       `json:"tz"`
-		Records []map[string]json.RawMessage `json:"records"`
-	}
+	c.told = false
+	var in clientRecords
 	if err := json.Unmarshal(raw, &in); err != nil {
 		return errors.New("the client's training could not be read")
 	}
-	now, err := programmeNow(c.host)
+	refused, err := c.fill(&in)
 	if err != nil {
 		return err
+	}
+	if same, err := c.holds(&in); err != nil {
+		return err
+	} else if !same {
+		// Sessions went, as when a phone turns out to be somebody else's;
+		// or they came back, and what reps has removed stays removed. The
+		// store is only a copy, so it is made again.
+		c.host.Close()
+		if err := os.RemoveAll(c.dir); err != nil {
+			return err
+		}
+		if err := c.open(); err != nil {
+			return err
+		}
+		if refused, err = c.fill(&in); err != nil {
+			return err
+		}
+	}
+	c.told, c.name, c.about = true, in.Name, in.About
+	if refused > 0 {
+		c.about += fmt.Sprintf(" %d records of the client's log could not be read: say so if it bears on the answer.", refused)
+	}
+	return nil
+}
+
+// fill stores the records, and says how many reps did not take.
+func (c *clientData) fill(in *clientRecords) (refused int, err error) {
+	now, err := programmeNow(c.host)
+	if err != nil {
+		return 0, err
 	}
 	// The app's copy is the one that counts: each routine is a change on
 	// top of whatever the store has.
@@ -157,39 +199,58 @@ func (c *clientData) load(raw []byte) error {
 		}
 		r["base_rev"], _ = json.Marshal(rev)
 	}
-	left := 0
 	for batch := range slices.Chunk(in.Records, maxClientBatch) {
 		args, err := json.Marshal(map[string]any{"device": "app", "tz": in.TZ, "have": map[string]any{"programme_rev": int64(1) << 60}, "records": batch})
 		if err != nil {
-			return err
-		}
-		res, err := c.host.Call("reps", "sync", args, deviceCall)
-		if err != nil {
-			return err
-		}
-		if !res.OK {
-			return errors.New(res.Error)
+			return 0, err
 		}
 		var said struct {
-			Refused []struct {
-				Reason string `json:"reason"`
-			} `json:"refused"`
+			Refused []json.RawMessage `json:"refused"`
 		}
-		if b, err := json.Marshal(res.Data); err != nil || json.Unmarshal(b, &said) != nil {
-			return errors.New("the client's training could not be read")
+		if err := c.ask("sync", args, deviceCall, &said); err != nil {
+			return 0, err
 		}
-		for _, r := range said.Refused {
-			// A copy of what was removed stays out, as it should.
-			if !strings.HasPrefix(r.Reason, "removed:") {
-				left++
-			}
+		refused += len(said.Refused)
+	}
+	return refused, nil
+}
+
+// holds says whether the store has as many sessions and sets as the app.
+func (c *clientData) holds(in *clientRecords) (bool, error) {
+	var now struct {
+		Counts struct {
+			Sessions int `json:"sessions"`
+			Sets     int `json:"sets"`
+		} `json:"counts"`
+	}
+	if err := c.ask("status", []byte(`{}`), ownerCall, &now); err != nil {
+		return false, err
+	}
+	for _, r := range in.Records {
+		switch string(r["type"]) {
+		case `"session"`:
+			now.Counts.Sessions--
+		case `"set"`:
+			now.Counts.Sets--
 		}
 	}
-	c.name, c.about = in.Name, in.About
-	if left > 0 {
-		c.about += fmt.Sprintf(" %d records of the client's log could not be read: say so if it bears on the answer.", left)
+	return now.Counts.Sessions == 0 && now.Counts.Sets == 0, nil
+}
+
+// ask calls reps and reads the data of its answer.
+func (c *clientData) ask(tool string, args json.RawMessage, as protocol.CallContext, into any) error {
+	res, err := c.host.Call("reps", tool, args, as)
+	if err != nil {
+		return err
 	}
-	return nil
+	if !res.OK {
+		return errors.New(res.Error)
+	}
+	b, err := json.Marshal(res.Data)
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(b, into)
 }
 
 // says is a text without the client's name.

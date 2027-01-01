@@ -307,6 +307,9 @@ func (t *talk) send(text, photo, now string) error {
 		return errors.New("the conversation is closed")
 	case t.stop != nil:
 		return errors.New("the coach is still answering")
+	case t.client != nil && !t.client.told:
+		// Without it nobody knows which name to keep back.
+		return errors.New("the client's training has not been read yet")
 	}
 	if text = strings.TrimSpace(text); text != "" {
 		lead, sent := "Sent "+now+".", text

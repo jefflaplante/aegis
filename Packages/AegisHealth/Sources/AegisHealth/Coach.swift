@@ -35,7 +35,6 @@ final class Coach: ObservableObject {
     @Published var model: Model { didSet { defaults.set(model.rawValue, forKey: Self.modelKey) } }
     @Published private(set) var levels: [String: Level] = [:]
     @Published private(set) var drinks = true
-    @Published private(set) var talks: [CoachTalk] = []
     @Published var problem: String?
 
     /// Agreed to on the screen that says what is sent. A new wording of what
@@ -57,6 +56,9 @@ final class Coach: ObservableObject {
     /// The coach changed these views of a plugin.
     var onChanged: (String, [String]) async -> Void = { _, _ in }
     var onSwitched: (Bool) -> Void = { _ in }
+    /// Where a trainer's conversations about clients are: turning the coach
+    /// off empties them too.
+    var clientFolders: () -> [URL] = { [] }
 
     init(engine: any CoachEngine, keys: any CoachKeyStore, plugins: any LocalPlugins, folder: URL, also others: [URL] = [], defaults: UserDefaults = .standard) {
         self.engine = engine
@@ -134,8 +136,8 @@ final class Coach: ObservableObject {
         isOn = false
         photosAgreed = false
         onSwitched(false)
+        let folders = folders + clientFolders()
         for folder in folders { try? FileManager.default.removeItem(at: folder) }
-        talks = []
         let left = folders.contains { FileManager.default.fileExists(atPath: $0.path) }
         problem = nil
         let closed = await closeCategories()
@@ -205,19 +207,32 @@ final class Coach: ObservableObject {
 
     // MARK: Conversations
 
-    func loadTalks() async {
-        talks = CoachAnswer.read(await engine.list(folder.path)).talks ?? []
+    /// The owner's own, or those about a client.
+    func loadTalks(about client: CoachClient? = nil) async -> [CoachTalk] {
+        CoachAnswer.read(await engine.list((client?.talks ?? folder).path)).talks ?? []
     }
 
-    func delete(_ talk: String) async {
-        let answer = CoachAnswer.read(await engine.delete(folder.path, id: talk))
+    func delete(_ talk: String, about client: CoachClient? = nil) async {
+        let answer = CoachAnswer.read(await engine.delete((client?.talks ?? folder).path, id: talk))
         if !answer.ok { problem = "The conversation could not be deleted." }
-        await loadTalks()
     }
 
-    /// Opens a kept conversation, or begins one when `id` is empty.
-    func open(_ id: String) async -> CoachAnswer {
+    /// Opens a kept conversation, or begins one when `id` is empty. One
+    /// about a client is opened on that client's folder and nothing else:
+    /// it has no way to the plugins the owner's conversations read.
+    func open(_ id: String, about client: CoachClient? = nil) async -> CoachAnswer {
         guard isOn, let key = keys.read() else { return CoachAnswer(ok: false, error: "There is no key. Add one in Settings, Coach.") }
+        if let client {
+            guard client.name != nil else { return CoachAnswer(ok: false, error: "This client is no longer here.") }
+            do {
+                try FileManager.default.createDirectory(at: client.talks, withIntermediateDirectories: true)
+                return CoachAnswer.read(await engine.open(try JSONEncoder().encode([
+                    "dir": client.talks.path, "client": client.folder.path, "id": id, "model": model.rawValue, "key": key, "base_url": Self.base,
+                ])))
+            } catch {
+                return CoachAnswer(ok: false, error: "The conversation could not be opened.")
+            }
+        }
         guard await settleAccess() else { return CoachAnswer(ok: false, error: "The health categories could not be closed to the coach, so it was not started.") }
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -243,11 +258,19 @@ final class CoachChat: ObservableObject {
     private(set) var talk = ""
     @Published var problem: String?
 
+    /// The kept ones, once they were asked for.
+    @Published private(set) var talks: [CoachTalk] = []
+
     private let coach: Coach
+    /// Who it is about, when it is a trainer's. It never changes: another
+    /// client's is another chat.
+    let client: CoachClient?
     private var handle: Int64?
     private var listening: Task<Void, Never>?
 
-    init(coach: Coach) { self.coach = coach }
+    init(coach: Coach, client: CoachClient? = nil) { (self.coach, self.client) = (coach, client) }
+
+    func loadTalks() async { talks = await coach.loadTalks(about: client) }
 
     var busy: Bool { state == "thinking" || state == "waiting" || state == "opening" }
 
@@ -258,7 +281,7 @@ final class CoachChat: ObservableObject {
         items = []
         used = CoachUse()
         problem = nil
-        let answer = await coach.open(id)
+        let answer = await coach.open(id, about: client)
         guard answer.ok, let handle = answer.handle else {
             problem = answer.error ?? "The conversation could not be opened."
             state = "closed"
@@ -291,7 +314,8 @@ final class CoachChat: ObservableObject {
     func delete(_ id: String) async {
         let open = id == talk
         if open { await close() }
-        await coach.delete(id)
+        await coach.delete(id, about: client)
+        await loadTalks()
         if open { await self.open() }
     }
 
@@ -301,13 +325,22 @@ final class CoachChat: ObservableObject {
         guard let handle, !busy, photo == nil || coach.photosAgreed else { return false }
         state = "thinking"
         problem = nil
-        await coach.prepare()
-        let answer = CoachAnswer.read(await coach.engine.send(handle, text: text, photo: photo, now: Self.now()))
-        if !answer.ok {
-            problem = answer.error
-            state = "idle"
+        if let client {
+            guard photo == nil, let training = client.training() else { return stays("Their training could not be read.") }
+            let told = CoachAnswer.read(await coach.engine.tell(handle, client: training))
+            guard told.ok else { return stays(told.error) }
+        } else {
+            await coach.prepare()
         }
-        return answer.ok
+        let answer = CoachAnswer.read(await coach.engine.send(handle, text: text, photo: photo, now: Self.now()))
+        return answer.ok || stays(answer.error)
+    }
+
+    /// It was not sent.
+    private func stays(_ why: String?) -> Bool {
+        problem = why
+        state = "idle"
+        return false
     }
 
     /// The photo that was sent with a message.
@@ -359,7 +392,9 @@ final class CoachChat: ObservableObject {
         case "used":
             used = event.used ?? used
         case "changed":
-            if let plugin = event.plugin { await coach.onChanged(plugin, event.changed ?? []) }
+            if let client {
+                if let program = event.program, !client.take(program) { problem = "The change could not be saved in the program." }
+            } else if let plugin = event.plugin { await coach.onChanged(plugin, event.changed ?? []) }
         default:
             break
         }
