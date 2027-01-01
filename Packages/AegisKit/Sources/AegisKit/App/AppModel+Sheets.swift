@@ -82,6 +82,14 @@ extension AppModel {
     }
 
     /// The gateway's answer to `surface_sheet_open`.
+    ///
+    /// Nothing here is written inside `withAnimation`: the sheet's view
+    /// animates what changed (`PluginSheetView`). A change said to be
+    /// animated, right behind one that is not (`home`, with the contents),
+    /// has the system bring the views up to date for the first before it
+    /// takes the second, and it does so while the second is announced and
+    /// not yet made. The sheet was then built as still waiting, and stood
+    /// at "Opening..." until it was built again.
     func handleSurfaceSheet(_ frame: SurfaceSheetIn) {
         guard var sheet = openSheet, let waited = sheet.waiting(for: frame.requestID) else {
             // Nobody waits for it: the sheet was closed meanwhile.
@@ -99,7 +107,7 @@ extension AppModel {
                 showTileNotice(why, on: shown)
             } else {
                 sheet.failure = why
-                withAnimation(.easeInOut(duration: 0.2)) { openSheet = sheet }
+                openSheet = sheet
             }
             return
         }
@@ -115,7 +123,7 @@ extension AppModel {
         sheet.sheetID = id
         sheet.next = nil
         sheet.failure = nil
-        withAnimation(.easeInOut(duration: 0.2)) { openSheet = sheet }
+        openSheet = sheet
         if let old, old != id { releaseSheet(old) }
     }
 

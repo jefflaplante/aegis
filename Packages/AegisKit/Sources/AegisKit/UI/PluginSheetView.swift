@@ -129,6 +129,10 @@ struct PluginSheetView: View {
                     .frame(width: 0, height: 0)
                     .accessibilityHidden(true))
         }
+        // The answer comes in softly. Said here and not where the model
+        // takes it (`handleSurfaceSheet` says why).
+        .animation(.easeInOut(duration: 0.2), value: sheet?.sheetID)
+        .animation(.easeInOut(duration: 0.2), value: sheet?.failure)
         .transition(.opacity)
     }
 
