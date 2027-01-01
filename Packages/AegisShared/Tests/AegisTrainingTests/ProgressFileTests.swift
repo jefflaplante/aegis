@@ -76,7 +76,13 @@ final class ProgressFileTests: XCTestCase {
         XCTAssertEqual(report.sessions[1].sets.count, 1)
         XCTAssertTrue(report.isSound)
 
-        let text = String(decoding: try JSONEncoder().encode(report), as: UTF8.self)
+        // A session's id is 32 hex digits under a key made for this run, so
+        // any three figures can be in it by chance: looked at apart.
+        var text = String(decoding: try JSONEncoder().encode(report), as: UTF8.self)
+        for id in report.sessions.map(\.id) {
+            XCTAssertNotNil(id.wholeMatch(of: #/[0-9a-f]{32}/#), id)
+            text = text.replacingOccurrences(of: id, with: "")
+        }
         // Names, notes, the removed set, times, heart rate, the ids of the client's own.
         for hidden in ["SECRET", "777", "T18", "18:0", "131", "132", "171", "my-a", "\"one\"", "mine", "phone"] {
             XCTAssertFalse(text.contains(hidden), hidden)
