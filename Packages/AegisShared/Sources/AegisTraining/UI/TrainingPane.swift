@@ -177,10 +177,9 @@ struct TrainingHomeView: View {
                         // A routine fixed to this weekday is today's, as the
                         // server's tile says; the rotation's is only next.
                         if upcoming.why == .pin {
-                            HStack(spacing: 6) {
-                                TBadge("Today", tint: TrainingTint.load, icon: TrainingIcon.pin)
-                                if upcoming.doneToday { TBadge("Done today", tint: TrainingTint.done, icon: TrainingIcon.done) }
-                                Spacer(minLength: 0)
+                            ViewThatFits(in: .horizontal) {
+                                HStack(spacing: 6) { badges(upcoming) }
+                                VStack(alignment: .leading, spacing: 4) { badges(upcoming) }
                             }
                             .accessibilityElement(children: .ignore)
                             .accessibilityLabel("Fixed to \(Schedule.dayName(Schedule.weekday(of: model.clock)))s\(upcoming.doneToday ? ", done today" : "")")
@@ -253,6 +252,11 @@ struct TrainingHomeView: View {
             }
             .preferredColorScheme(.dark)
         }
+    }
+
+    @ViewBuilder private func badges(_ upcoming: Programme.Next) -> some View {
+        TBadge("Today", tint: TrainingTint.load, icon: TrainingIcon.pin)
+        if upcoming.doneToday { TBadge("Done today", tint: TrainingTint.done, icon: TrainingIcon.done) }
     }
 
     /// "3 × 5 · 180": the work sets and the weight they start at.
@@ -436,10 +440,16 @@ struct NextFacts: View {
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("\(exercises), \(about)")
             }
-            TFigure(
-                symbol: TrainingIcon.history, text: last.map { "Last done \(Fmt.day($0))" } ?? "Not done yet",
-                tint: Palette.dim, size: 11)
+            let day = last.map { Fmt.day($0) }
+            ViewThatFits(in: .horizontal) {
+                lastDone(day.map { "Last done \($0)" } ?? "Not done yet")
+                lastDone(day.map { "Last \($0)" } ?? "Not done yet")
+            }
         }
+    }
+
+    private func lastDone(_ text: String) -> some View {
+        TFigure(symbol: TrainingIcon.history, text: text, tint: Palette.dim, size: 11)
     }
 
     @ViewBuilder private func figures(_ exercises: String, _ about: String) -> some View {

@@ -276,7 +276,7 @@ struct TButton: View {
                     .font(TrainingStyle.label(big ? 15 : 11))
                     .tracking(1.8)
                     .lineLimit(TextSize.lines(for: title))
-                    .minimumScaleFactor(TextSize.stacks ? 0.6 : 0.8)
+                    .minimumScaleFactor(TextSize.stacks ? 0.6 : 0.7)
             }
                 .padding(.horizontal, big ? 20 : 14)
                 .padding(.vertical, big ? 16 : 9)
