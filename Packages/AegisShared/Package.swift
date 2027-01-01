@@ -11,6 +11,10 @@ import PackageDescription
 // AegisScene:    the theme, the controls and the scene and tile renderer.
 //                What needs an app's own connection (home devices, cameras)
 //                the app registers (SceneNodeDrawing).
+// AegisAnatomy:  how each standard exercise is done and what it works: the
+//                moving figure (Metal) and the lit body. AegisTraining's.
+//                Its data is a resource of the two iPhone apps, not of this
+//                package: each widget extension would carry a copy.
 // AegisTraining: the gym logger (store, derived figures, screens).
 // AegisFood:     the food log (store, plate and copy logic, sync, screens).
 //                Both know nothing of the gateway: AegisCore, AegisDesign
@@ -54,7 +58,8 @@ let package = Package(
         .target(name: "AegisDesign"),
         .target(name: "AegisStacks"),
         .target(name: "AegisScene", dependencies: ["AegisCore", "AegisDesign", "AegisTraining", "AegisStacks"]),
-        .target(name: "AegisTraining", dependencies: ["AegisCore", "AegisDesign", grdb]),
+        .target(name: "AegisAnatomy"),
+        .target(name: "AegisTraining", dependencies: ["AegisAnatomy", "AegisCore", "AegisDesign", grdb]),
         .target(name: "AegisFood", dependencies: ["AegisCore", "AegisDesign", grdb]),
         .target(name: "AegisFitness", dependencies: ["AegisCore", "AegisDesign", "AegisTraining", "AegisFood"]),
         .target(name: "AegisSettings", dependencies: ["AegisCore", "AegisScene", "AegisTraining", "AegisFitness"]),
@@ -64,6 +69,7 @@ let package = Package(
         .testTarget(name: "AegisCoreTests", dependencies: ["AegisCore"], resources: [.copy("Fixtures")]),
         .testTarget(name: "AegisDesignTests", dependencies: ["AegisDesign"]),
         .testTarget(name: "AegisSceneTests", dependencies: ["AegisScene"]),
+        .testTarget(name: "AegisAnatomyTests", dependencies: ["AegisAnatomy"]),
         .testTarget(name: "AegisTrainingTests", dependencies: ["AegisTraining"]),
         .testTarget(name: "AegisFoodTests", dependencies: ["AegisFood"]),
         .testTarget(name: "AegisFitnessTests", dependencies: ["AegisFitness"]),

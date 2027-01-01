@@ -791,6 +791,7 @@ struct ExerciseDetailView: View {
                         if exercise.archived { TBadge("Archived", tint: Palette.dim, icon: "archivebox") }
                         Spacer(minLength: 0)
                     }
+                    if let move = exercise.drawing { MovementPanel(move: move) }
                 }
                 TPanel(
                     title: "Estimated 1RM", icon: TrainingIcon.record,

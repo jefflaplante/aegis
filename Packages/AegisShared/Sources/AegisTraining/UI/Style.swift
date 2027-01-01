@@ -100,6 +100,8 @@ enum TrainingIcon {
     static let sets = "square.stack.3d.up.fill"
     static let session = "figure.strengthtraining.traditional"
     static let exercise = "dumbbell.fill"
+    /// How an exercise is done and what it works.
+    static let body = "figure.stand"
     static let history = "calendar"
     static let programme = "list.bullet.rectangle"
     static let rotation = "arrow.triangle.2.circlepath"
@@ -460,6 +462,8 @@ struct TRow: View {
     /// A symbol in a small frame before the title.
     var icon: String?
     var iconTint: Color = Palette.accent
+    /// An exercise's muscles in its place, or its equipment's symbol.
+    var exercise: Exercise?
     /// A small chip after the title ("Yours").
     var badge: String?
     var badgeTint: Color = Palette.accent
@@ -471,7 +475,11 @@ struct TRow: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 10) {
-                if let icon { TIconTile(symbol: icon, tint: iconTint) }
+                if let exercise {
+                    ExerciseTile(exercise: exercise, tint: iconTint)
+                } else if let icon {
+                    TIconTile(symbol: icon, tint: iconTint)
+                }
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 6) {
                         Text(title).font(TrainingStyle.body(14)).foregroundStyle(tint).lineLimit(TextSize.lines)

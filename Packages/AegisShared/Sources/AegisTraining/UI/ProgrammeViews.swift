@@ -638,8 +638,7 @@ struct ExercisesView: View {
                             TRow(
                                 title: exercise.name, detail: Self.detail(exercise), value: exercise.archived ? "archived" : nil,
                                 tint: exercise.archived ? Palette.dim : Palette.text,
-                                icon: TrainingIcon.equipment(exercise.equipment),
-                                iconTint: exercise.archived ? Palette.dim : TrainingTint.load,
+                                iconTint: exercise.archived ? Palette.dim : TrainingTint.load, exercise: exercise,
                                 badge: "Yours", badgeTint: exercise.archived ? Palette.dim : TrainingTint.yours,
                                 badgeIcon: TrainingIcon.yours
                             ) { model.open(.exerciseDetail(exerciseID: exercise.id)) }

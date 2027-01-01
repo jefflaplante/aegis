@@ -13,12 +13,15 @@ struct SessionView: View {
         case keypad(KeypadSheet.Field)
         case plates
         case change
+        /// How an exercise is done.
+        case movement(exerciseID: String)
 
         var id: String {
             switch self {
             case .keypad(let field): return "keypad-\(field)"
             case .plates: return "plates"
             case .change: return "change"
+            case .movement(let id): return "movement-\(id)"
             }
         }
     }
@@ -44,6 +47,8 @@ struct SessionView: View {
     @State private var dragging: String?
     /// Finish was held (to discard): its tap that follows is not a finish.
     @State private var finishHeld = false
+    /// The drawings opened or closed by hand, by the exercise in the plan.
+    @State private var drawings: [String: Bool] = [:]
     /// What the [+] sheet opens with (the demo types a line).
     @State private var changeQuery = ""
 
@@ -231,6 +236,16 @@ struct SessionView: View {
                 }
             }
 
+            if let move = exercise?.drawing {
+                SessionDrawing(
+                    move: move, isOpen: DrawingFold.isOpen(logged: item.logged, byHand: drawings[item.id]),
+                    covered: sheet != nil || fullRest, fold: { drawings[item.id] = $0 },
+                    show: { sheet = .movement(exerciseID: item.exerciseID) }
+                )
+                // Another exercise's figure begins at its own beginning.
+                .id(item.id)
+            }
+
             if let raise = item.raised, item.logged == 0 {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Image(systemName: "arrow.up.circle.fill").font(TrainingStyle.icon(11)).accessibilityHidden(true)
@@ -397,7 +412,7 @@ struct SessionView: View {
         let exercise = model.snapshot.exercise(item.exerciseID)
         return Button { model.doNow(item.id) } label: {
             HStack(spacing: 10) {
-                TIconTile(symbol: TrainingIcon.equipment(exercise?.equipment ?? .other), tint: TrainingTint.load)
+                ExerciseTile(exercise: exercise)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(model.snapshot.exerciseName(item.exerciseID)).font(TrainingStyle.body(14)).foregroundStyle(Palette.text)
                         .lineLimit(TextSize.lines)
@@ -535,6 +550,10 @@ struct SessionView: View {
             PlateSheet(model: model) { self.sheet = nil }
         case .change:
             ChangePlanSheet(model: model, query: changeQuery) { self.sheet = nil }
+        case .movement(let id):
+            if let exercise = model.snapshot.exercise(id), let move = exercise.drawing {
+                MovementSheet(name: exercise.name, move: move) { self.sheet = nil }
+            }
         }
     }
 
@@ -588,6 +607,7 @@ struct SessionView: View {
             changeQuery = "row"
             sheet = .change
         case "rest-full": fullRest = true
+        case "movement": sheet = model.currentExercise.map { .movement(exerciseID: $0.id) }
         default: break
         }
     }

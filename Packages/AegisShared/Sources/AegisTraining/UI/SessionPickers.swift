@@ -116,7 +116,7 @@ struct ExercisePicker: View {
                         if index > 0 { TRule() }
                         TRow(
                             title: exercise.name, detail: ExercisesView.detail(exercise),
-                            icon: TrainingIcon.equipment(exercise.equipment), badge: "Yours", badgeTint: TrainingTint.yours, badgeIcon: TrainingIcon.yours,
+                            exercise: exercise, badge: "Yours", badgeTint: TrainingTint.yours, badgeIcon: TrainingIcon.yours,
                             chevron: false
                         ) { onPick(exercise) }
                         .accessibilityLabel("\(exercise.name), yours, \(ExercisesView.detail(exercise))")
@@ -157,7 +157,7 @@ struct StandardMovements: View {
                     if index > 0 { TRule() }
                     TRow(
                         title: entry.name, detail: Self.detail(entry, in: model.snapshot),
-                        icon: TrainingIcon.equipment(entry.exercise.equipment), iconTint: Palette.dim, chevron: chevron
+                        iconTint: Palette.dim, exercise: entry.exercise, chevron: chevron
                     ) {
                         if let exercise = model.adopt(entry) { onPick(exercise) }
                     }

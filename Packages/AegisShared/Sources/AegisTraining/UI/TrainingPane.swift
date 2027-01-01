@@ -168,19 +168,29 @@ struct TrainingHomeView: View {
         TPanel(title: model.next?.why == .pin ? "Today's routine" : "Next routine", icon: TrainingIcon.session, trailing: lastDone) {
             if let upcoming = model.next {
                 let routine = upcoming.routine
-                Text(routine.name).font(TrainingStyle.heading(20)).foregroundStyle(Palette.text)
-                // A routine fixed to this weekday is today's, as the
-                // server's tile says; the rotation's is only next.
-                if upcoming.why == .pin {
-                    HStack(spacing: 6) {
-                        TBadge("Today", tint: TrainingTint.load, icon: TrainingIcon.pin)
-                        if upcoming.doneToday { TBadge("Done today", tint: TrainingTint.done, icon: TrainingIcon.done) }
-                        Spacer(minLength: 0)
+                let works = RoutineBody(routine, in: model.snapshot)
+                let beside = TextSize.stacks
+                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10)) : AnyLayout(HStackLayout(alignment: .top, spacing: 10))
+                beside {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text(routine.name).font(TrainingStyle.heading(20)).foregroundStyle(Palette.text)
+                        // A routine fixed to this weekday is today's, as the
+                        // server's tile says; the rotation's is only next.
+                        if upcoming.why == .pin {
+                            HStack(spacing: 6) {
+                                TBadge("Today", tint: TrainingTint.load, icon: TrainingIcon.pin)
+                                if upcoming.doneToday { TBadge("Done today", tint: TrainingTint.done, icon: TrainingIcon.done) }
+                                Spacer(minLength: 0)
+                            }
+                            .accessibilityElement(children: .ignore)
+                            .accessibilityLabel("Fixed to \(Schedule.dayName(Schedule.weekday(of: model.clock)))s\(upcoming.doneToday ? ", done today" : "")")
+                        }
+                        NextFacts(routine: routine, snapshot: model.snapshot)
+                        if let works { MuscleKey(routine: works.work) }
                     }
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel("Fixed to \(Schedule.dayName(Schedule.weekday(of: model.clock)))s\(upcoming.doneToday ? ", done today" : "")")
+                    .frame(maxWidth: .infinity, alignment: .topLeading)
+                    if let works { works }
                 }
-                NextFacts(routine: routine, snapshot: model.snapshot)
                 // What each set will start at: the same prefill Start makes,
                 // raised where every rep was got last time.
                 let preview = SessionPlan.start(routine: routine, sessionID: "preview", in: model.snapshot, now: model.clock)

@@ -113,6 +113,12 @@ targets:
       # timer's are apart, for Aegis Health has none.
       - Apps/Shared
       - Apps/Focus
+      # How the exercises are done (scripts/exercise-guide). Here and not in
+      # the package, or every widget extension would carry it too.
+      - path: Packages/AegisShared/Data/exercises.guide
+        buildPhase: resources
+      - path: Packages/AegisShared/Data/exercises-NOTICE.md
+        buildPhase: resources
     dependencies:
       - package: AegisKit
         product: AegisKit
@@ -313,6 +319,12 @@ targets:
       # The reference foods for the fuel plugin (make foods-db).
       - path: Packages/AegisHealth/Vendor/foods.db
         optional: true
+        buildPhase: resources
+      # How the exercises are done (scripts/exercise-guide). Here and not in
+      # the package, or every widget extension would carry it too.
+      - path: Packages/AegisShared/Data/exercises.guide
+        buildPhase: resources
+      - path: Packages/AegisShared/Data/exercises-NOTICE.md
         buildPhase: resources
     dependencies:
       - package: AegisHealth
