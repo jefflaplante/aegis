@@ -1,3 +1,4 @@
+@testable import AegisBackup
 @testable import AegisHealth
 @testable import AegisCore
 @testable import AegisFood

@@ -1,3 +1,4 @@
+import AegisBackup
 import AegisFitness
 import AegisTraining
 import Foundation
@@ -79,6 +80,24 @@ extension AppModel {
         return desk
     }
 
+    /// Keys for backup files of the clients. A test run does not touch the
+    /// Keychain, and forgets them.
+    private static let testBackupKeys = BackupKeys(
+        secrets: PassingSecrets(), defaults: UserDefaults(suiteName: "dev.aegis.test.\(UUID().uuidString)") ?? .standard)
+
+    /// The clients on this device as a file.
+    func clientBackup(_ desk: TrainerModel) -> ClientBackup {
+        ClientBackup(folder: desk.folder, keys: TestGateway.current == nil ? ClientBackup.appKeys : Self.testBackupKeys)
+    }
+
+    /// Puts an examined file's clients in place of the ones here, and opens
+    /// them. Whoever shows a client asks for the desk again.
+    func restoreClients(_ desk: TrainerModel) throws {
+        try clientBackup(desk).replace(kept: desk.server.isKept)
+        trainerModels[false] = nil
+        objectWillChange.send()
+    }
+
     /// A progress file someone sent. It waits for Training, which shows
     /// it or offers to turn the trainer tools on.
     func openProgress(_ url: URL) -> Bool {
@@ -120,4 +139,13 @@ extension AppModel {
         guard let screen else { return }
         training().openDemoScreen(screen)
     }
+}
+
+/// Secrets for as long as the app runs.
+private final class PassingSecrets: SecretStore, @unchecked Sendable {
+    private let lock = NSLock()
+    private var kept: [String: Data] = [:]
+
+    func read(_ name: String) throws -> Data? { lock.withLock { kept[name] } }
+    func write(_ data: Data?, _ name: String) throws { lock.withLock { kept[name] = data } }
 }

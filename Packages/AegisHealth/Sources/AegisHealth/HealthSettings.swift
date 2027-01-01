@@ -1,3 +1,4 @@
+import AegisBackup
 import AegisCore
 import AegisFitness
 import AegisFood
@@ -167,9 +168,4 @@ struct HealthSettings: View {
             note = "The export did not work: \(error)"
         }
     }
-}
-
-struct ExportedFile: Identifiable {
-    let url: URL
-    var id: String { url.path }
 }

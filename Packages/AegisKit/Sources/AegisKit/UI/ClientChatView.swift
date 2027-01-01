@@ -38,9 +38,19 @@ struct TrainingDesk: View {
         }
 
         private var notice: TrainerNotice? {
-            guard desk.server.wasRemoved else { return nil }
+            guard desk.server.wasRemoved else { return notBackedUp }
             return TrainerNotice(
                 text: "Your clients are no longer on the server: another device removed them, or it is a new server. They are still on this \(HostApp.device).",
+                button: "Settings") { model.showSettings = true }
+        }
+
+        /// Clients on this device alone, and no file of the last week.
+        private var notBackedUp: TrainerNotice? {
+            guard !desk.isDemo, desk.server.offer != nil, !desk.server.isOn, !desk.clients.isEmpty else { return nil }
+            let days = model.clientBackup(desk).made.map { Int(Date().timeIntervalSince($0) / 86_400) }
+            guard days ?? .max > 7 else { return nil }
+            return TrainerNotice(
+                text: "\(days.map { "Last backup \($0) days ago." } ?? "There is no backup yet.") Without one, a lost \(HostApp.device) loses your clients.",
                 button: "Settings") { model.showSettings = true }
         }
     }

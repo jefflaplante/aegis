@@ -1,3 +1,4 @@
+@testable import AegisBackup
 @testable import AegisHealth
 import Compression
 import CryptoKit

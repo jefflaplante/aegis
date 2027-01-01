@@ -1,3 +1,4 @@
+import AegisBackup
 import AegisCore
 import AegisFood
 import AegisTraining
@@ -127,27 +128,8 @@ struct HealthBackup {
         return RecordCounts(tables: tables)
     }
 
-    static func failure(_ error: Error) -> BackupFile.Failure {
-        switch error {
-        case let known as BackupFile.Failure: return known
-        case StoreFileError.newer: return .newer
-        case StoreFileError.damaged: return .damaged
-        case let error as CocoaError where error.code == .fileWriteOutOfSpace: return .noSpace
-        default:
-            let text = "\(error)"
-            if text.contains(": use a newer ") { return .newer }
-            if text.contains("malformed") || text.contains("not a database") || text.contains("not one of the stores") || text.contains("damaged") {
-                return .damaged
-            }
-            return .other(text)
-        }
-    }
-
-    static func offMain<T>(_ work: @escaping () throws -> T) async throws -> T {
-        try await withCheckedThrowingContinuation { done in
-            DispatchQueue.global(qos: .userInitiated).async { done.resume(with: Result { try work() }) }
-        }
-    }
+    static func failure(_ error: Error) -> BackupFile.Failure { .of(error) }
+    static func offMain<T>(_ work: @escaping () throws -> T) async throws -> T { try await BackupFile.offMain(work) }
 }
 
 /// When to mention that there is no recent backup: a month after the first

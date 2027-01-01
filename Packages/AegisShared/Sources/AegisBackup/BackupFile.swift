@@ -3,7 +3,9 @@ import Compression
 import CryptoKit
 import Foundation
 
-/// The one file a backup is: what it holds, then the stores' files.
+/// The one file a backup is: what it holds, then the stores' files. There
+/// are two kinds, told apart by the first line: everything in Aegis Health,
+/// and a trainer's clients in Aegis (`ClientBackup`).
 ///
 /// Layout, all integers big-endian:
 ///
@@ -24,28 +26,28 @@ import Foundation
 /// version came the manifest's length (UInt32), its SHA-256 and the manifest,
 /// then the chunks, each with its stored length (UInt32, the top bit set
 /// when not compressed) and its unpacked length (UInt32).
-enum BackupFile {
-    static let magic = Data("AEGIS HEALTH\n".utf8)
+public enum BackupFile {
+    public static let magic = Data("AEGIS HEALTH\n".utf8)
     static let version: UInt32 = 2
-    static let pathExtension = "aegishealth"
+    public static let pathExtension = "aegishealth"
     static let chunk = 4 << 20
     private static let rawBit: UInt32 = 1 << 31
     private static let longestManifest: UInt32 = 1 << 20
 
-    struct Manifest: Codable, Equatable {
-        struct File: Codable, Equatable {
-            var path: String
-            var size: Int
-            var sha256: String
+    public struct Manifest: Codable, Equatable {
+        public struct File: Codable, Equatable {
+            public var path: String
+            public var size: Int
+            public var sha256: String
         }
 
         /// When it was made, and by which version of the app.
-        var made: Date
-        var app: String
-        var files: [File]
+        public var made: Date
+        public var app: String
+        public var files: [File]
     }
 
-    enum Failure: Error, Equatable {
+    public enum Failure: Error, Equatable {
         case notABackup
         case newer
         case damaged
@@ -56,10 +58,10 @@ enum BackupFile {
         case other(String)
 
         /// Each says what is so; that nothing was changed is said beside it.
-        var message: String {
+        public var message: String {
             switch self {
-            case .notABackup: return "This is not an Aegis Health backup file."
-            case .newer: return "This file was made by a newer version of Aegis Health. Update the app, then restore it."
+            case .notABackup: return "This is not a file that \(HostApp.name) saved as a backup."
+            case .newer: return "This file was made by a newer version of \(HostApp.name). Update the app, then restore it."
             case .damaged: return "This file is damaged or incomplete. If you have another copy, try that one."
             case .noSpace: return "There is not enough free space on this \(HostApp.device) to restore the file."
             case .needsPassphrase: return "This file was not made by this installation of the app. Type the passphrase it was saved with."
@@ -74,7 +76,9 @@ enum BackupFile {
 
     /// Writes the files at `paths` under `folder` into one file at `url`,
     /// locked for this device and for the owner's passphrase.
-    static func write(_ paths: [String], from folder: URL, to url: URL, made: Date, app: String, device: DeviceKey, recovery: RecoveryLock) throws {
+    public static func write(
+        _ paths: [String], from folder: URL, to url: URL, made: Date, app: String, device: DeviceKey, recovery: RecoveryLock, magic: Data = magic
+    ) throws {
         let files = try paths.map { path in
             let (size, sum) = try digest(folder.appendingPathComponent(path))
             return Manifest.File(path: path, size: size, sha256: sum)
@@ -125,10 +129,10 @@ enum BackupFile {
     static func manifest(of url: URL, device: DeviceKey?, passphrase: String?) throws -> Manifest {
         let file = try FileHandle(forReadingFrom: url)
         defer { try? file.close() }
-        return try Reader(file, device: device, passphrase: passphrase).manifest
+        return try Reader(file, magic: magic, device: device, passphrase: passphrase).manifest
     }
 
-    private static func format(of file: FileHandle) throws -> UInt32 {
+    private static func format(of file: FileHandle, magic: Data) throws -> UInt32 {
         guard try file.read(upToCount: magic.count) == magic else { throw Failure.notABackup }
         let format = try number(file)
         guard format <= version else { throw Failure.newer }
@@ -145,9 +149,9 @@ enum BackupFile {
         /// The length of the piece that comes next; nil after the last.
         private var next: Int?
 
-        init(_ file: FileHandle, device: DeviceKey?, passphrase: String?) throws {
+        init(_ file: FileHandle, magic: Data, device: DeviceKey?, passphrase: String?) throws {
             self.file = file
-            let format = try BackupFile.format(of: file)
+            let format = try BackupFile.format(of: file, magic: magic)
             let json: Data
             if format == 1 {
                 let length = try number(file)
@@ -218,12 +222,12 @@ enum BackupFile {
     /// as long as and with the sum its manifest says, and nothing after
     /// them. On a failure what was unpacked is to be thrown away.
     @discardableResult
-    static func unpack(
-        _ url: URL, paths: [String], also: (String) -> Bool = { _ in false }, into folder: URL, device: DeviceKey?, passphrase: String?
+    public static func unpack(
+        _ url: URL, paths: [String], also: (String) -> Bool = { _ in false }, into folder: URL, device: DeviceKey?, passphrase: String?, magic: Data = magic
     ) throws -> Manifest {
         let file = try FileHandle(forReadingFrom: url)
         defer { try? file.close() }
-        var reader = try Reader(file, device: device, passphrase: passphrase)
+        var reader = try Reader(file, magic: magic, device: device, passphrase: passphrase)
         let manifest = reader.manifest
         // Only these names are ever written, whatever the file asks for.
         let names = manifest.files.map(\.path)

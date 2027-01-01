@@ -20,7 +20,7 @@ let hasTailscale = FileManager.default.fileExists(atPath: packageRoot + "/" + ve
 let tailscaleSlices = (try? FileManager.default.contentsOfDirectory(atPath: packageRoot + "/" + vendoredTailscale)) ?? []
 let hasTailscaleForIOS = tailscaleSlices.contains { $0.hasPrefix("ios-") }
 
-let shared = ["AegisCore", "AegisDesign", "AegisScene", "AegisTraining", "AegisFood", "AegisFitness", "AegisSettings", "AegisFocus", "AegisHouse"]
+let shared = ["AegisCore", "AegisDesign", "AegisScene", "AegisTraining", "AegisFood", "AegisFitness", "AegisSettings", "AegisBackup", "AegisFocus", "AegisHouse"]
 var kitDependencies: [Target.Dependency] = shared.map { .product(name: $0, package: "AegisShared") }
 var targets: [Target] = []
 if hasTailscale {

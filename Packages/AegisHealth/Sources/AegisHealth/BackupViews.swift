@@ -1,3 +1,4 @@
+import AegisBackup
 import AegisCore
 import AegisDesign
 import AegisFood
@@ -5,9 +6,6 @@ import AegisScene
 import AegisTraining
 import SwiftUI
 import UniformTypeIdentifiers
-#if os(iOS)
-import UIKit
-#endif
 
 /// Settings, Backup: one file out, one file in, and what neither does.
 struct BackupPanel: View {
@@ -94,82 +92,6 @@ struct BackupPanel: View {
 
     private func note(_ text: String) -> some View {
         Text(text).font(Theme.body(11)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
-    }
-}
-
-/// The passphrase that opens the owner's files on another device: typed
-/// twice here, and after that only to restore there.
-struct PassphraseSheet: View {
-    enum Purpose: String, Identifiable {
-        case first, change
-        var id: String { rawValue }
-    }
-
-    let purpose: Purpose
-    let keys: BackupKeys
-    let onSet: () -> Void
-    let onClose: () -> Void
-
-    @State private var first = ""
-    @State private var again = ""
-    @State private var working = false
-    @State private var problem: String?
-
-    var body: some View {
-        ZStack {
-            Backdrop()
-            ScrollView(.vertical, showsIndicators: false) {
-                VStack(alignment: .leading, spacing: 14) {
-                    HStack {
-                        HUDLabel(text: purpose == .first ? "Backup passphrase" : "Change the passphrase", color: Theme.text, size: 13)
-                        Spacer()
-                        HUDButton(title: "Cancel", tint: Theme.dim, action: onClose)
-                    }
-                    HUDPanel(title: "What it is for") {
-                        text("Your backup files are encrypted. This \(HostApp.device) opens the ones it made without asking. To restore one on another device, or here after the \(HostApp.device) was erased or the app deleted, you type this passphrase.")
-                        if purpose == .change {
-                            text("It is for the files you save from now on. Files you saved before still need the passphrase they were saved with.")
-                        }
-                        Text("It is not kept anywhere, and nobody can recover it. Write it down in your password manager.")
-                            .font(Theme.body(13)).foregroundStyle(Theme.warn).fixedSize(horizontal: false, vertical: true)
-                    }
-                    HUDPanel(title: purpose == .first ? "Choose one" : "New passphrase") {
-                        HUDField(label: "Passphrase", placeholder: "four or more unrelated words", text: $first, secure: true, autofocus: true)
-                        HUDField(label: "The same again", text: $again, secure: true, onSubmit: set)
-                        if let problem {
-                            Text(problem).font(Theme.body(12)).foregroundStyle(Theme.warn).fixedSize(horizontal: false, vertical: true)
-                        }
-                        HUDButton(
-                            title: working ? "Setting it" : purpose == .first ? "Set it and save a file" : "Set it", symbol: "checkmark",
-                            prominent: !first.isEmpty && !again.isEmpty, enabled: !working && !first.isEmpty && !again.isEmpty, action: set)
-                    }
-                }
-                .padding(18)
-            }
-        }
-        .tint(Theme.accent)
-        .preferredColorScheme(.dark)
-        .interactiveDismissDisabled(working)
-    }
-
-    private func set() {
-        problem = RecoveryLock.problem(first, again: again)
-        guard problem == nil, !working else { return }
-        working = true
-        let keys = keys, passphrase = first
-        Task {
-            do {
-                try await HealthBackup.offMain { try keys.setPassphrase(passphrase) }
-                onSet()
-            } catch {
-                problem = HealthBackup.failure(error).message
-            }
-            working = false
-        }
-    }
-
-    private func text(_ words: String) -> some View {
-        Text(words).font(Theme.body(13)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
     }
 }
 
@@ -291,7 +213,7 @@ struct RestoreSheet: View {
         forget()
         problem = nil
         do {
-            await attempt(try await Self.copy(url), passphrase: nil)
+            await attempt(try await BackupFile.copy(url), passphrase: nil)
         } catch {
             problem = HealthBackup.failure(error).message
         }
@@ -333,23 +255,6 @@ struct RestoreSheet: View {
         passphrase = ""
     }
 
-    /// The file as it is now, brought here from wherever Files has it.
-    private static func copy(_ url: URL) async throws -> URL {
-        try await withCheckedThrowingContinuation { done in
-            DispatchQueue.global(qos: .userInitiated).async {
-                let scoped = url.startAccessingSecurityScopedResource()
-                defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-                let copy = FileManager.default.temporaryDirectory.appendingPathComponent("restore-\(UUID().uuidString)")
-                var refused: NSError?
-                var result: Result<URL, Error> = .failure(CocoaError(.fileReadUnknown))
-                NSFileCoordinator().coordinate(readingItemAt: url, options: .withoutChanges, error: &refused) { real in
-                    result = Result { try FileManager.default.copyItem(at: real, to: copy); return copy }
-                }
-                done.resume(with: refused.map { .failure($0) } ?? result)
-            }
-        }
-    }
-
     private func text(_ words: String) -> some View {
         Text(words).font(Theme.body(13)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
     }
@@ -389,20 +294,3 @@ struct BackupLine: View {
         }
     }
 }
-
-#if os(iOS)
-/// The system's share sheet, which also says whether the file went anywhere.
-private struct ShareSheet: UIViewControllerRepresentable {
-    let url: URL
-    let done: (Bool) -> Void
-
-    func makeUIViewController(context: Context) -> UIActivityViewController {
-        let sheet = UIActivityViewController(activityItems: [url], applicationActivities: nil)
-        sheet.completionWithItemsHandler = { how, completed, _, _ in done(completed && how != .copyToPasteboard) }
-        sheet.excludedActivityTypes = [.copyToPasteboard]
-        return sheet
-    }
-
-    func updateUIViewController(_ sheet: UIActivityViewController, context: Context) {}
-}
-#endif

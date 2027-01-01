@@ -1977,6 +1977,26 @@ a Mac they are in the same pane.
   phone, or someone the program was passed on to. That can be undone from
   the client's page. An older or repeated file changes nothing.
 - **Opening** a file made for another trainer says so and saves nothing.
+- **On the Conduit server** (Aegis only): while its reps plugin offers it, the
+  clients are also kept there, in stores apart from the owner's, and the
+  trainer's other devices show the same ones. Settings > Trainer tools turns
+  that off: everything is copied to the device first, then removed from the
+  server. Changes made on two devices are put together field by
+  field; of two to the same field, the one that reaches the server last is
+  kept.
+  ([Conduit's docs/trainer.md](https://github.com/jefflaplante/conduit/blob/main/docs/trainer.md)
+  has the server's side.)
+- **The assistant for a client** (Aegis, and only with the clients on the
+  server): each client has conversations of their own, with the reps tools on
+  that client's store and nothing else. They are not in the owner's chat,
+  search or memory, and the owner's assistant has no way to a client. It is
+  told "the client", never the name. A change to the program is a card that
+  the trainer accepts or declines.
+- **Without the server** the clients are on one device. Back up clients, in
+  the same place, saves them as an `.aegisclients` file, encrypted as Aegis
+  Health's backup is (`AegisBackup`, shared by both apps). That device opens
+  its own; another needs the passphrase. Restoring replaces the clients and
+  leaves the owner's training alone.
 
 The client needs no switch: opening a program from a trainer is enough, and
 sharing progress is asked once.

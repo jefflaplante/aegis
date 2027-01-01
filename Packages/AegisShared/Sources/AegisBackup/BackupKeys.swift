@@ -5,7 +5,7 @@ import Security
 
 /// The key by which this device opens the backup files it made: in the
 /// Secure Enclave where there is one, which never gives it out.
-enum DeviceKey {
+public enum DeviceKey {
     case enclave(SecureEnclave.P256.KeyAgreement.PrivateKey)
     case plain(P256.KeyAgreement.PrivateKey)
 
@@ -60,7 +60,7 @@ enum DeviceKey {
 ///     UInt32             its rounds
 ///     32 bytes           its salt
 ///     12 + 32 + 16       the private key under AES-256-GCM
-struct RecoveryLock {
+public struct RecoveryLock {
     static let length = 1 + 4 + 32 + 12 + 32 + 16
     static let pbkdf2: UInt8 = 1
     /// OWASP's figure for PBKDF2-HMAC-SHA256.
@@ -125,7 +125,7 @@ struct RecoveryLock {
     static let shortest = 12
 
     /// Why a new passphrase will not do, or nil.
-    static func problem(_ first: String, again: String) -> String? {
+    public static func problem(_ first: String, again: String) -> String? {
         if first.count < shortest { return "Use at least \(shortest) characters. Four or more unrelated words work well." }
         if Set(first).count < 5 { return "That is too easy to guess. Four or more unrelated words work well." }
         if first != again { return "The two are not the same." }
@@ -136,7 +136,7 @@ struct RecoveryLock {
 // MARK: Where they are kept
 
 /// A small secret under a name.
-protocol SecretStore: Sendable {
+public protocol SecretStore: Sendable {
     /// Nil when there is none. It throws when it cannot say, so that a key
     /// is never replaced because it could not be read for a moment.
     func read(_ name: String) throws -> Data?
@@ -145,14 +145,18 @@ protocol SecretStore: Sendable {
 
 /// The Keychain: this device only, never synced, and readable only while
 /// the device is unlocked.
-struct KeychainSecrets: SecretStore {
+public struct KeychainSecrets: SecretStore {
+    private let service: String
+
+    public init(service: String = "dev.aegis.health.backup") { self.service = service }
+
     private func item(_ name: String) -> [String: Any] {
         [kSecClass as String: kSecClassGenericPassword,
-         kSecAttrService as String: "dev.aegis.health.backup",
+         kSecAttrService as String: service,
          kSecAttrAccount as String: name]
     }
 
-    func read(_ name: String) throws -> Data? {
+    public func read(_ name: String) throws -> Data? {
         var query = item(name)
         query[kSecReturnData as String] = true
         query[kSecMatchLimit as String] = kSecMatchLimitOne
@@ -163,7 +167,7 @@ struct KeychainSecrets: SecretStore {
         return data
     }
 
-    func write(_ data: Data?, _ name: String) throws {
+    public func write(_ data: Data?, _ name: String) throws {
         guard let data else {
             let gone = SecItemDelete(item(name) as CFDictionary)
             guard gone == errSecSuccess || gone == errSecItemNotFound else { throw failure(gone) }
@@ -186,39 +190,44 @@ struct KeychainSecrets: SecretStore {
 }
 
 /// This device's keys for backup files.
-struct BackupKeys {
-    static let setKey = "aegis.health.backup.passphrase.at"
+public struct BackupKeys {
+    public static let setKey = "aegis.health.backup.passphrase.at"
     private static let device = "device", recovery = "recovery"
 
-    var secrets: any SecretStore = KeychainSecrets()
-    var defaults: UserDefaults = .standard
+    var secrets: any SecretStore
+    var defaults: UserDefaults
+    private let setKey: String
+
+    public init(secrets: any SecretStore = KeychainSecrets(), defaults: UserDefaults = .standard, setKey: String = setKey) {
+        (self.secrets, self.defaults, self.setKey) = (secrets, defaults, setKey)
+    }
 
     /// When the passphrase was set; nil before there is one. The Keychain
     /// can outlive the app, this does not: an app that was deleted and
     /// installed again asks for a passphrase anew.
-    var passphraseSet: Date? { defaults.object(forKey: Self.setKey) as? Date }
+    public var passphraseSet: Date? { defaults.object(forKey: setKey) as? Date }
 
     /// Files made from now on are locked with this one. Files made before
     /// keep the one they have.
-    func setPassphrase(_ passphrase: String, now: Date = Date()) throws {
+    public func setPassphrase(_ passphrase: String, now: Date = Date()) throws {
         try secrets.write(RecoveryLock(passphrase: passphrase).kept, Self.recovery)
-        defaults.set(now, forKey: Self.setKey)
+        defaults.set(now, forKey: setKey)
     }
 
-    func recoveryLock() throws -> RecoveryLock {
+    public func recoveryLock() throws -> RecoveryLock {
         guard passphraseSet != nil, let kept = try secrets.read(Self.recovery), let lock = RecoveryLock(kept: kept) else {
-            defaults.removeObject(forKey: Self.setKey)
+            defaults.removeObject(forKey: setKey)
             throw BackupFile.Failure.noPassphraseSet
         }
         return lock
     }
 
     /// The device's key, if it has one it can still use.
-    func deviceKey() throws -> DeviceKey? { try secrets.read(Self.device).flatMap(DeviceKey.init(kept:)) }
+    public func deviceKey() throws -> DeviceKey? { try secrets.read(Self.device).flatMap(DeviceKey.init(kept:)) }
 
     /// The same, made when there is none. It has to have been kept before a
     /// file relies on it.
-    func deviceKeyOrNew() throws -> DeviceKey {
+    public func deviceKeyOrNew() throws -> DeviceKey {
         if let key = try deviceKey() { return key }
         try secrets.write(DeviceKey.make().kept, Self.device)
         guard let key = try deviceKey() else { throw BackupFile.Failure.other("this device's key was not kept") }

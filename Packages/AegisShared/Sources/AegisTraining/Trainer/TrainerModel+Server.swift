@@ -382,6 +382,9 @@ extension TrainerModel {
 
     // MARK: The switch
 
+    /// Where the clients are on this device.
+    public var folder: URL { store.root }
+
     /// Turning it on sends what is here. Turning it off first brings
     /// everything here and then removes it from the server; when either
     /// fails nothing is turned off. Nil: done, else why not.

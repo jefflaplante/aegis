@@ -84,6 +84,16 @@ extension TrainerStore {
         }
     }
 
+    /// Makes the stores of a restored file this device's own: what they say
+    /// of a server was true when the file was made, and is not now.
+    public static func settleRestored(_ root: URL, kept: Bool) throws {
+        let store = try TrainerStore(root: root)
+        try store.forgetServer()
+        try store.setState(StateKey.removed, nil)
+        try store.setState(StateKey.kept, kept ? nil : "off")
+        try store.db.close()
+    }
+
     /// The server was put back from an older copy of itself: what is here
     /// is the later, all of it, and is compared with it again.
     func serverIsOlder() throws {

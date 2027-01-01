@@ -1,3 +1,4 @@
+import AegisBackup
 import AegisCore
 import AegisDesign
 import AegisScene
@@ -7,10 +8,10 @@ import SwiftUI
 /// Under Trainer tools: where the clients are kept, and whether they can
 /// be talked over with the assistant.
 struct TrainerServerSettings: View {
-    let desk: () -> TrainerModel?
+    @ObservedObject var model: AppModel
 
     var body: some View {
-        if let desk = desk() { Storage(desk: desk) }
+        if let desk = model.trainer() { Storage(model: model, desk: desk).id(ObjectIdentifier(desk)) }
     }
 
     /// Who a conversation about a client goes to.
@@ -20,6 +21,7 @@ struct TrainerServerSettings: View {
     }
 
     private struct Storage: View {
+        let model: AppModel
         @ObservedObject var desk: TrainerModel
         @AppStorage(TrainerTools.coachKey) private var talks = false
         /// The switch was turned off, and the trainer is asked first.
@@ -37,6 +39,7 @@ struct TrainerServerSettings: View {
                 note("In the demo they are kept nowhere.")
             } else if let offer = server.offer, !offer.available {
                 note("On this \(device) only. \(offer.why.map { "Your Conduit server cannot keep them: \($0)." } ?? "")")
+                files
             } else {
                 HUDSwitch(title: "Keep clients on your Conduit server", isOn: Binding(get: { server.isKept && !asking }, set: change))
                     .disabled(working || server.offer == nil)
@@ -100,7 +103,12 @@ struct TrainerServerSettings: View {
             if server.wasRemoved {
                 note("They are no longer on the server: another device removed them, or it is a new server. Turn this on to put this \(device)'s copy there.")
             }
-            note("On this \(device) only. If it is lost, so are your clients.")
+            note("On this \(device) only. If it is lost, so are your clients, unless you have saved a file of them.")
+            if !working { files }
+        }
+
+        private var files: some View {
+            ClientBackupView(backup: model.clientBackup(desk), app: AppModel.clientVersion) { try model.restoreClients(desk) }
         }
 
         private func note(_ text: String) -> some View {
