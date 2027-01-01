@@ -238,7 +238,7 @@ ios-build: $(IOS_BUILD_DEPS) ios-spec ## Build the iPhone app with the tailnet (
 		echo "error: no signing team yet. Run 'make ios-project' and Run once from Xcode,"; \
 		echo "       or pass TEAM=<your team id>."; exit 1; fi
 	set -o pipefail; xcodebuild build -project Aegis.xcodeproj -scheme AegisIOS -configuration Release \
-		-destination 'generic/platform=iOS' -derivedDataPath $(IOS_DERIVED) -allowProvisioningUpdates \
+		-destination 'generic/platform=iOS' -derivedDataPath $(IOS_DERIVED) -allowProvisioningUpdates $(HEALTH_AUTH) \
 		MARKETING_VERSION="$(VERSION)" CURRENT_PROJECT_VERSION="$(BUILD_NUMBER)" \
 		-quiet
 	@if [ "$(TAILNET)" = 1 ]; then ./scripts/check-tailnet.sh "$(IOS_APP)"; fi
