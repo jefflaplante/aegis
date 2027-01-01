@@ -123,6 +123,9 @@ private struct ViewCommands: View {
             .disabled(!model.hasCanvas)
         Button(model.showActivity ? "Hide Activity" : "Show Activity") { model.showActivity.toggle() }
             .keyboardShortcut("a", modifiers: [.command, .shift])
+        Button(model.trainingShown ? "Hide Training" : "Show Training") { model.toggleTraining() }
+            .keyboardShortcut("t", modifiers: [.command, .shift])
+            .disabled(!model.canToggleTraining)
         // The household space, when the gateway offers it.
         Button(model.householdOpen ? "Close Household" : "Household") { model.toggleHousehold() }
             .keyboardShortcut("h", modifiers: [.command, .shift])

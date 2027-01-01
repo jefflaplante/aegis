@@ -35,7 +35,17 @@ public struct TrainingPane: View {
                 }
                 .foregroundStyle(TrainingTint.caution)
             }
-            screen.swipeBack(isEnabled: model.route != nil, model.leaveScreen)
+            ZStack(alignment: .top) {
+                // The library stays under what is opened from it, with its
+                // search and its place in the list.
+                if !model.logsSessions {
+                    TrainingLibraryView(model: model)
+                        .opacity(model.route == nil ? 1 : 0)
+                        .disabled(model.route != nil)
+                        .accessibilityHidden(model.route != nil)
+                }
+                screen.swipeBack(isEnabled: model.route != nil, model.leaveScreen)
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .animation(.easeInOut(duration: 0.18), value: model.route)
@@ -43,7 +53,11 @@ public struct TrainingPane: View {
 
     @ViewBuilder
     private var screen: some View {
-        if let route = model.route { TrainingRouteView(model: model, route: route) } else { TrainingHomeView(model: model) }
+        if let route = model.route {
+            TrainingRouteView(model: model, route: route)
+        } else if model.logsSessions {
+            TrainingHomeView(model: model)
+        }
     }
 }
 
@@ -74,12 +88,14 @@ struct TrainingRouteView: View {
     }
 }
 
-/// Two columns where the pane is wide enough for them: an iPad.
+/// Two columns where the pane is wide enough for them: an iPad, a Mac.
 enum TrainingColumns {
     /// A phone keeps its one column, on its side too.
     @MainActor static var possible: Bool {
         #if os(iOS)
         UIDevice.current.userInterfaceIdiom == .pad
+        #elseif os(macOS)
+        true
         #else
         false
         #endif
@@ -117,6 +133,21 @@ struct TColumns<Leading: View, Trailing: View>: View {
     private func column(_ content: () -> some View) -> some View {
         VStack(alignment: .leading, spacing: 12, content: content)
             .frame(maxWidth: .infinity, alignment: .topLeading)
+    }
+}
+
+/// The two parts of a screen that changes or shows one thing: side by side
+/// on a Mac, where such screens are what Training is for. An iPad keeps
+/// them in one column.
+struct TEditColumns<Leading: View, Trailing: View>: View {
+    @ObservedObject var model: TrainingModel
+    @Environment(\.trainingColumns) private var sideBySide
+    @ViewBuilder var leading: () -> Leading
+    @ViewBuilder var trailing: () -> Trailing
+
+    var body: some View {
+        TColumns(leading: leading, trailing: trailing)
+            .environment(\.trainingColumns, sideBySide && !model.logsSessions)
     }
 }
 
@@ -210,7 +241,7 @@ struct TrainingHomeView: View {
                     ) { model.open(.exercises) }
                 }
             }
-            if !model.syncInApp { syncLine }
+            if !model.syncInApp { SyncLineButton(model: model) }
         }
         .onAppear { wasRunning = model.plan != nil }
         .onChange(of: model.plan == nil) { _, none in if model.route == nil { wasRunning = !none } }
@@ -417,35 +448,6 @@ struct TrainingHomeView: View {
                 }
             }
         }
-    }
-
-    // MARK: Sync
-
-    /// Where the sync stands, in a line. It says only what is so: what is
-    /// waiting, what was refused, when the server last answered.
-    private var syncLine: some View {
-        let line = SyncLine(model: model)
-        return Button {
-            if model.canSync { model.open(.sync) }
-        } label: {
-            HStack(spacing: 8) {
-                Circle().fill(line.tint).frame(width: 6, height: 6)
-                Text(line.text).font(TrainingStyle.mono(11)).foregroundStyle(line.tint == Palette.dim ? Palette.faint : line.tint)
-                    .multilineTextAlignment(.leading)
-                    .fixedSize(horizontal: false, vertical: true)
-                if model.canSync {
-                    Spacer(minLength: 4)
-                    Image(systemName: "chevron.right").font(.system(size: TrainingStyle.scaled(10), weight: .semibold)).foregroundStyle(Palette.faint)
-                        .accessibilityHidden(true)
-                }
-            }
-            .padding(.horizontal, 4)
-            .frame(minHeight: model.canSync ? TrainingStyle.minTarget : nil)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityElement(children: .combine)
-        .accessibilityHint(model.canSync ? "Opens sync" : "")
     }
 }
 

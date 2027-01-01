@@ -46,6 +46,11 @@ targets:
     scheme: {}
     sources:
       - Apps/macOS
+      # How the exercises are done, for Training (see AegisIOS).
+      - path: Packages/AegisShared/Data/exercises.guide
+        buildPhase: resources
+      - path: Packages/AegisShared/Data/exercises-NOTICE.md
+        buildPhase: resources
     dependencies:
       - package: AegisKit
         product: AegisKit
@@ -69,6 +74,20 @@ targets:
           - CFBundleURLName: $(PRODUCT_BUNDLE_IDENTIFIER).invite
             CFBundleURLSchemes:
               - aegis
+        # A programme someone sent (SharedProgramme in AegisTraining), the
+        # same type as the iPhone apps'.
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: Training programme
+            CFBundleTypeRole: Editor
+            LSHandlerRank: Owner
+            LSItemContentTypes: [$(AEGIS_IOS_BUNDLE_PREFIX).programme]
+        UTExportedTypeDeclarations:
+          - UTTypeIdentifier: $(AEGIS_IOS_BUNDLE_PREFIX).programme
+            UTTypeDescription: Training programme
+            UTTypeConformsTo: [public.data, public.content]
+            UTTypeTagSpecification:
+              public.filename-extension: [aegisprogramme]
+              public.mime-type: [application/x-aegis-programme]
         NSAppTransportSecurity:
           # Allows http://localhost for a gateway on this machine. Every
           # other host still requires TLS.

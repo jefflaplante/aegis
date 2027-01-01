@@ -145,7 +145,7 @@ final class CoachTests: XCTestCase {
 
     func testAConversationFollowsItsEvents() async throws {
         let coach = coach()
-        coach.turnOn(key: "sk-mine")
+        XCTAssertTrue(coach.turnOn(key: "sk-mine"))
         var changed: [String] = []
         var prepared = 0
         coach.onChanged = { plugin, views in changed.append(plugin + ":" + views.joined(separator: ",")) }

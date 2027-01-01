@@ -790,15 +790,17 @@ struct ExerciseDetailView: View {
                 }
             }
             TScreen {
-                if let exercise {
-                    HStack(spacing: 6) {
-                        TBadge(exercise.equipment.label, tint: TrainingTint.load, icon: TrainingIcon.equipment(exercise.equipment))
-                        ForEach(exercise.muscles.prefix(3), id: \.self) { TBadge($0, tint: Palette.dim) }
-                        if exercise.archived { TBadge("Archived", tint: Palette.dim, icon: "archivebox") }
-                        Spacer(minLength: 0)
-                    }
-                    if let move = exercise.drawing { MovementPanel(move: move) }
+                TEditColumns(model: model) {
+                    if let exercise {
+                        HStack(spacing: 6) {
+                            TBadge(exercise.equipment.label, tint: TrainingTint.load, icon: TrainingIcon.equipment(exercise.equipment))
+                            ForEach(exercise.muscles.prefix(3), id: \.self) { TBadge($0, tint: Palette.dim) }
+                            if exercise.archived { TBadge("Archived", tint: Palette.dim, icon: "archivebox") }
+                            Spacer(minLength: 0)
+                        }
+                        if let move = exercise.drawing { MovementPanel(move: move) }
                 }
+                } trailing: {
                 // Below the fold, made once scrolled to. The figure's panel
                 // is not: whether it plays is its own to remember.
                 LazyVStack(alignment: .leading, spacing: 12) {
@@ -859,6 +861,7 @@ struct ExerciseDetailView: View {
                             }
                         }
                     }
+                }
                 }
             }
         }

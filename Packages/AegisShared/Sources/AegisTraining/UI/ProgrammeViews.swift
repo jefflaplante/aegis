@@ -8,6 +8,38 @@ struct ProgrammeView: View {
     @ObservedObject var model: TrainingModel
 
     var body: some View {
+        VStack(spacing: 8) {
+            TScreenHeader(title: "Programme", onBack: model.back) { ShareProgrammeButton(model: model) }
+            TScreen {
+                ProgrammePanels(model: model)
+                TPanel {
+                    TRow(
+                        title: "Exercises", detail: "\(model.snapshot.exercises.filter { !$0.archived }.count) in the list",
+                        icon: TrainingIcon.exercise
+                    ) { model.open(.exercises) }
+                }
+            }
+        }
+    }
+}
+
+/// Opens sharing, once there is a routine to send.
+struct ShareProgrammeButton: View {
+    @ObservedObject var model: TrainingModel
+
+    var body: some View {
+        if model.snapshot.routines.contains(where: { !$0.archived && !$0.items.isEmpty }) {
+            TButton("Share", icon: TrainingIcon.share) { model.open(.share(routineID: nil)) }
+        }
+    }
+}
+
+/// What the programme is made of: changes to look at, the rotation, the
+/// fixed days and the routines outside the rotation.
+struct ProgrammePanels: View {
+    @ObservedObject var model: TrainingModel
+
+    var body: some View {
         let rotation = Programme.rotation(in: model.snapshot)
         // On a fixed day the rotation waits: none of its rows is next.
         let upcoming = model.next
@@ -15,84 +47,68 @@ struct ProgrammeView: View {
         let others = model.snapshot.routines
             .filter { routine in !rotation.contains { $0.id == routine.id } }
             .sorted { $0.name < $1.name }
-        VStack(spacing: 8) {
-            TScreenHeader(title: "Programme", onBack: model.back) {
-                if model.snapshot.routines.contains(where: { !$0.archived && !$0.items.isEmpty }) {
-                    TButton("Share", icon: TrainingIcon.share) { model.open(.share(routineID: nil)) }
+        ForEach(model.programmeChanges) { change in
+            ProgrammeChangeCard(model: model, change: change)
+        }
+        TPanel(title: "Rotation", icon: TrainingIcon.rotation, trailing: "\(rotation.count) routines") {
+            if rotation.isEmpty {
+                Text("No routine in the rotation yet.").font(TrainingStyle.body(12)).foregroundStyle(Palette.dim)
+            }
+            VStack(spacing: 0) {
+                ForEach(Array(rotation.enumerated()), id: \.element.id) { index, routine in
+                    if index > 0 { TRule() }
+                    HStack(spacing: 6) {
+                        Text("\(index + 1)").font(TrainingStyle.label(11))
+                            .foregroundStyle(routine.id == next ? TrainingTint.load : Palette.faint)
+                            .frame(width: TrainingStyle.scaled(16))
+                            .accessibilityHidden(true)
+                        TRow(
+                            title: routine.name,
+                            detail: "\(routine.items.count) exercises, \(Programme.about(Programme.estimatedSeconds(routine, in: model.snapshot)))",
+                            tint: routine.id == next ? TrainingTint.load : Palette.text,
+                            badge: routine.id == next ? "Next" : (routine.updatedBy == .device ? nil : "Rev \(routine.rev)"),
+                            badgeTint: routine.id == next ? TrainingTint.load : TrainingTint.assistant,
+                            badgeIcon: routine.id == next ? "play.fill" : TrainingIcon.writer(routine.updatedBy)
+                        ) { model.open(.routineEditor(routineID: routine.id)) }
+                        TIconButton(symbol: "chevron.up", label: "Move \(routine.name) earlier", tint: Palette.dim, size: 32) {
+                            model.moveInRotation(routine.id, by: -1)
+                        }
+                        TIconButton(symbol: "chevron.down", label: "Move \(routine.name) later", tint: Palette.dim, size: 32) {
+                            model.moveInRotation(routine.id, by: 1)
+                        }
+                    }
+                    .padding(.vertical, 4)
                 }
             }
-            TScreen {
-                ForEach(model.programmeChanges) { change in
-                    ProgrammeChangeCard(model: model, change: change)
-                }
-                TPanel(title: "Rotation", icon: TrainingIcon.rotation, trailing: "\(rotation.count) routines") {
-                    if rotation.isEmpty {
-                        Text("No routine in the rotation yet.").font(TrainingStyle.body(12)).foregroundStyle(Palette.dim)
-                    }
-                    VStack(spacing: 0) {
-                        ForEach(Array(rotation.enumerated()), id: \.element.id) { index, routine in
-                            if index > 0 { TRule() }
-                            HStack(spacing: 6) {
-                                Text("\(index + 1)").font(TrainingStyle.label(11))
-                                    .foregroundStyle(routine.id == next ? TrainingTint.load : Palette.faint)
-                                    .frame(width: TrainingStyle.scaled(16))
-                                    .accessibilityHidden(true)
-                                TRow(
-                                    title: routine.name,
-                                    detail: "\(routine.items.count) exercises, \(Programme.about(Programme.estimatedSeconds(routine, in: model.snapshot)))",
-                                    tint: routine.id == next ? TrainingTint.load : Palette.text,
-                                    badge: routine.id == next ? "Next" : (routine.updatedBy == .device ? nil : "Rev \(routine.rev)"),
-                                    badgeTint: routine.id == next ? TrainingTint.load : TrainingTint.assistant,
-                                    badgeIcon: routine.id == next ? "play.fill" : TrainingIcon.writer(routine.updatedBy)
-                                ) { model.open(.routineEditor(routineID: routine.id)) }
-                                TIconButton(symbol: "chevron.up", label: "Move \(routine.name) earlier", tint: Palette.dim, size: 32) {
-                                    model.moveInRotation(routine.id, by: -1)
-                                }
-                                TIconButton(symbol: "chevron.down", label: "Move \(routine.name) later", tint: Palette.dim, size: 32) {
-                                    model.moveInRotation(routine.id, by: 1)
-                                }
-                            }
-                            .padding(.vertical, 4)
-                        }
-                    }
-                    TButton("New routine", wide: true, icon: "plus") { model.open(.routineEditor(routineID: nil)) }
-                }
+            TButton("New routine", wide: true, icon: "plus") { model.open(.routineEditor(routineID: nil)) }
+        }
 
-                FixedDaysPanel(model: model)
+        FixedDaysPanel(model: model)
 
-                if !model.trainers.isEmpty {
-                    TPanel(title: "From a trainer", icon: TrainingIcon.trainer, tint: TrainingTint.client) {
-                        VStack(spacing: 0) {
-                            ForEach(Array(model.trainers.enumerated()), id: \.element.id) { index, link in
-                                if index > 0 { TRule() }
-                                TRow(
-                                    title: link.programmes.last?.name ?? "Programme",
-                                    detail: link.shares ? "Share your progress" : "Progress is not shared", icon: TrainingIcon.share
-                                ) { model.open(.progress(trainer: link.trainer)) }
-                            }
-                        }
+        if !model.trainers.isEmpty {
+            TPanel(title: "From a trainer", icon: TrainingIcon.trainer, tint: TrainingTint.client) {
+                VStack(spacing: 0) {
+                    ForEach(Array(model.trainers.enumerated()), id: \.element.id) { index, link in
+                        if index > 0 { TRule() }
+                        TRow(
+                            title: link.programmes.last?.name ?? "Programme",
+                            detail: link.shares ? "Share your progress" : "Progress is not shared", icon: TrainingIcon.share
+                        ) { model.open(.progress(trainer: link.trainer)) }
                     }
                 }
+            }
+        }
 
-                if !others.isEmpty {
-                    TPanel(title: "Not in the rotation", icon: "tray", trailing: "\(others.count)", tint: Palette.dim) {
-                        VStack(spacing: 0) {
-                            ForEach(Array(others.enumerated()), id: \.element.id) { index, routine in
-                                if index > 0 { TRule() }
-                                TRow(
-                                    title: routine.name, detail: "\(routine.items.count) exercises", tint: Palette.dim,
-                                    badge: routine.archived ? "Archived" : nil, badgeTint: Palette.dim, badgeIcon: "archivebox"
-                                ) { model.open(.routineEditor(routineID: routine.id)) }
-                            }
-                        }
+        if !others.isEmpty {
+            TPanel(title: "Not in the rotation", icon: "tray", trailing: "\(others.count)", tint: Palette.dim) {
+                VStack(spacing: 0) {
+                    ForEach(Array(others.enumerated()), id: \.element.id) { index, routine in
+                        if index > 0 { TRule() }
+                        TRow(
+                            title: routine.name, detail: "\(routine.items.count) exercises", tint: Palette.dim,
+                            badge: routine.archived ? "Archived" : nil, badgeTint: Palette.dim, badgeIcon: "archivebox"
+                        ) { model.open(.routineEditor(routineID: routine.id)) }
                     }
-                }
-
-                TPanel {
-                    TRow(
-                        title: "Exercises", detail: "\(model.snapshot.exercises.filter { !$0.archived }.count) in the list",
-                        icon: TrainingIcon.exercise
-                    ) { model.open(.exercises) }
                 }
             }
         }
@@ -241,37 +257,38 @@ struct RoutineEditorView: View {
         ZStack {
             VStack(spacing: 8) {
                 TScreenHeader(title: original == nil ? "New routine" : "Routine", onBack: model.back) {
-                    TButton("Save", prominent: changed, icon: TrainingIcon.done) { save() }.disabled(!changed)
+                    TButton("Save", prominent: changed, icon: TrainingIcon.done) { save() }.disabled(!changed).macShortcut("s")
                 }
                 .holdsSwipeBack(changed)
                 TScreen {
-                    TPanel(title: "Routine", icon: TrainingIcon.programme, trailing: original.map { "revision \($0.rev)" }) {
-                        TField(label: "Name", placeholder: "Upper A", text: $draft.name)
-                        if let original {
-                            // Which version this is, when it was written and by whom.
-                            TFigure(
-                                symbol: TrainingIcon.writer(original.updatedBy),
-                                text: "Revision \(original.rev), changed \(TrainingTime.date(original.updatedAt).map { Fmt.day($0) } ?? "at an unknown time") by \(Programme.who(original.updatedBy))",
-                                tint: TrainingTint.writer(original.updatedBy), size: 11)
-                        }
-                        if !draft.items.isEmpty {
-                            HStack(spacing: 10) {
+                    TEditColumns(model: model) {
+                        TPanel(title: "Routine", icon: TrainingIcon.programme, trailing: original.map { "revision \($0.rev)" }) {
+                            TField(label: "Name", placeholder: "Upper A", text: $draft.name)
+                            if let original {
+                                // Which version this is, when it was written and by whom.
                                 TFigure(
-                                    symbol: TrainingIcon.exercise, text: "\(draft.items.count) \(draft.items.count == 1 ? "exercise" : "exercises")",
-                                    tint: TrainingTint.load, size: 11)
-                                TFigure(
-                                    symbol: TrainingIcon.time, text: Programme.about(Programme.estimatedSeconds(draft, in: model.snapshot)),
-                                    tint: Palette.text, size: 11)
+                                    symbol: TrainingIcon.writer(original.updatedBy),
+                                    text: "Revision \(original.rev), changed \(TrainingTime.date(original.updatedAt).map { Fmt.day($0) } ?? "at an unknown time") by \(Programme.who(original.updatedBy))",
+                                    tint: TrainingTint.writer(original.updatedBy), size: 11)
                             }
-                        }
-                        if original != nil, !model.isClient {
-                            TSwitch(title: "In the rotation", isOn: Binding(
-                                get: { inRotation },
-                                set: { value in
-                                    inRotation = value
-                                    model.setInRotation(draft.id, value)
-                                }))
-                        }
+                            if !draft.items.isEmpty {
+                                HStack(spacing: 10) {
+                                    TFigure(
+                                        symbol: TrainingIcon.exercise, text: "\(draft.items.count) \(draft.items.count == 1 ? "exercise" : "exercises")",
+                                        tint: TrainingTint.load, size: 11)
+                                    TFigure(
+                                        symbol: TrainingIcon.time, text: Programme.about(Programme.estimatedSeconds(draft, in: model.snapshot)),
+                                        tint: Palette.text, size: 11)
+                                }
+                            }
+                            if original != nil, !model.isClient {
+                                TSwitch(title: "In the rotation", isOn: Binding(
+                                    get: { inRotation },
+                                    set: { value in
+                                        inRotation = value
+                                        model.setInRotation(draft.id, value)
+                                    }))
+                            }
                     }
 
                     // The draft's, so it follows what is added and removed.
@@ -295,6 +312,7 @@ struct RoutineEditorView: View {
                         }
                     }
 
+                    } trailing: {
                     ForEach(Array(draft.items.enumerated()), id: \.offset) { index, item in
                         RoutineItemEditor(
                             name: model.snapshot.exerciseName(item.exerciseID), item: $draft.items[index],
@@ -314,6 +332,7 @@ struct RoutineEditorView: View {
                     Text("Saving makes revision \((original?.rev ?? 0) + 1) and keeps this one, so a change can be taken back. A session already running keeps the routine it started with.")
                         .font(TrainingStyle.body(11)).foregroundStyle(Palette.faint)
                         .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
             }
             if picking {
@@ -652,44 +671,12 @@ struct ExercisesView: View {
     @State private var query = ""
 
     var body: some View {
-        let found = ExerciseSearch.owned(query, in: model.snapshot, now: model.clock)
-        let standard = ExerciseSearch.standard(query, in: model.snapshot)
         VStack(spacing: 8) {
             TScreenHeader(title: "Exercises", onBack: model.back) {
                 TButton("New", icon: "plus") { model.open(.exerciseEditor(exerciseID: nil)) }
             }
             TField(label: "", placeholder: "Search exercises", text: $query)
-            TScreen {
-                TPanel(title: query.isEmpty ? "Your exercises" : "Matches", icon: TrainingIcon.exercise, trailing: "\(found.count)") {
-                    if found.isEmpty {
-                        Text(standard.isEmpty ? "No exercise matches." : "None of your exercises matches.")
-                            .font(TrainingStyle.body(12)).foregroundStyle(Palette.dim)
-                    }
-                    LazyVStack(spacing: 0) {
-                        ForEach(Array(found.enumerated()), id: \.element.id) { index, exercise in
-                            if index > 0 { TRule() }
-                            // Every exercise here is the owner's own; the
-                            // standard movements under it are not, yet.
-                            TRow(
-                                title: exercise.name, detail: Self.detail(exercise), value: exercise.archived ? "archived" : nil,
-                                tint: exercise.archived ? Palette.dim : Palette.text,
-                                iconTint: exercise.archived ? Palette.dim : TrainingTint.load, exercise: exercise,
-                                badge: "Yours", badgeTint: exercise.archived ? Palette.dim : TrainingTint.yours,
-                                badgeIcon: TrainingIcon.yours
-                            ) { model.open(.exerciseDetail(exerciseID: exercise.id)) }
-                            .accessibilityLabel("\(exercise.name), yours\(exercise.archived ? ", archived" : ""), \(Self.detail(exercise))")
-                        }
-                    }
-                }
-                if !standard.isEmpty {
-                    TPanel(tint: Palette.dim) {
-                        StandardMovements(model: model, entries: standard) { exercise in
-                            model.open(.exerciseDetail(exerciseID: exercise.id))
-                        }
-                    }
-                }
-                TButton("New exercise", wide: true, icon: "plus") { model.open(.exerciseEditor(exerciseID: nil)) }
-            }
+            TScreen { ExerciseListPanels(model: model, query: query) }
         }
     }
 
@@ -697,6 +684,47 @@ struct ExercisesView: View {
         ([exercise.equipment.label.lowercased()] + exercise.muscles).joined(separator: ", ")
     }
 }
+
+/// The owner's exercises that match, then the standard movements that do.
+struct ExerciseListPanels: View {
+    @ObservedObject var model: TrainingModel
+    let query: String
+
+    var body: some View {
+        let found = ExerciseSearch.owned(query, in: model.snapshot, now: model.clock)
+        let standard = ExerciseSearch.standard(query, in: model.snapshot)
+        TPanel(title: query.isEmpty ? "Your exercises" : "Matches", icon: TrainingIcon.exercise, trailing: "\(found.count)") {
+            if found.isEmpty {
+                Text(standard.isEmpty ? "No exercise matches." : "None of your exercises matches.")
+                    .font(TrainingStyle.body(12)).foregroundStyle(Palette.dim)
+            }
+            LazyVStack(spacing: 0) {
+                ForEach(Array(found.enumerated()), id: \.element.id) { index, exercise in
+                    if index > 0 { TRule() }
+                    // Every exercise here is the owner's own; the
+                    // standard movements under it are not, yet.
+                    TRow(
+                        title: exercise.name, detail: ExercisesView.detail(exercise), value: exercise.archived ? "archived" : nil,
+                        tint: exercise.archived ? Palette.dim : Palette.text,
+                        iconTint: exercise.archived ? Palette.dim : TrainingTint.load, exercise: exercise,
+                        badge: "Yours", badgeTint: exercise.archived ? Palette.dim : TrainingTint.yours,
+                        badgeIcon: TrainingIcon.yours
+                    ) { model.open(.exerciseDetail(exerciseID: exercise.id)) }
+                    .accessibilityLabel("\(exercise.name), yours\(exercise.archived ? ", archived" : ""), \(ExercisesView.detail(exercise))")
+                }
+            }
+        }
+        if !standard.isEmpty {
+            TPanel(tint: Palette.dim) {
+                StandardMovements(model: model, entries: standard) { exercise in
+                    model.open(.exerciseDetail(exerciseID: exercise.id))
+                }
+            }
+        }
+        TButton("New exercise", wide: true, icon: "plus") { model.open(.exerciseEditor(exerciseID: nil)) }
+    }
+}
+
 
 /// A new exercise, or a change to one.
 struct ExerciseEditorView: View {
@@ -735,22 +763,24 @@ struct ExerciseEditorView: View {
         let valid = !draft.name.trimmingCharacters(in: .whitespaces).isEmpty
         VStack(spacing: 8) {
             TScreenHeader(title: isNew ? "New exercise" : "Exercise", onBack: model.back) {
-                TButton("Save", prominent: valid, icon: TrainingIcon.done) { save() }.disabled(!valid)
+                TButton("Save", prominent: valid, icon: TrainingIcon.done) { save() }.disabled(!valid).macShortcut("s")
             }
             .holdsSwipeBack(whileChanged: draft)
             .holdsSwipeBack(whileChanged: muscles)
             TScreen {
-                TPanel(title: "Exercise", icon: TrainingIcon.equipment(draft.equipment)) {
-                    TField(label: "Name", placeholder: "Front Squat", text: $draft.name)
-                    TField(label: "Muscles", placeholder: "quads, glutes", text: $muscles)
-                    TLabel("Equipment", size: 9)
-                    TSegments(options: Equipment.allCases.prefix(3).map { ($0, $0.label) }, selection: $draft.equipment)
-                    TSegments(options: Equipment.allCases.suffix(3).map { ($0, $0.label) }, selection: $draft.equipment)
-                    TLabel("Logged as", size: 9)
-                    TSegments(
-                        options: [(value: ExerciseKind.weightReps, label: "Weight"), (value: .bodyweightLoad, label: "Bodyweight"), (value: .timed, label: "Timed")],
-                        selection: $draft.kind)
+                TEditColumns(model: model) {
+                    TPanel(title: "Exercise", icon: TrainingIcon.equipment(draft.equipment)) {
+                        TField(label: "Name", placeholder: "Front Squat", text: $draft.name)
+                        TField(label: "Muscles", placeholder: "quads, glutes", text: $muscles)
+                        TLabel("Equipment", size: 9)
+                        TSegments(options: Equipment.allCases.prefix(3).map { ($0, $0.label) }, selection: $draft.equipment)
+                        TSegments(options: Equipment.allCases.suffix(3).map { ($0, $0.label) }, selection: $draft.equipment)
+                        TLabel("Logged as", size: 9)
+                        TSegments(
+                            options: [(value: ExerciseKind.weightReps, label: "Weight"), (value: .bodyweightLoad, label: "Bodyweight"), (value: .timed, label: "Timed")],
+                            selection: $draft.kind)
                 }
+                } trailing: {
                 TPanel(title: "Logging", icon: "slider.horizontal.3") {
                     if draft.kind != .timed {
                         TStepper(
@@ -779,6 +809,7 @@ struct ExerciseEditorView: View {
                     TField(label: "", placeholder: "Setup, cues", text: $draft.notes, multiline: true)
                 }
                 if !isNew { archive }
+                }
             }
         }
     }

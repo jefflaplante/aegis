@@ -71,6 +71,37 @@ struct SyncLine {
     }
 }
 
+/// Where the sync stands, in a line. It says only what is so: what is
+/// waiting, what was refused, when the server last answered.
+struct SyncLineButton: View {
+    @ObservedObject var model: TrainingModel
+
+    var body: some View {
+        let line = SyncLine(model: model)
+        Button {
+            if model.canSync { model.open(.sync) }
+        } label: {
+            HStack(spacing: 8) {
+                Circle().fill(line.tint).frame(width: 6, height: 6)
+                Text(line.text).font(TrainingStyle.mono(11)).foregroundStyle(line.tint == Palette.dim ? Palette.faint : line.tint)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                if model.canSync {
+                    Spacer(minLength: 4)
+                    Image(systemName: "chevron.right").font(.system(size: TrainingStyle.scaled(10), weight: .semibold)).foregroundStyle(Palette.faint)
+                        .accessibilityHidden(true)
+                }
+            }
+            .padding(.horizontal, 4)
+            .frame(minHeight: model.canSync ? TrainingStyle.minTarget : nil)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+        .accessibilityHint(model.canSync ? "Opens sync" : "")
+    }
+}
+
 /// Sync: what is waiting, what the server refused and why, and any change
 /// that crossed with one made on the server.
 struct SyncView: View {

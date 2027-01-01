@@ -58,7 +58,7 @@ final class ChipRowTests: XCTestCase {
     private func checkAtEveryScale(_ row: ([String], String)) throws {
         let was = Theme.textScale
         defer { Theme.textScale = was }
-        for scale in TextScale.steps.map { CGFloat($0) } {
+        for scale in TextScale.steps.map({ CGFloat($0) }) {
             Theme.textScale = scale
             try check(row, scale: scale)
         }
