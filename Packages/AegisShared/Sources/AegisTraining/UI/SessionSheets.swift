@@ -83,11 +83,19 @@ struct KeypadSheet: View {
                 }
             }
 
-            if field == .weight, exercise?.equipment == .barbell, let exercise,
-               let load = Plates.load(total: value, bar: exercise.bar(in: unit), unit: unit) {
-                VStack(alignment: .leading, spacing: 4) {
-                    PlateBarView(load: load, height: 50)
-                    Text(load.sideLine).font(TrainingStyle.mono(12)).foregroundStyle(Palette.text)
+            if field == .weight, exercise?.equipment == .barbell, let exercise {
+                // Half typed, the weight is less than the bar: the picture
+                // keeps its room, or the keys would move under the thumb.
+                let bar = exercise.bar(in: unit)
+                let load = Plates.load(total: value, bar: bar, unit: unit)
+                if let drawn = load ?? Plates.load(total: bar, bar: bar, unit: unit) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        PlateBarView(load: drawn, height: 50)
+                        Text(drawn.sideLine).font(TrainingStyle.mono(12)).foregroundStyle(Palette.text)
+                            .lineLimit(1).minimumScaleFactor(0.6)
+                    }
+                    .opacity(load == nil ? 0 : 1)
+                    .accessibilityHidden(load == nil)
                 }
             }
 
