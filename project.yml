@@ -288,6 +288,9 @@ targets:
       - Packages/AegisShared/Sources/AegisTraining/Derived/SharedProgramme.swift
       - Packages/AegisShared/Sources/AegisTraining/Derived/ProgrammePage.swift
       - Packages/AegisShared/Sources/AegisTraining/Derived/Snapshot.swift
+      - Packages/AegisShared/Sources/AegisTraining/Derived/SnapshotIndex.swift
+      - Packages/AegisShared/Sources/AegisTraining/Derived/PersonalRecords.swift
+      - Packages/AegisShared/Sources/AegisTraining/Derived/ExerciseSearch.swift
       - Packages/AegisShared/Sources/AegisTraining/Store/Records.swift
       - Packages/AegisShared/Sources/AegisTraining/Store/Catalog.swift
     info:
@@ -502,6 +505,9 @@ targets:
       - Packages/AegisShared/Sources/AegisTraining/Derived/SharedProgramme.swift
       - Packages/AegisShared/Sources/AegisTraining/Derived/ProgrammePage.swift
       - Packages/AegisShared/Sources/AegisTraining/Derived/Snapshot.swift
+      - Packages/AegisShared/Sources/AegisTraining/Derived/SnapshotIndex.swift
+      - Packages/AegisShared/Sources/AegisTraining/Derived/PersonalRecords.swift
+      - Packages/AegisShared/Sources/AegisTraining/Derived/ExerciseSearch.swift
       - Packages/AegisShared/Sources/AegisTraining/Store/Records.swift
       - Packages/AegisShared/Sources/AegisTraining/Store/Catalog.swift
     info:
