@@ -80,8 +80,8 @@ home device controls, reached privately over an embedded tailnet.
 
 ## Aegis Health
 
-A second app in this repository, for iPhone and Apple Watch: the training,
-food and health log on its own, with everything kept on the phone. It has no
+A second app in this repository, for iPhone, iPad and Apple Watch: the
+training, food and health log on its own, with everything kept on the device. It has no
 server and no account, does not connect to Conduit, and shares no data
 with the client above. The three Conduit plugins behind those pages (reps,
 fuel and vitals) run inside the app as a Go library, each with its database
@@ -114,6 +114,20 @@ own Anthropic API key.
   a file beside the conversation, and only when the owner presses Send. In the
   simulator,
   `AEGIS_COACH_URL` points it at a stand-in for Anthropic on this Mac.
+- **Trainer tools:** the same as the client's
+  ([Training other people](#training-other-people)), and the clients are only
+  on this device and in its backup file. On an iPad with them on, the app opens
+  on the clients: they are in its sidebar, the owner's own pages are below
+  them, and a client's conversation with the coach can stand beside the page.
+- **Coach for clients:** a switch of its own (Settings > Trainer tools), off
+  at first. Each client has conversations of their own, kept in that client's
+  folder and deleted with it. Such a conversation runs on a plugin host that
+  is opened on a copy of that one client's training (`Go/coach_client.go`),
+  with the reps tools only: it has no route to the owner's records, to food or
+  health, or to another client, and the owner's coach has none to a client. It
+  is told "the client"; the name is taken out of what the trainer types. A
+  change it suggests to the program is a card, and a tap on Use it makes the
+  next version, which is sent only when the trainer sends it.
 - **Microphone:** only while the food log's box listens, with recognition
   required to stay on the phone (`Dictation.swift`); no sound is kept. Refused,
   the box is typed in.
@@ -1938,6 +1952,34 @@ device, so changes made there reach the phone when both have synced.
   A tap on the file in Messages shows a Quick Look page of it, whose share
   button opens it in the app (`ProgrammePage`, `Apps/iOSPreview`): Messages
   does nothing at a tap on a file that has no preview.
+
+### Training other people
+
+For a personal trainer, in both apps, and off until Settings > Trainer tools
+is switched on. Training then has three parts: Mine, Clients and Programs. On
+a Mac they are in the same pane.
+
+- **A client** is a name that only the trainer sees and a store of their own
+  (`TrainerStore`, a folder for each client). Nothing of a client is written
+  to the trainer's own training, and the other way round.
+- **A program** is written once and sent as an `.aegisprogramme` file by
+  Messages, Mail or AirDrop. Each client gets a copy with a code and the
+  trainer's public key in it. A later version changes the client's routines in
+  place; a day that both of them changed is asked about.
+- **Progress** comes back as an `.aegisprogress` file, which the client's app
+  makes when the client sends it. It is encrypted to the trainer's key and
+  signed by the client's, and holds codes, days, sets, reps, weights and
+  effort: no name, no note, no time of day, nothing logged outside the
+  program, and heart rate only if the client switches it on. Messages or Mail
+  still shows who sent it.
+- **Whose file it is** follows from the code and the signature. A file signed
+  by a phone that is not known for that client is asked about: their new
+  phone, or someone the program was passed on to. That can be undone from
+  the client's page. An older or repeated file changes nothing.
+- **Opening** a file made for another trainer says so and saves nothing.
+
+The client needs no switch: opening a program from a trainer is enough, and
+sharing progress is asked once.
 
 Config > Training has the units (lb or kg) for new exercises and the
 default rest. Weights stay in the unit they were entered in.
