@@ -4,18 +4,18 @@ import Foundation
 /// the derived figures (records, last numbers, what comes next) are worked
 /// out from it and never stored.
 public struct TrainingSnapshot: Equatable, Sendable {
-    public var exercises: [Exercise]
-    public var routines: [Routine]
+    public var exercises: [Exercise] { didSet { index = SnapshotIndex() } }
+    public var routines: [Routine] { didSet { index = SnapshotIndex() } }
     public var schedule: Schedule
-    public var sessions: [SessionRecord]
+    public var sessions: [SessionRecord] { didSet { index = SnapshotIndex() } }
     /// Removed sets are not here.
-    public var sets: [SetRecord]
+    public var sets: [SetRecord] { didSet { index = SnapshotIndex() } }
     public var settings: TrainingSettings
     /// Records waiting to be sent.
     public var outboxCount: Int
     /// The server's standard movements, in the order it offers them.
     /// Empty until a sync has brought them.
-    public var catalog: [CatalogEntry]
+    public var catalog: [CatalogEntry] { didSet { index = SnapshotIndex() } }
     /// First weights the server suggests for catalog movements never logged.
     public var starts: [StartWeight]
     /// The earlier versions of every routine that are kept on this device.
@@ -23,6 +23,8 @@ public struct TrainingSnapshot: Equatable, Sendable {
     /// The revision of a routine the owner has looked at and kept, by
     /// routine id: a change up to it is no longer news.
     public var seenRevs: [String: Int]
+    /// Made from the records above as it is asked for.
+    private(set) var index = SnapshotIndex()
 
     public init(
         exercises: [Exercise] = [], routines: [Routine] = [], schedule: Schedule = Schedule(),
@@ -43,21 +45,17 @@ public struct TrainingSnapshot: Equatable, Sendable {
         self.outboxCount = outboxCount
     }
 
-    public func exercise(_ id: String) -> Exercise? { exercises.first { $0.id == id } }
-    public func routine(_ id: String?) -> Routine? { id.flatMap { id in routines.first { $0.id == id } } }
-    public func session(_ id: String) -> SessionRecord? { sessions.first { $0.id == id } }
+    public func exercise(_ id: String) -> Exercise? { index.exercise(id, self) }
+    public func routine(_ id: String?) -> Routine? { id.flatMap { index.routine($0, self) } }
+    public func session(_ id: String) -> SessionRecord? { index.session(id, self) }
 
     public func exerciseName(_ id: String) -> String { exercise(id)?.name ?? "Unknown exercise" }
 
     /// Finished sessions, newest first.
-    public var finished: [SessionRecord] {
-        sessions.filter(\.isFinished).sorted { $0.started > $1.started }
-    }
+    public var finished: [SessionRecord] { index.finished(self) }
 
     /// A session's sets that count, in the order they were done.
-    public func sets(in sessionID: String) -> [SetRecord] {
-        sets.filter { $0.sessionID == sessionID && $0.counts }.sorted(by: Self.inOrder)
-    }
+    public func sets(in sessionID: String) -> [SetRecord] { index.sets(ofSession: sessionID, self) }
 
     /// A session's sets by exercise, exercises in the order first done.
     public func setsByExercise(in sessionID: String) -> [(exerciseID: String, sets: [SetRecord])] {
@@ -70,10 +68,10 @@ public struct TrainingSnapshot: Equatable, Sendable {
         return order.map { id in (id, (groups[id] ?? []).sorted { $0.ord < $1.ord }) }
     }
 
-    static func inOrder(_ a: SetRecord, _ b: SetRecord) -> Bool {
-        let (da, db) = (a.done ?? .distantPast, b.done ?? .distantPast)
-        if da != db { return da < db }
-        return a.ord < b.ord
+    /// Sets in the order they were done. Each date is read once.
+    static func ordered(_ sets: [SetRecord]) -> [SetRecord] {
+        let dated: [(at: Date, set: SetRecord)] = sets.map { ($0.done ?? .distantPast, $0) }
+        return dated.sorted { a, b in a.at == b.at ? a.set.ord < b.set.ord : a.at < b.at }.map(\.set)
     }
 }
 
@@ -113,12 +111,7 @@ public enum Fmt {
     /// "12,450 lb".
     public static func volume(_ kilograms: Double, in unit: WeightUnit) -> String {
         let value = Weights.convert(kilograms, from: .kg, to: unit)
-        let formatter = NumberFormatter()
-        formatter.numberStyle = .decimal
-        formatter.maximumFractionDigits = 0
-        formatter.groupingSeparator = ","
-        formatter.usesGroupingSeparator = true
-        return "\(formatter.string(from: NSNumber(value: value)) ?? number(value)) \(unit.rawValue)"
+        return "\(Formatters.volume().string(from: NSNumber(value: value)) ?? number(value)) \(unit.rawValue)"
     }
 
     /// "52:10", "1:02:10".
@@ -155,11 +148,49 @@ public enum Fmt {
 
     /// "Mon 2 Mar".
     public static func day(_ date: Date, calendar: Calendar = .current) -> String {
+        Formatters.day(calendar).string(from: date)
+    }
+}
+
+/// A formatter takes longer to make than to use, and a list uses one for
+/// each row. They are only read from once made, which is allowed from any
+/// thread.
+private enum Formatters {
+    private struct Day: Hashable {
+        let calendar: Calendar.Identifier
+        let zone: TimeZone
+    }
+
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var days: [Day: DateFormatter] = [:]
+    nonisolated(unsafe) private static var volumes: [String: NumberFormatter] = [:]
+
+    static func day(_ calendar: Calendar) -> DateFormatter {
+        lock.lock()
+        defer { lock.unlock() }
+        let key = Day(calendar: calendar.identifier, zone: calendar.timeZone)
+        if let made = days[key] { return made }
         let formatter = DateFormatter()
         formatter.calendar = calendar
         formatter.timeZone = calendar.timeZone
         formatter.locale = Locale(identifier: "en_GB")
         formatter.dateFormat = "EEE d MMM"
-        return formatter.string(from: date)
+        days[key] = formatter
+        return formatter
+    }
+
+    /// By locale: its digits follow the phone's.
+    static func volume() -> NumberFormatter {
+        lock.lock()
+        defer { lock.unlock() }
+        let key = Locale.current.identifier
+        if let made = volumes[key] { return made }
+        let formatter = NumberFormatter()
+        formatter.numberStyle = .decimal
+        formatter.maximumFractionDigits = 0
+        formatter.groupingSeparator = ","
+        formatter.usesGroupingSeparator = true
+        volumes[key] = formatter
+        return formatter
     }
 }

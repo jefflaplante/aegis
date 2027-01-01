@@ -539,8 +539,48 @@ public enum TrainingTime {
     }
 
     public static func date(_ text: String) -> Date? {
+        if let date = written(text) { return date }
         if let date = plain.date(from: text) { return date }
         return fractional.date(from: text)
+    }
+
+    /// The form `string` and the server write, "2026-03-02T18:05:00-08:00"
+    /// or with a Z, read digit by digit: every date in the log passes here,
+    /// and the formatter takes far longer. Nil for anything else, which is
+    /// the formatter's to read or to refuse.
+    private static func written(_ text: String) -> Date? {
+        var text = text
+        return text.withUTF8 { b -> Date? in
+            guard b.count == 20 || b.count == 25 else { return nil }
+            func number(_ at: Int, _ digits: Int) -> Int? {
+                var value = 0
+                for i in at..<at + digits {
+                    guard b[i] >= 48, b[i] <= 57 else { return nil }
+                    value = value * 10 + Int(b[i] - 48)
+                }
+                return value
+            }
+            guard b[4] == 45, b[7] == 45, b[10] == 84, b[13] == 58, b[16] == 58,
+                  let year = number(0, 4), let month = number(5, 2), let day = number(8, 2),
+                  let hour = number(11, 2), let minute = number(14, 2), let second = number(17, 2),
+                  year >= 1900, (1...12).contains(month), hour < 24, minute < 60, second < 60 else { return nil }
+            let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)
+            let length = month == 2 ? (leap ? 29 : 28) : [4, 6, 9, 11].contains(month) ? 30 : 31
+            guard day >= 1, day <= length else { return nil }
+            var offset = 0
+            if b.count == 20 {
+                guard b[19] == 90 else { return nil }
+            } else {
+                guard b[19] == 43 || b[19] == 45, b[22] == 58, let hours = number(20, 2), let minutes = number(23, 2),
+                      hours < 15, minutes < 60 else { return nil }
+                offset = (hours * 60 + minutes) * (b[19] == 45 ? -60 : 60)
+            }
+            // Days since 1970, counting years from March so that a leap
+            // day is a year's last.
+            let y = month > 2 ? year : year - 1, m = month > 2 ? month - 3 : month + 9
+            let days = y * 365 + y / 4 - y / 100 + y / 400 + (153 * m + 2) / 5 + day - 1 - 719_468
+            return Date(timeIntervalSince1970: TimeInterval(days * 86400 + hour * 3600 + minute * 60 + second - offset))
+        }
     }
 
     // Reading only, which the formatter allows from any thread.

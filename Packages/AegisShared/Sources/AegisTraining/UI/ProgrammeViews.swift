@@ -649,7 +649,7 @@ struct ExercisesView: View {
                         Text(standard.isEmpty ? "No exercise matches." : "None of your exercises matches.")
                             .font(TrainingStyle.body(12)).foregroundStyle(Palette.dim)
                     }
-                    VStack(spacing: 0) {
+                    LazyVStack(spacing: 0) {
                         ForEach(Array(found.enumerated()), id: \.element.id) { index, exercise in
                             if index > 0 { TRule() }
                             // Every exercise here is the owner's own; the

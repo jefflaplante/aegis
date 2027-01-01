@@ -34,12 +34,11 @@ public enum ExerciseSearch {
         let first = asked.first.map(String.init)
         let use = use(in: snapshot, now: now)
         func leads(_ exercise: Exercise) -> Bool { first.map { exercise.name.lowercased().hasPrefix($0) } ?? false }
-        return snapshot.exercises
-            .filter { exercise in
-                guard archived || !exercise.archived else { return false }
-                let text = ([exercise.name, exercise.equipment.rawValue] + exercise.muscles).joined(separator: " ").lowercased()
-                return asked.allSatisfy { text.contains($0) }
+        return zip(snapshot.exercises, snapshot.index.texts(snapshot))
+            .filter { exercise, text in
+                (archived || !exercise.archived) && asked.allSatisfy { text.contains($0) }
             }
+            .map(\.0)
             .sorted { a, b in
                 if a.archived != b.archived { return b.archived }
                 if leads(a) != leads(b) { return leads(a) }
@@ -58,21 +57,20 @@ public enum ExerciseSearch {
     }
 
     static func use(in snapshot: TrainingSnapshot, now: Date) -> [String: Use] {
-        let started = Dictionary(snapshot.sessions.map { ($0.id, $0.started) }, uniquingKeysWith: { a, _ in a })
         let cutoff = now.addingTimeInterval(-window)
-        var seen: Set<String> = []
-        var use: [String: Use] = [:]
-        for set in snapshot.sets where set.counts {
-            guard let at = started[set.sessionID], seen.insert("\(set.exerciseID)/\(set.sessionID)").inserted else { continue }
-            var entry = use[set.exerciseID] ?? Use()
-            if at >= cutoff { entry.sessions += 1 }
-            entry.last = max(entry.last, at)
-            use[set.exerciseID] = entry
+        return snapshot.index.uses(snapshot).filter { !$0.value.isEmpty }.mapValues { dates in
+            Use(sessions: dates.filter { $0 >= cutoff }.count, last: dates.max() ?? .distantPast)
         }
-        return use
     }
 
     // MARK: Standard movements
+
+    /// A catalog entry the owner does not have, and the words it is found by.
+    struct Offer {
+        let entry: CatalogEntry
+        let name: [String]
+        let aliases: [[String]]
+    }
 
     /// The catalog entries to offer under the owner's own. An entry the
     /// owner already has is left out: one with the id of an exercise of
@@ -86,30 +84,32 @@ public enum ExerciseSearch {
     public static func standard(
         _ query: String, in snapshot: TrainingSnapshot, covered: Set<String> = [], limit: Int = 12
     ) -> [CatalogEntry] {
+        let offers = snapshot.index.offers { Self.offers(in: snapshot) }
+        let asked = words(query)
+        guard !asked.isEmpty else { return suggested(offers.map(\.entry), covered: covered, limit: limit) }
+        func holds(_ have: [String]) -> Bool { asked.allSatisfy { word in have.contains { $0.hasPrefix(word) } } }
+        var byName: [CatalogEntry] = []
+        var byAlias: [CatalogEntry] = []
+        for offer in offers {
+            if holds(offer.name) {
+                byName.append(offer.entry)
+            } else if offer.aliases.contains(where: holds) {
+                byAlias.append(offer.entry)
+            }
+        }
+        return byName + byAlias
+    }
+
+    private static func offers(in snapshot: TrainingSnapshot) -> [Offer] {
         guard !snapshot.catalog.isEmpty else { return [] }
         let ids = Set(snapshot.exercises.map(\.id))
         let names = Set(snapshot.exercises.map { nameKey($0.name) })
         let refs = Set(snapshot.exercises.compactMap(\.sourceRef))
-        let offered = snapshot.catalog.filter { entry in
+        return snapshot.catalog.filter { entry in
             !ids.contains(entry.id) && !names.contains(nameKey(entry.name))
                 && !(entry.exercise.sourceRef.map(refs.contains) ?? false)
         }
-        let asked = words(query)
-        guard !asked.isEmpty else { return suggested(offered, covered: covered, limit: limit) }
-        func holds(_ label: String) -> Bool {
-            let have = words(label)
-            return asked.allSatisfy { word in have.contains { $0.hasPrefix(word) } }
-        }
-        var byName: [CatalogEntry] = []
-        var byAlias: [CatalogEntry] = []
-        for entry in offered {
-            if holds(entry.name) {
-                byName.append(entry)
-            } else if entry.aliases.contains(where: holds) {
-                byAlias.append(entry)
-            }
-        }
-        return byName + byAlias
+        .map { Offer(entry: $0, name: words($0.name), aliases: $0.aliases.map(words)) }
     }
 
     /// The first entry of each main muscle not yet covered, in catalog
