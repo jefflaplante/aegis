@@ -83,7 +83,7 @@ public final class TrainerStore: @unchecked Sendable {
     public static let folder = "Trainer", database = "trainer.db", library = "Library/training.sqlite"
 
     public let root: URL
-    private let db: DatabaseQueue
+    let db: DatabaseQueue
 
     public init(root: URL) throws {
         self.root = root
@@ -130,20 +130,48 @@ public final class TrainerStore: @unchecked Sendable {
                 );
                 """)
         }
+        // Two devices may each have made a key before they met on the
+        // server, and there are clients who answer to either.
+        migrator.registerMigration("2 server") { db in
+            try db.execute(sql: """
+                CREATE TABLE keys (id TEXT PRIMARY KEY NOT NULL, key BLOB NOT NULL, made REAL NOT NULL);
+                CREATE TABLE server (
+                    kind TEXT NOT NULL, id TEXT NOT NULL, rev INTEGER NOT NULL, held TEXT NOT NULL, refused TEXT, reason TEXT,
+                    PRIMARY KEY (kind, id)
+                );
+                CREATE TABLE server_state (key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL);
+                """)
+            if let raw = try Data.fetchOne(db, sql: "SELECT key FROM trainer") {
+                try write(TrainerKey(key: raw, made: Date(timeIntervalSinceReferenceDate: 0)), db)
+            }
+            try db.execute(sql: "DROP TABLE trainer")
+        }
         return migrator
     }
 
-    // MARK: The key
+    // MARK: The keys
 
     /// The trainer's key pair: made once, when the first program is sent.
-    func key(make: Bool) throws -> P256.KeyAgreement.PrivateKey? {
-        try db.write { db in
-            if let raw = try Data.fetchOne(db, sql: "SELECT key FROM trainer") { return try P256.KeyAgreement.PrivateKey(rawRepresentation: raw) }
-            guard make else { return nil }
-            let key = P256.KeyAgreement.PrivateKey()
-            try db.execute(sql: "INSERT INTO trainer (id, key) VALUES (1, ?)", arguments: [key.rawRepresentation])
-            return key
+    /// Of two made on two devices, the older one.
+    func key(make: Bool, now: Date = Date()) throws -> P256.KeyAgreement.PrivateKey? {
+        if let first = try keys().first { return first }
+        guard make else { return nil }
+        let key = P256.KeyAgreement.PrivateKey()
+        try db.write { db in try Self.write(TrainerKey(key: key.rawRepresentation, made: now), db) }
+        return key
+    }
+
+    /// Every key a client may have sealed a file to, oldest first.
+    func keys() throws -> [P256.KeyAgreement.PrivateKey] {
+        try db.read { db in
+            try Data.fetchAll(db, sql: "SELECT key FROM keys ORDER BY made, id").map { try P256.KeyAgreement.PrivateKey(rawRepresentation: $0) }
         }
+    }
+
+    static func write(_ key: TrainerKey, _ db: Database) throws {
+        try db.execute(
+            sql: "INSERT OR IGNORE INTO keys (id, key, made) VALUES (?, ?, ?)",
+            arguments: [try key.id, key.key, key.made.timeIntervalSinceReferenceDate])
     }
 
     // MARK: Clients
@@ -158,7 +186,7 @@ public final class TrainerStore: @unchecked Sendable {
     /// client's is theirs now, and its files with it.
     func save(_ client: TrainerClient) throws { try db.write { db in try Self.write(client, db) } }
 
-    private static func write(_ client: TrainerClient, _ db: Database) throws {
+    static func write(_ client: TrainerClient, _ db: Database) throws {
         try db.execute(
             sql: """
                 INSERT INTO clients (id, slot, client) VALUES (?, ?, ?)
@@ -176,6 +204,10 @@ public final class TrainerStore: @unchecked Sendable {
     /// stop in between is nobody's.
     func delete(clientID: String) throws {
         try db.write { db in try db.execute(sql: "DELETE FROM clients WHERE id = ?", arguments: [clientID]) }
+        try deleteFolder(of: clientID)
+    }
+
+    func deleteFolder(of clientID: String) throws {
         let folder = folder(of: clientID)
         if FileManager.default.fileExists(atPath: folder.path) { try FileManager.default.removeItem(at: folder) }
     }
@@ -227,18 +259,24 @@ public final class TrainerStore: @unchecked Sendable {
                     arguments: [file.phone, file.report.made, file.report.number, TrainingTime.string(now), TrainingStore.encode(file.report)])
             }
             for program in programs { try Self.write(program, db) }
-            for var client in clients {
-                let files = try Self.files(of: client.id, db)
-                for (file, needed) in zip(files, ClientHistory.needed(files)) where !needed {
-                    try db.execute(
-                        sql: "UPDATE files SET report = NULL WHERE phone = ? AND made = ? AND number = ?",
-                        arguments: [file.phone, file.report.made, file.report.number])
-                }
-                client.lastFile = files.map(\.report.made).max()
-                try Self.write(client, db)
-                try db.execute(sql: "UPDATE clients SET stale = 1 WHERE id = ?", arguments: [client.id])
-            }
+            for client in clients { try Self.settle(client, stale: 1, db) }
         }
+    }
+
+    /// After a change to a client's files: drops what later ones cover and
+    /// marks their store to be made again. One that waits for the program
+    /// from the server goes on waiting.
+    static func settle(_ client: TrainerClient, stale: Int, _ db: Database) throws {
+        var client = client
+        let files = try Self.files(of: client.id, db)
+        for (file, needed) in zip(files, ClientHistory.needed(files)) where !needed {
+            try db.execute(
+                sql: "UPDATE files SET report = NULL WHERE phone = ? AND made = ? AND number = ?",
+                arguments: [file.phone, file.report.made, file.report.number])
+        }
+        client.lastFile = files.map(\.report.made).max()
+        try Self.write(client, db)
+        try db.execute(sql: "UPDATE clients SET stale = max(stale, ?) WHERE id = ?", arguments: [stale, client.id])
     }
 
     // MARK: Programs
@@ -251,7 +289,7 @@ public final class TrainerStore: @unchecked Sendable {
 
     func save(_ program: TrainerProgram) throws { try db.write { db in try Self.write(program, db) } }
 
-    private static func write(_ program: TrainerProgram, _ db: Database) throws {
+    static func write(_ program: TrainerProgram, _ db: Database) throws {
         try db.execute(
             sql: "INSERT INTO programs (id, client_id, program) VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET program = excluded.program",
             arguments: [program.id, program.clientID, TrainingStore.encode(program)])

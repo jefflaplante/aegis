@@ -29,9 +29,20 @@ public final class TrainerModel: ObservableObject {
     /// The progress file in hand.
     @Published public internal(set) var arrival: ClientArrival?
     /// Goes up when something in a client's own store changed.
-    @Published private(set) var changes = 0
+    @Published var changes = 0
 
-    private var models: [String: TrainingModel] = [:]
+    var models: [String: TrainingModel] = [:]
+
+    /// The server the clients are kept on beside this device, where the
+    /// app has one (TrainerModel+Server).
+    @Published public internal(set) var server = TrainerServerStatus()
+    var link: TrainerServer?
+    let gate = TrainerGate()
+    var serverRun: Task<Bool, Never>?
+    var serverSoon: Task<Void, Never>?
+    /// The clients whose training was compared with the server's since
+    /// the app started.
+    var compared: Set<String> = []
 
     public init(store: TrainerStore, mine: TrainingModel, isDemo: Bool = false, now: @escaping @Sendable () -> Date = { Date() }) {
         (self.store, self.mine, self.isDemo, self.now) = (store, mine, isDemo, now)
@@ -59,7 +70,10 @@ public final class TrainerModel: ObservableObject {
     }
 
     public var route: Route? { path.last }
-    public func open(_ route: Route) { path.append(route) }
+    public func open(_ route: Route) {
+        path.append(route)
+        if case .client(let id) = route, gate.isOpen { training(of: id).requestSync() }
+    }
     public func back() { if !path.isEmpty { path.removeLast() } }
 
     func reload() {
@@ -78,6 +92,7 @@ public final class TrainerModel: ObservableObject {
         do {
             try work()
             if problem != nil { problem = nil }
+            tellServerSoon()
             return true
         } catch {
             problem = "\(what) could not be saved."
@@ -124,11 +139,15 @@ public final class TrainerModel: ObservableObject {
         model.isClient = true
         model.logsSessions = mine.logsSessions
         models[key] = model
+        attachServer(to: model, of: clientID)
         if let clientID, (try? store.isStale(clientID)) ?? false { rebuild(clientID) }
         return model
     }
 
-    private func rebuild(_ clientID: String) {
+    /// Not before the program is here that the files are about: the names
+    /// of its exercises would be made up, and sent to the server.
+    func rebuild(_ clientID: String) {
+        guard (try? store.isWaiting(clientID)) != true else { return }
         let model = training(of: clientID)
         attempt("The progress") {
             let sessions = ClientHistory.sessions(try store.files(of: clientID))
@@ -177,12 +196,18 @@ public final class TrainerModel: ObservableObject {
         path = [.arrival]
         do {
             let data = try file.get()
-            guard let key = try store.key(make: false) else { throw ProgressFile.Failure.notForYou }
-            let opened = try ProgressFile.open(data, with: key)
-            arrival = try look(opened)
+            arrival = try look(try open(data))
         } catch {
             arrival = .refused(error as? ProgressFile.Failure ?? .unreadable)
         }
+    }
+
+    /// With whichever of the trainer's keys it was sealed to.
+    private func open(_ data: Data) throws -> ProgressFile.Opened {
+        for key in try store.keys() {
+            do { return try ProgressFile.open(data, with: key) } catch ProgressFile.Failure.notForYou { continue }
+        }
+        throw ProgressFile.Failure.notForYou
     }
 
     private func look(_ opened: ProgressFile.Opened) throws -> ClientArrival {
@@ -425,6 +450,15 @@ public final class TrainerModel: ObservableObject {
         return out
     }
 
+    /// The public key for a client's files. Their app knows the trainer by
+    /// it, so it stays the one of the first file they were sent.
+    private func key(for clientID: String) throws -> Data? {
+        let used = programs(of: clientID).flatMap(\.versions).sorted { $0.made < $1.made }.lazy.compactMap { $0.programme?.trainer?.key }.first
+        let held = try store.keys().map(\.publicKey.x963Representation)
+        if let used, held.contains(used) { return used }
+        return try store.key(make: true, now: now())?.publicKey.x963Representation
+    }
+
     /// Makes the file for a client. It holds the program, the client's
     /// code and the trainer's public key: no name.
     public func makeFile(_ programID: String) -> URL? {
@@ -432,7 +466,7 @@ public final class TrainerModel: ObservableObject {
         let number = nextVersion(program)
         var url: URL?
         attempt("The program") {
-            guard let key = try store.key(make: true)?.publicKey.x963Representation,
+            guard let key = try key(for: client.id),
                   let shared = shared(program, version: number, key: key, slot: client.slot) else { return }
             if program.versions.last?.number != number {
                 program.versions.append(.init(number: number, made: now(), sent: nil, file: try shared.data()))
