@@ -73,7 +73,7 @@ final class RecordsPersonTests: XCTestCase {
     }
 
     func testAnUpdateLeavesTheOwnersRecordsWhereTheyAre() throws {
-        let applied = ["1 records", "2 active session", "3 sync"]
+        let applied = ["1 records", "2 active session", "3 sync", "4 trainers"]
         XCTAssertEqual(try TrainingStore(url: TrainingStore.defaultURL()).appliedMigrations(), applied)
         try checkTheOwnersStores()
         // Nothing moved, so the version before finds its own files again.
