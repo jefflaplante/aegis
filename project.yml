@@ -74,13 +74,18 @@ targets:
           - CFBundleURLName: $(PRODUCT_BUNDLE_IDENTIFIER).invite
             CFBundleURLSchemes:
               - aegis
-        # A programme someone sent (SharedProgramme in AegisTraining), the
-        # same type as the iPhone apps'.
+        # A programme someone sent (SharedProgramme in AegisTraining), and
+        # the progress a client sends their trainer (ProgressFile), the same
+        # types as the iPhone apps'.
         CFBundleDocumentTypes:
           - CFBundleTypeName: Training programme
             CFBundleTypeRole: Editor
             LSHandlerRank: Owner
             LSItemContentTypes: [$(AEGIS_IOS_BUNDLE_PREFIX).programme]
+          - CFBundleTypeName: Training progress
+            CFBundleTypeRole: Editor
+            LSHandlerRank: Owner
+            LSItemContentTypes: [$(AEGIS_IOS_BUNDLE_PREFIX).progress]
         UTExportedTypeDeclarations:
           - UTTypeIdentifier: $(AEGIS_IOS_BUNDLE_PREFIX).programme
             UTTypeDescription: Training programme
@@ -88,6 +93,12 @@ targets:
             UTTypeTagSpecification:
               public.filename-extension: [aegisprogramme]
               public.mime-type: [application/x-aegis-programme]
+          - UTTypeIdentifier: $(AEGIS_IOS_BUNDLE_PREFIX).progress
+            UTTypeDescription: Training progress
+            UTTypeConformsTo: [public.data, public.content]
+            UTTypeTagSpecification:
+              public.filename-extension: [aegisprogress]
+              public.mime-type: [application/x-aegis-progress]
         NSAppTransportSecurity:
           # Allows http://localhost for a gateway on this machine. Every
           # other host still requires TLS.

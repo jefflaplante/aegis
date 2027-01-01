@@ -122,6 +122,7 @@ public final class TrainerModel: ObservableObject {
             return .nobody()
         }
         model.isClient = true
+        model.logsSessions = mine.logsSessions
         models[key] = model
         if let clientID, (try? store.isStale(clientID)) ?? false { rebuild(clientID) }
         return model

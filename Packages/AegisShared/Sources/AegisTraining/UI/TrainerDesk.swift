@@ -323,7 +323,7 @@ struct ProgramsList: View {
     private func detail(_ program: TrainerProgram) -> String {
         let days = "\(program.days.count) \(program.days.count == 1 ? "day" : "days")"
         guard let client = desk.client(program.clientID) else { return days }
-        return "\(client.title), \(days), \(desk.standing(of: program))"
+        return "\(client.title), \(desk.standing(of: program))"
     }
 }
 

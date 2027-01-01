@@ -316,24 +316,13 @@ struct SendProgramView: View {
                     TButton("Send", prominent: true, big: true, icon: TrainingIcon.share) { send(program) }
                         .disabled(program.clientID == nil && other == nil)
                         .accessibilityHint("Opens the share sheet, with Messages and Mail in it")
-                    #if os(macOS)
-                    if let file { ShareLink(item: file) { Text("Share \(file.lastPathComponent)") } }
-                    #endif
+                        .shares(file, isPresented: Binding(get: { file != nil }, set: { if !$0 { file = nil } })) { went in
+                            guard let sending else { return }
+                            if went { desk.sent(sending) }
+                            if went || sending != programID, let client = desk.program(sending)?.clientID { desk.path = [.client(client)] }
+                        }
                 }
             }
-            #if os(iOS)
-            .sheet(isPresented: Binding(get: { file != nil }, set: { if !$0 { file = nil } })) {
-                if let file {
-                    ActivitySheet(url: file) { went in
-                        self.file = nil
-                        guard let sending else { return }
-                        if went { desk.sent(sending) }
-                        if went || sending != programID, let client = desk.program(sending)?.clientID { desk.path = [.client(client)] }
-                    }
-                    .presentationDetents([.medium, .large])
-                }
-            }
-            #endif
         }
     }
 
@@ -357,8 +346,5 @@ struct SendProgramView: View {
         }
         guard let target, let made = desk.makeFile(target.id) else { return failed = true }
         (failed, sending, file) = (false, target.id, made)
-        #if os(macOS)
-        desk.sent(target.id)
-        #endif
     }
 }

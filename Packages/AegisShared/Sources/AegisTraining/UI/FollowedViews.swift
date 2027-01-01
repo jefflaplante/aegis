@@ -4,6 +4,8 @@ import SwiftUI
 
 #if os(iOS)
 import UIKit
+#elseif os(macOS)
+import AppKit
 #endif
 
 /// The client's screens: a trainer's programme as it arrives, and sending
@@ -271,25 +273,10 @@ struct ShareProgressView: View {
     }
 
     @ViewBuilder private var send: some View {
-        #if os(iOS)
         TButton("Send", prominent: true, big: true, icon: TrainingIcon.share) { sending = true }
             .disabled(made == nil)
             .accessibilityHint("Opens the share sheet, with Messages and Mail in it")
-            .sheet(isPresented: $sending) {
-                if let made {
-                    ActivitySheet(url: made.url) { sent in
-                        sending = false
-                        if sent { model.progressSent(trainer) }
-                    }
-                    .presentationDetents([.medium, .large])
-                }
-            }
-        #else
-        if let made {
-            ShareLink(item: made.url) { Text("Send") }
-                .simultaneousGesture(TapGesture().onEnded { model.progressSent(trainer) })
-        }
-        #endif
+            .shares(made?.url, isPresented: $sending) { sent in if sent { model.progressSent(trainer) } }
     }
 
     private func covers(_ link: TrainerLink) -> String {
@@ -409,4 +396,64 @@ struct ActivitySheet: UIViewControllerRepresentable {
 
     func updateUIViewController(_ sheet: UIActivityViewController, context: Context) {}
 }
+#elseif os(macOS)
+/// The system's share menu, at the button that opened it. It says whether
+/// a way to send was chosen, which is as much as a Mac tells.
+private struct ShareMenu: NSViewRepresentable {
+    let url: URL?
+    let isPresented: Bool
+    let done: (Bool) -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+    func makeNSView(context: Context) -> NSView { NSView() }
+
+    func updateNSView(_ view: NSView, context: Context) {
+        context.coordinator.done = done
+        guard isPresented, let url, context.coordinator.picker == nil else { return }
+        let picker = NSSharingServicePicker(items: [url])
+        picker.delegate = context.coordinator
+        context.coordinator.picker = picker
+        // Once the button's own press is over.
+        DispatchQueue.main.async { picker.show(relativeTo: view.bounds, of: view, preferredEdge: .minY) }
+    }
+
+    @MainActor final class Coordinator: NSObject, NSSharingServicePickerDelegate {
+        var picker: NSSharingServicePicker?
+        var done: (Bool) -> Void = { _ in }
+
+        nonisolated func sharingServicePicker(_ picker: NSSharingServicePicker, didChoose service: NSSharingService?) {
+            let chosen = service != nil
+            // AppKit says so on the main thread.
+            MainActor.assumeIsolated {
+                self.picker = nil
+                done(chosen)
+            }
+        }
+    }
+}
 #endif
+
+extension View {
+    /// Offers a file to Messages, Mail and the rest while `isPresented`.
+    /// `done` is told whether it went anywhere.
+    func shares(_ url: URL?, isPresented: Binding<Bool>, done: @escaping (Bool) -> Void) -> some View {
+        #if os(iOS)
+        sheet(isPresented: isPresented) {
+            if let url {
+                ActivitySheet(url: url) { sent in
+                    isPresented.wrappedValue = false
+                    done(sent)
+                }
+                .presentationDetents([.medium, .large])
+            }
+        }
+        #elseif os(macOS)
+        background(ShareMenu(url: url, isPresented: isPresented.wrappedValue) { sent in
+            isPresented.wrappedValue = false
+            done(sent)
+        })
+        #else
+        self
+        #endif
+    }
+}
