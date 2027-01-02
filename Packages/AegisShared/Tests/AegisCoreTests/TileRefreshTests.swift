@@ -16,6 +16,30 @@ final class TileRefreshTests: XCTestCase {
         XCTAssertEqual(page["request_id"] as? String, "r1")
         // Every page: no `page` at all.
         XCTAssertNil(try object(SurfaceRefreshOut(page: nil, requestID: "r2"))["page"])
+        XCTAssertNil(page["plugin"])
+        // One plugin's tiles, wherever they are.
+        let plugin = try object(SurfaceRefreshOut(page: nil, plugin: "acme", requestID: "r3"))
+        XCTAssertEqual(plugin["plugin"] as? String, "acme")
+        XCTAssertNil(plugin["page"])
+    }
+
+    func testOnlyAPluginsTileNamesItsPlugin() {
+        XCTAssertEqual(TileRefresh.plugin(ofTile: "plugin.acme.today"), "acme")
+        for id in ["system", "rain-card", "plugin.acme", "plugin..today", "plugin.acme.today.sheet", "shared.plugin.acme.today"] {
+            XCTAssertNil(TileRefresh.plugin(ofTile: id), id)
+        }
+    }
+
+    func testOneTileIsNamed() {
+        let tile = TileRefresh.Scope.tile(id: "plugin.acme.a", title: "Recipes")
+        func text(_ answer: SurfaceRefreshedIn) -> String { TileRefresh.outcome(of: answer, scope: tile).text }
+        XCTAssertEqual(TileRefresh.waitingText(tile), "Refreshing Recipes")
+        XCTAssertEqual(text(.init(requestID: "r", ok: true, drawn: 2)), "Refreshed Recipes")
+        XCTAssertEqual(text(.init(requestID: "r", ok: true, fresh: 2)), "Recipes is up to date")
+        XCTAssertEqual(text(.init(requestID: "r", ok: true)), "Nothing to refresh")
+        XCTAssertEqual(text(.init(requestID: "r", ok: true, drawn: 2, failed: ["plugin.acme.a"])), "Recipes could not be drawn again")
+        // Another tile of the plugin failed: not this one's news.
+        XCTAssertEqual(text(.init(requestID: "r", ok: true, drawn: 2, failed: ["plugin.acme.b"])), "Refreshed Recipes")
     }
 
     func testTheAnswerIsRead() throws {
@@ -46,8 +70,8 @@ final class TileRefreshTests: XCTestCase {
 
     func testOneRequestAtATimeAndOnlyItsAnswerCounts() {
         var refresh = TileRefresh()
-        XCTAssertTrue(refresh.begin(requestID: "r1", allPages: false))
-        XCTAssertFalse(refresh.begin(requestID: "r2", allPages: true))
+        XCTAssertTrue(refresh.begin(requestID: "r1", scope: .page))
+        XCTAssertFalse(refresh.begin(requestID: "r2", scope: .everyPage))
         XCTAssertEqual(refresh.waiting?.requestID, "r1")
 
         XCTAssertFalse(refresh.finish(SurfaceRefreshedIn(requestID: "other", ok: true, drawn: 9)))
@@ -63,7 +87,7 @@ final class TileRefreshTests: XCTestCase {
 
         // The outcome is taken down only if it is still the one shown.
         let shown = refresh.outcome!
-        XCTAssertTrue(refresh.begin(requestID: "r3", allPages: true))
+        XCTAssertTrue(refresh.begin(requestID: "r3", scope: .everyPage))
         XCTAssertNil(refresh.outcome)
         XCTAssertTrue(refresh.giveUp(requestID: "r3"))
         refresh.clear(shown)
@@ -73,23 +97,23 @@ final class TileRefreshTests: XCTestCase {
     }
 
     func testWhatTheHomeScreenSays() {
-        func text(_ answer: SurfaceRefreshedIn, all: Bool = false) -> String {
-            TileRefresh.outcome(of: answer, allPages: all).text
+        func text(_ answer: SurfaceRefreshedIn, _ scope: TileRefresh.Scope = .page) -> String {
+            TileRefresh.outcome(of: answer, scope: scope).text
         }
         XCTAssertEqual(text(.init(requestID: "r", ok: true, drawn: 1)), "Refreshed 1 tile")
         XCTAssertEqual(text(.init(requestID: "r", ok: true, drawn: 2, fresh: 3)), "Refreshed 5 tiles")
         XCTAssertEqual(text(.init(requestID: "r", ok: true, fresh: 3)), "Already up to date")
         XCTAssertEqual(text(.init(requestID: "r", ok: true)), "Nothing to refresh on this page")
-        XCTAssertEqual(text(.init(requestID: "r", ok: true), all: true), "Nothing to refresh")
+        XCTAssertEqual(text(.init(requestID: "r", ok: true), .everyPage), "Nothing to refresh")
         let failed = TileRefresh.outcome(
-            of: .init(requestID: "r", ok: true, drawn: 3, failed: ["plugin.acme.a", "plugin.acme.b"]), allPages: false)
+            of: .init(requestID: "r", ok: true, drawn: 3, failed: ["plugin.acme.a", "plugin.acme.b"]), scope: .page)
         XCTAssertEqual(failed, TileRefresh.Outcome(text: "Refreshed. 2 tiles show an error", failed: true))
         XCTAssertEqual(
             text(.init(requestID: "r", ok: false, code: "rate_limited", message: "x")),
             "Refreshed a moment ago. Try again in a few seconds")
         XCTAssertEqual(text(.init(requestID: "r", ok: false, code: "odd", message: "Rex said no")), "Rex said no")
         XCTAssertEqual(text(.init(requestID: "r", ok: false)), "The tiles could not be refreshed")
-        XCTAssertEqual(TileRefresh.waitingText(allPages: false), "Refreshing this page")
-        XCTAssertEqual(TileRefresh.waitingText(allPages: true), "Refreshing every page")
+        XCTAssertEqual(TileRefresh.waitingText(.page), "Refreshing this page")
+        XCTAssertEqual(TileRefresh.waitingText(.everyPage), "Refreshing every page")
     }
 }

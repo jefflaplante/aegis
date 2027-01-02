@@ -515,7 +515,7 @@ struct HomeView: View, Equatable {
                     ProgressView()
                         .controlSize(.small)
                         .tint(Theme.accent)
-                    HUDLabel(text: TileRefresh.waitingText(allPages: waiting.allPages), color: Theme.dim, size: 10)
+                    HUDLabel(text: TileRefresh.waitingText(waiting.scope), color: Theme.dim, size: 10)
                     Spacer(minLength: 0)
                 }
                 .transition(.opacity)
@@ -685,7 +685,8 @@ struct HomeView: View, Equatable {
             itemStates: model.home.itemStates.filter { $0.key.widgetID == tile.id },
             flapSound: tile.widget.map { SceneTree.contains(type: FlapBoardSpec.nodeType, in: $0.root) } == true
                 ? model.settings.flapSound : nil,
-            canReset: model.canResetHomeLayout && !tile.overridden.isEmpty)
+            canReset: model.canResetHomeLayout && !tile.overridden.isEmpty,
+            canRefresh: !shared && model.canRefreshTile(tile.id))
     }
 
     /// The pages a tile on `here` can be moved to: the others, and only
@@ -805,6 +806,8 @@ struct HomeTileInputs: Equatable {
     /// The tile was placed by hand and can be given back to the gateway's
     /// rules ("Reset to default").
     let canReset: Bool
+    /// A plugin draws the tile and the gateway can be asked to again.
+    let canRefresh: Bool
 }
 
 /// One tile of the home screen. A view of its own, compared by what it
@@ -937,15 +940,21 @@ struct HomeTileView: View, Equatable {
     }
 
     /// The tile's "Move to page" menu. Built-in tiles too: the gateway
-    /// records where they go. "Reset to default" for a tile placed by hand.
+    /// records where they go. "Refresh" for a plugin's tile, "Reset to
+    /// default" for one placed by hand.
     private var menu: PanelMenu? {
         let id = inputs.tile.id
         let items = inputs.targets.map { target in
             PanelMenu.Item(id: target.id, label: target.label) { model.moveHomeTile(id, toPage: target.id) }
         }
-        let actions = inputs.canReset
-            ? [PanelMenu.Item(id: "reset", label: "Reset to default") { model.resetHomeTile(id) }]
-            : []
+        var actions: [PanelMenu.Item] = []
+        if inputs.canRefresh {
+            let title = inputs.tile.title
+            actions.append(.init(id: "refresh", label: "Refresh") { model.refreshTile(id, title: title) })
+        }
+        if inputs.canReset {
+            actions.append(.init(id: "reset", label: "Reset to default") { model.resetHomeTile(id) })
+        }
         guard !items.isEmpty || !actions.isEmpty else { return nil }
         return PanelMenu(title: "Move to page", items: items, actions: actions)
     }
