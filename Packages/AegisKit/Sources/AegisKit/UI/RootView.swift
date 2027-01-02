@@ -733,7 +733,11 @@ struct InterfaceView: View {
             badges.append(PhoneBadge(id: "member", label: who, color: Theme.info))
         }
         badges.append(.gateway(model.connection))
-        if case .running = model.tailnet {
+        if model.connection == .online, case .lan(let encrypted) = model.activeRoute?.kind {
+            badges.append(PhoneBadge(
+                id: "lan", label: encrypted ? "LAN" : "LAN unencrypted", short: encrypted ? nil : "LAN plain",
+                color: encrypted ? Theme.accent : Theme.warn, opens: .gateway))
+        } else if case .running = model.tailnet {
             badges.append(PhoneBadge(id: "tailnet", label: "Tailnet", color: Theme.accent, opens: .tailnet))
         } else if case .needsLogin = model.tailnet {
             badges.append(PhoneBadge(
