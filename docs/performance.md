@@ -43,8 +43,10 @@ Durations are milliseconds on this device's monotonic clock.
 | Metric | Answers |
 |---|---|
 | `connection_attempts_total`, `connection_reconnects_total` | How often the socket connects, and how many of those followed a drop or a failure |
-| `connection_handshake_ms` | Connect start to the WebSocket being open: name lookup, TCP, TLS and the upgrade |
-| `connection_first_frame_ms` | Connect start to the gateway's first frame, when the app goes online |
+| `connection_handshake_ms` (by route) | Connect start to the WebSocket being open: name lookup, TCP, TLS and the upgrade |
+| `connection_first_frame_ms` (by route) | Connect start to the gateway's first frame, when the app goes online |
+| `connection_ready_ms` (by route) | From the app setting out to connect to being online: the look on the local network, the tailnet node coming up and the connect. Routes are `direct`, `tailnet`, `lan` and `lan_plain` |
+| `connection_lan_check_ms` (by result) | Asking the gateway on the local network to prove itself; `failed` when none did in time |
 | `frame_decode_ms`, `frame_bytes` (by frame type) | What decoding one inbound frame costs, and how big frames are |
 | `stream_send_to_start_ms` | A message handed to the socket to its `stream_start` |
 | `stream_first_text_ms` | A message handed to the socket to the first `stream_delta` frame: time to first text as this device sees it. A gateway that gathers deltas before sending adds its gathering time (up to 25 ms) |

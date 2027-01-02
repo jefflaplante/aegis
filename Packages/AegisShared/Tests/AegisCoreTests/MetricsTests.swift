@@ -201,7 +201,7 @@ final class MetricsTests: XCTestCase {
     /// decided in review, not where something is recorded.
     private static let declaredNames: Set<String> = [
         "connection_attempts_total", "connection_reconnects_total", "connection_handshake_ms",
-        "connection_first_frame_ms", "frame_decode_ms", "frame_bytes", "stream_send_to_start_ms",
+        "connection_first_frame_ms", "connection_ready_ms", "connection_lan_check_ms", "frame_decode_ms", "frame_bytes", "stream_send_to_start_ms",
         "stream_first_text_ms", "stream_duration_ms", "stream_gateway_duration_ms", "stream_deltas_per_turn",
         "stream_flush_wait_ms", "stream_flush_late_ms", "stream_flush_apply_ms", "stream_flush_bytes", "stream_flush_deltas",
         "stream_jitter_ms", "stream_jitter_worst_ms", "stream_clock_resets_total", "render_markdown_blocks_ms",
@@ -221,7 +221,7 @@ final class MetricsTests: XCTestCase {
         "thread_history", "thread_op", "session_info", "other", "invalid", "memory", "disk", "network", "joined",
         "failed", "read", "skipped", "read_after_list", "applied", "select", "swipe", "growing", "settled",
         "model", "transcript", "entities", "cameras", "voice", "interface", "home", "tile", "canvas", "chat",
-        "opened", "no_answer", "closed",
+        "opened", "no_answer", "closed", "direct", "tailnet", "lan", "lan_plain",
     ]
 
     func testTheDeclaredSetIsTheFixedSet() {

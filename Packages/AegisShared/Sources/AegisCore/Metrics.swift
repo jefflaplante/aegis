@@ -55,6 +55,8 @@ public enum MetricLabel: Int, Sendable, CaseIterable {
     case interface, home, tile, canvas, chat
     // How the opening of a sheet ended (`failed` too).
     case opened, noAnswer, closed
+    // The way to the gateway a connection took (`failed` too).
+    case direct, tailnet, lan, lanPlain
 
     /// The label as the export writes it.
     public var name: String {
@@ -97,6 +99,10 @@ public enum MetricLabel: Int, Sendable, CaseIterable {
         case .opened: return "opened"
         case .noAnswer: return "no_answer"
         case .closed: return "closed"
+        case .direct: return "direct"
+        case .tailnet: return "tailnet"
+        case .lan: return "lan"
+        case .lanPlain: return "lan_plain"
         }
     }
 
@@ -104,6 +110,7 @@ public enum MetricLabel: Int, Sendable, CaseIterable {
         .streamStart, .streamDelta, .streamEnd, .toolEvent, .entityState, .surfaceOp, .threadHistory, .threadOp,
         .sessionInfo, .otherFrame, .invalidFrame,
     ]
+    public static let routes: [MetricLabel] = [.direct, .tailnet, .lan, .lanPlain]
 }
 
 /// Every metric the app keeps.
@@ -112,6 +119,8 @@ public enum Metric: Int, Sendable, CaseIterable {
     case connectionReconnects
     case connectionHandshake
     case connectionFirstFrame
+    case connectionReady
+    case connectionLANCheck
     case frameDecode
     case frameBytes
     case streamSendToStart
@@ -206,11 +215,23 @@ public enum Metric: Int, Sendable, CaseIterable {
         case .connectionHandshake:
             return Descriptor(
                 "connection_handshake_ms", .connection, .milliseconds,
-                "Connect start to the WebSocket being open (name lookup, TCP, TLS, upgrade).")
+                "Connect start to the WebSocket being open (name lookup, TCP, TLS, upgrade), by route.",
+                labels: MetricLabel.routes)
         case .connectionFirstFrame:
             return Descriptor(
                 "connection_first_frame_ms", .connection, .milliseconds,
-                "Connect start to the gateway's first frame, which is when the app is online.")
+                "Connect start to the gateway's first frame, which is when the app is online, by route.",
+                labels: MetricLabel.routes)
+        case .connectionReady:
+            return Descriptor(
+                "connection_ready_ms", .connection, .milliseconds,
+                "The app setting out to connect to being online: the local network check, the tailnet node and the connect, by route.",
+                labels: MetricLabel.routes)
+        case .connectionLANCheck:
+            return Descriptor(
+                "connection_lan_check_ms", .connection, .milliseconds,
+                "Looking for the gateway on the local network and having it prove itself, by what was found.",
+                labels: [.lan, .lanPlain, .failed])
         case .frameDecode:
             return Descriptor(
                 "frame_decode_ms", .decode, .milliseconds, "JSON decode of one inbound frame, by frame type.",

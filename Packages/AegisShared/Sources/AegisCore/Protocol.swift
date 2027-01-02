@@ -244,8 +244,12 @@ public struct GatewayInfo: Decodable, Equatable, Sendable {
     /// The gateway's name for itself: the same at every address and for
     /// everyone on it. Nil from an older one.
     public var gatewayID: String?
+    /// Its addresses on the local network. Nil from an older one, and from
+    /// one that offers none.
+    public var lan: LANOffer?
 
     enum CodingKeys: String, CodingKey {
+        case lan
         case gatewayID = "gateway_id"
         case assistantName = "assistant_name"
         case version
@@ -257,9 +261,10 @@ public struct GatewayInfo: Decodable, Equatable, Sendable {
     public init(
         assistantName: String, version: String? = nil, toolCount: Int? = nil, skillCount: Int? = nil,
         principal: PrincipalInfo? = nil, features: GatewayFeatures? = nil, plugins: [String]? = nil,
-        gatewayID: String? = nil
+        gatewayID: String? = nil, lan: LANOffer? = nil
     ) {
         self.gatewayID = gatewayID
+        self.lan = lan
         self.assistantName = assistantName
         self.version = version
         self.toolCount = toolCount
@@ -283,6 +288,7 @@ public struct GatewayInfo: Decodable, Equatable, Sendable {
         supports = try? c.decodeIfPresent([String].self, forKey: .supports)
         let id = (try? c.decodeIfPresent(String.self, forKey: .gatewayID)) ?? nil
         gatewayID = id.flatMap { $0.isEmpty ? nil : $0 }
+        lan = (try? c.decodeIfPresent(LANOffer.self, forKey: .lan)) ?? nil
     }
 }
 

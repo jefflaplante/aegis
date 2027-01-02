@@ -116,24 +116,25 @@ public enum Perf {
 /// start is kept here by the task.
 public enum ConnectTiming {
     private static let lock = NSLock()
-    private static var started: [ObjectIdentifier: UInt64] = [:]
+    private static var started: [ObjectIdentifier: (at: UInt64, route: MetricLabel)] = [:]
 
-    public static func began(_ task: URLSessionTask) {
+    /// `route`: the way to the gateway, one of `MetricLabel.routes`.
+    public static func began(_ task: URLSessionTask, route: MetricLabel = .direct) {
         let now = Perf.registry.now()
-        lock.withLock { started[ObjectIdentifier(task)] = now }
+        lock.withLock { started[ObjectIdentifier(task)] = (now, route) }
     }
 
     /// The upgrade was accepted.
     public static func opened(_ task: URLSessionTask) {
         guard let start = lock.withLock({ started[ObjectIdentifier(task)] }) else { return }
-        let elapsed = Perf.registry.record(.connectionHandshake, since: start)
+        let elapsed = Perf.registry.record(.connectionHandshake, since: start.at, label: start.route)
         Perf.event(Perf.connection, "Handshake", ms: elapsed)
     }
 
     /// The gateway's first frame arrived.
     public static func firstFrame(_ task: URLSessionTask) {
         guard let start = lock.withLock({ started[ObjectIdentifier(task)] }) else { return }
-        let elapsed = Perf.registry.record(.connectionFirstFrame, since: start)
+        let elapsed = Perf.registry.record(.connectionFirstFrame, since: start.at, label: start.route)
         Perf.event(Perf.connection, "FirstFrame", ms: elapsed)
     }
 
