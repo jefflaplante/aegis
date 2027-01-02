@@ -3163,7 +3163,6 @@ Changing the device name or control server restarts Aegis's node. If the
 Tailscale app already runs on the Mac, the switch can stay off: the same
 address works through the system's tailnet, on any Mac Aegis supports.
 
-
 ### On the same network as the gateway
 
 With the tailnet switch on, **Config > Tailnet > Route** decides how the

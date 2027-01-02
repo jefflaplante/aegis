@@ -100,8 +100,9 @@ targets:
               public.filename-extension: [aegisprogress]
               public.mime-type: [application/x-aegis-progress]
         NSAppTransportSecurity:
-          # Allows http://localhost for a gateway on this machine. Every
-          # other host still requires TLS.
+          # Allows http to localhost, IP addresses and .local names: a
+          # gateway on this machine or, with "Allow unencrypted LAN" on,
+          # on this network. Every other name still requires TLS.
           NSAllowsLocalNetworking: true
     entitlements:
       path: Apps/macOS/Aegis.entitlements
