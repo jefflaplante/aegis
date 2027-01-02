@@ -137,7 +137,8 @@ Widgets in any other slot appear under **Pinned** on the home screen.
 changes and every five minutes. To have the page in view drawn now,
 press Command-R on the Mac (View > Refresh Tiles) or pull the page down
 and let go on an iPhone or iPad. Shift-Command-R on the Mac does every
-page. The gateway runs the plugins' views, sends the tiles that changed,
+page. For one tile, choose Refresh in its own menu (right-click it, or
+press and hold its heading): its plugin's tiles are drawn again. The gateway runs the plugins' views, sends the tiles that changed,
 and the home screen says what came of it for a few seconds: "Refreshed 4
 tiles", "Already up to date" (they were drawn within the last 3 seconds),
 or how many tiles show an error. Home devices are sent again too. Tiles

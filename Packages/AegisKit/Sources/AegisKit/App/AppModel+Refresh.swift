@@ -4,7 +4,8 @@ import SwiftUI
 // Refreshing the home tiles (AegisCore/TileRefresh.swift). Command-R on
 // the Mac and a pull on the home screen of an iPhone or iPad ask the
 // gateway to draw the plugin tiles of the page in view again now;
-// Shift-Command-R asks for every page. The gateway sends the tiles that
+// Shift-Command-R asks for every page, and Refresh in a plugin tile's own
+// menu for that plugin's tiles. The gateway sends the tiles that
 // changed and then says how many it drew, which the home screen shows for
 // a few seconds.
 
@@ -20,6 +21,18 @@ extension AppModel {
     public func refreshTiles(allPages: Bool = false) {
         refreshDisplay()
         _ = requestTileRefresh(page: allPages ? nil : homePageInView.id)
+    }
+
+    /// Whether the menu of the home tile `id` has Refresh: a plugin draws
+    /// it, and the gateway can be asked.
+    func canRefreshTile(_ id: String) -> Bool {
+        tileRefreshOffered && connection == .online && TileRefresh.plugin(ofTile: id) != nil
+    }
+
+    /// Refresh in a tile's menu.
+    func refreshTile(_ id: String, title: String) {
+        guard TileRefresh.plugin(ofTile: id) != nil else { return }
+        _ = requestTileRefresh(page: nil, tile: (id, title))
     }
 
     /// A pull on the home page `page`. Returns when the gateway has
@@ -45,7 +58,7 @@ extension AppModel {
 
     /// Sends the request and returns its id, or says why not and returns
     /// nil. With one already out, nothing is sent and its id is returned.
-    private func requestTileRefresh(page: String?) -> String? {
+    private func requestTileRefresh(page: String?, tile: (id: String, title: String)? = nil) -> String? {
         if let out = tileRefresh.waiting { return out.requestID }
         guard !demoMode else { return nil }
         guard connection == .online, let gateway else {
@@ -57,9 +70,15 @@ extension AppModel {
         guard tileRefreshOffered else { return nil }
         // A member's home has no pages to name.
         let page = memberAccess.homePages ? page : nil
+        let scope: TileRefresh.Scope = if let tile {
+            .tile(id: tile.id, title: tile.title)
+        } else {
+            page == nil ? .everyPage : .page
+        }
+        let plugin = tile.flatMap { TileRefresh.plugin(ofTile: $0.id) }
         let requestID = "rf_\(UUID().uuidString.lowercased())"
-        guard tileRefresh.begin(requestID: requestID, allPages: page == nil) else { return nil }
-        Task { try? await gateway.send(SurfaceRefreshOut(page: page, requestID: requestID)) }
+        guard tileRefresh.begin(requestID: requestID, scope: scope) else { return nil }
+        Task { try? await gateway.send(SurfaceRefreshOut(page: page, plugin: plugin, requestID: requestID)) }
         Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: UInt64(TileRefresh.patience * 1_000_000_000))
             guard let self, self.tileRefresh.giveUp(requestID: requestID) else { return }

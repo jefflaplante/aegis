@@ -47,7 +47,7 @@ final class RedrawSourceTests: XCTestCase {
                 freshness: age, folded: folded, kiosk: false, shared: false, notice: nil,
                 busyActions: busy, targets: [HomeTileInputs.Target(id: "p2", label: "2  House")], assistant: "Aegis", demo: true,
                 onGateway: true, listsOffered: false, sheetsOffered: false, sheetButtonsOffered: false,
-                lists: ListOutbox(), itemStates: [:], flapSound: nil, canReset: false)
+                lists: ListOutbox(), itemStates: [:], flapSound: nil, canReset: false, canRefresh: false)
         }
         let model = AppModel()
         XCTAssertEqual(HomeTileView(model: model, inputs: inputs("Weather")), HomeTileView(model: model, inputs: inputs("Weather")))

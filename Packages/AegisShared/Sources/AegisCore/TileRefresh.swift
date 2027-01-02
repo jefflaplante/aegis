@@ -15,20 +15,23 @@ extension Capability {
 }
 
 /// Asks for the tiles on `page` (a home page's id), or with no page for
-/// every tile, to be drawn again now. Always answered.
+/// every tile, to be drawn again now. With `plugin`, only that plugin's.
+/// Always answered.
 public struct SurfaceRefreshOut: Encodable, Equatable, Sendable {
     public let type = "surface_refresh"
     public var scope = "home"
     public var page: String?
+    public var plugin: String?
     public var requestID: String
 
     enum CodingKeys: String, CodingKey {
-        case type, scope, page
+        case type, scope, page, plugin
         case requestID = "request_id"
     }
 
-    public init(page: String?, requestID: String) {
+    public init(page: String?, plugin: String? = nil, requestID: String) {
         self.page = page
+        self.plugin = plugin
         self.requestID = requestID
     }
 }
@@ -86,10 +89,19 @@ public struct TileRefresh: Equatable, Sendable {
     /// How long the outcome stays on screen.
     public static let outcomeShown: TimeInterval = 4
 
-    /// The request that is out, and whether it was for every page.
+    /// What a refresh was asked for.
+    public enum Scope: Equatable, Sendable {
+        case page
+        case everyPage
+        /// One tile. The gateway draws all of its plugin's
+        /// tiles, which share their data.
+        case tile(id: String, title: String)
+    }
+
+    /// The request that is out, and what it was for.
     public struct Waiting: Equatable, Sendable {
         public var requestID: String
-        public var allPages: Bool
+        public var scope: Scope
     }
 
     /// What the last refresh came to, until it is cleared.
@@ -108,11 +120,19 @@ public struct TileRefresh: Equatable, Sendable {
         supports?.contains(Capability.surfaceRefreshV1) == true
     }
 
+    /// The plugin that draws the home tile `id` (`plugin.<plugin>.<view>`),
+    /// nil for a tile that is not a plugin's.
+    public static func plugin(ofTile id: String) -> String? {
+        let parts = id.split(separator: ".", omittingEmptySubsequences: false)
+        guard parts.count == 3, parts[0] == "plugin", !parts[1].isEmpty, !parts[2].isEmpty else { return nil }
+        return String(parts[1])
+    }
+
     /// A request went out. False while one is already waiting: a second
     /// press does not ask again.
-    public mutating func begin(requestID: String, allPages: Bool) -> Bool {
+    public mutating func begin(requestID: String, scope: Scope) -> Bool {
         guard waiting == nil else { return false }
-        waiting = Waiting(requestID: requestID, allPages: allPages)
+        waiting = Waiting(requestID: requestID, scope: scope)
         outcome = nil
         return true
     }
@@ -120,7 +140,7 @@ public struct TileRefresh: Equatable, Sendable {
     /// The gateway answered. False for an answer nobody waits for.
     public mutating func finish(_ answer: SurfaceRefreshedIn) -> Bool {
         guard let waiting, waiting.requestID == answer.requestID else { return false }
-        outcome = Self.outcome(of: answer, allPages: waiting.allPages)
+        outcome = Self.outcome(of: answer, scope: waiting.scope)
         self.waiting = nil
         return true
     }
@@ -146,14 +166,23 @@ public struct TileRefresh: Equatable, Sendable {
     }
 
     /// The line shown while a request is out.
-    public static func waitingText(allPages: Bool) -> String {
-        allPages ? "Refreshing every page" : "Refreshing this page"
+    public static func waitingText(_ scope: Scope) -> String {
+        switch scope {
+        case .page: return "Refreshing this page"
+        case .everyPage: return "Refreshing every page"
+        case .tile(_, let title): return "Refreshing \(title)"
+        }
     }
 
     /// The line shown for an answer.
-    public static func outcome(of answer: SurfaceRefreshedIn, allPages: Bool) -> Outcome {
+    public static func outcome(of answer: SurfaceRefreshedIn, scope: Scope) -> Outcome {
         guard answer.ok else { return Outcome(text: reason(code: answer.code, message: answer.message), failed: true) }
-        let place = allPages ? "" : " on this page"
+        if case .tile(let id, let title) = scope {
+            // The others drawn with it were not asked for.
+            if answer.failed.contains(id) { return Outcome(text: "\(title) could not be drawn again", failed: true) }
+            if answer.drawn + answer.fresh == 0 { return Outcome(text: "Nothing to refresh", failed: false) }
+            return Outcome(text: answer.drawn == 0 ? "\(title) is up to date" : "Refreshed \(title)", failed: false)
+        }
         if !answer.failed.isEmpty {
             let n = answer.failed.count
             return Outcome(
@@ -161,7 +190,7 @@ public struct TileRefresh: Equatable, Sendable {
                 failed: true)
         }
         let total = answer.drawn + answer.fresh
-        if total == 0 { return Outcome(text: "Nothing to refresh\(place)", failed: false) }
+        if total == 0 { return Outcome(text: scope == .page ? "Nothing to refresh on this page" : "Nothing to refresh", failed: false) }
         if answer.drawn == 0 { return Outcome(text: "Already up to date", failed: false) }
         return Outcome(text: total == 1 ? "Refreshed 1 tile" : "Refreshed \(total) tiles", failed: false)
     }
