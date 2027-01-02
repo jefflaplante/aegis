@@ -83,7 +83,8 @@ extension AppModel {
     func houseSupportChanged() {
         guard !demoMode else { return }
         var hasher = Hasher()
-        hasher.combine(mediaAPI?.endpoint.baseURL)
+        // The configured address: the route to it may change.
+        hasher.combine(mediaAPI.map { _ in settings.endpoint.baseURL })
         hasher.combine(mediaAPI?.token)
         houseHub.belongs(to: hasher.finalize())
         let offered = connection == .online && gatewaySupports?.contains(Capability.houseV1) == true

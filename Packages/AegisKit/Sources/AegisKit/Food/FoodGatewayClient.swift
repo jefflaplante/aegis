@@ -5,8 +5,7 @@ import Foundation
 import os
 
 /// The food log's way to fuel (the Conduit plugin), through the same path
-/// as a health upload: the embedded tailnet node when it is on, and the
-/// pinned certificate either way (`HealthSessions`).
+/// as a health upload (`HealthSessions`).
 ///
 /// No gateway, no token or no answer is `offline`: the food log keeps what
 /// it has and sends it later. Only an answer that says no is `refused`.
@@ -30,25 +29,19 @@ struct FoodGatewayClient: FoodGateway {
 
     private func send(_ body: Data, path: String, timeout: TimeInterval) async throws -> Data {
         let settings = SettingsStore.shared.load()
-        guard let url = settings.endpoint.apiURL(path),
+        guard settings.endpoint.normalizedBase != nil,
               let token = Keychain.read(.gatewayToken), !token.isEmpty,
               !settings.endpoint.isCleartextOffDevice,
               PersonalUploads.state(.food, of: person, settings: settings, token: token) == .allowed else { throw FoodSyncError.offline }
 
-        var result: (Data, URLResponse)
+        let result: (Data, URLResponse)
         do {
-            let session = try await HealthSessions.shared.session(for: settings, fresh: false)
-            result = try await Self.post(body, to: url, token: token, person: person, timeout: timeout, session: session)
+            result = try await HealthSessions.shared.send(settings) { way in
+                guard let url = way.route.endpoint.apiURL(path) else { throw URLError(.badURL) }
+                return try await Self.post(body, to: url, token: token, person: person, timeout: timeout, session: way.session)
+            }.result
         } catch {
-            // A suspended tailnet node refuses every connection (see
-            // GatewayHealthUploader): one fresh node, then one more try.
-            guard settings.endpoint.useTailnet, TailnetManager.isSupported else { throw FoodSyncError.offline }
-            do {
-                let session = try await HealthSessions.shared.session(for: settings, fresh: true)
-                result = try await Self.post(body, to: url, token: token, person: person, timeout: timeout, session: session)
-            } catch {
-                throw FoodSyncError.offline
-            }
+            throw FoodSyncError.offline
         }
         guard let http = result.1 as? HTTPURLResponse else { throw FoodSyncError.offline }
         // Sizes only: never what was sent.

@@ -21,11 +21,13 @@ extension AppModel {
     static let attemptsBeforeTailnetRestart = 3
 
     /// Connects again from scratch: a fresh tailnet node when the tailnet
-    /// is in use, then a fresh gateway connection.
+    /// is in use (not only switched on: AppModel+Route), then a fresh
+    /// gateway connection.
     public func reviveConnection() {
         failedAttempts = 0
         guard isConfigured, !demoMode else { return }
-        if settings.endpoint.useTailnet {
+        RouteResolver.shared.hold.clear()
+        if usesNode {
             restartTailnetAndConnect()
         } else {
             connect()
@@ -140,7 +142,7 @@ extension AppModel {
             returnCameOnline()
         case .retrying:
             failedAttempts += 1
-            if settings.endpoint.useTailnet, failedAttempts == Self.attemptsBeforeTailnetRestart {
+            if usesNode, failedAttempts == Self.attemptsBeforeTailnetRestart {
                 // Once per outage: the count keeps climbing, so this does
                 // not fire again until the gateway has been reached.
                 restartTailnetAndConnect()
@@ -156,6 +158,7 @@ extension AppModel {
     /// Watches the app going to the background and coming back (iPhone and
     /// iPad). Called once, when the first window appears.
     public func observeAppLifecycle() {
+        observeNetwork()
         #if os(iOS)
         guard lifecycleObservers.isEmpty else { return }
         let center = NotificationCenter.default
@@ -192,12 +195,24 @@ extension AppModel {
         // the minutes it spent suspended.
         let stuck = connectingIsStuck(now: now)
         if stuck { returnRecord?.stuckFor = connectingSince.map { now.timeIntervalSince($0) } }
-        Task { @MainActor [weak self] in await self?.settleReturn(stuck: stuck) }
+        // On an unencrypted local connection another machine may have the
+        // address by now: the gateway proves itself again before anything
+        // is sent to it.
+        if activeRoute?.kind == .lan(encrypted: false), !stuck,
+           away > 10 || NetworkWatch.shared.current?.signature != routes.network {
+            returnRecord?.path = .reconnected
+            connect()
+            return
+        }
+        Task { @MainActor [weak self] in
+            await self?.settleReturn(stuck: stuck)
+            self?.watchForLAN()
+        }
     }
 
     /// Walks `ReturnPlan` to its end, probing as it asks.
     private func settleReturn(stuck: Bool) async {
-        let useTailnet = settings.endpoint.useTailnet
+        let useTailnet = usesNode
         var socketAlive: Bool?
         var proxyAlive: Bool?
         // Only as found on return: what this walk starts is new.
@@ -266,8 +281,10 @@ extension AppModel {
     /// Gives the attempt through the surviving node its deadline.
     private func watchSurvivingNode() {
         guard let stamp = returnedAt else { return }
+        // The local network is asked first, where there is one to ask.
+        let asking = LANStore.shared.details(for: settings.endpoint) == nil ? 0 : RouteResolver.budget
         Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: UInt64(ReturnPlan.survivingNodeDeadline * 1_000_000_000))
+            try? await Task.sleep(nanoseconds: UInt64((ReturnPlan.survivingNodeDeadline + asking) * 1_000_000_000))
             // Only for the return that set it, and only while it is open.
             guard let self, self.returnedAt == stamp, self.returnRecord != nil else { return }
             self.survivingNodeDeadlinePassed()
@@ -277,7 +294,7 @@ extension AppModel {
     func survivingNodeDeadlinePassed() {
         // A node already replaced (the attempt failed outright) is new:
         // the deadline was for the old one.
-        guard returnRecord?.path == .reconnected,
+        guard returnRecord?.path == .reconnected, usesNode,
             ReturnPlan.restartsAfterDeadline(connection: connection, rebuilding: revivingTailnet)
         else { return }
         returnRecord?.deadlineFired = true

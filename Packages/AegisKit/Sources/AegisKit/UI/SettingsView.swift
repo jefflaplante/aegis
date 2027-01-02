@@ -112,6 +112,24 @@ struct SettingsView: View {
                                     .font(Theme.body(11)).foregroundStyle(Theme.dim)
                                     .fixedSize(horizontal: false, vertical: true)
                             }
+                            HUDLabel(text: "Route")
+                            HUDSegments(
+                                options: [(value: RouteMode.automatic, label: "Automatic"), (value: RouteMode.tailnetOnly, label: "Tailnet only")],
+                                selection: $draft.endpoint.route)
+                            if draft.endpoint.route == .automatic {
+                                Text("On Wi-Fi or Ethernet, Aegis goes straight to the gateway when it is on the same network and proves itself with the key Aegis learned over the tailnet. Otherwise it uses the tailnet.")
+                                    .font(Theme.body(11)).foregroundStyle(Theme.dim)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                HUDSwitch(title: "Allow unencrypted LAN", isOn: $draft.endpoint.allowPlainLAN)
+                                if draft.endpoint.allowPlainLAN {
+                                    Text("For a gateway without TLS. Others on the network can then read what is said and the token. https is still used when the gateway offers it.")
+                                        .font(Theme.body(11)).foregroundStyle(Theme.warn)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
+                                HUDField(
+                                    label: "LAN address (optional)",
+                                    placeholder: "Found by itself, or https://192.0.2.10:18790", text: $draft.endpoint.lanAddress)
+                            }
                             HUDField(label: "Device name", placeholder: "aegis", text: $draft.tailnet.hostName)
                             HUDField(label: "Auth key (optional)", placeholder: "Leave empty to sign in with a browser", text: $authKey, secure: true)
                             HUDField(label: "Control server (optional)", placeholder: "Tailscale", text: $draft.tailnet.controlURL)

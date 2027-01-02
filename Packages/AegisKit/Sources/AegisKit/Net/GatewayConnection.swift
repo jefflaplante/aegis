@@ -15,6 +15,10 @@ public enum ConnectionState: Equatable, Sendable {
 public enum ConnectionEvent: Sendable {
     case state(ConnectionState)
     case frame(Inbound)
+    /// A LAN connection is over, for whatever reason, and will not try
+    /// again: the tailnet may be the way now. `online` is how many seconds
+    /// it was, nil when it never was.
+    case routeEnded(online: TimeInterval?)
 }
 
 /// One logical connection to the gateway: connects, authenticates with the
@@ -28,6 +32,12 @@ public final class GatewayConnection: @unchecked Sendable {
     private let token: String
     private let session: URLSession
     private let hello: @Sendable (GatewayInfo?) -> ClientHello
+    private let route: GatewayRoute
+
+    /// On the local network an answer takes milliseconds, and there is
+    /// another way to go: how long a connect, and a pong, may take.
+    private static let lanConnectTimeout: TimeInterval = 3
+    private static let lanPongTimeout: TimeInterval = 4
 
     private let lock = NSLock()
     private var task: URLSessionWebSocketTask?
@@ -40,7 +50,11 @@ public final class GatewayConnection: @unchecked Sendable {
     /// gateway's first frame when that is `gateway_info` (it always is from
     /// a current gateway), so the greeting can follow who the connection
     /// acts for: a household member's declares only what a member may use.
-    public init(url: URL, token: String, session: URLSession, hello: @escaping @Sendable (GatewayInfo?) -> ClientHello) {
+    public init(
+        url: URL, token: String, session: URLSession, route: GatewayRoute = .direct,
+        hello: @escaping @Sendable (GatewayInfo?) -> ClientHello
+    ) {
+        self.route = route
         self.url = url
         self.token = token
         self.session = session
@@ -55,6 +69,7 @@ public final class GatewayConnection: @unchecked Sendable {
     /// it would be and handed to `outbox`. For tests that drive the model
     /// with frames and read what it asks for.
     init(outbox: @escaping @Sendable (Data) -> Void) {
+        self.route = .direct
         self.url = URL(fileURLWithPath: "/")
         self.token = ""
         self.session = .shared
@@ -167,7 +182,7 @@ public final class GatewayConnection: @unchecked Sendable {
             // Scene snapshots can be large; match the gateway's op budget.
             socket.maximumMessageSize = 4 * 1024 * 1024
             setTask(socket)
-            ConnectTiming.began(socket)
+            ConnectTiming.began(socket, route: route.metricLabel)
             socket.resume()
 
             let outcome = await serve(socket)
@@ -176,11 +191,19 @@ public final class GatewayConnection: @unchecked Sendable {
             clearTask(ifStill: socket)
             if Task.isCancelled || isStopped { return }
 
+            if route.isLAN {
+                // Not even a refused token is final here: whether it is
+                // good is for the gateway at its own address to say.
+                var lasted: TimeInterval?
+                if case .dropped(_, _, let online) = outcome { lasted = online }
+                continuation.yield(.routeEnded(online: lasted))
+                return
+            }
             switch outcome {
             case .rejected(let reason):
                 continuation.yield(.state(.failed(reason: reason)))
                 return
-            case .dropped(let reason, let wasOnline):
+            case .dropped(let reason, let wasOnline, _):
                 attempt = wasOnline ? 1 : attempt + 1
                 continuation.yield(.state(.retrying(reason: reason)))
                 // 1s, 2s, 4s ... capped at 30s, with jitter so several
@@ -194,12 +217,25 @@ public final class GatewayConnection: @unchecked Sendable {
 
     private enum Outcome {
         case rejected(String)
-        case dropped(reason: String, wasOnline: Bool)
+        case dropped(reason: String, wasOnline: Bool, online: TimeInterval?)
     }
 
     private func serve(_ socket: URLSessionWebSocketTask) async -> Outcome {
         var online = false
-        let pinger = Task { [weak socket] in
+        var onlineAt: Date?
+        let isLAN = route.isLAN
+        let opening = Task { [weak socket] in
+            guard isLAN else { return }
+            try? await Task.sleep(nanoseconds: UInt64(Self.lanConnectTimeout * 1_000_000_000))
+            if !Task.isCancelled { socket?.cancel(with: .abnormalClosure, reason: nil) }
+        }
+        defer { opening.cancel() }
+        let pinger = Task { [weak self, weak socket] in
+            while isLAN, !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 10_000_000_000)
+                guard let self, let socket, !Task.isCancelled else { return }
+                if await !self.ping(timeout: Self.lanPongTimeout) { socket.cancel(with: .abnormalClosure, reason: nil) }
+            }
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 20_000_000_000)
                 guard let socket, !Task.isCancelled else { return }
@@ -232,6 +268,8 @@ public final class GatewayConnection: @unchecked Sendable {
                 }
                 if !online {
                     online = true
+                    onlineAt = Date()
+                    opening.cancel()
                     ConnectTiming.firstFrame(socket)
                     continuation.yield(.state(.online))
                     var info: GatewayInfo?
@@ -250,7 +288,7 @@ public final class GatewayConnection: @unchecked Sendable {
                 default: break
                 }
             }
-            return .dropped(reason: Self.describe(error), wasOnline: online)
+            return .dropped(reason: Self.describe(error), wasOnline: online, online: onlineAt.map { Date().timeIntervalSince($0) })
         }
     }
 

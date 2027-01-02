@@ -167,7 +167,8 @@ extension AppModel {
         if available {
             var source = Hasher()
             source.combine(demoMode)
-            source.combine(mediaAPI?.endpoint.baseURL)
+            // The configured address: the route to it may change.
+            source.combine(mediaAPI.map { _ in settings.endpoint.baseURL })
             source.combine(mediaAPI?.token)
             cameraHub.belongs(to: source.finalize())
             // Frames are not repeated: what came while the connection was

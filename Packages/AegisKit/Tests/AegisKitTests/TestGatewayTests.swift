@@ -39,4 +39,13 @@ final class TestGatewayTests: XCTestCase {
     func testAnOrdinaryRunHasNone() {
         XCTAssertNil(TestGateway.current)
     }
+
+    func testALANTestRunStandsInForTheTailnet() {
+        let run = TestGateway.parse(arguments: ["Aegis", "--test-gateway=http://localhost:18990"], environment: [
+            TestGateway.tokenVariable: "tok", TestGateway.lanVariable: "plain", TestGateway.lanAddressVariable: "http://127.0.0.1:18991",
+        ])
+        XCTAssertEqual(run?.settings.endpoint.useTailnet, true)
+        XCTAssertEqual(run?.settings.endpoint.allowPlainLAN, true)
+        XCTAssertEqual(run?.settings.endpoint.lanAddress, "http://127.0.0.1:18991")
+    }
 }

@@ -87,6 +87,16 @@ public actor TailnetManager {
         return alive
     }
 
+    /// A session configuration that dials through the node, started first
+    /// when it is not running.
+    static func configuration(for settings: AppSettings) async throws -> URLSessionConfiguration {
+        // A test run's loopback address stands in for the tailnet.
+        if TestGateway.current != nil { return .ephemeral }
+        return try await shared.start(
+            hostName: settings.tailnet.hostName, controlURL: settings.tailnet.controlURL,
+            authKey: Keychain.read(.tailnetAuthKey))
+    }
+
     public func onStatus(_ handler: @escaping @Sendable (TailnetStatus) -> Void) {
         statusHandler = handler
     }
@@ -121,6 +131,13 @@ public actor TailnetManager {
     public func proxyAlive(timeout: TimeInterval = TailnetManager.proxyCheckTimeout) async -> Bool {
         guard let loopback else { return false }
         return await Self.accepts(host: loopback.host, port: loopback.port, timeout: timeout)
+    }
+
+    /// For a node left running unused while the app may have been
+    /// suspended: nothing when none runs or its proxy still answers.
+    public func restartIfDead() async {
+        guard loopback != nil, await !proxyAlive() else { return }
+        await restart()
     }
 
     private var node: TailscaleNode?
@@ -376,6 +393,7 @@ public actor TailnetManager {
     }
 
     public func restart() async {}
+    public func restartIfDead() async {}
 
     public func proxyAlive(timeout: TimeInterval = TailnetManager.proxyCheckTimeout) async -> Bool { false }
 

@@ -1017,7 +1017,11 @@ struct InterfaceView: View {
             case .idle:
                 badge(StatusPill(label: "Standby", color: Theme.dim), opens: .gateway)
             }
-            if case .running = model.tailnet {
+            if model.connection == .online, case .lan(let encrypted) = model.activeRoute?.kind {
+                badge(
+                    StatusPill(label: encrypted ? "LAN" : "LAN unencrypted", color: encrypted ? Theme.accent : Theme.warn),
+                    opens: .gateway)
+            } else if case .running = model.tailnet {
                 badge(StatusPill(label: "Tailnet", color: Theme.accent), opens: .tailnet)
             } else if case .needsLogin = model.tailnet {
                 badge(StatusPill(label: "Tailnet needs approval", color: Theme.warn, pulsing: true), opens: .tailnet)

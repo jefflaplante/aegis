@@ -191,7 +191,8 @@ it also shows what the gateway reports about itself, refreshed every few
 seconds while open: health checks (load, memory, disk, failed AI calls)
 judged by the gateway, its version and compiled-in tools, gateway and host
 uptime, kernel, load, memory, disk, sessions, turns and AI use over the
-last hour. Click the Tailnet badge for this device's
+last hour. On the local network route a LAN badge stands
+where the Tailnet badge would be, "LAN unencrypted" when it is plain http. Click the Tailnet badge for this device's
 tailnet address, name and control server. Both lie over the window like
 Config and close with Escape or a click outside. The System tile no longer
 repeats any of this: it is the agent's to fill, for example with the
@@ -1593,6 +1594,11 @@ machine, launch it with the sandbox's address and token:
 
     AEGIS_TEST_TOKEN=<token> Aegis --test-gateway=http://localhost:18990
 
+With `AEGIS_TEST_LAN=tls` (or `plain`, which also allows unencrypted LAN)
+the loopback address stands in for a tailnet one, to try the
+[local network route](#on-the-same-network-as-the-gateway) without a
+tailnet; `AEGIS_TEST_LAN_ADDRESS` is the optional LAN address.
+
 The run uses that gateway and token only. It neither reads nor writes the
 saved settings or the Keychain, so it cannot change or use the address and
 token the app is set up with. Only a loopback address is accepted. In the
@@ -2278,7 +2284,9 @@ with the embedded tailnet also the tailnet node's local sockets. Returning
 after more than 20 seconds away, Aegis starts a fresh node (as the same
 device) and reconnects; three failed attempts in a row through the tailnet do
 the same on any device, which covers a Mac back from sleep. Reconnect in the
-gateway details does it on demand.
+gateway details does it on demand. Only the tailnet needs this: a dropped
+[local network connection](#on-the-same-network-as-the-gateway) starts no
+node, it connects again or goes over to the tailnet.
 
 Needs Conduit with the `Device` tool (in `enabled_tools`).
 
@@ -3154,6 +3162,54 @@ Conduit binary built with the tailnet.
 Changing the device name or control server restarts Aegis's node. If the
 Tailscale app already runs on the Mac, the switch can stay off: the same
 address works through the system's tailnet, on any Mac Aegis supports.
+
+
+### On the same network as the gateway
+
+With the tailnet switch on, **Config > Tailnet > Route** decides how the
+gateway is reached:
+
+- **Automatic** (the default, also after an update): on Wi-Fi or Ethernet
+  Aegis asks for the gateway on the local network first, for at most a
+  second, and uses the tailnet when it is not there. On the local network
+  no tailnet node is started.
+- **Tailnet only**: as before.
+
+Nothing has to be set up. Needs a Conduit that sends `gateway_info.lan`
+(its `docs/rich-client.md`, "Local network route"), and one connection over
+the tailnet first: that is where Aegis learns the gateway's local
+addresses, their certificate and its public key. It takes these only from
+an encrypted connection whose other end is known: https, or http to a
+`.ts.net` name or a tailnet IP address inside the tailnet. With any other
+http address it stays on the tailnet.
+
+- **Before the token is sent** on the local network, the gateway signs a
+  number Aegis has just made up, and the signature must fit that key. Over
+  https the certificate must be the one learned (or, for one from an
+  authority, trusted by this device). Redirects are not followed.
+- **https first.** Plain http is used only with **Allow unencrypted LAN**
+  on (off by default) and only to a private address. The signature then
+  says the gateway is there, but the connection itself is not protected:
+  someone on the network can read it, the token included, or stand in
+  between. Turn on TLS in Conduit instead where you can.
+- **LAN address** is for a gateway that does not know its own address, as
+  in a container. It is held to the same key and certificate.
+- **Anything that goes wrong** there (no answer, another certificate, a
+  wrong signature, a refused token, no local network permission) means the
+  tailnet, without a question. A network that failed is tried again after
+  half a minute, then at longer intervals up to ten minutes, and at once
+  on another network.
+- **Coming and going.** Leaving the network reconnects at once. Arriving on
+  it, Aegis looks for the gateway in the background and goes over when no
+  reply is streaming and nothing is being sent. A running reply is picked
+  up again after a change of route.
+- **The same gateway.** Threads, caches and records belong to the address
+  in Config, whichever way is taken. Pictures, voice, cameras and the
+  health, food and training uploads follow the same rules.
+
+The gateway details show the route, and **Diagnostics** the connect times
+by route. iOS and macOS ask once whether Aegis may use the local network;
+refused, it stays on the tailnet.
 
 ## Files on this device
 

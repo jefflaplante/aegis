@@ -490,6 +490,10 @@ public final class AppModel: ObservableObject {
     private let store: SettingsStore
     var gateway: GatewayConnection?
     private var httpSession: URLSession?
+    /// The way the connection takes, nil while there is none
+    /// (AppModel+Route).
+    @Published public internal(set) var activeRoute: DialRoute?
+    let routes = RouteState()
     private var connectTask: Task<Void, Never>?
     /// The gateway session of the thread being addressed. The hello frame
     /// names the session of the thread on screen (`sessionBox`).
@@ -786,10 +790,13 @@ public final class AppModel: ObservableObject {
     // MARK: Connection
 
     public func connect() {
+        // Back from the local network, maybe after a suspension: the node
+        // kept from before may be dead.
+        let leavesLAN = activeRoute?.kind.isLAN == true
         disconnect()
         refreshWake()
         let endpoint = settings.endpoint
-        guard let url = endpoint.webSocketURL else {
+        guard endpoint.webSocketURL != nil else {
             connection = .failed(reason: "Set the gateway address in Settings.")
             return
         }
@@ -803,20 +810,25 @@ public final class AppModel: ObservableObject {
         }
         connection = .connecting
 
-        let tailnetSettings = settings.tailnet
         untrustedCertificate = nil
-        let trust = CertificateTrust(pin: CertificateFingerprint.normalize(endpoint.pinnedFingerprint))
+        routes.began = Perf.registry.now()
+        let connecting = settings
         connectTask = Task { [weak self] in
             var configuration = URLSessionConfiguration.ephemeral
-            if endpoint.useTailnet {
+            var route = DialRoute(kind: endpoint.useTailnet ? .tailnet : .direct, endpoint: endpoint)
+            if let local = await RouteResolver.shared.lan(for: endpoint) {
+                // The gateway is on this network and proved it: no node.
+                route = local
+                configuration = LANSession.configuration()
+            } else if endpoint.useTailnet {
+                guard !Task.isCancelled else { return }
+                self?.activeRoute = route
+                if leavesLAN { await TailnetManager.shared.restartIfDead() }
                 await TailnetManager.shared.onStatus { [weak self] status in
                     Task { @MainActor in self?.tailnet = status }
                 }
                 do {
-                    configuration = try await TailnetManager.shared.start(
-                        hostName: tailnetSettings.hostName,
-                        controlURL: tailnetSettings.controlURL,
-                        authKey: Keychain.read(.tailnetAuthKey))
+                    configuration = try await TailnetManager.configuration(for: connecting)
                 } catch {
                     guard let self, !Task.isCancelled else { return }
                     self.connection = .failed(reason: error.localizedDescription)
@@ -829,8 +841,11 @@ public final class AppModel: ObservableObject {
                 await MainActor.run { [weak self] in self?.tailnet = .off }
             }
             guard let self, !Task.isCancelled else { return }
-            // Made here, with the trust delegate, for both paths: a pinned
+            guard let url = route.endpoint.webSocketURL else { return }
+            // Made here, with the trust delegate, for every route: a pinned
             // certificate is checked through the tailnet as well.
+            let trust = LANSession.trust(for: route)
+            self.routeTaken(route)
             let session = URLSession(configuration: configuration, delegate: trust, delegateQueue: nil)
 
             let box = self.sessionBox
@@ -838,7 +853,7 @@ public final class AppModel: ObservableObject {
             let clientVersion = Self.clientVersion
             let declared = self.helloBox
             declared.value = nil
-            let link = GatewayConnection(url: url, token: token, session: session) { info in
+            let link = GatewayConnection(url: url, token: token, session: session, route: route.kind) { info in
                 // A household member's connection declares only what a
                 // member may use: no owner capabilities, tools or node
                 // types (the gateway would ignore them).
@@ -871,6 +886,13 @@ public final class AppModel: ObservableObject {
             link.start()
             for await event in link.events {
                 if Task.isCancelled { break }
+                if case .routeEnded(let online) = event {
+                    // What was running is settled as after any drop, then
+                    // on to the next way.
+                    self.handle(.state(.retrying(reason: "Changing route")), endpoint: route.endpoint, token: token)
+                    self.routeEnded(online: online)
+                    break
+                }
                 if case .state(let state) = event, state != .online, state != .connecting, state != .idle,
                    let refused = trust.takeRejected() {
                     // The certificate was refused. Retrying cannot help:
@@ -884,7 +906,7 @@ public final class AppModel: ObservableObject {
                     if !self.kiosk { self.showSettings = true }
                     break
                 }
-                self.handle(event, endpoint: endpoint, token: token)
+                self.handle(event, endpoint: route.endpoint, token: token)
             }
         }
     }
@@ -903,6 +925,10 @@ public final class AppModel: ObservableObject {
     public func disconnect() {
         connectTask?.cancel()
         connectTask = nil
+        activeRoute = nil
+        routes.watch?.cancel()
+        routes.change?.cancel()
+        routes.nodeStop?.cancel()
         gateway?.stop()
         gateway = nil
         // A session keeps itself, its connections and its delegate until it
@@ -959,6 +985,7 @@ public final class AppModel: ObservableObject {
             perfConnection(state)
             noteConnectionState(state)
             if state == .online {
+                routeCameOnline()
                 refreshVoiceCapabilities(endpoint: endpoint, token: token)
                 savedViewsCameOnline()
                 householdCameOnline()
@@ -992,6 +1019,8 @@ public final class AppModel: ObservableObject {
             }
         case .frame(let frame):
             route(frame)
+        case .routeEnded:
+            break // taken in `connect`
         }
     }
 
@@ -1006,6 +1035,8 @@ public final class AppModel: ObservableObject {
         if liveTake(frame) { return }
         switch frame {
         case .gatewayInfo(let info):
+            // Before anything that may connect again.
+            learnLAN(info)
             // Whether the gateway keeps the thread list (addendum A1).
             threadSyncInfo(info)
             adoptAccess(info)
@@ -1740,9 +1771,16 @@ public final class AppModel: ObservableObject {
         }
     }
 
+    /// Requests under way beside the conversation's socket: pictures,
+    /// speech, a camera being watched.
+    func connectionRequests() async -> Int {
+        guard let session = httpSession else { return 0 }
+        return await session.allTasks.filter { !($0 is URLSessionWebSocketTask) && $0.state == .running }.count
+    }
+
     var mediaAPI: MediaAPI? {
         guard let session = httpSession, let token = connectionToken else { return nil }
-        return MediaAPI(endpoint: settings.endpoint, token: token, session: session)
+        return MediaAPI(endpoint: dialledEndpoint, token: token, session: session)
     }
 
     /// True when the gateway said it stores images.
@@ -1757,7 +1795,7 @@ public final class AppModel: ObservableObject {
 
     private var voiceAPI: VoiceAPI? {
         guard let session = httpSession, let token = connectionToken else { return nil }
-        return VoiceAPI(endpoint: settings.endpoint, token: token, session: session)
+        return VoiceAPI(endpoint: dialledEndpoint, token: token, session: session)
     }
 
     /// Push-to-talk: first call starts listening, second call sends.

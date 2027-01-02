@@ -58,7 +58,7 @@ enum GatewayIngest {
         _ call: Call, for plugin: DataPlugin, of person: RecordsPerson, log: Logger, tooLargeApart: Bool = false
     ) async throws -> Answer {
         let settings = SettingsStore.shared.load()
-        guard let url = settings.endpoint.apiURL(call.path).map({ call.query.isEmpty ? $0 : $0.appending(queryItems: call.query) }),
+        guard settings.endpoint.normalizedBase != nil,
               let token = Keychain.read(.gatewayToken), !token.isEmpty,
               !settings.endpoint.isCleartextOffDevice else { throw HealthUploadError.notConfigured }
         switch PersonalUploads.state(plugin, of: person, settings: settings, token: token) {
@@ -67,33 +67,20 @@ enum GatewayIngest {
         case .unknown: throw HealthUploadError.unreachable(PersonalUploads.waiting)
         }
 
-        let began = Date()
-        var session = try await HealthSessions.shared.session(for: settings, fresh: false)
-        var connect = Date().timeIntervalSince(began)
-        var sent = Date()
-        var result: (Data, URLResponse)
+        let sent: HealthSessions.Sent
         do {
-            result = try await Self.ask(call, url, token: token, person: person, session: session)
+            sent = try await HealthSessions.shared.send(settings) { way in
+                // The same path and query at whichever address it is.
+                guard let at = way.route.endpoint.apiURL(call.path) else { throw URLError(.badURL) }
+                let url = call.query.isEmpty ? at : at.appending(queryItems: call.query)
+                return try await Self.ask(call, url, token: token, person: person, session: way.session)
+            }
+        } catch let error as HealthUploadError {
+            throw error
         } catch {
-            // The caller left: a second try would outlive it.
-            if Task.isCancelled { throw HealthUploadError.unreachable("cancelled") }
-            // A node that was suspended still looks up, but its loopback
-            // proxy refuses every connection (see AppModel+Revive). One
-            // fresh node, then one more try.
-            guard settings.endpoint.useTailnet, TailnetManager.isSupported else {
-                throw HealthUploadError.unreachable(error.localizedDescription)
-            }
-            let again = Date()
-            session = try await HealthSessions.shared.session(for: settings, fresh: true)
-            connect += Date().timeIntervalSince(again)
-            sent = Date()
-            do {
-                result = try await Self.ask(call, url, token: token, person: person, session: session)
-            } catch {
-                throw HealthUploadError.unreachable(error.localizedDescription)
-            }
+            throw HealthUploadError.unreachable(Task.isCancelled ? "cancelled" : error.localizedDescription)
         }
-        let upload = Date().timeIntervalSince(sent)
+        let (result, connect, upload) = (sent.result, sent.connectSeconds, sent.uploadSeconds)
         guard let http = result.1 as? HTTPURLResponse else { throw HealthUploadError.unreachable("no answer") }
         // Seconds and sizes only: never what was sent.
         log.info("upload status \(http.statusCode) bytes \(call.body?.count ?? 0) node \(connect, format: .fixed(precision: 2))s post \(upload, format: .fixed(precision: 2))s")
@@ -141,34 +128,119 @@ enum GatewayIngest {
     }
 }
 
-/// The session uploads go through, kept while the settings it was made
-/// for stay the same.
+/// The sessions uploads go through, kept while the settings they were made
+/// for stay the same. They take the same way to the gateway as the
+/// conversation (`RouteResolver`), found for each upload: one woken in the
+/// background may be on another network than the last.
 actor HealthSessions {
     static let shared = HealthSessions()
 
-    private var made: (endpoint: Endpoint, tailnet: TailnetSettings, session: URLSession)?
+    struct Way: Sendable {
+        var session: URLSession
+        var route: DialRoute
+    }
 
-    func session(for settings: AppSettings, fresh: Bool) async throws -> URLSession {
+    struct Sent {
+        var result: (Data, URLResponse)
+        var connectSeconds: Double
+        var uploadSeconds: Double
+    }
+
+    private let resolver: RouteResolver
+    private var made: (endpoint: Endpoint, tailnet: TailnetSettings, session: URLSession)?
+    private var local: Way?
+
+    private let node: @Sendable (AppSettings, _ fresh: Bool) async throws -> URLSessionConfiguration
+
+    init(
+        resolver: RouteResolver = .shared,
+        node: @escaping @Sendable (AppSettings, _ fresh: Bool) async throws -> URLSessionConfiguration = { settings, fresh in
+            if fresh { await TailnetManager.shared.restart() }
+            return try await TailnetManager.configuration(for: settings)
+        }
+    ) {
+        self.resolver = resolver
+        self.node = node
+    }
+
+    /// Sends one request: over the local network when the gateway proves
+    /// itself there, else (or when that fails in any way) through the
+    /// tailnet, else through a fresh node.
+    nonisolated func send(
+        _ settings: AppSettings, _ ask: @Sendable (Way) async throws -> (Data, URLResponse)
+    ) async throws -> Sent {
+        var connect = 0.0
+        func timed(_ way: () async throws -> Way) async throws -> Sent {
+            let began = Date()
+            let way = try await way()
+            connect += Date().timeIntervalSince(began)
+            let sent = Date()
+            let result = try await ask(way)
+            return Sent(result: result, connectSeconds: connect, uploadSeconds: Date().timeIntervalSince(sent))
+        }
+
+        let asked = Date()
+        let near = await lan(for: settings)
+        connect += Date().timeIntervalSince(asked)
+        if let near {
+            if let sent = try? await timed({ near }), Self.settles(sent.result.1) { return sent }
+            try Task.checkCancellation()
+            await resolver.failed()
+        }
+        do {
+            return try await timed { try await session(for: settings, fresh: false) }
+        } catch {
+            // The caller left: a second try would outlive it.
+            if Task.isCancelled { throw error }
+            // A node that was suspended still looks up, but its loopback
+            // proxy refuses every connection (see AppModel+Revive). One
+            // fresh node, then one more try.
+            guard settings.endpoint.useTailnet, TailnetManager.isSupported else { throw error }
+            return try await timed { try await session(for: settings, fresh: true) }
+        }
+    }
+
+    /// Whether an answer over the local network is the gateway's last word.
+    /// A refusal is for its configured address to repeat; a redirect is
+    /// never followed.
+    static func settles(_ response: URLResponse) -> Bool {
+        guard let status = (response as? HTTPURLResponse)?.statusCode else { return false }
+        return status != 401 && status != 403 && !(300..<400).contains(status)
+    }
+
+    private func lan(for settings: AppSettings) async -> Way? {
+        guard let route = await resolver.lan(for: settings.endpoint) else { return nil }
+        if let local, local.route == route { return local }
+        // Not at once: an upload just handed it may be about to use it, and
+        // asking an ended session for anything is a crash.
+        if let old = local?.session {
+            Task.detached {
+                try? await Task.sleep(nanoseconds: 120_000_000_000)
+                old.finishTasksAndInvalidate()
+            }
+        }
+        let way = Way(session: LANSession.make(for: route), route: route)
+        local = way
+        return way
+    }
+
+    private func session(for settings: AppSettings, fresh: Bool) async throws -> Way {
+        let route = DialRoute(kind: settings.endpoint.useTailnet ? .tailnet : .direct, endpoint: settings.endpoint)
         if !fresh, let made, made.endpoint == settings.endpoint, made.tailnet == settings.tailnet {
-            return made.session
+            return Way(session: made.session, route: route)
         }
         made?.session.invalidateAndCancel()
         made = nil
         var configuration = URLSessionConfiguration.ephemeral
         if settings.endpoint.useTailnet {
             do {
-                if fresh { await TailnetManager.shared.restart() }
-                configuration = try await TailnetManager.shared.start(
-                    hostName: settings.tailnet.hostName,
-                    controlURL: settings.tailnet.controlURL,
-                    authKey: Keychain.read(.tailnetAuthKey))
+                configuration = try await node(settings, fresh)
             } catch {
                 throw HealthUploadError.unreachable(error.localizedDescription)
             }
         }
-        let trust = CertificateTrust(pin: CertificateFingerprint.normalize(settings.endpoint.pinnedFingerprint))
-        let session = URLSession(configuration: configuration, delegate: trust, delegateQueue: nil)
+        let session = URLSession(configuration: configuration, delegate: LANSession.trust(for: route), delegateQueue: nil)
         made = (settings.endpoint, settings.tailnet, session)
-        return session
+        return Way(session: session, route: route)
     }
 }

@@ -15,6 +15,15 @@ public struct Endpoint: Codable, Equatable, Sendable {
     /// gateway's self-signed certificate is trusted.
     public var pinnedFingerprint: String = ""
 
+    /// With the tailnet on: whether the local network may be used instead
+    /// when the gateway is on it (RouteResolver).
+    public var route: RouteMode = .automatic
+    /// Whether that may be without encryption.
+    public var allowPlainLAN: Bool = false
+    /// Where the gateway is on the local network, when it does not know
+    /// itself (a container, a port forward). Empty: as the gateway says.
+    public var lanAddress: String = ""
+
     public init(baseURL: String = "", useTailnet: Bool = true) {
         self.baseURL = baseURL
         self.useTailnet = useTailnet
@@ -26,6 +35,10 @@ public struct Endpoint: Codable, Equatable, Sendable {
         baseURL = try values.decodeIfPresent(String.self, forKey: .baseURL) ?? ""
         useTailnet = try values.decodeIfPresent(Bool.self, forKey: .useTailnet) ?? true
         pinnedFingerprint = try values.decodeIfPresent(String.self, forKey: .pinnedFingerprint) ?? ""
+        // A mode of a later version is no reason to lose the settings.
+        route = (try? values.decodeIfPresent(RouteMode.self, forKey: .route)) ?? .automatic
+        allowPlainLAN = try values.decodeIfPresent(Bool.self, forKey: .allowPlainLAN) ?? false
+        lanAddress = try values.decodeIfPresent(String.self, forKey: .lanAddress) ?? ""
     }
 
     public var normalizedBase: URL? {

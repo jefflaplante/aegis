@@ -23,12 +23,16 @@ public struct UntrustedCertificate: Equatable, Sendable {
 /// is kept so the user can be shown it and choose to trust it.
 final class CertificateTrust: NSObject, URLSessionDelegate, @unchecked Sendable {
     private let pin: String?
+    private let followsRedirects: Bool
     private let lock = NSLock()
     private var rejected: UntrustedCertificate?
 
     /// - Parameter pin: bare-hex SHA-256 to accept, or nil for system trust.
-    init(pin: String?) {
+    /// - Parameter followsRedirects: false on a LAN route, where a redirect
+    ///   could only lead the token astray.
+    init(pin: String?, followsRedirects: Bool = true) {
         self.pin = pin?.lowercased()
+        self.followsRedirects = followsRedirects
     }
 
     /// The certificate that was refused since the last call, if any.
@@ -83,6 +87,13 @@ final class CertificateTrust: NSObject, URLSessionDelegate, @unchecked Sendable 
 }
 
 extension CertificateTrust: URLSessionWebSocketDelegate {
+    func urlSession(
+        _ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void
+    ) {
+        completionHandler(followsRedirects ? request : nil)
+    }
+
     /// The gateway accepted the upgrade: the connect is timed to here
     /// (`ConnectTiming`).
     func urlSession(

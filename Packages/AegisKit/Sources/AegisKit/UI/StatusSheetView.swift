@@ -154,13 +154,21 @@ struct StatusSheetView: View {
         HUDPanel(title: "Connection") {
             row("Status", gateway.text, gateway.color)
             row("Address", endpoint.baseURL.isEmpty ? "not set" : endpoint.baseURL, selectable: true)
-            row("Route", endpoint.useTailnet ? "through the embedded tailnet" : "direct")
+            row("Route", model.routeText, model.activeRoute?.kind == .lan(encrypted: false) ? Theme.warn : Theme.text)
+            if let route = model.activeRoute, route.kind.isLAN {
+                row("Local address", route.endpoint.baseURL, selectable: true)
+            }
             row("Access token", model.hasToken ? "stored" : "none", model.hasToken ? Theme.text : Theme.warn)
-            if endpoint.pinnedFingerprint.isEmpty {
+            // The route's own: the one on the local network is another than
+            // the configured address's.
+            let pin = model.dialledEndpoint.pinnedFingerprint
+            if model.activeRoute?.kind == .lan(encrypted: false) {
+                row("Certificate", "none: not encrypted", Theme.warn)
+            } else if pin.isEmpty {
                 row("Certificate", "trusted by this device's authorities")
             } else {
                 row("Certificate", "pinned")
-                Text(CertificateFingerprint.display(endpoint.pinnedFingerprint))
+                Text(CertificateFingerprint.display(pin))
                     .font(Theme.mono(10)).foregroundStyle(Theme.dim)
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
@@ -222,7 +230,7 @@ struct StatusSheetView: View {
             }
             row("Device name", settings.hostName.isEmpty ? "aegis" : settings.hostName, selectable: true)
             row("Control server", settings.controlURL.isEmpty ? "Tailscale" : settings.controlURL, selectable: true)
-            row("Gateway", model.settings.endpoint.useTailnet ? "reached through this tailnet" : "reached directly")
+            row("Gateway", gatewayRoute)
             if case .needsLogin(let url) = model.tailnet {
                 HUDButton(title: "Approve this device", tint: Theme.warn, prominent: true) { openURL(url) }
             }
@@ -230,6 +238,11 @@ struct StatusSheetView: View {
         Text("Aegis is its own device on the tailnet, separate from the Tailscale app. Peers, key expiry and access rules are in the tailnet's admin console.")
             .font(Theme.body(11)).foregroundStyle(Theme.dim)
             .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var gatewayRoute: String {
+        if model.activeRoute?.kind.isLAN == true { return "reached on the local network" }
+        return model.settings.endpoint.useTailnet ? "reached through this tailnet" : "reached directly"
     }
 
     private var tailnet: (text: String, color: Color) {
